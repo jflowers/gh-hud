@@ -51,6 +51,9 @@ type Dispatcher interface {
 	PruneBranches(ctx context.Context, apply bool) (dispatch.BranchSweep, error)
 	AutoPruneBranches(ctx context.Context) []string
 	StartCheckoutAction(machine, dir string, a dispatch.CheckoutAction, done func(string, error)) (string, error)
+	// CheckoutHistory is what gh-hud did to the checkouts besides
+	// dispatching, newest first.
+	CheckoutHistory() []dispatch.CheckoutEvent
 	QueueChoices(it model.Item) []dispatch.Task
 	Enqueue(task dispatch.Task, it model.Item) error
 	Unqueue(task dispatch.Task, ref string) error
@@ -291,6 +294,11 @@ type Snapshot struct {
 	Workspaces        []dispatch.CheckoutHealth
 	WorkspacesAt      time.Time
 	WorkspacesLoading bool
+	// CheckoutHistory is what gh-hud did to the checkouts besides
+	// dispatching (actions asked for by hand, upkeep and reindex sweeps
+	// that changed something or failed), newest first. With Runs it is
+	// the History pane.
+	CheckoutHistory []dispatch.CheckoutEvent
 
 	Fleet *fleet.Snapshot // nil when the fleet is off
 
@@ -604,6 +612,7 @@ func (h *Hub) refreshAgents(ctx context.Context) {
 	if err != nil || ctx.Err() != nil {
 		return
 	}
+	history := d.CheckoutHistory()
 	follower := ""
 	if own, pid := d.Owner(); !own {
 		follower = pid
@@ -613,6 +622,7 @@ func (h *Hub) refreshAgents(ctx context.Context) {
 	}
 	h.update(func(s *Snapshot) {
 		s.Sessions, s.Runs, s.Usage, s.Follower = sessions, runs, usage, follower
+		s.CheckoutHistory = history
 		s.AgentsAt = h.opts.Now()
 	})
 	if follower != "" {
@@ -633,8 +643,10 @@ func (h *Hub) refreshWorkspaces(ctx context.Context) {
 	}
 	ws := h.opts.Dispatcher.Workspaces(wctx)
 	cancel()
+	history := h.opts.Dispatcher.CheckoutHistory()
 	h.update(func(s *Snapshot) {
 		s.Workspaces, s.WorkspacesLoading = ws, false
+		s.CheckoutHistory = history
 		s.WorkspacesAt = h.opts.Now()
 	})
 	if own, _ := h.opts.Dispatcher.Owner(); !own || ctx.Err() != nil {

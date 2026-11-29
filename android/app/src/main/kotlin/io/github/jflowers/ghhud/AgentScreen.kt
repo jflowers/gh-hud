@@ -59,7 +59,7 @@ interface AgentActions {
 /** A detail screen's frame: a title and Back. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Detail(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun Detail(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         topBar = {

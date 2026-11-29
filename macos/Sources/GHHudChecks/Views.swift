@@ -10,6 +10,7 @@ enum Views {
     /// The searches every fixture is rendered with.
     static let itemSearches = ["gizmo", "repo:widgets -author:dependabot", "label:\"good first\"", "status:\"ci failing\" kind:mine"]
     static let agentSearches = ["where:chai", "-status:failed fix"]
+    static let historySearches = ["where:mini", "-kind:dispatch widgets", "by:you status:failed"]
 
     static func render(_ s: Ghhud_V1_Snapshot) -> String {
         let now = s.fetchedAt.date
@@ -75,6 +76,30 @@ enum Views {
         let ws = WorkspaceList.rows(s)
         sort(&out, "workspaces.sort.stateRank", ws, \.place, \.stateRank)
         sort(&out, "workspaces.sort.syncKey", ws, \.place, \.syncKey)
+
+        out["history.failedRecently"] = HistoryList.failedRecently(s, now: now)
+        let history = HistoryList.rows(s, now: now)
+        for (i, r) in history.enumerated() {
+            let p = "history[\(i)]"
+            out[p] = r.id
+            out["\(p).kind"] = r.kind
+            out["\(p).what"] = r.what
+            out["\(p).target"] = r.target
+            out["\(p).machine"] = r.machine
+            out["\(p).by"] = r.by
+            out["\(p).at"] = epoch(r.at)
+            out["\(p).took"] = r.took.map(AgentList.duration)
+            out["\(p).status"] = r.status
+            out["\(p).tone"] = tone(r.tone)
+            out["\(p).detail"] = r.detail
+        }
+        out["history.dispatches"] = HistoryList.rows(s, scope: .dispatches, now: now).map(\.id)
+        out["history.checkouts"] = HistoryList.rows(s, scope: .checkouts, now: now).map(\.id)
+        sort(&out, "history.sort.statusRank", history, \.id, \.statusRank)
+        sort(&out, "history.sort.tookKey", history, \.id, \.tookKey)
+        for q in historySearches {
+            out["history.search[\(quote(q))]"] = TableFilter.rows(history, query: q, kept: []).map(\.id)
+        }
 
         if s.hasFleet {
             let (state, t) = FleetList.state(s.fleet)

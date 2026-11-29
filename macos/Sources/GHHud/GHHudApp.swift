@@ -91,7 +91,7 @@ extension SnapshotMode {
     /// for the hub, and draws the window (the real AppKit views, table and
     /// toolbar included) to a PNG. --select selects the row numbered N;
     /// --agent or --queue then opens its sheet, drawn to out-sheet.png.
-    /// `--pane plan|agents|workspaces|fleet|toolkit|releases [--pick N]` shows that pane instead, with
+    /// `--pane plan|agents|workspaces|history|fleet|toolkit|releases [--pick N]` shows that pane instead, with
     /// its Nth row (from 0) selected; --enroll opens the Enroll Epic sheet.
     /// --oldest-first sorts the items by their Age column, oldest first.
     /// --search goes to the shown table's search field; --keep then keeps
@@ -120,6 +120,7 @@ extension SnapshotMode {
         case "releases": .releases
         case "agents": .agents
         case "workspaces": .workspaces
+        case "history": .history
         default: .items(filter)
         }
         let search = arg("--search") ?? ""
@@ -128,6 +129,7 @@ extension SnapshotMode {
         case .agents: ui.agentQuery = search
         case .workspaces: ui.workspaceQuery = search
         case .fleet: ui.fleetQuery = search
+        case .history: ui.historyQuery = search
         default: ui.query = search
         }
         if args.contains("--keep") {
@@ -136,6 +138,8 @@ extension SnapshotMode {
             case .workspaces:
                 ui.workspaceQuery = ui.workspaceFilters.keepTerms(of: search, columns: WorkspaceRow.filterColumns)
             case .fleet: ui.fleetQuery = ui.fleetFilters.keepTerms(of: search, columns: FleetRow.filterColumns)
+            case .history:
+                ui.historyQuery = ui.historyFilters.keepTerms(of: search, columns: HistoryRow.filterColumns)
             default: ui.query = ui.itemFilters.keepTerms(of: search, columns: ItemRow.filterColumns)
             }
         }
@@ -173,6 +177,9 @@ extension SnapshotMode {
                 } else if pane == .releases {
                     let rows = ReleaseList.rows(conn.snapshot)
                     if n < rows.count { ui.releaseSelection = rows[n].id }
+                } else if pane == .history {
+                    let rows = HistoryList.rows(conn.snapshot)
+                    if n < rows.count { ui.historySelection = rows[n].id }
                 }
             }
             if let n = arg("--select").flatMap(Int.init),

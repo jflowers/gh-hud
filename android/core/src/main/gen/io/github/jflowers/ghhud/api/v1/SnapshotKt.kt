@@ -1292,6 +1292,126 @@ public object SnapshotKt {
 
     public val SnapshotKt.Dsl.releasesOrNull: io.github.jflowers.ghhud.api.v1.ReleasesSnapshot?
       get() = _builder.releasesOrNull
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class CheckoutHistoryProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     */
+     public val checkoutHistory: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.checkoutHistoryList
+      )
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     * @param value The checkoutHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addCheckoutHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.add(value: io.github.jflowers.ghhud.api.v1.CheckoutEvent) {
+      _builder.addCheckoutHistory(value)
+    }
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     * @param value The checkoutHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignCheckoutHistory")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.CheckoutEvent) {
+      add(value)
+    }
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     * @param values The checkoutHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllCheckoutHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CheckoutEvent>) {
+      _builder.addAllCheckoutHistory(values)
+    }
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     * @param values The checkoutHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllCheckoutHistory")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CheckoutEvent>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     * @param index The index to set the value at.
+     * @param value The checkoutHistory to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setCheckoutHistory")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.CheckoutEvent) {
+      _builder.setCheckoutHistory(index, value)
+    }
+    /**
+     * ```
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * ```
+     *
+     * `repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearCheckoutHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.clear() {
+      _builder.clearCheckoutHistory()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =

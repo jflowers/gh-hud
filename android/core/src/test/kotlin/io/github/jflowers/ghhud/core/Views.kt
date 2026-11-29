@@ -12,6 +12,7 @@ object Views {
     /** The searches every fixture is rendered with. */
     val ITEM_SEARCHES = listOf("gizmo", "repo:widgets -author:dependabot", "label:\"good first\"", "status:\"ci failing\" kind:mine")
     val AGENT_SEARCHES = listOf("where:chai", "-status:failed fix")
+    val HISTORY_SEARCHES = listOf("where:mini", "-kind:dispatch widgets", "by:you status:failed")
 
     fun render(s: Snapshot): String {
         val now = s.fetchedAt.instant
@@ -71,6 +72,29 @@ object Views {
         }
 
         sorts(out, "workspaces", WorkspaceList.rows(s), { it.place }, "stateRank" to { it.stateRank }, "syncKey" to { it.syncKey })
+
+        out["history.failedRecently"] = HistoryList.failedRecently(s, now)
+        val history = HistoryList.rows(s, now = now)
+        history.forEachIndexed { i, r ->
+            val p = "history[$i]"
+            out[p] = r.id
+            out["$p.kind"] = r.kind
+            out["$p.what"] = r.what
+            out["$p.target"] = r.target
+            out["$p.machine"] = r.machine
+            out["$p.by"] = r.by
+            out["$p.at"] = epoch(r.at)
+            out["$p.took"] = r.took?.let { AgentList.duration(it) }
+            out["$p.status"] = r.status
+            out["$p.tone"] = tone(r.tone)
+            out["$p.detail"] = r.detail
+        }
+        out["history.dispatches"] = HistoryList.rows(s, HistoryScope.DISPATCHES, now).map { it.id }
+        out["history.checkouts"] = HistoryList.rows(s, HistoryScope.CHECKOUTS, now).map { it.id }
+        sorts(out, "history", history, { it.id }, "statusRank" to { it.statusRank }, "tookKey" to { it.tookKey })
+        for (q in HISTORY_SEARCHES) {
+            out["history.search[${quote(q)}]"] = TableFilter.rows(history, HistoryRow.COLUMNS, q, emptyList()).map { it.id }
+        }
 
         if (s.hasFleet()) {
             val (state, t) = FleetList.state(s.fleet)

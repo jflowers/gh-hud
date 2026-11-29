@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import io.github.jflowers.ghhud.core.AgentList
 import io.github.jflowers.ghhud.core.FleetList
 import io.github.jflowers.ghhud.core.FleetSort
+import io.github.jflowers.ghhud.core.HistoryList
 import io.github.jflowers.ghhud.core.ItemCommands
 import io.github.jflowers.ghhud.core.WatchTarget
 import io.github.jflowers.ghhud.core.WorkspaceList
@@ -86,7 +87,7 @@ fun AppScreen(
             onShared()
         }
     }
-    // The open detail screen, if any: "item:<url>", "agent:<id>", "ws:<id>",
+    // The open detail screen, if any: "item:<url>", "agent:<id>", "ws:<id>", "hist:<id>",
     // "wsref:<[machine:]workspace>" (from a notification),
     // "watch:<run:id|session:id>" or "transcript:<run id>"; the viewers'
     // titles ride along in viewTitle.
@@ -190,6 +191,17 @@ fun AppScreen(
                     val row = remember(s, ref) { WorkspaceList.byRef(s, ref) }
                     WorkspaceScreen(row, off, act, act, say, onBack = back)
                 }
+                d != null && d.startsWith("hist:") -> {
+                    val id = d.removePrefix("hist:")
+                    val row = remember(s, id) { HistoryList.rows(s).firstOrNull { it.id == id } }
+                    val ws = remember(s, row) {
+                        row?.event?.let { e -> WorkspaceList.rows(s).firstOrNull { it.health.machine == e.machine && it.health.dir == e.dir } }
+                    }
+                    HistoryScreen(
+                        row, act, onBack = back, onTranscript = transcript,
+                        onWorkspace = ws?.let { w -> { under = null; detail = "ws:" + w.id } },
+                    )
+                }
                 d != null && d.startsWith("ws:") -> {
                     val id = d.removePrefix("ws:")
                     val row = remember(s, id) { WorkspaceList.rows(s).firstOrNull { it.id == id } }
@@ -207,6 +219,7 @@ fun AppScreen(
                     act,
                     onOpenAgent = { detail = "agent:" + it.id },
                     onOpenWorkspace = { detail = "ws:" + it.id },
+                    onOpenHistory = { detail = "hist:" + it.id },
                 )
                 place == Place.FLEET && s.hasFleet() -> FleetScreen(ui, fleet, act, say, refresh = act::refresh)
                 place == Place.FLEET -> AttentionScreen(ui, act) // the fleet went off: back to the inbox

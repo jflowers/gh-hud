@@ -633,6 +633,7 @@ func (d *Dispatcher) lastReindexes() map[string]ReindexResult {
 // recordReindex keeps a checkout's last reindex. Only the dispatch owner
 // writes the file (and only the owner reindexes).
 func (d *Dispatcher) recordReindex(machine, dir string, r ReindexResult) {
+	d.noteReindex(machine, dir, r)
 	d.baseMu.Lock()
 	defer d.baseMu.Unlock()
 	d.loadReindexesLocked()

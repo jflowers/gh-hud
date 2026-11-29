@@ -523,6 +523,11 @@ message Snapshot {
   // releases is where each repo jflowers/ship releases stands (issue
   // #218); unset when [releases] is off.
   ReleasesSnapshot releases = 23;
+  // checkout_history is what gh-hud did to the fleet's checkouts besides
+  // dispatching, newest first: every checkout action asked for by hand,
+  // and the upkeep and reindex sweeps that changed something or failed.
+  // The hub keeps the newest 300. With runs, it is the History pane.
+  repeated CheckoutEvent checkout_history = 24;
 }
 
 message FetchResult {
@@ -990,6 +995,27 @@ message CheckoutHealth {
   // upkeep, reindex or action started (unset when none runs).
   CheckoutActionKind action = 31;
   google.protobuf.Timestamp action_started = 32;
+}
+
+// CheckoutEvent is one thing gh-hud did to a fleet checkout.
+message CheckoutEvent {
+  // kind is an open set: "action" (asked for by hand: action says which),
+  // "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
+  // from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+  string kind = 1;
+  CheckoutActionKind action = 2; // kind "action"
+  string machine = 3; // "" is the hub
+  string workspace = 4;
+  string repo = 5;
+  string dir = 6;
+  google.protobuf.Timestamp started = 7;
+  google.protobuf.Timestamp ended = 8;
+  // outcome is the one line it ended with ("ok in 41s", "nothing to
+  // discard"); error is why it failed ("" when it didn't).
+  string outcome = 9;
+  repeated string did = 10;
+  repeated string left = 11;
+  string error = 12;
 }
 
 // UpkeepResult is the last upkeep of an idle fleet checkout: fetched,

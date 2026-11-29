@@ -298,6 +298,20 @@ what built the index, what it holds and the last reindex. Opening it reads the c
 when they're over 30 seconds old, and Refresh (⌘R) refreshes whichever
 pane is showing.
 
+**History** is one list, newest first, of every dispatch and everything
+else gh-hud did to the fleet's checkouts: the checkout actions you asked
+for (pull, learnings, save, upkeep, reindex, discard) and the upkeep and
+Dewey reindex sweeps that changed something or failed (a sweep that found
+a checkout current isn't news). Each row says what ran, on what, where,
+whether you or gh-hud started it, how long it took and how it ended; the
+selected row's detail is below it. The toolbar shows dispatches,
+checkouts or both, and the search takes `kind:`, `what:`, `target:`,
+`where:`, `by:` and `status:` (`by:you status:failed`). Double-click opens
+a dispatch's item, or a checkout's row in Workspaces. The sidebar badge
+counts what failed in the last day. The hub keeps the newest 300
+checkout events in `checkout-history.json` in its state dir; the runs are
+the 500 it already keeps.
+
 When the fleet is on, **Rollout** (the TUI's `F`) shows the target commit
 and its CI, whether the rollout is moving, paused, blocked or failed, and
 each machine's state, the commit it has, its agent slots, how long it has
@@ -398,6 +412,11 @@ it notifies you of the hub's alerts (as the Mac app does) and of
 proposals, epic plans and gates that start waiting on you. Android shows
 this as a silent "gh-hud" notification saying whether the hub is there.
 It starts again when the phone restarts or the app is updated.
+
+**Agents → History** is the Mac's History pane: dispatches and checkout
+actions, newest first, with chips for dispatches, checkouts or both. A row
+opens its screen: a dispatch's outcome, its item and transcript, or what
+an action or sweep did to a checkout, with a button to that checkout.
 
 To start an agent on any open issue or PR, tap **+** on Items and paste
 its link, or share the link to gh-hud from your browser or the GitHub

@@ -1654,6 +1654,15 @@ public nonisolated struct Ghhud_V1_Snapshot: @unchecked Sendable {
   /// Clears the value of `releases`. Subsequent reads from it will return its default value.
   public mutating func clearReleases() {_uniqueStorage()._releases = nil}
 
+  /// checkout_history is what gh-hud did to the fleet's checkouts besides
+  /// dispatching, newest first: every checkout action asked for by hand,
+  /// and the upkeep and reindex sweeps that changed something or failed.
+  /// The hub keeps the newest 300. With runs, it is the History pane.
+  public var checkoutHistory: [Ghhud_V1_CheckoutEvent] {
+    get {_storage._checkoutHistory}
+    set {_uniqueStorage()._checkoutHistory = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3305,6 +3314,65 @@ public nonisolated struct Ghhud_V1_CheckoutHealth: @unchecked Sendable {
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// CheckoutEvent is one thing gh-hud did to a fleet checkout.
+public nonisolated struct Ghhud_V1_CheckoutEvent: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// kind is an open set: "action" (asked for by hand: action says which),
+  /// "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
+  /// from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+  public var kind: String = String()
+
+  /// kind "action"
+  public var action: Ghhud_V1_CheckoutActionKind = .unspecified
+
+  /// "" is the hub
+  public var machine: String = String()
+
+  public var workspace: String = String()
+
+  public var repo: String = String()
+
+  public var dir: String = String()
+
+  public var started: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_started ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_started = newValue}
+  }
+  /// Returns true if `started` has been explicitly set.
+  public var hasStarted: Bool {self._started != nil}
+  /// Clears the value of `started`. Subsequent reads from it will return its default value.
+  public mutating func clearStarted() {self._started = nil}
+
+  public var ended: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_ended ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_ended = newValue}
+  }
+  /// Returns true if `ended` has been explicitly set.
+  public var hasEnded: Bool {self._ended != nil}
+  /// Clears the value of `ended`. Subsequent reads from it will return its default value.
+  public mutating func clearEnded() {self._ended = nil}
+
+  /// outcome is the one line it ended with ("ok in 41s", "nothing to
+  /// discard"); error is why it failed ("" when it didn't).
+  public var outcome: String = String()
+
+  public var did: [String] = []
+
+  public var left: [String] = []
+
+  public var error: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _started: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _ended: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// UpkeepResult is the last upkeep of an idle fleet checkout: fetched,
@@ -6257,7 +6325,7 @@ nonisolated extension Ghhud_V1_ToolkitControlResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -6283,6 +6351,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
     var _configWarnings: [String] = []
     var _toolkit: Ghhud_V1_ToolkitSnapshot? = nil
     var _releases: Ghhud_V1_ReleasesSnapshot? = nil
+    var _checkoutHistory: [Ghhud_V1_CheckoutEvent] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6316,6 +6385,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       _configWarnings = source._configWarnings
       _toolkit = source._toolkit
       _releases = source._releases
+      _checkoutHistory = source._checkoutHistory
     }
   }
 
@@ -6357,6 +6427,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         case 21: try { try decoder.decodeRepeatedStringField(value: &_storage._configWarnings) }()
         case 22: try { try decoder.decodeSingularMessageField(value: &_storage._toolkit) }()
         case 23: try { try decoder.decodeSingularMessageField(value: &_storage._releases) }()
+        case 24: try { try decoder.decodeRepeatedMessageField(value: &_storage._checkoutHistory) }()
         default: break
         }
       }
@@ -6438,6 +6509,9 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       try { if let v = _storage._releases {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 23)
       } }()
+      if !_storage._checkoutHistory.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._checkoutHistory, fieldNumber: 24)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6470,6 +6544,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._configWarnings != rhs_storage._configWarnings {return false}
         if _storage._toolkit != rhs_storage._toolkit {return false}
         if _storage._releases != rhs_storage._releases {return false}
+        if _storage._checkoutHistory != rhs_storage._checkoutHistory {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -9028,6 +9103,95 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CheckoutEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CheckoutEvent"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}action\0\u{1}machine\0\u{1}workspace\0\u{1}repo\0\u{1}dir\0\u{1}started\0\u{1}ended\0\u{1}outcome\0\u{1}did\0\u{1}left\0\u{1}error\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.action) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.machine) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.workspace) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.dir) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._started) }()
+      case 8: try { try decoder.decodeSingularMessageField(value: &self._ended) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.outcome) }()
+      case 10: try { try decoder.decodeRepeatedStringField(value: &self.did) }()
+      case 11: try { try decoder.decodeRepeatedStringField(value: &self.left) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if self.action != .unspecified {
+      try visitor.visitSingularEnumField(value: self.action, fieldNumber: 2)
+    }
+    if !self.machine.isEmpty {
+      try visitor.visitSingularStringField(value: self.machine, fieldNumber: 3)
+    }
+    if !self.workspace.isEmpty {
+      try visitor.visitSingularStringField(value: self.workspace, fieldNumber: 4)
+    }
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 5)
+    }
+    if !self.dir.isEmpty {
+      try visitor.visitSingularStringField(value: self.dir, fieldNumber: 6)
+    }
+    try { if let v = self._started {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._ended {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    } }()
+    if !self.outcome.isEmpty {
+      try visitor.visitSingularStringField(value: self.outcome, fieldNumber: 9)
+    }
+    if !self.did.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.did, fieldNumber: 10)
+    }
+    if !self.left.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.left, fieldNumber: 11)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 12)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CheckoutEvent, rhs: Ghhud_V1_CheckoutEvent) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.action != rhs.action {return false}
+    if lhs.machine != rhs.machine {return false}
+    if lhs.workspace != rhs.workspace {return false}
+    if lhs.repo != rhs.repo {return false}
+    if lhs.dir != rhs.dir {return false}
+    if lhs._started != rhs._started {return false}
+    if lhs._ended != rhs._ended {return false}
+    if lhs.outcome != rhs.outcome {return false}
+    if lhs.did != rhs.did {return false}
+    if lhs.left != rhs.left {return false}
+    if lhs.error != rhs.error {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

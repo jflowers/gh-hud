@@ -63,8 +63,21 @@ class AgentsScreenTest {
     private fun list() = compose.setContent {
         MaterialTheme {
             AgentsScreen(ui, state.value, ctl, onOpenAgent = { asked += "open agent ${it.id}" },
-                onOpenWorkspace = { asked += "open workspace ${it.place}" }, now = now)
+                onOpenWorkspace = { asked += "open workspace ${it.place}" },
+                onOpenHistory = { asked += "open history ${it.id}" }, now = now)
         }
+    }
+
+    @Test
+    fun historyMixesDispatchesAndCheckouts() {
+        list()
+        compose.onNodeWithTag("tab:history").assertTextContains("1 failed", substring = true).performClick()
+        compose.onNodeWithTag("history:run:run-3").assertIsDisplayed()
+        compose.onNodeWithTag("history:co:action:chai:/w/acme@2/widgets:1794742800").assertIsDisplayed()
+        compose.onNodeWithTag("scope:checkouts").performClick()
+        compose.onNodeWithTag("history:run:run-3").assertDoesNotExist()
+        compose.onNodeWithTag("history:co:action:chai:/w/acme@2/widgets:1794742800").performClick()
+        assertEquals(listOf("open history co:action:chai:/w/acme@2/widgets:1794742800"), asked)
     }
 
     @Test
