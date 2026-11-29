@@ -3,7 +3,8 @@ package dispatch
 // TUI dispatch mode: instead of headless `opencode run` (which cannot use
 // the question tool, so agents can never ask and the auto-question plugin
 // never sees a question), the agent runs as an interactive opencode TUI in
-// its herdr pane, started with --prompt "/<command> <args>". The TUI never
+// its herdr pane. The TUI listens on a dispatch port, and gh-hud starts
+// the command through its server (see tuiStartCommand). The TUI never
 // exits on its own, so completion is read from herdr's agent state: a
 // record is live while the agent is working or blocked (blocked includes
 // auto-question deciding), and finished once it reports done (or idle after
@@ -13,9 +14,12 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -52,22 +56,138 @@ func (d *Dispatcher) modeFor(m Machine) string {
 }
 
 // agentArgs builds the opencode argv passed after herdr's "--". A TUI
-// prompt that ends at the command name stops in the command picker and
-// never runs; the space after it is always sent, so argument-less
-// commands run with empty $ARGUMENTS.
-func agentArgs(mode, agent, title, command string, args []string) []string {
+// starts idle on port; tuiStartCommand then runs the command through the
+// TUI's server. (--prompt "/<command> <args>" reached the model as plain
+// text, so the command's agent, model and subtask never applied.)
+func agentArgs(mode, agent, title, command string, args []string, port int) []string {
 	if mode != modeTUI {
 		return append([]string{"run", "--agent", agent, "--title", title, "--command", command}, args...)
 	}
-	return []string{"--agent", agent, "--prompt", "/" + command + " " + strings.Join(args, " ")}
+	return []string{"--agent", agent, "--port", strconv.Itoa(port)}
 }
 
 // launchMarker is the pane text proving the agent command was typed.
 func launchMarker(mode string) string {
 	if mode == modeTUI {
-		return "--prompt"
+		return "--port"
 	}
 	return "opencode run"
+}
+
+// tuiPort picks the port a dispatched TUI listens on. A clash with
+// another server is caught by tuiServerReady's directory check.
+func tuiPort() int {
+	return tuiPortMin + rand.IntN(tuiPortSpan) //nolint:gosec // G404: a port, not a secret
+}
+
+const (
+	tuiPortMin  = 41000
+	tuiPortSpan = 8000
+	// tuiReadySecs bounds the wait for a fresh TUI's server.
+	tuiReadySecs = 90
+	// tuiStartedSecs bounds the wait for the command's first message.
+	tuiStartedSecs = 60
+)
+
+// tuiStartCommand runs command in the TUI listening on port on m, in a
+// new session titled title that the TUI shows. Through the server API
+// the command runs as a command (its agent, model and subtask apply)
+// and the run keeps the TUI's question tool. Returns the session id.
+func tuiStartCommand(ctx context.Context, m Machine, dir string, port int, agent, title, command string, args []string) (string, error) {
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	out, err := m.Run(ctx, dir, "sh", "-c", tuiReadyScript(base))
+	if err != nil {
+		return "", fmt.Errorf("tui server on port %d: %w", port, err)
+	}
+	if err := tuiServerDir(out, dir); err != nil {
+		return "", err
+	}
+	body, _ := json.Marshal(withAgent(map[string]string{"title": title}, agent))
+	out, err = m.Run(ctx, dir, "curl", "-sf", "-m", "10", "-X", "POST", base+"/session", "-H", "content-type: application/json", "-d", string(body))
+	if err != nil {
+		return "", fmt.Errorf("tui create session: %w", err)
+	}
+	var sess struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(out), &sess) != nil || !strings.HasPrefix(sess.ID, "ses") {
+		return "", fmt.Errorf("tui create session: unexpected reply %q", truncateRunes(out, 200))
+	}
+	cmd, _ := json.Marshal(withAgent(map[string]string{"command": command, "arguments": strings.Join(args, " ")}, agent))
+	sel, _ := json.Marshal(map[string]string{"sessionID": sess.ID})
+	out, err = m.Run(ctx, dir, "sh", "-c", tuiCommandScript(base, sess.ID, string(sel), string(cmd)))
+	if err != nil {
+		return sess.ID, fmt.Errorf("tui command: %w", err)
+	}
+	if err := tuiCommandResult(out); err != nil {
+		return sess.ID, err
+	}
+	return sess.ID, nil
+}
+
+// withAgent adds the agent to an API body when one is configured; an
+// empty agent leaves opencode's default.
+func withAgent(body map[string]string, agent string) map[string]string {
+	if agent != "" {
+		body["agent"] = agent
+	}
+	return body
+}
+
+// tuiReadyScript waits until the TUI's server answers and prints its
+// /path reply.
+func tuiReadyScript(base string) string {
+	return "i=0; until p=$(curl -sf -m 2 " + shellQuote(base+"/path") + "); do i=$((i+1)); " +
+		"[ $i -ge " + strconv.Itoa(tuiReadySecs) + " ] && { echo 'no answer' >&2; exit 1; }; sleep 1; done; printf '%s\n' \"$p\""
+}
+
+// tuiServerDir checks the server answering on the dispatch port is the
+// TUI started in dir, not some other server that holds the port.
+func tuiServerDir(out, dir string) error {
+	var p struct {
+		Directory string `json:"directory"`
+		Worktree  string `json:"worktree"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &p); err != nil {
+		return fmt.Errorf("tui server: unexpected /path reply %q", truncateRunes(out, 200))
+	}
+	if !samePath(p.Directory, dir) && !samePath(p.Worktree, dir) {
+		return fmt.Errorf("tui server: port answered for %s, not %s", p.Directory, dir)
+	}
+	return nil
+}
+
+// tuiCommandScript shows the session in the TUI, posts the command, and
+// waits for its first message. The command request only returns when
+// the run ends, so it is cut off after a few seconds (the run goes on
+// in the server); a reply within that time is an error or a run that
+// already ended, and is printed for tuiCommandResult. Then the session
+// must hold a user message, proof the command started.
+func tuiCommandScript(base, id, sel, cmd string) string {
+	return "curl -sf -m 10 -X POST " + shellQuote(base+"/tui/select-session") + " -H 'content-type: application/json' -d " + shellQuote(sel) + " >/dev/null || exit 1\n" +
+		"r=$(curl -s -m 5 -w '\\n%{http_code}' -X POST " + shellQuote(base+"/session/"+id+"/command") + " -H 'content-type: application/json' -d " + shellQuote(cmd) + "); rc=$?\n" +
+		"if [ $rc -ne 28 ]; then printf 'reply %s\\n%s\\n' \"$rc\" \"$r\"; exit 0; fi\n" +
+		"i=0; until curl -sf -m 5 " + shellQuote(base+"/session/"+id+"/message") + " | grep -q '\"role\":\"user\"'; do i=$((i+1)); " +
+		"[ $i -ge " + strconv.Itoa(tuiStartedSecs) + " ] && { echo 'never started'; exit 0; }; sleep 1; done; echo started"
+}
+
+// tuiCommandResult reads tuiCommandScript's output.
+func tuiCommandResult(out string) error {
+	out = strings.TrimSpace(out)
+	switch {
+	case out == "started":
+		return nil
+	case out == "never started":
+		return fmt.Errorf("tui command: no message after %ds", tuiStartedSecs)
+	case strings.HasPrefix(out, "reply "):
+		lines := strings.Split(out, "\n")
+		code := lines[len(lines)-1]
+		if code == "200" {
+			return nil // ran to the end within the request
+		}
+		return fmt.Errorf("tui command: HTTP %s: %s", code, truncateRunes(strings.Join(lines[1:len(lines)-1], " "), 300))
+	}
+	return fmt.Errorf("tui command: unexpected output %q", truncateRunes(out, 200))
 }
 
 type tuiPhase int

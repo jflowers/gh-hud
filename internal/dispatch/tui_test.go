@@ -3,28 +3,111 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 func TestAgentArgs(t *testing.T) {
-	got := agentArgs(modeRun, "autonomy", "t", "uf.rebase-pr", []string{"846"})
+	got := agentArgs(modeRun, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
 	if want := "run --agent autonomy --title t --command uf.rebase-pr 846"; strings.Join(got, " ") != want {
 		t.Errorf("run argv = %q, want %q", strings.Join(got, " "), want)
 	}
 
-	got = agentArgs(modeTUI, "autonomy", "t", "uf.run-pipeline-plan", []string{"#12", "x"})
-	want := []string{"--agent", "autonomy", "--prompt", "/uf.run-pipeline-plan #12 x"}
+	// TUI: no --prompt (it reached the model as plain text); the command
+	// goes through the server on port (tuiStartCommand).
+	got = agentArgs(modeTUI, "autonomy", "t", "uf.run-pipeline-plan", []string{"#12", "x"}, 41234)
+	want := []string{"--agent", "autonomy", "--port", "41234"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("tui argv = %q, want %q", got, want)
 	}
+	if p := tuiPort(); p < tuiPortMin || p >= tuiPortMin+tuiPortSpan {
+		t.Errorf("tuiPort = %d, out of range", p)
+	}
+}
 
-	// No args: the trailing space keeps the prompt out of the command
-	// picker (verified on lap1: runs with empty $ARGUMENTS).
-	got = agentArgs(modeTUI, "autonomy", "t", "uf.sync", nil)
-	if p := got[len(got)-1]; p != "/uf.sync " {
-		t.Errorf("tui prompt without args = %q, want %q", p, "/uf.sync ")
+func TestTUIServerDir(t *testing.T) {
+	ok := `{"home":"/h","worktree":"/w/repo","directory":"/w/repo"}`
+	if err := tuiServerDir(ok, "/w/repo"); err != nil {
+		t.Errorf("same dir: %v", err)
+	}
+	if err := tuiServerDir(ok, "/w/other"); err == nil {
+		t.Error("another server on the port: want error")
+	}
+	if err := tuiServerDir("<html>", "/w/repo"); err == nil {
+		t.Error("not opencode: want error")
+	}
+}
+
+func TestTUICommandResult(t *testing.T) {
+	cases := []struct {
+		out     string
+		wantErr bool
+	}{
+		{"started\n", false},
+		{"never started", true},
+		{"reply 0\n{\"name\":\"NotFoundError\"}\n404", true},
+		{"reply 0\n{}\n200", false},
+		{"reply 7\n\n000", true},
+		{"", true},
+	}
+	for _, c := range cases {
+		if err := tuiCommandResult(c.out); (err != nil) != c.wantErr {
+			t.Errorf("%q: err = %v, wantErr %v", c.out, err, c.wantErr)
+		}
+	}
+}
+
+// TestTUIScripts runs the generated scripts against a stub opencode
+// server: ready wait, then select, command (cut off), and first message.
+func TestTUIScripts(t *testing.T) {
+	var mu sync.Mutex
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+string(body))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/path":
+			_, _ = io.WriteString(w, `{"directory":"/w/repo","worktree":"/w/repo"}`)
+		case "/tui/select-session":
+			_, _ = io.WriteString(w, "true")
+		case "/session/ses_1/command":
+			time.Sleep(7 * time.Second) // a running command holds the request
+		case "/session/ses_1/message":
+			_, _ = io.WriteString(w, `[{"info":{"role":"user"},"parts":[]}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	m := Machine{Local: true}
+	ctx := context.Background()
+	out, err := m.Run(ctx, "", "sh", "-c", tuiReadyScript(srv.URL))
+	if err != nil || tuiServerDir(out, "/w/repo") != nil {
+		t.Fatalf("ready: %q %v", out, err)
+	}
+	out, err = m.Run(ctx, "", "sh", "-c", tuiCommandScript(srv.URL, "ses_1", `{"sessionID":"ses_1"}`, `{"command":"c","arguments":"a b"}`))
+	if err != nil || tuiCommandResult(out) != nil {
+		t.Fatalf("command: %q %v", out, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		"GET /path ",
+		`POST /tui/select-session {"sessionID":"ses_1"}`,
+		`POST /session/ses_1/command {"command":"c","arguments":"a b"}`,
+		"GET /session/ses_1/message ",
+	}
+	for i, w := range want {
+		if i >= len(calls) || calls[i] != w {
+			t.Fatalf("calls = %q, want prefix %q", calls, want)
+		}
 	}
 }
 

@@ -731,8 +731,11 @@ from `agent-env`, and the guard only sees `gh`, so `curl` would get past it.
 headless agent that needs a decision guesses or fails. `dispatch_mode =
 "tui"` (herdr runner only; per machine with `[[machines]] dispatch_mode`)
 runs the agent as an interactive opencode TUI in its herdr pane instead,
-started with `--prompt "/<command> <args>"`, so it can ask and the
-auto-question plugin can answer. The TUI never exits on its own, so gh-hud
+so it can ask and the auto-question plugin can answer. The TUI starts with
+`--port <n>` (a port picked per dispatch), and gh-hud runs the command
+through that server: it creates a session titled like a headless run,
+shows it in the TUI, and posts the command. The command then runs as a
+command (its own agent, model and subtask apply), not as prompt text. The TUI never exits on its own, so gh-hud
 reads completion from herdr's agent state: live while working or blocked,
 finished on `done` (or idle after working). On finish it links the opencode
 session, marks the dispatch failed when the transcript doesn't end in a
