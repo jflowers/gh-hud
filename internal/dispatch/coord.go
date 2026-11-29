@@ -293,7 +293,9 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		if ofRef[i].Task != task {
 			continue
 		}
-		n++
+		if ofRef[i].Moot == "" {
+			n++ // a run cancelled as no longer needed isn't a round
+		}
 		if last == nil {
 			last = &ofRef[i]
 		}
@@ -315,7 +317,7 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		if task == TaskCI && last.FindingPending && last.Fingerprint == fingerprint(task, it) {
 			return Stage{Kind: StageWait, Task: task, Reason: "supervisor reading the run"}
 		}
-		if last.Fingerprint == fingerprint(task, it) && !lapsed {
+		if last.Fingerprint == fingerprint(task, it) && !lapsed && last.Moot == "" {
 			switch last.Status {
 			case RunFailed:
 				if last.HumanNeeded {

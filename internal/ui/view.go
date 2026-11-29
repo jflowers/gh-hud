@@ -209,7 +209,7 @@ func renderRow(it model.Item, l layout, rc rowCtx, selected, hover bool) string 
 	}
 	switch {
 	case hasRun && showRunTag(run, rc.now) && (run.Status == dispatch.RunBlocked || run.Status == dispatch.RunRunning ||
-		run.Status == dispatch.RunFailed || run.Status == dispatch.RunLeftWork):
+		(run.Status == dispatch.RunFailed && !quietMoot(run)) || run.Status == dispatch.RunLeftWork):
 		g, c := runGlyph(run.Status)
 		b.WriteString(p.text(c, g))
 	case st.Kind == dispatch.StageNeedsYou:

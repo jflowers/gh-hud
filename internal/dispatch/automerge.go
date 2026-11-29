@@ -178,6 +178,13 @@ func runHold(ref string, runs []Run) string {
 	}
 	switch last.Status {
 	case RunFailed:
+		if last.Moot != "" {
+			// Cancelled as no longer needed: only commits it left hold.
+			if len(last.Left) > 0 {
+				return "the last " + string(last.Task) + " run left work behind"
+			}
+			return ""
+		}
 		if last.HumanNeeded {
 			return "the last " + string(last.Task) + " run asked a person to decide"
 		}

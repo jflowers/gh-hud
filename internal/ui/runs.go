@@ -66,6 +66,9 @@ func showRunTag(r dispatch.Run, now time.Time) bool {
 	if r.FinishedAt != nil {
 		end = *r.FinishedAt
 	}
+	if quietMoot(r) {
+		return now.Sub(end) < runTagWindow
+	}
 	switch r.Status {
 	case dispatch.RunOK, dispatch.RunUnknown:
 		return now.Sub(end) < runTagWindow
@@ -75,9 +78,21 @@ func showRunTag(r dispatch.Run, now time.Time) bool {
 	return true
 }
 
+// quietMoot reports a run gh-hud cancelled as no longer needed that left
+// nothing behind: not a failure to act on.
+func quietMoot(r dispatch.Run) bool {
+	return r.Moot != "" && len(r.Left) == 0
+}
+
+// mootGlyph marks a run cancelled as no longer needed.
+const mootGlyph = "⊘"
+
 // runTag is the row tag text: "<task> <glyph> <age>".
 func runTag(r dispatch.Run, now time.Time) (string, lipgloss.Color) {
 	g, c := runGlyph(r.Status)
+	if quietMoot(r) {
+		g, c = mootGlyph, cDim
+	}
 	at := r.StartedAt
 	if r.FinishedAt != nil {
 		at = *r.FinishedAt
@@ -182,9 +197,13 @@ func (m *Model) runLines(r dispatch.Run, w int) []string {
 	now := time.Now()
 
 	g, c := runGlyph(r.Status)
+	words := runWords(r.Status)
+	if r.Moot != "" {
+		g, c, words = mootGlyph, cDim, "cancelled, no longer needed"
+	}
 	field := func(k, v string) string { return key.Render(k) + fg.Render(truncatePlain(v, w-11)) }
 	lines := []string{
-		lipgloss.NewStyle().Foreground(c).Bold(true).Render(g+" "+runWords(r.Status)) +
+		lipgloss.NewStyle().Foreground(c).Bold(true).Render(g+" "+words) +
 			dim.Render("  "+string(r.Task)+" "+r.Ref),
 		"",
 		field("where", runAt(r)+"  "+r.Dir),
@@ -211,7 +230,11 @@ func (m *Model) runLines(r dispatch.Run, w int) []string {
 		lines = append(lines, field("branch", b))
 	}
 	if r.Reason != "" {
-		lines = append(lines, key.Render("reason")+lipgloss.NewStyle().Foreground(cRed).Render(truncatePlain(r.Reason, w-11)))
+		rc := cRed
+		if r.Moot != "" {
+			rc = cDim
+		}
+		lines = append(lines, key.Render("reason")+lipgloss.NewStyle().Foreground(rc).Render(truncatePlain(r.Reason, w-11)))
 	}
 
 	if len(r.Left) > 0 {

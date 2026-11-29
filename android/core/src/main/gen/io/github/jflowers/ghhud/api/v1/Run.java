@@ -40,6 +40,7 @@ public  final class Run extends
     indexHealth_ = "";
     opencode_ = "";
     findingNote_ = "";
+    moot_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1535,6 +1536,83 @@ public  final class Run extends
   private void clearFindingPending() {
 
     findingPending_ = false;
+  }
+
+  public static final int MOOT_FIELD_NUMBER = 30;
+  private java.lang.String moot_;
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @return The moot.
+   */
+  @java.lang.Override
+  public java.lang.String getMoot() {
+    return moot_;
+  }
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @return The bytes for moot.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMootBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(moot_);
+  }
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @param value The moot to set.
+   */
+  private void setMoot(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    moot_ = value;
+  }
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   */
+  private void clearMoot() {
+
+    moot_ = getDefaultInstance().getMoot();
+  }
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @param value The bytes for moot to set.
+   */
+  private void setMootBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    moot_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.Run parseFrom(
@@ -3190,6 +3268,85 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * </pre>
+     *
+     * <code>string moot = 30 [json_name = "moot"];</code>
+     * @return The moot.
+     */
+    @java.lang.Override
+    public java.lang.String getMoot() {
+      return instance.getMoot();
+    }
+    /**
+     * <pre>
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * </pre>
+     *
+     * <code>string moot = 30 [json_name = "moot"];</code>
+     * @return The bytes for moot.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMootBytes() {
+      return instance.getMootBytes();
+    }
+    /**
+     * <pre>
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * </pre>
+     *
+     * <code>string moot = 30 [json_name = "moot"];</code>
+     * @param value The moot to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMoot(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setMoot(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * </pre>
+     *
+     * <code>string moot = 30 [json_name = "moot"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMoot() {
+      copyOnWrite();
+      instance.clearMoot();
+      return this;
+    }
+    /**
+     * <pre>
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * </pre>
+     *
+     * <code>string moot = 30 [json_name = "moot"];</code>
+     * @param value The bytes for moot to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMootBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setMootBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -3236,13 +3393,15 @@ public  final class Run extends
             "finding_",
             "findingNote_",
             "findingPending_",
+            "moot_",
           };
           java.lang.String info =
-              "\u0000\u001d\u0000\u0001\u0001\u001d\u001d\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001e\u0000\u0001\u0001\u001e\u001e\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007" +
               "\u000b\u1009\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011" +
               "\u0208\u0012\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018" +
-              "\u0007\u0019\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007";
+              "\u0007\u0019\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
