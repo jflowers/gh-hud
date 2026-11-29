@@ -447,8 +447,8 @@ func (d *Dispatcher) subagentQuestions(ctx context.Context, m Machine, dir strin
 
 // findSession finds the opencode session a dispatch created: the oldest
 // session in its checkout created at or after the dispatch, with the
-// dispatch title when the runner set one (headless runs; the TUI takes no
-// --title).
+// dispatch title when the runner set one (headless runs). TUI runs record
+// their session at dispatch; this matches older TUI records, untitled.
 func findSession(ctx context.Context, m Machine, r Record) (string, error) {
 	rs, err := listSessions(ctx, m, r.Dir)
 	if err != nil {

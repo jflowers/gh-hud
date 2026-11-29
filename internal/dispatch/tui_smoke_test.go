@@ -19,13 +19,18 @@ import (
 // close the pane. It is skipped unless GHHUD_TUI_SMOKE holds the machine's
 // herdr label and GHHUD_TUI_SMOKE_DIR a checkout on it, e.g.
 // GHHUD_TUI_SMOKE=lap1 GHHUD_TUI_SMOKE_DIR=~/Projects/github/unbound-force@cypress/gaze
-// go test ./internal/dispatch -run TUISmoke -v.
+// go test ./internal/dispatch -run TUISmoke -v. GHHUD_TUI_SMOKE=local runs
+// against the herdr server of the machine the test runs on.
 func TestTUISmoke(t *testing.T) {
 	label, dir := os.Getenv("GHHUD_TUI_SMOKE"), os.Getenv("GHHUD_TUI_SMOKE_DIR")
 	if label == "" || dir == "" {
 		t.Skip("set GHHUD_TUI_SMOKE=<machine label> and GHHUD_TUI_SMOKE_DIR=<checkout> to run the TUI smoke test")
 	}
 	m := Machine{Name: label, SSH: label, Max: 2, GhwsRoot: "~/Projects/github", Enabled: true, Mode: modeTUI}
+	if label == "local" {
+		// Run on the machine itself, against its own herdr server.
+		m = Machine{Name: "local", Local: true, Max: 2, Enabled: true, Mode: modeTUI}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
@@ -40,18 +45,23 @@ func TestTUISmoke(t *testing.T) {
 	body := "---\ndescription: gh-hud TUI smoke (temporary)\n---\n" +
 		"Use the question tool to ask whether to say HELLO or GOODBYE (two options). " +
 		"Then reply with exactly: ASKED <chosen word> $ARGUMENTS\n"
-	if _, err := m.runScript(ctx, "cat > "+cmdPath+" <<'EOF'\n"+body+"EOF"); err != nil {
+	if _, err := m.Run(ctx, "", "sh", "-c", "cat > "+cmdPath+" <<'EOF'\n"+body+"EOF"); err != nil {
 		t.Fatalf("install smoke command: %v", err)
 	}
-	defer func() { _, _ = m.runScript(context.Background(), "rm -f "+cmdPath) }()
+	defer func() { _, _ = m.Run(context.Background(), "", "sh", "-c", "rm -f "+cmdPath) }()
 
-	d, err := New(Options{Root: "/tmp/ghws", StateDir: t.TempDir(), Machines: []Machine{m}})
+	opts := Options{Root: "/tmp/ghws", StateDir: t.TempDir(), Machines: []Machine{m}}
+	if m.Local {
+		// The local machine takes its mode from the options.
+		opts.Machines, opts.Runner, opts.Mode = nil, "herdr", modeTUI
+	}
+	d, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	co := ghws.Checkout{Workspace: "ghhud-tui-smoke", Dir: dir}
 	it := model.Item{Kind: model.KindPR, Repo: "acme/smoke", Num: 7}
-	rec, err := d.dispatchHerdr(ctx, TaskReview, it, d.opts.Machines[0], co, "ghhud-smoke-ask", nil, "smoke", "", false)
+	rec, err := d.dispatchHerdr(ctx, TaskReview, it, m, co, "ghhud-smoke-ask", []string{"via-api"}, "smoke", "", false)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -67,7 +77,7 @@ func TestTUISmoke(t *testing.T) {
 	for {
 		d.invalidateAgents()
 		snaps := d.agentsSnapshot(ctx)
-		for _, a := range snaps[label].agents {
+		for _, a := range snaps[m.key()].agents {
 			if a.PaneID == rec.PaneID && !seen[a.Status] {
 				seen[a.Status] = true
 				t.Logf("%s state=%s", time.Now().Format("15:04:05"), a.Status)
@@ -92,6 +102,14 @@ func TestTUISmoke(t *testing.T) {
 	}
 	if got.SessionID == "" {
 		t.Error("session not linked")
+	} else if rs, err := listSessions(ctx, m, dir); err == nil {
+		// The session gh-hud created through the TUI's server, so the
+		// command ran as a command rather than as --prompt text.
+		for _, s := range rs {
+			if s.ID == got.SessionID && s.Title != "smoke" {
+				t.Errorf("session title = %q, want the dispatch title", s.Title)
+			}
+		}
 	}
 	if got.ExitCode == nil || *got.ExitCode != 0 {
 		t.Errorf("outcome = %v, want 0", got.ExitCode)

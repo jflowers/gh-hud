@@ -995,7 +995,8 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
 	}
 	mode := d.modeFor(m)
-	tail := agentArgs(mode, d.o().Agent, title, name, args)
+	port := tuiPort()
+	tail := agentArgs(mode, d.o().Agent, title, name, args, port)
 	agentName := herdrAgentName(task, it.Num)
 	if err := herdrAgentStart(ctx, m, agentName, paneID, tail); err != nil {
 		// Registration can time out even though the command was typed and
@@ -1003,6 +1004,16 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		if !herdrAgentLaunched(ctx, m, paneID, launchMarker(mode)) {
 			return Record{}, fmt.Errorf("herdr agent start: %w", err)
 		}
+	}
+	var sessionID string
+	if mode == modeTUI {
+		id, err := tuiStartCommand(ctx, m, co.Dir, port, d.o().Agent, title, name, args)
+		if err != nil {
+			// An idle TUI would read as finished later; close it now.
+			_, _ = herdrRun(ctx, m, "pane", "close", paneID)
+			return Record{}, err
+		}
+		sessionID = id
 	}
 	rec := Record{
 		Task:        task,
@@ -1026,6 +1037,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	}
 	if mode == modeTUI {
 		rec.Mode = modeTUI
+		rec.SessionID = sessionID
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
