@@ -131,8 +131,17 @@ func (d *Dispatcher) StartCheckoutAction(machine, dir string, a CheckoutAction, 
 		defer work.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
+		started := time.Now()
 		line, err := d.checkoutAction(ctx, m, dir, a)
 		release()
+		ev := CheckoutEvent{
+			Kind: EventAction, Action: a, Machine: key, Dir: dir,
+			Started: started, Ended: time.Now(), Outcome: line,
+		}
+		if err != nil {
+			ev.Err = err.Error()
+		}
+		d.recordCheckoutEvent(ev)
 		if done != nil {
 			done(where+": "+line, err)
 		}

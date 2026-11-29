@@ -61,6 +61,7 @@ type fakeDisp struct {
 	sessions    []dispatch.Session
 	sessionsErr error
 	runs        []dispatch.Run
+	history     []dispatch.CheckoutEvent
 	autoMerges  int
 	autoDispat  int
 	autoGate    chan struct{}

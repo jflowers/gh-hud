@@ -38,6 +38,10 @@ import io.github.jflowers.ghhud.core.AgentList
 import io.github.jflowers.ghhud.core.AgentRow
 import io.github.jflowers.ghhud.core.AgentSort
 import io.github.jflowers.ghhud.core.ColumnFilter
+import io.github.jflowers.ghhud.core.HistoryList
+import io.github.jflowers.ghhud.core.HistoryRow
+import io.github.jflowers.ghhud.core.HistoryScope
+import io.github.jflowers.ghhud.core.HistorySort
 import io.github.jflowers.ghhud.core.ItemList
 import io.github.jflowers.ghhud.core.TableFilter
 import io.github.jflowers.ghhud.core.Tone
@@ -48,8 +52,8 @@ import io.github.jflowers.ghhud.core.WorkspaceSort
 import io.github.jflowers.ghhud.core.filterChoices
 import java.time.Instant
 
-/** The Agents place's two lists. */
-enum class AgentsTab { AGENTS, WORKSPACES }
+/** The Agents place's lists. */
+enum class AgentsTab { AGENTS, WORKSPACES, HISTORY }
 
 /** How the Agents and Workspaces lists are shown: kept by the model. */
 data class AgentsView(
@@ -58,6 +62,8 @@ data class AgentsView(
     val showStale: Boolean = false,
     val agents: ListState<AgentSort> = ListState(AgentSort.HUB),
     val workspaces: ListState<WorkspaceSort> = ListState(WorkspaceSort.HUB),
+    val history: ListState<HistorySort> = ListState(HistorySort.NEWEST),
+    val historyScope: HistoryScope = HistoryScope.ALL,
 )
 
 /** What the Agents place can ask for. */
@@ -80,6 +86,7 @@ fun AgentsScreen(
     ctl: AgentsControl,
     onOpenAgent: (AgentRow) -> Unit,
     onOpenWorkspace: (WorkspaceRow) -> Unit,
+    onOpenHistory: (HistoryRow) -> Unit = {},
     now: Instant = Instant.now(),
 ) {
     val s = ui.hub.snapshot
@@ -89,7 +96,13 @@ fun AgentsScreen(
             TopAppBar(
                 title = { Text("Agents") },
                 actions = {
-                    if (view.tab == AgentsTab.AGENTS) {
+                    if (view.tab == AgentsTab.HISTORY) {
+                        SortMenu(
+                            HistorySort.entries, { it.label }, view.history.sort, view.history.reversed, HistorySort.NEWEST,
+                            onPick = { p -> ctl.updateAgents { it.copy(history = it.history.copy(sort = p, reversed = false)) } },
+                            onReverse = { ctl.updateAgents { it.copy(history = it.history.copy(reversed = !it.history.reversed)) } },
+                        )
+                    } else if (view.tab == AgentsTab.AGENTS) {
                         SortMenu(
                             AgentSort.entries, { it.label }, view.agents.sort, view.agents.reversed, AgentSort.HUB,
                             onPick = { p -> ctl.updateAgents { it.copy(agents = it.agents.copy(sort = p, reversed = false)) } },
@@ -120,10 +133,20 @@ fun AgentsScreen(
                     text = { Text("Workspaces · ${WorkspaceList.ready(s)} ready") },
                     modifier = Modifier.testTag("tab:workspaces"),
                 )
+                Tab(
+                    selected = view.tab == AgentsTab.HISTORY,
+                    onClick = { ctl.updateAgents { it.copy(tab = AgentsTab.HISTORY) } },
+                    text = {
+                        val failed = HistoryList.failedRecently(s, now)
+                        Text(if (failed > 0) "History · $failed failed" else "History")
+                    },
+                    modifier = Modifier.testTag("tab:history"),
+                )
             }
             when (view.tab) {
                 AgentsTab.AGENTS -> Agents(ui, view, ctl, onOpenAgent, now)
                 AgentsTab.WORKSPACES -> Workspaces(ui, view, ctl, onOpenWorkspace, now)
+                AgentsTab.HISTORY -> HistoryTab(ui, view, ctl, onOpenHistory, now)
             }
         }
     }

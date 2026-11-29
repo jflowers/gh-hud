@@ -461,4 +461,39 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue);
    * @return The releases.
    */
   io.github.jflowers.ghhud.api.v1.ReleasesSnapshot getReleases();
+
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.CheckoutEvent> 
+      getCheckoutHistoryList();
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.CheckoutEvent getCheckoutHistory(int index);
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  int getCheckoutHistoryCount();
 }

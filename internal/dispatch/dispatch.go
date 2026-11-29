@@ -438,6 +438,13 @@ type Dispatcher struct {
 	upkeeps    map[string]UpkeepResult
 	upkeepsMod time.Time
 	upkeepWork sync.WaitGroup
+	// history is what gh-hud did to the checkouts, oldest first
+	// (history.go), guarded by historyMu; historyMod is
+	// checkout-history.json's mtime at the last load or save.
+	historyMu     sync.Mutex
+	history       []CheckoutEvent
+	historyMod    time.Time
+	historyLoaded bool
 	// unmanagedShell runs removeUnmanaged's script in place of the
 	// machine's shell (tests).
 	unmanagedShell func(ctx context.Context, script string) (string, error)

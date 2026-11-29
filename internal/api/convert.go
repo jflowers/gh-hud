@@ -117,6 +117,7 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		Workspaces:        mapSlice(s.Workspaces, checkoutToPB),
 		WorkspacesAt:      ts(s.WorkspacesAt),
 		WorkspacesLoading: s.WorkspacesLoading,
+		CheckoutHistory:   mapSlice(s.CheckoutHistory, checkoutEventToPB),
 	}
 	if s.Res != nil {
 		out.Result = fetchResultToPB(s.Res)
@@ -160,6 +161,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		Workspaces:        mapSlice(p.GetWorkspaces(), checkoutFromPB),
 		WorkspacesAt:      fromTS(p.GetWorkspacesAt()),
 		WorkspacesLoading: p.GetWorkspacesLoading(),
+		CheckoutHistory:   mapSlice(p.GetCheckoutHistory(), checkoutEventFromPB),
 	}
 	if p.GetResult() != nil {
 		s.Res = fetchResultFromPB(p.GetResult())
@@ -1154,6 +1156,24 @@ func clamp32(n int) int32 {
 func checkoutActionOrNone(k pb.CheckoutActionKind) dispatch.CheckoutAction {
 	a, _ := checkoutActionFromPB(k)
 	return a
+}
+
+func checkoutEventToPB(e dispatch.CheckoutEvent) *pb.CheckoutEvent {
+	return &pb.CheckoutEvent{
+		Kind: e.Kind, Action: checkoutActionToPB(e.Action),
+		Machine: e.Machine, Workspace: e.Workspace, Repo: e.Repo, Dir: e.Dir,
+		Started: ts(e.Started), Ended: ts(e.Ended),
+		Outcome: e.Outcome, Did: strs(e.Did), Left: strs(e.Left), Error: e.Err,
+	}
+}
+
+func checkoutEventFromPB(p *pb.CheckoutEvent) dispatch.CheckoutEvent {
+	return dispatch.CheckoutEvent{
+		Kind: p.GetKind(), Action: checkoutActionOrNone(p.GetAction()),
+		Machine: p.GetMachine(), Workspace: p.GetWorkspace(), Repo: p.GetRepo(), Dir: p.GetDir(),
+		Started: fromTS(p.GetStarted()), Ended: fromTS(p.GetEnded()),
+		Outcome: p.GetOutcome(), Did: strs(p.GetDid()), Left: strs(p.GetLeft()), Err: p.GetError(),
+	}
 }
 
 func replanToPB(r epic.Replan) *pb.EpicReplan {

@@ -137,4 +137,12 @@ gaze@2.4.0gaze2.4.0"2.3.0*track2éå×:˜÷å×B,https://github.com/jflowe
 acme/librefused%would downgrade: gaze 2.5.0 â†’ 2.4.0Zrefusedj8fleet â€¦ Â· repos 1/3 landed, 1 open, 1 held, 1 refusedr
 aq@0.4.2aq0.4.2"0.4.1*pin2ğûå×:œşå×B,https://github.com/jflowers/dotfiles/pull/31JOPENjpin PR open‰
 dewey@3.6.0dewey3.6.0"3.5.0*	cancelled2Æà×:˜Ôà×Z.
-acme/appfaileddewey init: exit 1Zfailedjrepos 0/1 landed, 1 failed …æ×
+acme/appfaileddewey init: exit 1Zfailedjrepos 0/1 landed, 1 failed …æ×Â‡
+actionchai"acme@2*acme/widgets2/w/acme@2/widgets:´æ×B”´æ×Jdiscard 3 uncommitted file(s)Rdiscard 3 uncommitted file(s)Âk
+upkeep"widgets*acme/widgets2
+/w/widgets: …æ×B¬…æ×Jfast-forward main by 2Rfast-forward main by 2ÂÆ
+action"widgets*acme/widgets2
+/w/widgets:à³ã×Bá³ã×JInot started: 2 uncommitted file(s): a learnings PR needs a clean checkoutb<2 uncommitted file(s): a learnings PR needs a clean checkoutÂ§
+reindexmini"other@1*other/tools2/w/other@1/tools: âà×Búâà×J4failed after 1m30s: dewey: out of memory
+retry laterRreindex: unindexedbdewey: out of memoryÂG
+upkeepmini2/home/me/ghwsBğêÚ×Jremove stale-wsRremove stale-ws

@@ -9,6 +9,7 @@ enum Pane: Hashable {
     case plan
     case agents
     case workspaces
+    case history
     case fleet
     case toolkit
     case releases
@@ -44,6 +45,11 @@ final class DashboardState: ObservableObject {
     @Published var releaseError: String?
     @Published var confirmRollOut: ToolRow?
     @Published var fleetSelection: FleetRow.ID?
+    @Published var historySelection: HistoryRow.ID?
+    @Published var historyScope: HistoryScope = .all
+    @Published var historySort: [KeyPathComparator<HistoryRow>] = []
+    @Published var historyFilters: [ColumnFilter] = []
+    @Published var historyQuery = ""
     /// The Dewey reindex pass waiting for you to confirm it.
     @Published var confirmDewey: DeweyFleet.Ask?
     /// Each table's sort, from its clicked headers; empty is the hub's order.
@@ -101,6 +107,15 @@ struct DashboardView: View {
             if ui.pane == .plan { PlanTools(conn: conn, ui: ui) }
             if ui.pane == .fleet { FleetTools(conn: conn, ui: ui) }
             if ui.pane == .toolkit { ToolkitTools(conn: conn, ui: ui) }
+            if ui.pane == .history {
+                ToolbarItem {
+                    Picker("Show", selection: $ui.historyScope) {
+                        ForEach(HistoryScope.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Dispatches, actions on checkouts, or both")
+                }
+            }
             if ui.pane == .agents {
                 ToolbarItem {
                     Toggle(isOn: $ui.liveOnly) {
@@ -172,7 +187,7 @@ struct DashboardView: View {
 
     private var refreshTarget: Ghhud_V1_RefreshTarget {
         switch ui.pane {
-        case .agents: return .agents
+        case .agents, .history: return .agents
         case .workspaces: return .workspaces
         default: return .github
         }
@@ -181,6 +196,7 @@ struct DashboardView: View {
     private var refreshHelp: String {
         switch ui.pane {
         case .agents: return "Read the agent sessions and runs now"
+        case .history: return "Read the runs and the checkout history now"
         case .workspaces: return "Read every checkout now"
         case .releases: return "Read ship's repos.yaml and each repo's releases now"
         default: return "Fetch GitHub now"
@@ -190,7 +206,7 @@ struct DashboardView: View {
     private var refreshing: Bool {
         switch ui.pane {
         case .workspaces: return conn.snapshot.workspacesLoading
-        case .agents: return false
+        case .agents, .history: return false
         case .releases: return conn.snapshot.releases.checking
         default: return conn.snapshot.fetching
         }
@@ -219,6 +235,7 @@ struct DashboardView: View {
         case .releases: return "Releases"
         case .agents: return "Agents"
         case .workspaces: return "Workspaces"
+        case .history: return "History"
         default: return filter.title
         }
     }
@@ -270,6 +287,8 @@ struct DashboardView: View {
             AgentsPane(conn: conn, ui: ui)
         case .workspaces:
             WorkspacesPane(conn: conn, ui: ui)
+        case .history:
+            HistoryPane(conn: conn, ui: ui)
         default:
             let rows = rows
             ItemTable(rows: rows, cmds: ItemCommands(conn: conn, ui: ui), ui: ui)
@@ -319,6 +338,10 @@ struct Sidebar: View {
                         .help("Checkouts a dispatch could use")
                         .badge(WorkspaceList.ready(conn.snapshot))
                         .tag(Pane.workspaces)
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                        .help("Dispatches, and what gh-hud did to the checkouts")
+                        .badge(HistoryList.failedRecently(conn.snapshot))
+                        .tag(Pane.history)
                 }
             }
             if conn.snapshot.hasFleet {

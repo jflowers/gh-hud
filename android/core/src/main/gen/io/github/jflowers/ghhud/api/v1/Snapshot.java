@@ -30,6 +30,7 @@ public  final class Snapshot extends
     cases_ = emptyProtobufList();
     epics_ = emptyProtobufList();
     configWarnings_ = emptyProtobufList();
+    checkoutHistory_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -1916,6 +1917,177 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
   private void clearReleases() {
     releases_ = null;
     bitField0_ = (bitField0_ & ~0x00000040);
+  }
+
+  public static final int CHECKOUT_HISTORY_FIELD_NUMBER = 24;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CheckoutEvent> checkoutHistory_;
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.CheckoutEvent> getCheckoutHistoryList() {
+    return checkoutHistory_;
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.CheckoutEventOrBuilder> 
+      getCheckoutHistoryOrBuilderList() {
+    return checkoutHistory_;
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  @java.lang.Override
+  public int getCheckoutHistoryCount() {
+    return checkoutHistory_.size();
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CheckoutEvent getCheckoutHistory(int index) {
+    return checkoutHistory_.get(index);
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.CheckoutEventOrBuilder getCheckoutHistoryOrBuilder(
+      int index) {
+    return checkoutHistory_.get(index);
+  }
+  private void ensureCheckoutHistoryIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CheckoutEvent> tmp = checkoutHistory_;
+    if (!tmp.isModifiable()) {
+      checkoutHistory_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void setCheckoutHistory(
+      int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutHistoryIsMutable();
+    checkoutHistory_.set(index, value);
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void addCheckoutHistory(io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutHistoryIsMutable();
+    checkoutHistory_.add(value);
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void addCheckoutHistory(
+      int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCheckoutHistoryIsMutable();
+    checkoutHistory_.add(index, value);
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void addAllCheckoutHistory(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CheckoutEvent> values) {
+    ensureCheckoutHistoryIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, checkoutHistory_);
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void clearCheckoutHistory() {
+    checkoutHistory_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * checkout_history is what gh-hud did to the fleet's checkouts besides
+   * dispatching, newest first: every checkout action asked for by hand,
+   * and the upkeep and reindex sweeps that changed something or failed.
+   * The hub keeps the newest 300. With runs, it is the History pane.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+   */
+  private void removeCheckoutHistory(int index) {
+    ensureCheckoutHistoryIsMutable();
+    checkoutHistory_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
@@ -4026,6 +4198,192 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.CheckoutEvent> getCheckoutHistoryList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCheckoutHistoryList());
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    @java.lang.Override
+    public int getCheckoutHistoryCount() {
+      return instance.getCheckoutHistoryCount();
+    }/**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CheckoutEvent getCheckoutHistory(int index) {
+      return instance.getCheckoutHistory(index);
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder setCheckoutHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+      copyOnWrite();
+      instance.setCheckoutHistory(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder setCheckoutHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCheckoutHistory(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder addCheckoutHistory(io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+      copyOnWrite();
+      instance.addCheckoutHistory(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder addCheckoutHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent value) {
+      copyOnWrite();
+      instance.addCheckoutHistory(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder addCheckoutHistory(
+        io.github.jflowers.ghhud.api.v1.CheckoutEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCheckoutHistory(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder addCheckoutHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CheckoutEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCheckoutHistory(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder addAllCheckoutHistory(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CheckoutEvent> values) {
+      copyOnWrite();
+      instance.addAllCheckoutHistory(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder clearCheckoutHistory() {
+      copyOnWrite();
+      instance.clearCheckoutHistory();
+      return this;
+    }
+    /**
+     * <pre>
+     * checkout_history is what gh-hud did to the fleet's checkouts besides
+     * dispatching, newest first: every checkout action asked for by hand,
+     * and the upkeep and reindex sweeps that changed something or failed.
+     * The hub keeps the newest 300. With runs, it is the History pane.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
+     */
+    public Builder removeCheckoutHistory(int index) {
+      copyOnWrite();
+      instance.removeCheckoutHistory(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -4075,13 +4433,15 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             "configWarnings_",
             "toolkit_",
             "releases_",
+            "checkoutHistory_",
+            io.github.jflowers.ghhud.api.v1.CheckoutEvent.class,
           };
           java.lang.String info =
-              "\u0000\u0017\u0000\u0001\u0001\u0017\u0017\u0001\t\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u0018\u0000\u0001\u0001\u0018\u0018\u0001\n\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
-              "\u0005\u0017\u1009\u0006";
+              "\u0005\u0017\u1009\u0006\u0018\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

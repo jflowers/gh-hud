@@ -496,6 +496,7 @@ func (d *Dispatcher) lastUpkeeps() map[string]UpkeepResult {
 // recordUpkeep keeps a checkout's last upkeep. Only the dispatch owner
 // writes the file (and only the owner keeps up).
 func (d *Dispatcher) recordUpkeep(machine, dir string, u UpkeepResult) {
+	d.noteUpkeep(machine, dir, u)
 	d.baseMu.Lock()
 	defer d.baseMu.Unlock()
 	d.loadUpkeepsLocked()

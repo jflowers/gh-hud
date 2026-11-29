@@ -44,6 +44,12 @@ func (d *fakeDisp) Plan(items []model.Item, _ []dispatch.Run) []dispatch.PlanRow
 
 func (d *fakeDisp) Cases() []dispatch.Case { return nil }
 
+func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.history)
+}
+
 func (d *fakeDisp) Epics() []epic.Epic { return nil }
 
 func (d *fakeDisp) EnrollEpic(target string) (string, error) {
