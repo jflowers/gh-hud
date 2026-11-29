@@ -702,6 +702,10 @@ message Run {
   Finding finding = 27;
   string finding_note = 28;
   bool finding_pending = 29;
+  // moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+  // "new commits since the review started"); status is failed, but it
+  // isn't a failure to act on unless the run left work.
+  string moot = 30;
 }
 
 // Finding is what a ci run found, with the PR state it holds for: it

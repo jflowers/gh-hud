@@ -48,6 +48,12 @@ var cancelGone = 15 * time.Second
 // cancelled in the background (the agent's exit is what finishes a local
 // run). It returns once the agent has been told to stop.
 func (d *Dispatcher) CancelRun(ctx context.Context, id string) error {
+	return d.cancelRun(ctx, id, "")
+}
+
+// cancelRun is CancelRun; moot, when set, is why the run is no longer
+// needed (moot.go), and becomes its failure reason.
+func (d *Dispatcher) cancelRun(ctx context.Context, id, moot string) error {
 	if !d.owns() {
 		return d.followerErr()
 	}
@@ -68,6 +74,7 @@ func (d *Dispatcher) CancelRun(ctx context.Context, id string) error {
 			return errors.New("run is already being cancelled")
 		}
 		r.Cancelled = true
+		r.Moot = moot
 		rec, found = *r, true
 		if r.Runner == "herdr" {
 			// observeAgents would finish it too once the pane is gone.
@@ -122,6 +129,7 @@ func (d *Dispatcher) uncancel(rec Record) {
 	for i := range d.records {
 		if sameRecord(d.records[i], rec) {
 			d.records[i].Cancelled = false
+			d.records[i].Moot = ""
 		}
 	}
 	delete(d.tuiBusy, paneKey(rec.Machine, rec.PaneID))
@@ -145,24 +153,30 @@ func (d *Dispatcher) waitAgentGone(ctx context.Context, m Machine, rec Record) {
 	}
 }
 
-// cancelledRecord reports whether r was cancelled (the flag is set on the
-// stored record after r was copied).
-func (d *Dispatcher) cancelledRecord(r Record) bool {
+// cancelledRecord reports whether r was cancelled, and moot why if it was
+// as no longer needed (the flags are set on the stored record after r was
+// copied).
+func (d *Dispatcher) cancelledRecord(r Record) (cancelled bool, moot string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, o := range d.records {
 		if sameRecord(o, r) {
-			return o.Cancelled
+			return o.Cancelled, o.Moot
 		}
 	}
-	return r.Cancelled
+	return r.Cancelled, r.Moot
 }
 
 // cancelOutcome is a cancelled run's outcome: failed, whatever the
 // transcript or the exit status said, keeping the agent's last message.
-func cancelOutcome(o outcome) outcome {
+// moot is why it was no longer needed, "" when you cancelled it.
+func cancelOutcome(o outcome, moot string) outcome {
 	code := 1
-	return outcome{code: &code, reason: cancelReason, summary: o.summary}
+	reason := cancelReason
+	if moot != "" {
+		reason = mootPrefix + moot
+	}
+	return outcome{code: &code, reason: reason, summary: o.summary}
 }
 
 // discardCancelled throws a cancelled run's uncommitted changes away

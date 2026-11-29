@@ -102,3 +102,21 @@ func TestStageTagOnRow(t *testing.T) {
 		}
 	}
 }
+
+// A run cancelled as no longer needed shows ⊘, not ✗, and only as long as
+// a successful run's tag; one that left commits still alerts.
+func TestMootRunTag(t *testing.T) {
+	now := time.Now()
+	end := now.Add(-time.Minute)
+	r := dispatch.Run{Task: dispatch.TaskReview, Status: dispatch.RunFailed, Moot: "PR merged", StartedAt: end, FinishedAt: &end}
+	if tag, _ := runTag(r, now); !strings.Contains(tag, mootGlyph) {
+		t.Errorf("tag = %q, want %s", tag, mootGlyph)
+	}
+	if !quietMoot(r) {
+		t.Error("a moot run that left nothing should be quiet")
+	}
+	r.Left = []string{"1 unpushed commit"}
+	if quietMoot(r) {
+		t.Error("a moot run that left commits should still alert")
+	}
+}

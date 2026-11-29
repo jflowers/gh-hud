@@ -734,6 +734,35 @@ public object RunKt {
     public fun clearFindingPending() {
       _builder.clearFindingPending()
     }
+
+    /**
+     * ```
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * ```
+     *
+     * `string moot = 30 [json_name = "moot"];`
+     */
+    public var moot: kotlin.String
+      @kotlin.jvm.JvmName("getMoot")
+        get() = _builder.moot
+      @kotlin.jvm.JvmName("setMoot")
+        set(value) {
+        _builder.moot = value
+      }
+    /**
+     * ```
+     * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+     * "new commits since the review started"); status is failed, but it
+     * isn't a failure to act on unless the run left work.
+     * ```
+     *
+     * `string moot = 30 [json_name = "moot"];`
+     */
+    public fun clearMoot() {
+      _builder.clearMoot()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =

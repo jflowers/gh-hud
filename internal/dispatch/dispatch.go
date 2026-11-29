@@ -162,11 +162,16 @@ type Record struct {
 	FindingLog  string        `json:"finding_log,omitempty"`
 	// Cancelled: you cancelled the run (cancel.go); it counts as failed and
 	// its checkout's uncommitted changes were discarded.
-	Cancelled bool     `json:"cancelled,omitempty"`
-	Summary   string   `json:"summary,omitempty"`    // the agent's final message
-	StartHead string   `json:"start_head,omitempty"` // HEAD when the agent started
-	Branch    string   `json:"branch,omitempty"`     // branch left checked out
-	Left      []string `json:"left,omitempty"`       // leftovers: uncommitted/unpushed work
+	Cancelled bool `json:"cancelled,omitempty"`
+	// Moot is why the run was cancelled as no longer needed (moot.go); ""
+	// for a run you cancelled or one that wasn't.
+	Moot string `json:"moot,omitempty"`
+	// Start is the PR's state when the run started (moot.go).
+	Start     *StartState `json:"start,omitempty"`
+	Summary   string      `json:"summary,omitempty"`    // the agent's final message
+	StartHead string      `json:"start_head,omitempty"` // HEAD when the agent started
+	Branch    string      `json:"branch,omitempty"`     // branch left checked out
+	Left      []string    `json:"left,omitempty"`       // leftovers: uncommitted/unpushed work
 	// Backup is where upkeep saved the leftovers when it cleaned the
 	// checkout ("origin/wip/<label>/...", upkeep_backup.go).
 	Backup       string     `json:"backup,omitempty"`
@@ -403,6 +408,11 @@ type Dispatcher struct {
 	// ghQuery runs a GraphQL query and decodes its data (a hook for tests;
 	// nil uses gh).
 	ghQuery func(ctx context.Context, query string, out any) error
+	// mootSeen is each live run found moot on the last auto pass (run ID →
+	// why), mootLooked when each ref missing from the items was last
+	// looked up (moot.go).
+	mootSeen   map[string]string
+	mootLooked map[string]time.Time
 	// ghMutate runs a GraphQL mutation with variables (a hook for tests).
 	ghMutate func(ctx context.Context, query string, vars map[string]any, out any) error
 	// ghREST runs a REST GET and decodes its body (a hook for tests; nil
@@ -918,6 +928,7 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 		Fingerprint: fingerprint(task, it),
 		Auto:        auto,
 		Basis:       ciBasis(task, it),
+		Start:       startState(it),
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
@@ -1000,6 +1011,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		Fingerprint: fingerprint(task, it),
 		Auto:        auto,
 		Basis:       ciBasis(task, it),
+		Start:       startState(it),
 		Runner:      "herdr",
 		WSID:        wsID,
 		PaneID:      paneID,
@@ -1038,6 +1050,10 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 	}
 	msgs := d.superviseAndRebuild(items)
 	runs := d.Runs(ctx)
+	if moot := d.cancelMoot(ctx, items, runs); len(moot) > 0 {
+		msgs = append(msgs, moot...)
+		runs = d.Runs(ctx)
+	}
 	started := map[string]bool{}
 	for _, row := range d.Plan(items, runs) {
 		ref := row.Item.Ref()

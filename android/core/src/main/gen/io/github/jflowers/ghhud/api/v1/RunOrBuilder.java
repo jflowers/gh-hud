@@ -407,4 +407,28 @@ public interface RunOrBuilder extends
    * @return The findingPending.
    */
   boolean getFindingPending();
+
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @return The moot.
+   */
+  java.lang.String getMoot();
+  /**
+   * <pre>
+   * moot: why gh-hud cancelled the run as no longer needed ("PR merged",
+   * "new commits since the review started"); status is failed, but it
+   * isn't a failure to act on unless the run left work.
+   * </pre>
+   *
+   * <code>string moot = 30 [json_name = "moot"];</code>
+   * @return The bytes for moot.
+   */
+  com.google.protobuf.ByteString
+      getMootBytes();
 }

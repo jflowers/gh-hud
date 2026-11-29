@@ -67,6 +67,9 @@ type Run struct {
 	// HumanNeeded: the agent handed a decision to a person (auto-question's
 	// escalation) and stopped; the run counts as failed.
 	HumanNeeded bool
+	// Moot is why gh-hud cancelled the run as no longer needed (moot.go).
+	// Its status is failed, but it isn't a failure to act on.
+	Moot string
 	// Finding is what the ci run found, while it's recorded (findings.go);
 	// FindingNote says why there is none (refused, or the supervisor found
 	// nothing), and FindingPending that the supervisor is reading the run.
@@ -142,7 +145,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			SessionID: r.SessionID, PaneID: r.PaneID, WSID: r.WSID, Log: r.Log,
 			Reason: reason, Summary: r.Summary, Left: r.Left, Pushed: r.Pushed,
 			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
-			HumanNeeded: r.HumanNeeded, IndexHealth: r.IndexHealth, Opencode: r.Opencode,
+			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}
@@ -499,8 +502,8 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 		_, _ = herdrRun(ctx, m, "pane", "close", r.PaneID)
 	}
 	discard := ""
-	if d.cancelledRecord(r) {
-		o = cancelOutcome(o)
+	if cancelled, moot := d.cancelledRecord(r); cancelled {
+		o = cancelOutcome(o, moot)
 		discard = d.discardCancelled(ctx, m, r)
 	}
 	insp := d.inspect(ctx, m, r)

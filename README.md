@@ -500,6 +500,27 @@ message; there `w` watches a live run, `t` opens the transcript
 re-checks the checkout after you've committed, pushed or discarded the
 leftovers.
 
+**Runs that are no longer needed are cancelled.** On each auto pass gh-hud
+checks the live runs against the dashboard and cancels one whose task has
+become moot, as a hand cancel would (uncommitted changes discarded, commits
+kept as left work). A rule fires only on evidence that something other than
+the run made it moot, since a working run clears its own trigger:
+
+| Task | Cancelled when |
+|---|---|
+| any | the PR merged or closed, or the issue closed (asked of GitHub when the row leaves the list, at most every 5 minutes per item) |
+| `review` | the PR's head moved (new commits), or another person approved it, since the run started |
+| `rebase` | the conflict cleared while the PR head is still where the run started |
+| `ci` | checks pass while the PR head is still where the run started |
+
+`feedback` and `issue` runs are only cancelled when the PR or issue closes:
+an agent can resolve threads or link a PR itself before it pushes. A run
+is cancelled only once two passes in a row find it moot. It's marked `⊘`
+with the reason (`no longer needed: PR merged`) instead of `✗`: it takes no
+attention slot, holds no auto-merge and doesn't count as a round, unless
+it left commits behind. Runs from before this check (no recorded start
+state) are only cancelled on close.
+
 Dewey's web-source cache (`.uf/dewey/cache/`) never counts either, in a
 checkout or an overlay. Some repos track it, the fullsend-ai overlays
 among them, and Dewey rewrites a cached page whenever it re-fetches a

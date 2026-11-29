@@ -352,6 +352,9 @@ func toolkitTargetText(r toolkit.Rollout, t toolkit.TargetRun) string {
 }
 
 func finishedText(r dispatch.Run) string {
+	if r.Moot != "" {
+		return fmt.Sprintf("⊘ %s %s cancelled on %s: %s", r.Task, r.Ref, r.Where(), truncate(r.Reason, 80))
+	}
 	text := fmt.Sprintf("%s %s %s %s on %s", r.Status.Glyph(), r.Task, r.Ref, r.Status.Words(), r.Where())
 	switch {
 	case r.Status == dispatch.RunFailed && r.Reason != "":
