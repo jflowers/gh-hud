@@ -549,6 +549,7 @@ func (c *Coordinator) scaffolder(m *Manifest) *Scaffolder {
 	return &Scaffolder{
 		Manifest: m, Run: c.opts.Run, GHWSRoot: c.opts.GHWSRoot,
 		WorkDir: c.workDir(), Checkout: c.opts.Checkout, Verified: verified,
+		LogDir: filepath.Join(c.opts.StateDir, "toolkit-logs"),
 	}
 }
 
@@ -805,6 +806,9 @@ func (c *Coordinator) stepScaffold(ctx context.Context, m *Manifest, tool Tool, 
 		}
 		if !c.update(r.ID, func(x *Rollout) { x.Targets = append(x.Targets, tr) }) {
 			return nil
+		}
+		if res.Status == StatusFailed {
+			c.notify("toolkit: "+r.ID, res.Target+" failed: "+res.Detail)
 		}
 	}
 	return nil

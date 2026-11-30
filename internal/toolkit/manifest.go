@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -32,8 +33,15 @@ type Tool struct {
 	// overwrite the user-owned files it otherwise skips (["--force"]).
 	// Only the drift check uses it: it says which of those files differ
 	// from the release. Without it, the check doesn't look at them.
-	Force     []string `toml:"force"`
-	TagPrefix *string  `toml:"tag_prefix"` // release tag prefix (default "v")
+	Force []string `toml:"force"`
+	// Problems are regular expressions for lines in the init's output
+	// that mean it didn't do its whole job, though it exited 0: uf
+	// reports a review plugin activation that failed or was skipped in
+	// its summary and still exits 0. A run whose output has such a line
+	// fails, with those lines as the reason, and lands nothing.
+	Problems  []string `toml:"problems"`
+	problems  []*regexp.Regexp
+	TagPrefix *string `toml:"tag_prefix"` // release tag prefix (default "v")
 	// Npm names the npm package whose "latest" version is the newest
 	// release, for tools that publish there rather than as GitHub
 	// releases (opencode plugins).
@@ -48,6 +56,22 @@ type Tool struct {
 	// AppliedFile is where PinFile lands on this machine once the fleet
 	// applies it (default for mise tools: ~/.config/mise/config.toml).
 	AppliedFile string `toml:"applied_file"`
+}
+
+// ProblemLines are the lines of out that match one of the tool's
+// problems, trimmed.
+func (t Tool) ProblemLines(out string) []string {
+	if len(t.problems) == 0 {
+		return nil
+	}
+	var hits []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && slices.ContainsFunc(t.problems, func(re *regexp.Regexp) bool { return re.MatchString(line) }) {
+			hits = append(hits, line)
+		}
+	}
+	return hits
 }
 
 // Scaffolds reports whether the tool has an init to run in repos.
@@ -171,6 +195,13 @@ func Parse(data []byte) (*Manifest, error) {
 		if len(t.Init) == 0 {
 			t.Init = []string{"init"}
 		}
+		t.problems = nil
+		for _, p := range t.Problems {
+			// A bad one is reported by check.
+			if re, err := regexp.Compile(p); err == nil {
+				t.problems = append(t.problems, re)
+			}
+		}
 		if t.Mise != "" {
 			if t.PinFile == "" {
 				t.PinFile = "dot_config/mise/config.toml"
@@ -201,6 +232,13 @@ func (m *Manifest) check() error {
 			errs = append(errs, fmt.Errorf("tool %q: without mise it needs pin_file and pin", t.Name))
 		case t.Pin != "" && !strings.Contains(t.Pin, "{version}"):
 			errs = append(errs, fmt.Errorf("tool %q: pin has no {version}", t.Name))
+		case len(t.Problems) > 0 && !t.Scaffolds():
+			errs = append(errs, fmt.Errorf("tool %q: problems, but no init to run", t.Name))
+		}
+		for _, p := range t.Problems {
+			if _, err := regexp.Compile(p); err != nil {
+				errs = append(errs, fmt.Errorf("tool %q: problem %q: %w", t.Name, p, err))
+			}
 		}
 		seen[t.Name] = true
 	}
