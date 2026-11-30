@@ -63,7 +63,7 @@ func TestTUICommandResult(t *testing.T) {
 }
 
 // TestTUIScripts runs the generated scripts against a stub opencode
-// server: ready wait, then select, command (cut off), and first message.
+// server: ready wait, then command (cut off) and first message.
 func TestTUIScripts(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -92,7 +92,7 @@ func TestTUIScripts(t *testing.T) {
 	if err != nil || tuiServerDir(out, "/w/repo") != nil {
 		t.Fatalf("ready: %q %v", out, err)
 	}
-	out, err = m.Run(ctx, "", "sh", "-c", tuiCommandScript(srv.URL, "ses_1", `{"sessionID":"ses_1"}`, `{"command":"c","arguments":"a b"}`))
+	out, err = m.Run(ctx, "", "sh", "-c", tuiCommandScript(srv.URL, "ses_1", `{"command":"c","arguments":"a b"}`))
 	if err != nil || tuiCommandResult(out) != nil {
 		t.Fatalf("command: %q %v", out, err)
 	}
@@ -100,13 +100,33 @@ func TestTUIScripts(t *testing.T) {
 	defer mu.Unlock()
 	want := []string{
 		"GET /path ",
-		`POST /tui/select-session {"sessionID":"ses_1"}`,
 		`POST /session/ses_1/command {"command":"c","arguments":"a b"}`,
 		"GET /session/ses_1/message ",
 	}
 	for i, w := range want {
 		if i >= len(calls) || calls[i] != w {
 			t.Fatalf("calls = %q, want prefix %q", calls, want)
+		}
+	}
+}
+
+func TestTUITitleShown(t *testing.T) {
+	long := "gh-hud ▸ issue unbound-force/unbound-force#1286"
+	cases := []struct {
+		term, title string
+		want        bool
+	}{
+		{"OC | gh-hud ▸ review a/b#7", "gh-hud ▸ review a/b#7", true},
+		// opencode cuts titles past 40 characters to 37 plus "…".
+		{"OC | " + string([]rune(long)[:37]) + "…", long, true},
+		{"OpenCode", long, false}, // home screen: the select was lost
+		{"OC | other session", long, false},
+		{"OC | …", long, false},
+		{"", long, false},
+	}
+	for _, c := range cases {
+		if got := tuiTitleShown(c.term, c.title); got != c.want {
+			t.Errorf("tuiTitleShown(%q, %q) = %v, want %v", c.term, c.title, got, c.want)
 		}
 	}
 }

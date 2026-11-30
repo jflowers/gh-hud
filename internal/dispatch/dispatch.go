@@ -1007,7 +1007,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	}
 	var sessionID string
 	if mode == modeTUI {
-		id, err := tuiStartCommand(ctx, m, co.Dir, port, d.o().Agent, title, name, args)
+		id, err := tuiStartCommand(ctx, m, co.Dir, paneID, port, d.o().Agent, title, name, args)
 		if err != nil {
 			// An idle TUI would read as finished later; close it now.
 			_, _ = herdrRun(ctx, m, "pane", "close", paneID)

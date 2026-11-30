@@ -87,13 +87,15 @@ const (
 	tuiReadySecs = 90
 	// tuiStartedSecs bounds the wait for the command's first message.
 	tuiStartedSecs = 60
+	// tuiSelectTries bounds the select-session attempts, a second apart.
+	tuiSelectTries = 20
 )
 
 // tuiStartCommand runs command in the TUI listening on port on m, in a
 // new session titled title that the TUI shows. Through the server API
 // the command runs as a command (its agent, model and subtask apply)
 // and the run keeps the TUI's question tool. Returns the session id.
-func tuiStartCommand(ctx context.Context, m Machine, dir string, port int, agent, title, command string, args []string) (string, error) {
+func tuiStartCommand(ctx context.Context, m Machine, dir, paneID string, port int, agent, title, command string, args []string) (string, error) {
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	out, err := m.Run(ctx, dir, "sh", "-c", tuiReadyScript(base))
 	if err != nil {
@@ -113,9 +115,11 @@ func tuiStartCommand(ctx context.Context, m Machine, dir string, port int, agent
 	if json.Unmarshal([]byte(out), &sess) != nil || !strings.HasPrefix(sess.ID, "ses") {
 		return "", fmt.Errorf("tui create session: unexpected reply %q", truncateRunes(out, 200))
 	}
+	if err := tuiSelectSession(ctx, m, dir, base, paneID, sess.ID, title); err != nil {
+		return sess.ID, err
+	}
 	cmd, _ := json.Marshal(withAgent(map[string]string{"command": command, "arguments": strings.Join(args, " ")}, agent))
-	sel, _ := json.Marshal(map[string]string{"sessionID": sess.ID})
-	out, err = m.Run(ctx, dir, "sh", "-c", tuiCommandScript(base, sess.ID, string(sel), string(cmd)))
+	out, err = m.Run(ctx, dir, "sh", "-c", tuiCommandScript(base, sess.ID, string(cmd)))
 	if err != nil {
 		return sess.ID, fmt.Errorf("tui command: %w", err)
 	}
@@ -157,15 +161,60 @@ func tuiServerDir(out, dir string) error {
 	return nil
 }
 
-// tuiCommandScript shows the session in the TUI, posts the command, and
-// waits for its first message. The command request only returns when
-// the run ends, so it is cut off after a few seconds (the run goes on
-// in the server); a reply within that time is an error or a run that
-// already ended, and is printed for tuiCommandResult. Then the session
-// must hold a user message, proof the command started.
-func tuiCommandScript(base, id, sel, cmd string) string {
-	return "curl -sf -m 10 -X POST " + shellQuote(base+"/tui/select-session") + " -H 'content-type: application/json' -d " + shellQuote(sel) + " >/dev/null || exit 1\n" +
-		"r=$(curl -s -m 5 -w '\\n%{http_code}' -X POST " + shellQuote(base+"/session/"+id+"/command") + " -H 'content-type: application/json' -d " + shellQuote(cmd) + "); rc=$?\n" +
+// tuiSelectSession shows session id in the TUI on paneID. The server
+// answers before the TUI subscribes to its events, and a select posted
+// in that gap is lost: the TUI stays on its home screen, herdr never sees
+// it working, and the run reads as finished once the start grace ends
+// (closing the pane mid-run). So the select is posted until herdr
+// reports the session title as the pane's terminal title. A TUI with its
+// terminal title turned off never shows it; it gets every attempt and
+// the dispatch goes on.
+func tuiSelectSession(ctx context.Context, m Machine, dir, base, paneID, id, title string) error {
+	sel, _ := json.Marshal(map[string]string{"sessionID": id})
+	for i := 0; i < tuiSelectTries; i++ {
+		if _, err := m.Run(ctx, dir, "curl", "-sf", "-m", "5", "-X", "POST", base+"/tui/select-session", "-H", "content-type: application/json", "-d", string(sel)); err != nil {
+			return fmt.Errorf("tui select session: %w", err)
+		}
+		if agents, _, err := herdrAgents(ctx, m); err == nil {
+			for _, a := range agents {
+				if a.PaneID == paneID && tuiTitleShown(a.TerminalTitle, title) {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return nil
+}
+
+// tuiTitleShown reports whether term is the terminal title opencode's TUI
+// sets for a session titled title: "OC | <title>", cut to 37 characters
+// plus "…" past 40.
+func tuiTitleShown(term, title string) bool {
+	rest, ok := strings.CutPrefix(term, "OC | ")
+	if !ok || rest == "" {
+		return false
+	}
+	if rest == title {
+		return true
+	}
+	cut, ok := strings.CutSuffix(rest, "…")
+	return ok && cut != "" && strings.HasPrefix(title, cut)
+}
+
+// tuiCommandScript posts the command to the session (already shown in
+// the TUI by tuiSelectSession) and waits for its first message. The
+// command request only returns when the run ends, so it is cut off
+// after a few seconds (the run goes on in the server); a reply within
+// that time is an error or a run that already ended, and is printed for
+// tuiCommandResult. Then the session must hold a user message, proof
+// the command started.
+func tuiCommandScript(base, id, cmd string) string {
+	return "r=$(curl -s -m 5 -w '\\n%{http_code}' -X POST " + shellQuote(base+"/session/"+id+"/command") + " -H 'content-type: application/json' -d " + shellQuote(cmd) + "); rc=$?\n" +
 		"if [ $rc -ne 28 ]; then printf 'reply %s\\n%s\\n' \"$rc\" \"$r\"; exit 0; fi\n" +
 		"i=0; until curl -sf -m 5 " + shellQuote(base+"/session/"+id+"/message") + " | grep -q '\"role\":\"user\"'; do i=$((i+1)); " +
 		"[ $i -ge " + strconv.Itoa(tuiStartedSecs) + " ] && { echo 'never started'; exit 0; }; sleep 1; done; echo started"
