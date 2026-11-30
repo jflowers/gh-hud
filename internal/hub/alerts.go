@@ -295,7 +295,11 @@ func (a *Alerter) upkeepAlerts(ws []dispatch.CheckoutHealth, since time.Time) []
 			continue
 		}
 		text := "Upkeep failed in " + where + ": " + truncate(u.Err, 120)
-		if h.Unmanaged {
+		switch {
+		case h.IsOverlays():
+			where = h.Machine + ":" + h.Dir
+			text = "Overlay sync failed on " + h.Machine + ": " + truncate(u.Err, 160)
+		case h.Unmanaged:
 			where = h.Machine + ":" + h.Dir
 			text = "Removing what isn't the fleet's on " + h.Machine + ": " + truncate(u.Err, 160)
 		}
