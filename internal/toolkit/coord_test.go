@@ -170,6 +170,7 @@ func TestRolloutEndToEnd(t *testing.T) {
 func TestRolloutPluginPinOnly(t *testing.T) {
 	fx := newCoord(t)
 	ctx := context.Background()
+	fx.f.answers["npm view opencode-auto-question@0.4.1 version"] = "0.4.1\n"
 	id, err := fx.c.Start(ctx, "aq", "0.4.1") // already pinned
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +222,32 @@ func TestRolloutFailRetryCancel(t *testing.T) {
 	}
 	if _, err := fx.c.Start(ctx, "uf", "not-a-version"); err == nil {
 		t.Error("started a non-version")
+	}
+}
+
+// Approving or rolling out a named version needs that version released:
+// a pin PR for one that isn't would roll the fleet onto a failing install.
+func TestStartUnreleased(t *testing.T) {
+	fx := newCoord(t)
+	ctx := context.Background()
+	fx.f.fails = map[string]bool{"gh api repos/unbound-force/unbound-force/releases/tags/v0.23.0": true}
+	if _, err := fx.c.Start(ctx, "uf", "0.23.0"); err == nil || !strings.Contains(err.Error(), "no release v0.23.0") {
+		t.Errorf("unreleased uf: err = %v", err)
+	}
+	// npm is where the fleet installs a plugin from. It fails with E404
+	// for a version it doesn't have; empty output is refused as well.
+	if _, err := fx.c.Start(ctx, "aq", "0.9.0"); err == nil || !strings.Contains(err.Error(), "isn't published") {
+		t.Errorf("unpublished aq: err = %v", err)
+	}
+	if n := len(fx.c.Snapshot().Rollouts); n != 0 || len(fx.f.ran("gh pr create")) != 0 {
+		t.Fatalf("a refused version started: %+v", fx.c.Snapshot().Rollouts)
+	}
+	// The latest release needs no check, and a released version passes.
+	if _, err := fx.c.Start(ctx, "uf", "0.22.0"); err != nil {
+		t.Fatalf("released uf: %v", err)
+	}
+	if len(fx.f.ran("gh api repos/unbound-force/unbound-force/releases/tags/v0.22.0")) != 1 {
+		t.Error("released version not checked")
 	}
 }
 

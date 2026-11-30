@@ -354,13 +354,21 @@ func (c *Coordinator) Start(ctx context.Context, tool, version string) (string, 
 		return "", fmt.Errorf("%s has no pin to roll out", tool)
 	}
 	version = strings.TrimPrefix(version, "v")
-	if version == "" {
+	named := version != ""
+	if !named {
 		if version, err = c.latest(ctx, t); err != nil {
 			return "", err
 		}
 	}
 	if _, ok := versionParts(version); !ok {
 		return "", fmt.Errorf("%q isn't a release version", version)
+	}
+	if named {
+		// A pin PR for a version that isn't out yet would roll the fleet
+		// onto an install that fails.
+		if err := c.released(ctx, t, version); err != nil {
+			return "", err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -917,6 +925,32 @@ func (c *Coordinator) latest(ctx context.Context, t Tool) (string, error) {
 		prefix = *t.TagPrefix
 	}
 	return strings.TrimPrefix(strings.TrimSpace(out), prefix), nil
+}
+
+// released checks that version of t is out where the fleet installs it
+// from: npm for an npm package, else the repo's GitHub release. A tool
+// with neither can't be checked and passes.
+func (c *Coordinator) released(ctx context.Context, t Tool, version string) error {
+	switch {
+	case t.Npm != "":
+		out, err := c.opts.Run.Run(ctx, c.workDir(), "npm", "view", t.Npm+"@"+version, "version")
+		if err != nil {
+			return fmt.Errorf("can't confirm %s %s is published: %w", t.Npm, version, err)
+		}
+		if strings.TrimSpace(out) == "" {
+			return fmt.Errorf("%s %s isn't published on npm", t.Npm, version)
+		}
+	case t.Release != "":
+		prefix := "v"
+		if t.TagPrefix != nil {
+			prefix = *t.TagPrefix
+		}
+		tag := prefix + version
+		if _, err := c.opts.Run.Run(ctx, c.workDir(), "gh", "api", "repos/"+t.Release+"/releases/tags/"+tag, "--jq", ".tag_name"); err != nil {
+			return fmt.Errorf("%s has no release %s (https://github.com/%s/releases): %w", t.Release, tag, t.Release, err)
+		}
+	}
+	return nil
 }
 
 // appliedPin reads the tool's pin as this machine has it.

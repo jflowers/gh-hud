@@ -2130,7 +2130,10 @@ notification on the Mac and the phone. Nothing starts until you approve it:
 `a` twice on the proposal (or `u` twice on the tool). `d` declines it, and
 that release isn't proposed again; `u` still rolls it out. A newer release
 replaces an older proposal, and a proposal goes once the pin catches up
-some other way. Nothing is proposed for a tool while it rolls out.
+some other way. Nothing is proposed for a tool while it rolls out. A
+rollout or approve that names a version refuses one that isn't out yet
+(no GitHub release, or not on npm for a plugin), so a pin PR never
+points the fleet at an install that fails.
 
 Other keys: `c` cancels a rollout (its PRs stay open), `R` retries a failed
 or cancelled one (scaffolding only the targets that failed), `d` dismisses a
