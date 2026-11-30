@@ -176,6 +176,7 @@ func (w *Watch) Fallbacks(failed string) []string {
 		}
 		add(p)
 	}
+	add(w.pin())
 	add(w.exe)
 	return out
 }

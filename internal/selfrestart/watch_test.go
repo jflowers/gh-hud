@@ -1,6 +1,7 @@
 package selfrestart
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,4 +56,62 @@ func TestWatch(t *testing.T) {
 func changedWhat(w *Watch) string {
 	what, _ := w.Changed()
 	return what
+}
+
+// The hub as a mise-activated shell started it: the running version's
+// mise install dir is on its PATH for good, and mise keeps that version
+// after the pin moves on. Only mise's own answer shows the new release.
+func TestWatchMisePin(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := func(v string) string {
+		dir := filepath.Join(root, "mise", "installs", "go-github-com-jflowers-gh-hud-cmd-gh-hud", v, "bin")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(dir, "gh-hud")
+		if err := os.WriteFile(bin, []byte(v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return bin
+	}
+	running, next := install("0.3.29"), install("0.3.30")
+	if !miseInstall(running) || miseInstall(filepath.Join(root, "go", "bin", "gh-hud")) {
+		t.Fatal("miseInstall misreads the install paths")
+	}
+	t.Setenv("PATH", filepath.Dir(running))
+	fi, err := os.Stat(running)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := running
+	w := &Watch{exe: running, size: fi.Size(), modTime: fi.ModTime(), ok: true, pinned: func() string { return pinned }}
+	if got := changedWhat(w); got != "" {
+		t.Errorf("pin unchanged: changed() = %q, want empty", got)
+	}
+
+	pinned = next
+	what, path := w.Changed()
+	if !strings.Contains(what, "mise now pins") || path != next {
+		t.Errorf("pin moved on: changed() = %q %q, want mise pin %s", what, path, next)
+	}
+	if got := Recheck(t.Context(), Options{Watch: w, Verify: func(context.Context, string) error { return nil }}, next); got != next {
+		t.Errorf("Recheck = %q, want %q", got, next)
+	}
+	if fb := w.Fallbacks("/nowhere"); len(fb) != 2 || fb[0] != running || fb[1] != next {
+		// PATH's gh-hud first (the running one here), then the pin.
+		t.Errorf("Fallbacks = %q", fb)
+	}
+
+	// A pin whose install isn't there (yet), or mise not answering: quiet.
+	pinned = filepath.Join(root, "mise", "installs", "x", "9.9.9", "bin", "gh-hud")
+	if got := changedWhat(w); got != "" {
+		t.Errorf("missing pinned install: changed() = %q, want empty", got)
+	}
+	pinned = ""
+	if got := changedWhat(w); got != "" {
+		t.Errorf("mise silent: changed() = %q, want empty", got)
+	}
 }
