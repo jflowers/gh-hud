@@ -543,3 +543,38 @@ func TestAutoWantsSkipsChorePRs(t *testing.T) {
 		t.Errorf("chore PR should still offer tasks by hand, got %v", got)
 	}
 }
+
+// A failing auto dispatch backs off instead of relaunching every pass.
+func TestAutoBackoff(t *testing.T) {
+	d := &Dispatcher{}
+	now := time.Now()
+	ref, fp := "o/r#8", "review|o/r#8|1"
+	if d.autoBackoff(ref, fp, now) {
+		t.Fatal("never failed: want no backoff")
+	}
+	fail := errors.New("opencode has no /uf.review-pr command")
+	if p := d.autoFailed(ref, fp, now, fail); p != autoRetryFirst {
+		t.Errorf("first pause = %s", p)
+	}
+	if !d.autoBackoff(ref, fp, now.Add(time.Minute)) {
+		t.Error("within the pause: want backoff")
+	}
+	if d.autoBackoff(ref, "review|o/r#8|2", now.Add(time.Minute)) {
+		t.Error("item changed: want a retry")
+	}
+	if d.autoBackoff(ref, fp, now.Add(autoRetryFirst)) {
+		t.Error("pause over: want a retry")
+	}
+	if p := d.autoFailed(ref, fp, now.Add(autoRetryFirst), fail); p != 2*autoRetryFirst {
+		t.Errorf("second pause = %s, want doubled", p)
+	}
+	for range 10 {
+		d.autoFailed(ref, fp, now, fail)
+	}
+	if p := d.autoFails[ref].pause; p != autoRetryMax {
+		t.Errorf("pause = %s, want capped at %s", p, autoRetryMax)
+	}
+	if d.autoFailed(ref, fp, now, nil) != 0 || d.autoBackoff(ref, fp, now) {
+		t.Error("a dispatch that took clears the backoff")
+	}
+}

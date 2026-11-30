@@ -349,6 +349,8 @@ type Dispatcher struct {
 	listSessions func(ctx context.Context, m Machine, dir string) ([]rawSession, error)
 
 	botWarned map[string]bool // refs already reported as missing the bot token
+	// Guarded by mu: auto dispatches that failed, per ref (autoBackoff).
+	autoFails map[string]autoFail
 	capNoted  map[string]bool // task|ref already reported as out of rounds
 
 	// Coordination (coord.go). claims and stateMod are guarded by mu.
@@ -1113,6 +1115,10 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		default:
 			continue
 		}
+		fp := fingerprint(st.Task, row.Item)
+		if row.Epic == "" && d.autoBackoff(ref, fp, time.Now()) {
+			continue
+		}
 		var rec Record
 		var err error
 		if row.Epic != "" {
@@ -1124,8 +1130,14 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			if note := d.epicFailNote(row.Epic, ref, err); note != "" {
 				msgs = append(msgs, note)
 			}
-		} else if note, ok := d.autoFailNote(st.Task, ref, err); ok {
-			msgs = append(msgs, note)
+		} else {
+			note, ok := d.autoFailNote(st.Task, ref, err)
+			if retry := d.autoFailed(ref, fp, time.Now(), err); retry > 0 && !ok {
+				note, ok = fmt.Sprintf("auto %s %s failed, retrying in %s unless it changes: %s", st.Task, ref, retry, truncateRunes(err.Error(), 400)), true
+			}
+			if ok {
+				msgs = append(msgs, note)
+			}
 		}
 		if err != nil {
 			continue
@@ -2052,6 +2064,50 @@ func symrefBranch(out string) string {
 		}
 	}
 	return ""
+}
+
+// Auto dispatch retries a failed item with a growing pause: a failure
+// that repeats (a repo missing the command, a checkout that can't sync)
+// otherwise relaunched its agent on every refresh, in every candidate
+// checkout. The pause resets once the item changes or a dispatch takes.
+const (
+	autoRetryFirst = 10 * time.Minute
+	autoRetryMax   = 4 * time.Hour
+)
+
+type autoFail struct {
+	fp    string        // the item's fingerprint when it failed
+	at    time.Time     // last failure
+	pause time.Duration // wait before the next try
+}
+
+// autoBackoff reports whether ref's last auto dispatch failed recently
+// enough, with the item unchanged, that this pass skips it.
+func (d *Dispatcher) autoBackoff(ref, fp string, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f, ok := d.autoFails[ref]
+	return ok && f.fp == fp && now.Sub(f.at) < f.pause
+}
+
+// autoFailed records an auto dispatch's outcome for ref and returns the
+// pause before the next try (0 when it took).
+func (d *Dispatcher) autoFailed(ref, fp string, now time.Time, err error) time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err == nil {
+		delete(d.autoFails, ref)
+		return 0
+	}
+	if d.autoFails == nil {
+		d.autoFails = map[string]autoFail{}
+	}
+	pause := autoRetryFirst
+	if f, ok := d.autoFails[ref]; ok && f.fp == fp {
+		pause = min(f.pause*2, autoRetryMax)
+	}
+	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause}
+	return pause
 }
 
 func fingerprint(task Task, it model.Item) string {
