@@ -26,11 +26,18 @@ type ExecRunner struct{}
 // Run implements Runner. dir must be set: every command here runs in a
 // directory the scaffolder chose, never in the caller's.
 func (ExecRunner) Run(ctx context.Context, dir, name string, args ...string) (string, error) {
+	return execRun(ctx, dir, nil, name, args...)
+}
+
+func execRun(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("%s: no working directory", name)
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -44,6 +51,17 @@ func (ExecRunner) Run(ctx context.Context, dir, name string, args ...string) (st
 		return out.String(), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
 	}
 	return out.String(), nil
+}
+
+// EnvRunner is a Runner that can also run a command with variables set
+// over this process's environment.
+type EnvRunner interface {
+	RunEnv(ctx context.Context, dir string, env []string, name string, args ...string) (string, error)
+}
+
+// RunEnv implements EnvRunner.
+func (ExecRunner) RunEnv(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
+	return execRun(ctx, dir, env, name, args...)
 }
 
 // Status is a target's outcome.
@@ -97,6 +115,17 @@ type Scaffolder struct {
 	// Checkout finds the canonical clone of a repo ("" when there is none).
 	Checkout func(repo string) string
 	Log      func(format string, args ...any)
+	// Verified is, per target label, the version of each tool that a
+	// scaffold found the target already holds. A run that changes nothing
+	// leaves no trailer or PR title, so without it the target would read
+	// as behind the pin.
+	Verified map[string]map[string]string
+	// Env is set over this process's environment for every init: the
+	// fleet's tools (node, npm, opencode, …) as mise resolves them when
+	// Resolve runs, not as they were when this process started. An init
+	// that shells out to them would otherwise find whatever the hub's
+	// PATH named at its start, which a mise upgrade since may have pruned.
+	Env []string
 }
 
 func (s *Scaffolder) logf(format string, args ...any) {
@@ -152,7 +181,44 @@ func (s *Scaffolder) Resolve(ctx context.Context, want map[string]string) ([]Run
 			return nil, fmt.Errorf("unknown tool %q", name)
 		}
 	}
+	env, err := s.miseEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.Env = env
 	return runs, nil
+}
+
+// miseEnv is the environment mise gives the fleet's tools now, as
+// NAME=value pairs, PATH first. It's read in WorkDir, which holds no mise
+// config of its own, so only the global pins apply.
+func (s *Scaffolder) miseEnv(ctx context.Context) ([]string, error) {
+	out, err := s.Run.Run(ctx, s.WorkDir, "mise", "env", "--json")
+	if err != nil {
+		return nil, fmt.Errorf("mise env: %w", err)
+	}
+	if strings.TrimSpace(out) == "" {
+		return nil, nil
+	}
+	var vars map[string]string
+	if err := json.Unmarshal([]byte(out), &vars); err != nil {
+		return nil, fmt.Errorf("mise env: %w", err)
+	}
+	var env []string
+	if p := vars["PATH"]; p != "" {
+		env = append(env, "PATH="+p)
+	}
+	names := make([]string, 0, len(vars))
+	for k := range vars {
+		if k != "PATH" {
+			names = append(names, k)
+		}
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		env = append(env, k+"="+vars[k])
+	}
+	return env, nil
 }
 
 // For returns the runs a target takes, in manifest order (never a tool on
@@ -371,6 +437,7 @@ func (s *Scaffolder) recorded(ctx context.Context, t Target, src, base, def stri
 			had = append(had, parseTitle(title))
 		}
 	}
+	had = append(had, s.Verified[t.Label()])
 	return newest(had...), nil
 }
 

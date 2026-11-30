@@ -239,6 +239,7 @@ type fakeRunner struct {
 	seq   map[string][]string
 	fails map[string]bool
 	calls []call
+	envs  [][]string // what each RunEnv set
 }
 
 type call struct {
@@ -280,6 +281,12 @@ func (f *fakeRunner) Run(_ context.Context, dir, name string, args ...string) (s
 		}
 	}
 	return f.answers[best], nil
+}
+
+// RunEnv records env with the call, then answers as Run does.
+func (f *fakeRunner) RunEnv(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
+	f.envs = append(f.envs, env)
+	return f.Run(ctx, dir, name, args...)
 }
 
 func (f *fakeRunner) ran(prefix string) []call {

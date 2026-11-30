@@ -2029,7 +2029,10 @@ For each target, it:
 2. Runs each tool's init there in manifest order, with the binary at the
    exact version (`mise install` then `mise which --tool`), not whatever is
    on `PATH` or pinned by the repo. A version defaults to the fleet pin in
-   `~/.config/mise/config.toml`.
+   `~/.config/mise/config.toml`. What an init runs in turn (node, npm,
+   opencode) comes from `mise env` read at the start of the run, so a hub
+   that has been up since a mise upgrade doesn't hand it a pruned install
+   directory.
 3. If anything changed, it commits on `chore/toolkit-<tool>-<version>…`,
    pushes to `origin` (your fork), and opens one PR on the repo for all
    the tools. gh-hud approves it as `uf-divisor` with no agent when every
@@ -2044,8 +2047,10 @@ For each target, it:
    look at and merge.
 
 It refuses to go backwards. Commits carry `Toolkit-Scaffold: <tool>
-<version>` trailers, and PR titles name the versions. A version older than
-the newest open or merged one is refused. So is a change that deletes far
+<version>` trailers, and PR titles name the versions. A run that changes
+nothing leaves neither, so the hub also remembers, in `toolkit.json`, each
+version a rollout, drift check or fix found a repo already holds. A version
+older than the newest of these is refused. So is a change that deletes far
 more than it adds (over 500 lines and more than twice what it adds), unless
 every tool run is newer than what the repo holds, since then the shrink is
 the release's own change (gaze 2.4.0 cut its reporter agent by 500 lines).
@@ -2178,7 +2183,8 @@ scratch worktree, and keeps what it finds (issue #77; it survives restarts
 in `toolkit.json`). A repo **drifted** when that scaffold would change
 tool-owned files: a hand edit to a file a tool owns, or a rollout the repo
 missed ("missed a rollout: uf 0.21.0 < 0.22.0", read from its
-`Toolkit-Scaffold` trailers and scaffold PRs). A repo scaffolded from a
+`Toolkit-Scaffold` trailers and scaffold PRs). A repo the pins' scaffold
+leaves alone matches the pin, whatever its records say. A repo scaffolded from a
 newer release than the pin is **ahead of the pin**, not drift, and a repo
 whose tool is rolling out waits for the next check: its scaffold PR is the
 fix.
@@ -2191,7 +2197,8 @@ hand, and a fix leaves them alone.
 
 Nothing is written outside the scratch worktree until you ask: `f` (twice)
 on a drifted repo in the toolkit view, **Fix…** in the Mac's Tools pane,
-**Fix** on the phone, or `gh-hud toolkit fix <repo>`. That runs `gh-hud
+**Fix** on the phone, or `gh-hud toolkit fix <repo>` (an overlay by its
+name without the note, such as `fullsend-ai/agents`). That runs `gh-hud
 toolkit scaffold` for that repo at the pins: a PR (held when agent commands
 or definitions change), or an overlay commit, as a rollout would. The agent
 token can't. `X` (**Check Drift**, **Drift** on the phone) checks now, and a

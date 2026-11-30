@@ -16,6 +16,9 @@ func TestPrintDrift(t *testing.T) {
 			{Target: "acme/app", Status: toolkit.DriftFound, Files: []string{".uf/a.json"}, Added: 2, Stale: []string{".uf/config.yaml"}},
 			{Target: "acme/lib", Status: toolkit.DriftNone},
 			{Target: "acme/web", Status: toolkit.DriftFound, Files: []string{".uf/b"}, Fix: "https://github.com/acme/web/pull/4"},
+			{Target: "acme/agents (overlay)", Status: toolkit.DriftFound, Files: []string{".uf/c"}},
+			{Target: "it's (mine)", Status: toolkit.DriftFound, Files: []string{".uf/c"}},
+			{Target: "it's (yours)", Status: toolkit.DriftFound, Files: []string{".uf/c"}},
 		},
 	}, &b)
 	out := b.String()
@@ -25,6 +28,8 @@ func TestPrintDrift(t *testing.T) {
 		"    skipped by the init, differs from the release: .uf/config.yaml",
 		"acme/lib  matches the pin\n",
 		"fix: https://github.com/acme/web/pull/4",
+		"(gh-hud toolkit fix acme/agents)",
+		`(gh-hud toolkit fix 'it'\''s (mine)')`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
