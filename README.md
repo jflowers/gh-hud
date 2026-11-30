@@ -489,7 +489,9 @@ policy to uncommitted files, and fast-forward syncs the default branch to
 the checkout links into (the `.uf/<repo>` clones behind `.opencode`,
 `openspec`, …) onto its upstream; it never pushes one (only the
 learnings PR below does), and an overlay
-with uncommitted changes or unpushed commits refuses the dispatch. PR
+with uncommitted changes or unpushed commits refuses the dispatch. (An
+overlay no dispatched checkout links into is kept current by
+[upkeep](#keeping-every-overlay-current) instead.) PR
 tasks (rebase, ci, feedback) then check the PR head out with
 `gh pr checkout --force`, so the agent starts on the PR exactly as it is
 on GitHub; a local PR branch holding commits no remote has is refused
@@ -1526,6 +1528,31 @@ checkout with a live agent or a held `dewey.lock`.
 mode = "auto"      # "report" (default): fetch and record what it would do (backups too); "off": nothing
 keep_backups = 14  # days branch pruning keeps upkeep's wip/ and backup/ branches on the forks
 ```
+
+#### Keeping every overlay current
+
+Preflight fast-forwards only the overlays the dispatched checkout links
+into, so an overlay behind a checkout gh-hud rarely dispatches into
+drifted: in November 2026 every `fullsend-ai*/.uf/agents` on the hub and
+lap1 sat 19 to 23 commits behind while `.uf/fullsend` moved on every
+dispatch. So each machine's upkeep sweep, the hub's and every worker's,
+also walks `<ghws_root>/*/.uf/*` at most hourly (plain org dirs and
+instance workspaces alike, the hub's included) and, for each overlay
+that is a git repo of its own:
+
+1. puts Dewey's cache churn back;
+2. leaves it as it is when it has other uncommitted changes, is on a
+   branch other than its remote's default, has no upstream, can't fetch,
+   or has commits its upstream doesn't;
+3. otherwise fast-forwards it onto its upstream. It never pushes.
+
+An overlay that a checkout with a live agent, or a dispatch in preflight,
+links into waits for the next sweep. The pass holds the machine's
+maintenance slot like any upkeep, and `[upkeep] mode` applies: `report`
+fetches and lists what it would fast-forward. The Workspaces tab shows each
+machine's last pass as an `overlays` row: what it fast-forwarded and,
+as "left", every overlay it left and why. A root with no overlays shows
+no row.
 
 #### Removing what isn't the fleet's
 

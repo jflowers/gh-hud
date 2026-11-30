@@ -450,6 +450,10 @@ type Dispatcher struct {
 	upkeeps    map[string]UpkeepResult
 	upkeepsMod time.Time
 	upkeepWork sync.WaitGroup
+	// overlaysChecked is when each machine's overlay sync last ran and
+	// found no overlay (machine key; under mu): such a sync records
+	// nothing (upkeep_overlays.go).
+	overlaysChecked map[string]time.Time
 	// history is what gh-hud did to the checkouts, oldest first
 	// (history.go), guarded by historyMu; historyMod is
 	// checkout-history.json's mtime at the last load or save.

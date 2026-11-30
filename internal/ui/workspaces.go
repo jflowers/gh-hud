@@ -45,6 +45,14 @@ func (m *Model) readyCheckouts() int {
 // wsCells is a checkout's glyph, color and state text.
 func wsCells(h dispatch.CheckoutHealth) (glyph string, color lipgloss.Color, state string) {
 	switch {
+	case h.IsOverlays() && h.Upkeeping:
+		return "●", cTeal, "syncing overlays"
+	case h.IsOverlays() && h.LastUpkeep != nil && h.LastUpkeep.Failed():
+		return "✗", cRed, "overlay sync failed"
+	case h.IsOverlays() && h.LastUpkeep != nil && len(h.LastUpkeep.Left) > 0:
+		return "◆", cYellow, fmt.Sprintf("%d overlay(s) left", len(h.LastUpkeep.Left))
+	case h.IsOverlays():
+		return "·", cComment, "overlay sync"
 	case h.Unmanaged && h.Upkeeping:
 		return "●", cTeal, "removing unmanaged"
 	case h.Unmanaged && h.LastUpkeep != nil && h.LastUpkeep.Failed():
@@ -341,6 +349,9 @@ func wsDetail(h dispatch.CheckoutHealth, w int) []string {
 // isn't the fleet's (remove_unmanaged): what it removed (or would), what
 // it kept because it holds work found nowhere else, what it left.
 func unmanagedDetail(h dispatch.CheckoutHealth, field func(k, v string) string) []string {
+	if h.IsOverlays() {
+		return overlaysDetail(h, field)
+	}
 	lines := []string{field("root", h.Dir)}
 	if h.Upkeeping {
 		lines = append(lines, field("state", "removing what isn't the fleet's"))
@@ -463,4 +474,35 @@ func runningText(h dispatch.CheckoutHealth, now time.Time) string {
 		s += " · " + model.RelativeTime(h.ActionStarted, now)
 	}
 	return s
+}
+
+// overlaysDetail is the detail pane of a machine's overlays row: what its
+// last sync fast-forwarded and what it left.
+func overlaysDetail(h dispatch.CheckoutHealth, field func(k, v string) string) []string {
+	lines := []string{field("overlays", h.Dir)}
+	if h.Upkeeping {
+		lines = append(lines, field("state", "fast-forwarding overlays"))
+	}
+	u := h.LastUpkeep
+	if u == nil {
+		return lines
+	}
+	lines = append(lines, field("last run", u.At.Local().Format("Jan 2 15:04")+" ("+model.RelativeTime(u.At, time.Now())+" ago)"))
+	verb := "did"
+	if u.Report {
+		verb = "would"
+	}
+	for _, d := range u.Did {
+		lines = append(lines, field(verb, d))
+	}
+	if u.Err != "" {
+		lines = append(lines, field("failed", u.Err))
+	}
+	for _, l := range u.Left {
+		lines = append(lines, field("left", l))
+	}
+	if len(u.Did) == 0 && u.Err == "" && len(u.Left) == 0 {
+		lines = append(lines, field("state", "every overlay up to date"))
+	}
+	return lines
 }

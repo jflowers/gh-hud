@@ -69,9 +69,11 @@ type CheckoutHealth struct {
 	// (zero when neither runs).
 	Action        CheckoutAction
 	ActionStarted time.Time
-	// Unmanaged: the row isn't a checkout but a worker's ghws root (Dir),
-	// carrying its last removal of what isn't the fleet's
-	// (upkeep_unmanaged.go) as LastUpkeep.
+	// Unmanaged: the row isn't a checkout but a machine-wide upkeep pass,
+	// carrying its last run as LastUpkeep: a worker's removal of what
+	// isn't the fleet's from its ghws root (Dir; upkeep_unmanaged.go), or,
+	// with Workspace "overlays" (IsOverlays), a machine's sync of every
+	// overlay under its ghws root (upkeep_overlays.go).
 	Unmanaged bool
 	// UpkeepOnly: a fleet org's plain ghws dir on a worker (ghws.IsPlain),
 	// which ghws clones new instances from. Upkeep keeps it current; no
@@ -153,10 +155,7 @@ func (d *Dispatcher) Workspaces(ctx context.Context) []CheckoutHealth {
 		}
 	}
 
-	machines := []Machine{d.localMachine()}
-	if d.o().Runner == "herdr" {
-		machines = append(machines, d.remoteMachines()...)
-	}
+	machines := d.upkeepMachines()
 	results := make([][]CheckoutHealth, len(machines))
 	var wg sync.WaitGroup
 	for i, m := range machines {
@@ -199,7 +198,8 @@ func (d *Dispatcher) Workspaces(ctx context.Context) []CheckoutHealth {
 			out = append(out, h)
 		}
 	}
-	return append(out, d.unmanagedRows(upkeeping, upkeeps)...)
+	out = append(out, d.unmanagedRows(upkeeping, upkeeps)...)
+	return append(out, d.overlayRows(machines, upkeeping, upkeeps)...)
 }
 
 // machineWorkspaces checks one machine's checkouts: ix's, and plain's as

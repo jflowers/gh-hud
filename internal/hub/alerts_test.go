@@ -292,3 +292,15 @@ func TestWorkspacesAlertUnmanagedKept(t *testing.T) {
 		t.Errorf("again: %+v", got)
 	}
 }
+
+// A machine's overlay sync that failed alerts once, naming the machine.
+func TestWorkspacesAlertOverlaysFailed(t *testing.T) {
+	start := time.Now()
+	u := &dispatch.UpkeepResult{At: start.Add(time.Minute), Err: "no ghws root"}
+	row := dispatch.CheckoutHealth{Machine: "lap1", Workspace: "overlays", Dir: "~/Projects/github/*/.uf/*", Unmanaged: true, LastUpkeep: u}
+	a := NewAlerter(&config.Config{Notify: true})
+	got := a.Workspaces([]dispatch.CheckoutHealth{row}, start)
+	if len(got) != 1 || got[0].Ref != "lap1:~/Projects/github/*/.uf/*" || got[0].Text != "Overlay sync failed on lap1: no ghws root" {
+		t.Fatalf("alerts = %+v", got)
+	}
+}
