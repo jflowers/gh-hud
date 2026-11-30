@@ -285,6 +285,13 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 			continue
 		}
 		st := d.Stage(it, runs)
+		if st.Kind == StageNext {
+			// A step whose auto dispatch keeps failing waits out its
+			// pause; it isn't next while it does.
+			if why, ok := d.autoPaused(ref, fingerprint(st.Task, it), time.Now()); ok {
+				st = Stage{Kind: StageWait, Task: st.Task, Reason: why}
+			}
+		}
 		if _, shown := order[st.Kind]; !shown {
 			continue // an epic piece hidden here still gets its epic row
 		}

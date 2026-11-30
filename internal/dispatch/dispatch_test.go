@@ -578,3 +578,17 @@ func TestAutoBackoff(t *testing.T) {
 		t.Error("a dispatch that took clears the backoff")
 	}
 }
+
+func TestAutoPausedReason(t *testing.T) {
+	d := &Dispatcher{}
+	now := time.Now()
+	err := errors.New("no candidate took o/r#8 — o@chai: opencode has no /uf.review-pr command in r (is the repo scaffolded for it?) · o@coffee: busy")
+	d.autoFailed("o/r#8", "fp", now, err)
+	why, ok := d.autoPaused("o/r#8", "fp", now.Add(3*time.Minute))
+	if want := "failed, retry in 7m: opencode has no /uf.review-pr command in r (is the repo scaffolded for it?)"; !ok || why != want {
+		t.Errorf("autoPaused = %q %v, want %q", why, ok, want)
+	}
+	if got := failWhy(errors.New("herdr tab: boom")); got != "herdr tab: boom" {
+		t.Errorf("failWhy single = %q", got)
+	}
+}

@@ -2079,15 +2079,40 @@ type autoFail struct {
 	fp    string        // the item's fingerprint when it failed
 	at    time.Time     // last failure
 	pause time.Duration // wait before the next try
+	why   string        // the failure, shortened for the plan
 }
 
 // autoBackoff reports whether ref's last auto dispatch failed recently
 // enough, with the item unchanged, that this pass skips it.
 func (d *Dispatcher) autoBackoff(ref, fp string, now time.Time) bool {
+	_, ok := d.autoPaused(ref, fp, now)
+	return ok
+}
+
+// autoPaused is autoBackoff with the plan's reason: what failed and when
+// the next try is.
+func (d *Dispatcher) autoPaused(ref, fp string, now time.Time) (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	f, ok := d.autoFails[ref]
-	return ok && f.fp == fp && now.Sub(f.at) < f.pause
+	if !ok || f.fp != fp || now.Sub(f.at) >= f.pause {
+		return "", false
+	}
+	left := (f.at.Add(f.pause).Sub(now) + time.Minute - 1).Truncate(time.Minute)
+	return fmt.Sprintf("failed, retry in %s: %s", strings.TrimSuffix(left.String(), "0s"), f.why), true
+}
+
+// failWhy shortens a dispatch error for the plan: a "no candidate took"
+// error keeps its first refusal, without the placement.
+func failWhy(err error) string {
+	s := err.Error()
+	if _, rest, ok := strings.Cut(s, " — "); ok && strings.HasPrefix(s, "no candidate took ") {
+		s, _, _ = strings.Cut(rest, " · ")
+		if _, r, ok := strings.Cut(s, ": "); ok {
+			s = r
+		}
+	}
+	return truncateRunes(s, 160)
 }
 
 // autoFailed records an auto dispatch's outcome for ref and returns the
@@ -2106,7 +2131,7 @@ func (d *Dispatcher) autoFailed(ref, fp string, now time.Time, err error) time.D
 	if f, ok := d.autoFails[ref]; ok && f.fp == fp {
 		pause = min(f.pause*2, autoRetryMax)
 	}
-	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause}
+	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause, why: failWhy(err)}
 	return pause
 }
 
