@@ -2,7 +2,7 @@ package dispatch
 
 // Which GitHub account a dispatched agent acts as. Everything runs as the
 // operator's own gh login except reviews of the operator's PRs in
-// model.BotOrg, which run as the uf-divisor machine account: the pane
+// model.BotOrgs, which run as the uf-divisor machine account: the pane
 // exports GH_TOKEN from botTokenVar and puts a gh guard first on PATH. The
 // bot posts the council's real verdict, APPROVE included, and its approval
 // counts; it never merges.
@@ -52,7 +52,7 @@ const (
 var errBotToken = errors.New(botTokenVar + " is missing or empty")
 
 // runsAsBot reports whether the task runs as the bot account: a review of
-// my own PR, or of a Dependabot PR that ship has armed, in model.BotOrg.
+// my own PR, or of a Dependabot PR that ship has armed, in model.BotOrgs.
 // The bot's approval satisfies the code-owner rule there, so it must only
 // speed up updates ship already judged safe; a third-party or major bump
 // waits for me, even when I armed it by hand. Other people's PRs are reviewed as me.

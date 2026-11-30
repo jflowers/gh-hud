@@ -6,15 +6,17 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
-// The machine account that reviews my PRs, and the org it does so in.
-const (
-	BotOrg   = "unbound-force"
-	BotLogin = "uf-divisor"
-)
+// BotLogin is the machine account that reviews my PRs in BotOrgs.
+const BotLogin = "uf-divisor"
+
+// BotOrgs are the orgs where BotLogin reviews my PRs: it's a member with
+// write access in each, so its approval counts toward required reviews.
+var BotOrgs = []string{"unbound-force", "zero-dot-force"}
 
 // Kind identifies what an item is.
 type Kind uint8
@@ -206,11 +208,11 @@ func (i Item) MyMaintainerReady() bool {
 		i.WaitingOn == "them"
 }
 
-// InBotOrg reports whether the item's repo is owned by BotOrg. GitHub
-// owners are case-insensitive.
+// InBotOrg reports whether the item's repo is owned by one of BotOrgs.
+// GitHub owners are case-insensitive.
 func (i Item) InBotOrg() bool {
 	owner, _, ok := strings.Cut(i.Repo, "/")
-	return ok && strings.EqualFold(owner, BotOrg)
+	return ok && slices.ContainsFunc(BotOrgs, func(o string) bool { return strings.EqualFold(owner, o) })
 }
 
 // choreTitle matches a conventional-commit chore title, with or without a
@@ -258,10 +260,10 @@ func (i Item) Dependabot() bool {
 // within window.
 // Someone else's PR also needs a human author who acted last (so I have not
 // reviewed since their latest activity). My own PR only qualifies in
-// BotOrg, where BotLogin can review it, until BotLogin has reviewed the
+// BotOrgs, where BotLogin can review it, until BotLogin has reviewed the
 // head commit (again, when it asked for changes and I've answered since).
 // A Dependabot PR is treated like my own once ship has armed it: in
-// BotOrg, until BotLogin has reviewed its head, so its approval can let
+// BotOrgs, until BotLogin has reviewed its head, so its approval can let
 // auto-merge land it. One ship didn't arm (third-party, major, or armed
 // by hand) waits for me: the bot's approval would satisfy the code-owner
 // rule and merge it unreviewed.

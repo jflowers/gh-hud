@@ -60,7 +60,7 @@ described under [Agent dispatch](#agent-dispatch) and
   `queue_window_hours`, checks settled, no conflicts, and not a chore (a title
   starting `chore:` or `chore(scope):`). That's other humans' PRs
   where the author acted last, plus your own and Dependabot's
-  `unbound-force` PRs until `uf-divisor` has reviewed the head commit
+  `unbound-force` and `zero-dot-force` PRs until `uf-divisor` has reviewed the head commit
   (requires `orgs`; the sweep is disabled without them). A Dependabot PR is
   never a chore, whatever its title. Only repos `[dispatch.review]`'s
   `orgs` and `repos` cover enter the Queue (every repo in `orgs` when it
@@ -476,9 +476,9 @@ preferred). The offered tasks follow the row's signals (see
 rebase, a failing required check → fix (see
 [Coordination](#coordination)), changes requested on your PR → address feedback,
 PR in the review queue → review, issue → implement. Your own PRs also offer
-review on request (never auto-dispatched outside `unbound-force`;
+review on request (never auto-dispatched outside the bot orgs, `unbound-force` and `zero-dot-force`;
 `/uf.review-pr` posts the verdict as a comment, since GitHub rejects approving
-your own PR; see [Review identity](#review-identity) for `unbound-force`). Tasks
+your own PR; see [Review identity](#review-identity) for the bot orgs). Tasks
 can also start themselves with `auto` (see
 [Configuring dispatch](#configuring-dispatch)). The
 dispatcher never assumes
@@ -724,16 +724,16 @@ rather than a prompt; sessions you start yourself keep the config's `ask`.
 
 ### Review identity
 
-`review` tasks on your own `unbound-force` PRs run as the `uf-divisor` machine
-account, auto or by hand with `a`. Everything else runs as your own `gh`
-login, including reviews of other people's `unbound-force` PRs.
+`review` tasks on your own PRs in the bot orgs (`unbound-force` and
+`zero-dot-force`) run as the `uf-divisor` machine account, auto or by hand with `a`. Everything else runs as your own `gh`
+login, including reviews of other people's PRs in those orgs.
 
-| Task | your `unbound-force` PR | anything else |
+| Task | your PR in a bot org | anything else |
 | --- | --- | --- |
 | `review` | `uf-divisor` (Dependabot's PRs too) | you |
 | `feedback`, `ci`, `rebase`, `issue` | you | you |
 
-Your `unbound-force` PRs enter the Queue until `uf-divisor` has reviewed the
+Your bot-org PRs enter the Queue until `uf-divisor` has reviewed the
 head commit, so each new push gets one review. Review and feedback feed each other, so each stops auto-dispatching on a PR
 after 2 rounds, counting runs you started by hand. gh-hud shows a notice
 once, and `a` still starts another round. Set `max_rounds` in the task's
@@ -746,7 +746,7 @@ they only get a review if you start one with `a`; on a branch that requires
 an approval, they won't auto-merge without one. Two kinds are handled for
 you: gh-hud's own learnings and toolkit scaffold PRs, in any repo
 `[auto_merge]` covers, get a `uf-divisor` approval with no agent (see [Auto-merge](#auto-merge)), and Dependabot's PRs (in
-`unbound-force`)
+the bot orgs)
 aren't chores, so they reach the Queue and get a bot review like yours. No task auto-dispatches on a
 chore PR, so a chore with failing CI or a conflict also waits for you. With `[dispatch.review] auto =
 true` they drain like any other Queue row.
@@ -1585,7 +1585,7 @@ orgs a worker serves is also decided by which workspaces you create on it.
 | `rebase` | `/uf.rebase-pr {num}` | any listed PR with a merge conflict |
 | `ci` | `/uf.fix-ci {num}` | any listed PR with a failing required check (any failing check where none are required) |
 | `feedback` | `/uf.address-feedback {num}` | your PRs with changes requested or unresolved review threads |
-| `review` | `/uf.review-pr {num}` | PRs in the Queue (`8`): others' PRs ready for review, and your own in `unbound-force`. Also offered on your own PRs elsewhere, never auto-dispatched there. Your `unbound-force` PRs run as `uf-divisor` (see [Review identity](#review-identity)) |
+| `review` | `/uf.review-pr {num}` | PRs in the Queue (`8`): others' PRs ready for review, and your own in `unbound-force` and `zero-dot-force`. Also offered on your own PRs elsewhere, never auto-dispatched there. Your PRs in those orgs run as `uf-divisor` (see [Review identity](#review-identity)) |
 | `issue` | `/uf.run-pipeline-plan #{num}` | issues assigned to you or mentioning you |
 
 "Any listed PR" includes other people's PRs in Review and CI, so `auto` on
@@ -2321,7 +2321,7 @@ auto = false
 max_rounds = 2             # auto runs per PR (negative = no limit)
 
 [dispatch.review]          # Queue (8): PRs ready for review; also offered on
-command = "/uf.review-pr {num}"  # your own PRs, auto there only in unbound-force
+command = "/uf.review-pr {num}"  # your own PRs, auto there only in the bot orgs
 auto = false
 max_rounds = 2             # auto runs per PR (negative = no limit)
 
