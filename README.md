@@ -2162,6 +2162,9 @@ gh-hud toolkit drift               # dry-run every repo's scaffold at the pins n
 gh-hud toolkit fix unbound-force/dewey   # open the scaffold PR that brings it back
 ```
 
+These take `-hub`/`-token-file` like `gh-hud status`, so `gh-hud toolkit
+status -hub mac` reads the rollouts on the hub the Mac app uses.
+
 ### Scaffold drift
 
 Once a day the hub dry-runs every target's inits at the fleet's pins, in a

@@ -36,6 +36,10 @@ opens one PR per repo with whatever changed (or commits to an overlay). A
 change to agent commands or definitions gets the hold label. No tools means
 every tool in the manifest.
 
+status, rollout, approve, decline, cancel, retry, dismiss, check, drift and
+fix drive the hub. Each takes -hub/-token-file to reach a hub on another
+machine (see gh-hud status -h).
+
 flags:
 `
 

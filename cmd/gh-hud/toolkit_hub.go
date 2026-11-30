@@ -6,29 +6,51 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
 
-	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
 func runToolkitHub(args []string, stdout, stderr io.Writer) int {
 	cmd := args[0]
-	rest := args[1:]
-	dir, err := resolveStateDir("")
+	fs := flag.NewFlagSet("toolkit "+cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	hf := addHubFlags(fs)
+	rest, err := parseInterleaved(fs, args[1:])
 	if err != nil {
-		fmt.Fprintln(stderr, "state dir:", err)
-		return 1
+		return 2
 	}
-	c := attach(filepath.Join(dir, api.SocketName))
-	if c == nil {
-		fmt.Fprintln(stderr, "gh-hud toolkit: no hub is running (start one with gh-hud serve)")
+	// Check the arguments before dialing, so a usage error never waits on
+	// a hub.
+	switch {
+	case cmd == "status" || cmd == "check" || cmd == "drift":
+		if len(rest) != 0 {
+			fmt.Fprintf(stderr, "gh-hud toolkit %s: takes no arguments\n", cmd)
+			return 2
+		}
+	case cmd == "fix":
+		if len(rest) != 1 {
+			fmt.Fprintln(stderr, "gh-hud toolkit fix: want one repo (as gh-hud toolkit status lists it under DRIFT)")
+			return 2
+		}
+	case cmd == "rollout" || cmd == "approve":
+		if len(rest) != 1 {
+			fmt.Fprintf(stderr, "gh-hud toolkit %s: want one tool[@version]\n", cmd)
+			return 2
+		}
+	case len(rest) != 1:
+		fmt.Fprintf(stderr, "gh-hud toolkit %s: want one rollout (tool@version)\n", cmd)
+		return 2
+	}
+	c, err := dialHub(hf)
+	if err != nil {
+		fmt.Fprintf(stderr, "gh-hud toolkit %s: %v\n", cmd, err)
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -61,20 +83,12 @@ func runToolkitHub(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "checking every repo's scaffold against the pins; see gh-hud toolkit status in a few minutes")
 		return 0
 	case "fix":
-		if len(rest) != 1 {
-			fmt.Fprintln(stderr, "gh-hud toolkit fix: want one repo (as gh-hud toolkit status lists it under DRIFT)")
-			return 2
-		}
 		if err := c.ToolkitFixDrift(ctx, rest[0]); err != nil {
 			return fail(err)
 		}
 		fmt.Fprintf(stdout, "fixing %s: a scaffold PR at the pins; see gh-hud toolkit status\n", rest[0])
 		return 0
 	case "rollout", "approve":
-		if len(rest) != 1 {
-			fmt.Fprintf(stderr, "gh-hud toolkit %s: want one tool[@version]\n", cmd)
-			return 2
-		}
 		tool, version, _ := strings.Cut(rest[0], "@")
 		id, err := c.ToolkitRollout(ctx, tool, version)
 		if err != nil {
@@ -82,10 +96,6 @@ func runToolkitHub(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "rolling out %s; follow it with gh-hud toolkit status or T in gh-hud\n", id)
 		return 0
-	}
-	if len(rest) != 1 {
-		fmt.Fprintf(stderr, "gh-hud toolkit %s: want one rollout (tool@version)\n", cmd)
-		return 2
 	}
 	action := map[string]hub.ToolkitAction{
 		"cancel": hub.ToolkitCancel, "retry": hub.ToolkitRetry, "dismiss": hub.ToolkitDismiss, "decline": hub.ToolkitDismiss,
