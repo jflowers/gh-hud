@@ -961,6 +961,16 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 // machine m: one stable workspace per ghws workspace (created on first
 // use, never closed) and one tab per dispatch whose root pane hosts the
 // headless agent run.
+// closePane closes a dispatch's pane after the launch failed. The
+// failure is often the dispatch's own deadline, so the close gets a
+// context of its own: a pane left behind keeps its TUI running with no
+// record, and its agent marks the checkout busy for later dispatches.
+func closePane(ctx context.Context, m Machine, paneID string) {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	_, _ = herdrRun(cctx, m, "pane", "close", paneID)
+}
+
 func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title, stash string, auto bool) (Record, error) {
 	if err := ensureHerdrServer(ctx, m); err != nil {
 		if !m.Local {
@@ -988,8 +998,8 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	}
 	bot := runsAsBot(task, it)
 	if err := herdrPaneReady(ctx, m, paneID, bot); err != nil {
+		closePane(ctx, m, paneID)
 		if errors.Is(err, errBotToken) {
-			_, _ = herdrRun(ctx, m, "pane", "close", paneID)
 			return Record{}, botTokenError(m, it.Ref())
 		}
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
@@ -1002,6 +1012,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		// Registration can time out even though the command was typed and
 		// ran; keep the dispatch when the agent is verifiably in the pane.
 		if !herdrAgentLaunched(ctx, m, paneID, launchMarker(mode)) {
+			closePane(ctx, m, paneID)
 			return Record{}, fmt.Errorf("herdr agent start: %w", err)
 		}
 	}
@@ -1009,8 +1020,9 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	if mode == modeTUI {
 		id, err := tuiStartCommand(ctx, m, co.Dir, paneID, port, d.o().Agent, title, name, args)
 		if err != nil {
-			// An idle TUI would read as finished later; close it now.
-			_, _ = herdrRun(ctx, m, "pane", "close", paneID)
+			// An idle TUI would read as finished later, and it holds the
+			// checkout ("busy") for every later dispatch: close it now.
+			closePane(ctx, m, paneID)
 			return Record{}, err
 		}
 		sessionID = id

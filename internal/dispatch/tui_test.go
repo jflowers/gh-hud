@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -312,3 +314,38 @@ func TestFinishTUIOutcome(t *testing.T) {
 }
 
 func intPtr(n int) *int { return &n }
+
+// A repo without the scaffold has no /uf.* commands; the TUI's command
+// request then fails with a bare 500, so the list is read first.
+func TestTUIHasCommand(t *testing.T) {
+	list := `[{"name":"init"},{"name":"uf.review-pr"}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/command" {
+			_, _ = io.WriteString(w, list)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	m := Machine{Local: true}
+	ctx := context.Background()
+	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.review-pr"); err != nil {
+		t.Errorf("listed command: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "homebrew-tap")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := tuiHasCommand(ctx, m, dir, srv.URL, "uf.unleash")
+	if err == nil || !strings.Contains(err.Error(), "/uf.unleash") || !strings.Contains(err.Error(), "homebrew-tap") {
+		t.Errorf("missing command: err = %v", err)
+	}
+	// Can't tell (no list, unreadable list): let the command answer.
+	list = "oops"
+	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.unleash"); err != nil {
+		t.Errorf("unreadable list: %v", err)
+	}
+	if err := tuiHasCommand(ctx, m, "", srv.URL+"/nowhere", "uf.unleash"); err != nil {
+		t.Errorf("no list: %v", err)
+	}
+}

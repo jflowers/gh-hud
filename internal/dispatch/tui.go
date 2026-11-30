@@ -19,6 +19,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -87,8 +88,10 @@ const (
 	tuiReadySecs = 90
 	// tuiStartedSecs bounds the wait for the command's first message.
 	tuiStartedSecs = 60
-	// tuiSelectTries bounds the select-session attempts, a second apart.
-	tuiSelectTries = 20
+	// tuiSelectSecs bounds the select-session attempts, a second apart.
+	// A TUI loading plugins and MCP servers can take most of a minute to
+	// subscribe to its events.
+	tuiSelectSecs = 60
 )
 
 // tuiStartCommand runs command in the TUI listening on port on m, in a
@@ -102,6 +105,9 @@ func tuiStartCommand(ctx context.Context, m Machine, dir, paneID string, port in
 		return "", fmt.Errorf("tui server on port %d: %w", port, err)
 	}
 	if err := tuiServerDir(out, dir); err != nil {
+		return "", err
+	}
+	if err := tuiHasCommand(ctx, m, dir, base, command); err != nil {
 		return "", err
 	}
 	body, _ := json.Marshal(withAgent(map[string]string{"title": title}, agent))
@@ -127,6 +133,28 @@ func tuiStartCommand(ctx context.Context, m Machine, dir, paneID string, port in
 		return sess.ID, err
 	}
 	return sess.ID, nil
+}
+
+// tuiHasCommand checks the TUI knows command before a session is made
+// for it: a missing command (a repo without the uf scaffold has no
+// /uf.* commands) only answers the command request with a bare 500.
+func tuiHasCommand(ctx context.Context, m Machine, dir, base, command string) error {
+	out, err := m.Run(ctx, dir, "curl", "-sf", "-m", "10", base+"/command")
+	if err != nil {
+		return nil // can't tell: let the command request answer
+	}
+	var cmds []struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal([]byte(out), &cmds) != nil || len(cmds) == 0 {
+		return nil
+	}
+	for _, c := range cmds {
+		if c.Name == command {
+			return nil
+		}
+	}
+	return fmt.Errorf("opencode has no /%s command in %s (is the repo scaffolded for it?)", command, filepath.Base(dir))
 }
 
 // withAgent adds the agent to an API body when one is configured; an
@@ -171,7 +199,8 @@ func tuiServerDir(out, dir string) error {
 // the dispatch goes on.
 func tuiSelectSession(ctx context.Context, m Machine, dir, base, paneID, id, title string) error {
 	sel, _ := json.Marshal(map[string]string{"sessionID": id})
-	for i := 0; i < tuiSelectTries; i++ {
+	until := time.Now().Add(tuiSelectSecs * time.Second)
+	for time.Now().Before(until) {
 		if _, err := m.Run(ctx, dir, "curl", "-sf", "-m", "5", "-X", "POST", base+"/tui/select-session", "-H", "content-type: application/json", "-d", string(sel)); err != nil {
 			return fmt.Errorf("tui select session: %w", err)
 		}
