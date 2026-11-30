@@ -318,9 +318,12 @@ func intPtr(n int) *int { return &n }
 // A repo without the scaffold has no /uf.* commands; the TUI's command
 // request then fails with a bare 500, so the list is read first.
 func TestTUIHasCommand(t *testing.T) {
+	var mu sync.Mutex
 	list := `[{"name":"init"},{"name":"uf.review-pr"}]`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/command" {
+			mu.Lock()
+			defer mu.Unlock()
 			_, _ = io.WriteString(w, list)
 			return
 		}
@@ -341,7 +344,9 @@ func TestTUIHasCommand(t *testing.T) {
 		t.Errorf("missing command: err = %v", err)
 	}
 	// Can't tell (no list, unreadable list): let the command answer.
+	mu.Lock()
 	list = "oops"
+	mu.Unlock()
 	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.unleash"); err != nil {
 		t.Errorf("unreadable list: %v", err)
 	}

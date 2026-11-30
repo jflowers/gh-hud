@@ -141,13 +141,13 @@ func tuiStartCommand(ctx context.Context, m Machine, dir, paneID string, port in
 func tuiHasCommand(ctx context.Context, m Machine, dir, base, command string) error {
 	out, err := m.Run(ctx, dir, "curl", "-sf", "-m", "10", base+"/command")
 	if err != nil {
-		return nil // can't tell: let the command request answer
+		return nil //nolint:nilerr // can't tell: let the command request answer
 	}
 	var cmds []struct {
 		Name string `json:"name"`
 	}
 	if json.Unmarshal([]byte(out), &cmds) != nil || len(cmds) == 0 {
-		return nil
+		return nil //nolint:nilerr // can't tell
 	}
 	for _, c := range cmds {
 		if c.Name == command {
