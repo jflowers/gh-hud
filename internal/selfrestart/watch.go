@@ -105,14 +105,31 @@ func (w *Watch) pin() string {
 }
 
 // Changed reports how the gh-hud a fresh start would run differs from the
-// running one (another binary first on PATH, another version pinned in
-// mise when the running one is a mise install, or the running binary's
-// file replaced since start) and that binary's path. "" means no restart is
-// needed, or there is no way to tell (then it stays quiet rather than
-// guess).
+// running one (another version pinned in mise when the running one is a
+// mise install, else another binary first on PATH, or the running
+// binary's file replaced since start) and that binary's path. "" means no
+// restart is needed, or there is no way to tell (then it stays quiet
+// rather than guess).
+//
+// When mise answers, its pin decides and PATH is not consulted: a hub
+// started from a mise-activated shell keeps the version it started with
+// on its PATH for good, so after restarting into a newer pin, PATH would
+// name the old install as "changed" and the two would trade places every
+// minute.
 func (w *Watch) Changed() (what, path string) {
 	if !w.ok {
 		return "", ""
+	}
+	if w.pinned != nil {
+		if p := w.pinned(); p != "" {
+			if p == w.exe {
+				return w.replaced()
+			}
+			if _, err := os.Stat(p); err != nil {
+				return "", "" // the pinned version isn't installed (yet)
+			}
+			return "mise now pins " + p, p
+		}
 	}
 	path, err := exec.LookPath("gh-hud")
 	if err != nil {
@@ -123,15 +140,17 @@ func (w *Watch) Changed() (what, path string) {
 	if path != w.exe {
 		return "gh-hud on PATH is now " + path, path
 	}
-	if p := w.pin(); p != "" {
-		return "mise now pins " + p, p
-	}
-	fi, err := os.Stat(path)
+	return w.replaced()
+}
+
+// replaced reports whether the running binary's file changed since start.
+func (w *Watch) replaced() (what, path string) {
+	fi, err := os.Stat(w.exe)
 	if err != nil {
 		return "", ""
 	}
 	if fi.Size() != w.size || !fi.ModTime().Equal(w.modTime) {
-		return "gh-hud at " + path + " was replaced", path
+		return "gh-hud at " + w.exe + " was replaced", w.exe
 	}
 	return "", ""
 }
