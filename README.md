@@ -2074,6 +2074,7 @@ mise = "go:github.com/unbound-force/unbound-force/cmd/unbound-force"
 bin = "unbound-force"
 init = ["init"]                                        # the default
 force = ["--force"]                                    # what makes init overwrite user-owned files (drift only)
+problems = ['^✗ ', '^— review-plugins skipped']        # output lines that fail the run (below)
 
 [[target]]
 repo = "unbound-force/dewey"
@@ -2086,6 +2087,17 @@ name = "fullsend-ai/fullsend (overlay)"
 tools = ["uf"]
 args.uf = ["--lang", "go"]
 ```
+
+An init can exit 0 having done only part of its job. uf finishes the
+scaffold when its review plugins fail to activate, or skips them when
+`opencode` isn't on `PATH`, and says so in its summary (`✗ review-plugins
+failed (…)`, `— review-plugins skipped (…)`). `problems` lists regular
+expressions for such lines, matched against each trimmed line of the
+init's output. A run whose output has one fails, with those lines as the
+reason: no PR, no overlay commit, and a drift check reports it failed. The
+hub keeps each init's output under the state dir's `toolkit-logs/` (the
+newest 200), and a failure names its file. A rollout announces a repo
+whose scaffold failed as soon as it does.
 
 A tool never scaffolds its own repo: a target whose `repo` is the tool's
 `release` skips that tool and runs the rest. The tool's repo holds the

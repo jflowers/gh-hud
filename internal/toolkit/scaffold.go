@@ -126,6 +126,8 @@ type Scaffolder struct {
 	// that shells out to them would otherwise find whatever the hub's
 	// PATH named at its start, which a mise upgrade since may have pruned.
 	Env []string
+	// LogDir keeps each init's output, one file per run ("" keeps none).
+	LogDir string
 }
 
 func (s *Scaffolder) logf(format string, args ...any) {

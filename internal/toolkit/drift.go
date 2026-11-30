@@ -173,6 +173,39 @@ func (s *Scaffolder) Drift(ctx context.Context, t Target, runs []Run) Drift {
 	return d
 }
 
+// maxLogs bounds LogDir: the oldest go first.
+const maxLogs = 200
+
+// saveLog keeps one init's output in LogDir, and returns " (output:
+// <path>)" for an error to name ("" when none was kept).
+func (s *Scaffolder) saveLog(t Target, r Run, args []string, out string, runErr error) string {
+	if s.LogDir == "" {
+		return ""
+	}
+	if err := os.MkdirAll(s.LogDir, 0o700); err != nil {
+		return ""
+	}
+	name := fmt.Sprintf("%s-%s-%s-%s.log", time.Now().UTC().Format("20060102T150405.000"),
+		safeRef.ReplaceAllString(t.Label(), "_"), r.Tool.Name, r.Version)
+	path := filepath.Join(s.LogDir, name)
+	var b strings.Builder
+	fmt.Fprintf(&b, "target: %s\nran: %s %s\nversion: %s\n", t.Label(), r.Path, strings.Join(args, " "), r.Version)
+	if runErr != nil {
+		fmt.Fprintf(&b, "error: %v\n", runErr)
+	}
+	b.WriteString("\n" + out)
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		return ""
+	}
+	if entries, err := os.ReadDir(s.LogDir); err == nil && len(entries) > maxLogs {
+		// Names start with the time, so they sort oldest first.
+		for _, e := range entries[:len(entries)-maxLogs] {
+			_ = os.Remove(filepath.Join(s.LogDir, e.Name()))
+		}
+	}
+	return " (output: " + path + ")"
+}
+
 // runInit runs one init with Env set, when the runner can.
 func (s *Scaffolder) runInit(ctx context.Context, dir, name string, args ...string) (string, error) {
 	if er, ok := s.Run.(EnvRunner); ok && len(s.Env) > 0 {
@@ -220,8 +253,13 @@ func (s *Scaffolder) runInits(ctx context.Context, wt string, t Target, runs []R
 			args[i] = strings.ReplaceAll(args[i], "{version}", r.Tool.Tag(r.Version))
 		}
 		s.logf("  %s: %s %s", t.Label(), r.Tool.Bin, strings.Join(args, " "))
-		if _, err := s.runInit(ctx, wt, r.Path, args...); err != nil {
-			return ran, fmt.Errorf("%s %s: %w", r.Tool.Name, r.Version, err)
+		out, err := s.runInit(ctx, wt, r.Path, args...)
+		log := s.saveLog(t, r, args, out, err)
+		if err != nil {
+			return ran, fmt.Errorf("%s %s: %w%s", r.Tool.Name, r.Version, err, log)
+		}
+		if lines := r.Tool.ProblemLines(out); len(lines) > 0 {
+			return ran, fmt.Errorf("%s %s: init exited 0 but reported: %s%s", r.Tool.Name, r.Version, strings.Join(lines, "; "), log)
 		}
 		ran = append(ran, strings.TrimSpace(r.Tool.Bin+" "+strings.Join(args, " ")))
 	}
