@@ -162,10 +162,23 @@ func (s *Scaffolder) Drift(ctx context.Context, t Target, runs []Run) Drift {
 	}
 
 	d.Status = DriftNone
+	if len(d.Files) == 0 && len(d.Stale) == 0 {
+		// The repo holds what the pins write: whatever its records say,
+		// it missed nothing.
+		d.Behind = nil
+	}
 	if len(d.Files) > 0 || len(d.Behind) > 0 || len(d.Stale) > 0 {
 		d.Status = DriftFound
 	}
 	return d
+}
+
+// runInit runs one init with Env set, when the runner can.
+func (s *Scaffolder) runInit(ctx context.Context, dir, name string, args ...string) (string, error) {
+	if er, ok := s.Run.(EnvRunner); ok && len(s.Env) > 0 {
+		return er.RunEnv(ctx, dir, s.Env, name, args...)
+	}
+	return s.Run.Run(ctx, dir, name, args...)
 }
 
 // scratch adds a detached worktree of rev under WorkDir, named for label,
@@ -207,10 +220,51 @@ func (s *Scaffolder) runInits(ctx context.Context, wt string, t Target, runs []R
 			args[i] = strings.ReplaceAll(args[i], "{version}", r.Tool.Tag(r.Version))
 		}
 		s.logf("  %s: %s %s", t.Label(), r.Tool.Bin, strings.Join(args, " "))
-		if _, err := s.Run.Run(ctx, wt, r.Path, args...); err != nil {
+		if _, err := s.runInit(ctx, wt, r.Path, args...); err != nil {
 			return ran, fmt.Errorf("%s %s: %w", r.Tool.Name, r.Version, err)
 		}
 		ran = append(ran, strings.TrimSpace(r.Tool.Bin+" "+strings.Join(args, " ")))
 	}
 	return ran, nil
+}
+
+// baseName is a target label without a trailing note in parentheses:
+// "fullsend-ai/agents" for "fullsend-ai/agents (overlay)".
+func baseName(label string) string {
+	if i := strings.LastIndex(label, " ("); i > 0 && strings.HasSuffix(label, ")") {
+		return strings.TrimSpace(label[:i])
+	}
+	return label
+}
+
+// MatchTarget finds the label name stands for: itself, or the one label
+// whose base name it is. It returns "" when none does, and an error when
+// several do.
+func MatchTarget(labels []string, name string) (string, error) {
+	if slices.Contains(labels, name) {
+		return name, nil
+	}
+	var hits []string
+	for _, l := range labels {
+		if strings.EqualFold(baseName(l), strings.TrimSpace(name)) {
+			hits = append(hits, l)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return "", nil
+	case 1:
+		return hits[0], nil
+	}
+	return "", fmt.Errorf("%s could be any of %s; name one", name, strings.Join(hits, ", "))
+}
+
+// ShortName is the shortest name MatchTarget takes for label among labels.
+func ShortName(labels []string, label string) string {
+	if b := baseName(label); b != label {
+		if got, err := MatchTarget(labels, b); err == nil && got == label && !slices.Contains(labels, b) {
+			return b
+		}
+	}
+	return label
 }

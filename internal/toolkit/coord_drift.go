@@ -141,6 +141,12 @@ func (c *Coordinator) measure(ctx context.Context, rolling map[string]bool, prev
 			c.stepMu.Lock()
 			d = s.Drift(ctx, t, tr)
 			c.stepMu.Unlock()
+			if d.Status == DriftNone {
+				// Saved with the pass.
+				c.mu.Lock()
+				c.noteVerifiedLocked(t.Label(), tr)
+				c.mu.Unlock()
+			}
 		}
 		d.Checked = c.opts.Now()
 		if i := slices.IndexFunc(prev, func(p Drift) bool { return p.Target == d.Target }); i >= 0 && d.Drifted() {
@@ -153,15 +159,25 @@ func (c *Coordinator) measure(ctx context.Context, rolling map[string]bool, prev
 }
 
 // FixDrift opens the scaffold PR (or overlay commit) that brings target
-// back to the pins. It returns once the fix starts; the drift row shows
+// (a drift row's label, or its name without the parenthesized note) back
+// to the pins. It returns once the fix starts; the drift row shows
 // how it went.
 func (c *Coordinator) FixDrift(target string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	i := slices.IndexFunc(c.drift, func(d Drift) bool { return d.Target == target })
+	labels := make([]string, len(c.drift))
+	for i, d := range c.drift {
+		labels[i] = d.Target
+	}
+	label, err := MatchTarget(labels, target)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrCantFix, err)
+	}
+	i := slices.IndexFunc(c.drift, func(d Drift) bool { return d.Target == label })
 	if i < 0 {
 		return fmt.Errorf("%w: no drift check covers %s", ErrCantFix, target)
 	}
+	target = label
 	d := c.drift[i]
 	switch {
 	case d.Fixing:
@@ -179,7 +195,7 @@ func (c *Coordinator) FixDrift(target string) error {
 func (c *Coordinator) fixDrift(target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), fixTimeout)
 	defer cancel()
-	res, err := c.scaffoldAtPins(ctx, target)
+	res, runs, err := c.scaffoldAtPins(ctx, target)
 	c.mu.Lock()
 	var note string
 	if i := slices.IndexFunc(c.drift, func(d Drift) bool { return d.Target == target }); i >= 0 {
@@ -190,6 +206,7 @@ func (c *Coordinator) fixDrift(target string) {
 			d.FixErr = err.Error()
 		case res.Status == StatusCurrent:
 			d.Status, d.Files, d.Added, d.Deleted, d.Held, d.Behind = DriftNone, nil, 0, 0, false, nil
+			c.noteVerifiedLocked(target, runs)
 		case res.Status == StatusOpened, res.Status == StatusExists, res.Status == StatusPushed, res.Status == StatusHeld:
 			d.Fix = res.Detail
 			note = target + ": " + string(res.Status) + " " + res.Detail
@@ -207,15 +224,16 @@ func (c *Coordinator) fixDrift(target string) {
 	}
 }
 
-// scaffoldAtPins scaffolds one target at the fleet's pins.
-func (c *Coordinator) scaffoldAtPins(ctx context.Context, target string) (Result, error) {
+// scaffoldAtPins scaffolds one target at the fleet's pins, and returns
+// the runs it scaffolded with.
+func (c *Coordinator) scaffoldAtPins(ctx context.Context, target string) (Result, []Run, error) {
 	m, err := Load(c.opts.ManifestPath)
 	if err != nil {
-		return Result{}, fmt.Errorf("manifest: %w", err)
+		return Result{}, nil, fmt.Errorf("manifest: %w", err)
 	}
 	i := slices.IndexFunc(m.Targets, func(t Target) bool { return t.Label() == target })
 	if i < 0 {
-		return Result{}, fmt.Errorf("%s isn't in the manifest any more", target)
+		return Result{}, nil, fmt.Errorf("%s isn't in the manifest any more", target)
 	}
 	t := m.Targets[i]
 	want := map[string]string{}
@@ -226,13 +244,14 @@ func (c *Coordinator) scaffoldAtPins(ctx context.Context, target string) (Result
 	}
 	s := c.scaffolder(m)
 	if err := s.Prepare(); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	runs, err := s.Resolve(ctx, want)
 	if err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
+	tr := For(t, runs)
 	c.stepMu.Lock()
 	defer c.stepMu.Unlock()
-	return s.Scaffold(ctx, t, For(t, runs), Options{}), nil
+	return s.Scaffold(ctx, t, tr, Options{}), tr, nil
 }

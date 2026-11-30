@@ -235,6 +235,9 @@ type Coordinator struct {
 	driftAt       time.Time
 	driftChecking bool
 	driftErr      string
+	// verified is, per target, the version of each tool a drift check or
+	// fix found it already holds (rollouts keep theirs in Targets).
+	verified map[string]map[string]string
 
 	wake, check, driftCh chan struct{}
 	stepMu               sync.Mutex // one advance pass at a time
@@ -278,7 +281,7 @@ func NewCoordinator(o CoordOptions) (*Coordinator, error) {
 			return nil, fmt.Errorf("%s: %w", c.statePath(), err)
 		}
 		c.rollouts, c.declined = st.Rollouts, st.Declined
-		c.drift, c.driftAt = st.Drift, st.DriftAt
+		c.drift, c.driftAt, c.verified = st.Drift, st.DriftAt, st.Verified
 	}
 	return c, nil
 }
@@ -292,6 +295,8 @@ type coordState struct {
 	Declined []string  `json:"declined,omitempty"`
 	Drift    []Drift   `json:"drift,omitempty"`
 	DriftAt  time.Time `json:"drift_at,omitzero"`
+	// Verified: target → tool → version a scaffold changed nothing at.
+	Verified map[string]map[string]string `json:"verified,omitempty"`
 }
 
 // maxDeclined bounds the declined list; the oldest go first.
@@ -299,7 +304,7 @@ const maxDeclined = 100
 
 // save writes the rollouts; the caller holds mu.
 func (c *Coordinator) save() {
-	data, err := json.MarshalIndent(coordState{c.rollouts, c.declined, c.drift, c.driftAt}, "", "  ")
+	data, err := json.MarshalIndent(coordState{c.rollouts, c.declined, c.drift, c.driftAt, c.verified}, "", "  ")
 	if err != nil {
 		return
 	}
@@ -538,10 +543,55 @@ func (c *Coordinator) Step(ctx context.Context) {
 }
 
 func (c *Coordinator) scaffolder(m *Manifest) *Scaffolder {
+	c.mu.Lock()
+	verified := c.verifiedLocked()
+	c.mu.Unlock()
 	return &Scaffolder{
 		Manifest: m, Run: c.opts.Run, GHWSRoot: c.opts.GHWSRoot,
-		WorkDir: c.workDir(), Checkout: c.opts.Checkout,
+		WorkDir: c.workDir(), Checkout: c.opts.Checkout, Verified: verified,
 	}
+}
+
+// verifiedLocked is, per target, the newest version of each tool a
+// scaffold found it already held: a rollout's "up to date" targets, and
+// what drift checks and fixes noted. The caller holds mu.
+func (c *Coordinator) verifiedLocked() map[string]map[string]string {
+	out := map[string]map[string]string{}
+	add := func(target, tool, version string) {
+		if out[target] == nil {
+			out[target] = map[string]string{}
+		}
+		out[target] = newest(out[target], map[string]string{tool: version})
+	}
+	for _, r := range c.rollouts {
+		for _, t := range r.Targets {
+			if t.Status == StatusCurrent && t.Detail == "" {
+				add(t.Target, r.Tool, r.Version)
+			}
+		}
+	}
+	for target, tools := range c.verified {
+		for tool, v := range tools {
+			add(target, tool, v)
+		}
+	}
+	return out
+}
+
+// noteVerifiedLocked records that target holds what runs write. The
+// caller holds mu and saves.
+func (c *Coordinator) noteVerifiedLocked(target string, runs []Run) {
+	if len(runs) == 0 {
+		return
+	}
+	if c.verified == nil {
+		c.verified = map[string]map[string]string{}
+	}
+	rec := map[string]string{}
+	for _, r := range runs {
+		rec[r.Tool.Name] = r.Version
+	}
+	c.verified[target] = newest(c.verified[target], rec)
 }
 
 // advance moves one rollout as far as it can go now.

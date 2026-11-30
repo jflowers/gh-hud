@@ -36,7 +36,7 @@ func runToolkitHub(args []string, stdout, stderr io.Writer) int {
 		}
 	case cmd == "fix":
 		if len(rest) != 1 {
-			fmt.Fprintln(stderr, "gh-hud toolkit fix: want one repo (as gh-hud toolkit status lists it under DRIFT)")
+			fmt.Fprintln(stderr, "gh-hud toolkit fix: want one repo (as gh-hud toolkit status lists it under DRIFT; an overlay by its name without the parenthesized note)")
 			return 2
 		}
 	case cmd == "rollout" || cmd == "approve":
@@ -176,6 +176,10 @@ func printDrift(s toolkit.Snapshot, w io.Writer) {
 	if s.DriftErr != "" {
 		fmt.Fprintln(w, "  the last check failed:", s.DriftErr)
 	}
+	labels := make([]string, len(s.Drift))
+	for i, d := range s.Drift {
+		labels[i] = d.Target
+	}
 	for _, d := range s.Drift {
 		line := fmt.Sprintf("  %s  %s", d.Target, d.Status)
 		if d.Status != toolkit.DriftNone {
@@ -189,7 +193,7 @@ func printDrift(s toolkit.Snapshot, w io.Writer) {
 		case d.FixErr != "":
 			line += "  fix failed: " + d.FixErr
 		case d.Fixable():
-			line += "  (gh-hud toolkit fix " + d.Target + ")"
+			line += "  (gh-hud toolkit fix " + shellWord(toolkit.ShortName(labels, d.Target)) + ")"
 		}
 		fmt.Fprintln(w, line)
 		for _, f := range d.Stale {
@@ -233,4 +237,12 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// shellWord quotes s for a shell when it needs it.
+func shellWord(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\!*?[](){};&|<>#~") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
