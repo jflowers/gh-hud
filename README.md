@@ -228,7 +228,8 @@ The hub reads its config when it starts: restart it after editing
 `go install` or a fleet apply. A hub running a mise install also follows
 mise's pin (`mise which gh-hud`): a shell with mise activated puts that
 version's install dir on the hub's PATH, and mise keeps the old version
-after the pin moves, so PATH alone would keep finding the running one. It waits until the new binary has stopped
+after the pin moves, so PATH alone would keep finding the running one.
+When mise answers, its pin decides and PATH isn't consulted. It waits until the new binary has stopped
 changing for 30 seconds and `gh-hud -version` runs. It also waits until no
 machine is applying a fleet rollout and no toolkit step is running. Then it
 stops serving and execs the new binary in place, keeping the same pid and

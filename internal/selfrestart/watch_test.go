@@ -100,8 +100,8 @@ func TestWatchMisePin(t *testing.T) {
 	if got := Recheck(t.Context(), Options{Watch: w, Verify: func(context.Context, string) error { return nil }}, next); got != next {
 		t.Errorf("Recheck = %q, want %q", got, next)
 	}
-	if fb := w.Fallbacks("/nowhere"); len(fb) != 2 || fb[0] != running || fb[1] != next {
-		// PATH's gh-hud first (the running one here), then the pin.
+	if fb := w.Fallbacks("/nowhere"); len(fb) != 2 || fb[0] != next || fb[1] != running {
+		// The pin first, then PATH's gh-hud (the running one here).
 		t.Errorf("Fallbacks = %q", fb)
 	}
 
@@ -113,5 +113,29 @@ func TestWatchMisePin(t *testing.T) {
 	pinned = ""
 	if got := changedWhat(w); got != "" {
 		t.Errorf("mise silent: changed() = %q, want empty", got)
+	}
+
+	// After restarting into the pin, PATH still has the old version's
+	// install dir first. The pin decides: no restart back into the old
+	// one, which made the hub trade versions every minute.
+	fi, err = os.Stat(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned = next
+	w2 := &Watch{exe: next, size: fi.Size(), modTime: fi.ModTime(), ok: true, pinned: func() string { return pinned }}
+	if got := changedWhat(w2); got != "" {
+		t.Errorf("running the pin, old version on PATH: changed() = %q, want empty", got)
+	}
+	if err := os.WriteFile(next, []byte("0.3.30-rebuilt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if what, path := w2.Changed(); !strings.Contains(what, "was replaced") || path != next {
+		t.Errorf("pinned binary replaced: changed() = %q %q", what, path)
+	}
+	// mise silent: PATH decides as before.
+	pinned = ""
+	if what, path := w2.Changed(); !strings.Contains(what, "on PATH") || path != running {
+		t.Errorf("mise silent, other gh-hud on PATH: changed() = %q %q", what, path)
 	}
 }

@@ -152,8 +152,8 @@ func Recheck(ctx context.Context, o Options, chosen string) string {
 }
 
 // Fallbacks lists the binaries to exec, in order, when the exec into
-// failed fails: the gh-hud a fresh start would run now, then the one that
-// was running, so a failed restart still brings a hub back. Paths that are
+// failed fails: the gh-hud a fresh start would run now (mise's pin, then
+// PATH's), then the one that was running, so a failed restart still brings a hub back. Paths that are
 // gone or repeat are left out.
 func (w *Watch) Fallbacks(failed string) []string {
 	var out []string
@@ -170,13 +170,13 @@ func (w *Watch) Fallbacks(failed string) []string {
 			out = append(out, p)
 		}
 	}
+	add(w.pin())
 	if p, err := exec.LookPath("gh-hud"); err == nil {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			p = r
 		}
 		add(p)
 	}
-	add(w.pin())
 	add(w.exe)
 	return out
 }
