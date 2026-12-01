@@ -685,6 +685,48 @@ func TestTaskConfigCovers(t *testing.T) {
 	}
 }
 
+func TestTaskConfigExcludeRepos(t *testing.T) {
+	tc := TaskConfig{
+		Auto:         true,
+		Orgs:         []string{"unbound-force"},
+		Repos:        []string{"jflowers/get-out"},
+		ExcludeRepos: []string{"unbound-force/homebrew-tap", "jflowers/get-out"},
+	}
+	for repo, want := range map[string]bool{
+		"unbound-force/gaze":         true,
+		"Unbound-Force/Homebrew-Tap": false, // excluded from a covered org, any case
+		"jflowers/get-out":           false, // exclude wins over repos
+	} {
+		if got := tc.Covers(repo); got != want {
+			t.Errorf("Covers(%q) = %v, want %v", repo, got, want)
+		}
+		if got := tc.AutoFor(repo); got != want {
+			t.Errorf("AutoFor(%q) = %v, want %v", repo, got, want)
+		}
+	}
+	if (TaskConfig{ExcludeRepos: []string{"a/b"}}).Covers("a/b") {
+		t.Error("exclude_repos must hold with no orgs or repos too")
+	}
+}
+
+func TestDispatchExcludeReposDecodes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := "[dispatch.review]\nauto = true\norgs = [\"unbound-force\"]\nexclude_repos = [\"unbound-force/containerfile\"]\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Dispatch["review"].ExcludeRepos; len(got) != 1 || got[0] != "unbound-force/containerfile" {
+		t.Fatalf("exclude_repos = %v", got)
+	}
+	if cfg.Dispatch["review"].AutoFor("unbound-force/containerfile") {
+		t.Error("an excluded repo auto-dispatched")
+	}
+}
+
 func TestToolkitDriftInterval(t *testing.T) {
 	for in, want := range map[string]time.Duration{"": 0, "off": -1, "12h": 12 * time.Hour} {
 		if got, err := (ToolkitConfig{DriftEvery: in}).DriftInterval(); err != nil || got != want {

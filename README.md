@@ -1639,6 +1639,12 @@ or unset, every repo is. To auto-review one org whole and only two repos
 of another: `orgs = ["unbound-force"]`, `repos = ["fullsend-ai/fullsend",
 "fullsend-ai/agents"]`.
 
+`exclude_repos` takes `owner/name` repos back out: a repo listed there is
+never covered, even when `orgs` or `repos` names it. Use it for repos in
+a covered org whose PRs you handle by hand:
+`exclude_repos = ["unbound-force/homebrew-tap"]`. Like `orgs`, it also
+bounds the Agent review queue when set on `[dispatch.review]`.
+
 `mine = true` limits `auto` to items that are yours: PRs you opened, and
 issues assigned to you (not ones that only mention you). `feedback` only
 ever triggers on your PRs, so it needs no `mine`; on `review` it means
@@ -2371,7 +2377,8 @@ dewey_reindex_timeout = "2h"  # one vault's reindex; the machine kills dewey pas
 # All five are built in with these commands; a table only needs the keys
 # it changes. command: slash-command template ({num} = PR/issue number).
 # auto: dispatch on refresh, no keypress. orgs: limit auto to these repo
-# owners; repos: and these owner/name repos (both empty = every repo).
+# owners; repos: and these owner/name repos (both empty = every repo);
+# exclude_repos: never these owner/name repos, whatever orgs and repos say.
 # mine: limit auto to your PRs and issues assigned to you. None limits a
 # keypress dispatch.
 [dispatch.rebase]          # any listed PR with a merge conflict
@@ -2379,6 +2386,7 @@ command = "/uf.rebase-pr {num}"
 auto = false
 orgs = []
 repos = []
+exclude_repos = []
 mine = false
 
 [dispatch.ci]              # any listed PR with failing checks
