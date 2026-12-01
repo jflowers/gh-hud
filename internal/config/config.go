@@ -347,7 +347,11 @@ type TaskConfig struct {
 	Auto    bool     `toml:"auto"`    // auto-dispatch on refresh without confirmation
 	Orgs    []string `toml:"orgs"`    // limits auto to these repo owners; empty (with repos) = every org
 	Repos   []string `toml:"repos"`   // and these single owner/name repos (gh-hud#189)
-	Mine    bool     `toml:"mine"`    // limits auto to your PRs and issues assigned to you
+	// ExcludeRepos are owner/name repos the task never auto-dispatches in,
+	// even when orgs or repos cover them: repos in a covered org whose PRs
+	// are handled by hand. It wins over orgs and repos.
+	ExcludeRepos []string `toml:"exclude_repos"`
+	Mine         bool     `toml:"mine"` // limits auto to your PRs and issues assigned to you
 	// MaxRounds caps how many times the task auto-dispatches on one PR,
 	// counting runs started by hand. 0 uses the default (see RoundLimit),
 	// negative means no limit.
@@ -432,10 +436,14 @@ func (tc TaskConfig) AutoFor(repo string) bool {
 	return tc.Auto && tc.Covers(repo)
 }
 
-// Covers reports whether repo ("owner/name") is in the task's scope: its
-// owner is in orgs or it is in repos (any repo when both are empty).
-// [dispatch.review]'s scope also bounds the Agent review queue.
+// Covers reports whether repo ("owner/name") is in the task's scope: it
+// isn't in exclude_repos, and its owner is in orgs or it is in repos (any
+// repo when both are empty). [dispatch.review]'s scope also bounds the
+// Agent review queue.
 func (tc TaskConfig) Covers(repo string) bool {
+	if slices.ContainsFunc(tc.ExcludeRepos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+		return false
+	}
 	if len(tc.Orgs) == 0 && len(tc.Repos) == 0 {
 		return true
 	}
