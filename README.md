@@ -2046,6 +2046,7 @@ the rest of the rollout story is epic #78).
 
 ```sh
 gh-hud toolkit list                          # tools, fleet pins, targets
+gh-hud toolkit prime jflowers/get-out        # a just-added target across all its tools
 gh-hud toolkit scaffold --dry-run            # every tool at its fleet pin
 gh-hud toolkit scaffold uf@0.22.0 --repo unbound-force/dewey
 ```
@@ -2149,6 +2150,47 @@ applied_file = "~/.config/opencode/opencode.jsonc"
 
 Mise tools default to `pin_file = "dot_config/mise/config.toml"`,
 `pin = '"{mise}" = "{version}"'` and `applied_file = "~/.config/mise/config.toml"`.
+
+### Priming a new target
+
+Adding a `[[target]]` to the manifest only makes a repo a target. A tool
+scaffolds it when *that tool* next rolls out ([Toolkit rollouts](#toolkit-rollouts)),
+so a freshly-added repo gets its tools piecemeal: whichever happens to be
+mid-rollout scaffolds it now, and the rest wait for their next release. There
+is no gap in correctness — drift catches up a repo behind the pin — but a new
+target can sit half-scaffolded for weeks.
+
+`gh-hud toolkit prime <repo>...` closes that gap in one pass. It scaffolds
+each named target across every tool it lists, at the fleet pins, and opens
+one PR per repo — the same work as `scaffold --repo <repo>` with no tool
+filter, named for the "just-added target" case. Run it right after adding a
+target:
+
+```sh
+gh-hud toolkit prime jflowers/get-out                 # one repo, all its tools
+gh-hud toolkit prime jflowers/get-out jflowers/ship   # several, one PR each
+gh-hud toolkit prime --dry-run jflowers/get-out       # preview, push nothing
+```
+
+For each repo it first reports, per tool, whether the repo already holds the
+pin (from gh-hud's records — its `Toolkit-Scaffold` trailers and scaffold PR
+titles) or the prime brings it up:
+
+```text
+jflowers/get-out …
+  uf          0.23.0  will apply (never scaffolded by gh-hud)
+  replicator  0.8.0   will apply (never scaffolded by gh-hud)
+  gaze        2.7.0   will apply (never scaffolded by gh-hud)
+  dewey       3.14.0  at pin
+jflowers/get-out: PR opened https://github.com/jflowers/get-out/pull/42
+```
+
+It takes a target's label (`owner/name`, or an overlay's `name`), not a tool,
+and it runs every guard `scaffold` does: it skips a tool's own repo, refuses
+to go backwards, applies the shrink guard and `problems` checks, and holds a
+change under `hold_paths`. It needs at least one target. Priming is exactly
+what a rollout's scaffold step does for one repo, so the resulting PRs
+auto-merge the same way; it just doesn't wait for each tool's next release.
 
 ### Toolkit rollouts
 
