@@ -66,7 +66,10 @@ reindex)
     while :; do sleep 0.1; done
   fi
   rm -f "$marks/reindex.$$"
+  if [ -n "$FAKE_DEWEY_WARN" ]; then echo "2026-12-01T15:27:56.296-05:00 WARN dewey/sanitize: $FAKE_DEWEY_WARN" >&2; fi
+  if [ -n "$FAKE_DEWEY_SIGNAL" ]; then kill -"$FAKE_DEWEY_SIGNAL" $$; fi
   if [ -n "$FAKE_DEWEY_FAIL" ]; then echo "Error: $FAKE_DEWEY_FAIL" >&2; exit 1; fi
+  if [ -n "$FAKE_DEWEY_EXIT" ]; then exit "$FAKE_DEWEY_EXIT"; fi
   if [ -e .uf/dewey/fail-reindex ]; then echo "Error: $(cat .uf/dewey/fail-reindex)" >&2; exit 1; fi
   mkdir -p .uf/dewey && echo format1 > .uf/dewey/graph.db ;;
 *) exit 2 ;;
@@ -163,6 +166,39 @@ func TestReindexVault(t *testing.T) {
 	}
 	if f.count(t, "status") != 1 {
 		t.Error("read status after a failed reindex")
+	}
+}
+
+// A failed reindex records why it stopped, not the warning dewey logged
+// last (2026-12-01: a kill on lap1 was recorded as a sanitize WARN).
+func TestReindexVaultFailureReason(t *testing.T) {
+	fakeReindexDewey(t)
+	work := vaultCheckout(t)
+	m := Machine{Name: "local", Local: true}
+	const warn = "HTML event handler attribute detected"
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"error after a warning", map[string]string{"FAKE_DEWEY_WARN": warn, "FAKE_DEWEY_FAIL": "disk full"},
+			"dewey reindex: Error: disk full"},
+		{"killed", map[string]string{"FAKE_DEWEY_WARN": warn, "FAKE_DEWEY_SIGNAL": "TERM"},
+			"dewey reindex: killed by SIGTERM"},
+		{"killed hard", map[string]string{"FAKE_DEWEY_SIGNAL": "KILL"},
+			"dewey reindex: killed by SIGKILL"},
+		{"only a warning", map[string]string{"FAKE_DEWEY_WARN": warn, "FAKE_DEWEY_EXIT": "3"},
+			"dewey reindex: exit 3, no error in its output (last line: 2026-12-01T15:27:56.296-05:00 WARN dewey/sanitize: " + warn + ")"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			res, err := reindexVault(context.Background(), m, work, time.Minute)
+			if err == nil || res.Err != tc.want {
+				t.Errorf("Err = %q (%v), want %q", res.Err, err, tc.want)
+			}
+		})
 	}
 }
 

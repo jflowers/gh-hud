@@ -543,7 +543,18 @@ kill -KILL -- "-$pg" 2>/dev/null
 pg=
 rm -f "$pf"
 if [ "$rc" -ne 0 ]; then
-  printf 'RX err dewey reindex: %s\n' "$(sed '/^[[:space:]]*$/d' "$t/out" | tail -n 1)"
+  # The reason is the last line that isn't a debug, info or warning log
+  # line ("<time> WARN ..."): a warning logged just before the end (an
+  # HTML pattern in some issue) says nothing about why it stopped.
+  why=$(sed '/^[[:space:]]*$/d' "$t/out" | grep -Ev '^[^[:space:]]+[[:space:]]+(DEBU|DEBUG|INFO|WARN|WARNING)[[:space:]]' | tail -n 1)
+  if [ "$rc" -gt 128 ]; then
+    # Killed by a signal, and not by this script's deadline (that says
+    # "timed out" above): by a person, the OOM killer, a shutdown.
+    sig=$(kill -l "$((rc - 128))" 2>/dev/null) || sig=$((rc - 128))
+    why="killed by SIG${sig#SIG}${why:+ (last error: $why)}"
+  fi
+  [ -n "$why" ] || why="exit $rc, no error in its output (last line: $(sed '/^[[:space:]]*$/d' "$t/out" | tail -n 1))"
+  printf 'RX err dewey reindex: %s\n' "$why"
   rm -rf "$t"
   exit 0
 fi
