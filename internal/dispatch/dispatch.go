@@ -647,6 +647,11 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 		if len(cands) == 1 {
 			return Record{}, err
 		}
+		if nc := (*noCommandError)(nil); errors.As(err, &nc) {
+			// The checkouts all sit on the default branch: another one
+			// lacks the command too.
+			return Record{}, err
+		}
 		noToken = noToken || errors.Is(err, errBotToken)
 		refusals = append(refusals, placementLabel(c)+": "+err.Error())
 	}
@@ -2080,26 +2085,34 @@ type autoFail struct {
 	at    time.Time     // last failure
 	pause time.Duration // wait before the next try
 	why   string        // the failure, shortened for the plan
+	hard  bool          // the repo lacks the command: no retry until the item changes
 }
 
 // autoBackoff reports whether ref's last auto dispatch failed recently
 // enough, with the item unchanged, that this pass skips it.
 func (d *Dispatcher) autoBackoff(ref, fp string, now time.Time) bool {
-	_, ok := d.autoPaused(ref, fp, now)
+	_, _, ok := d.autoPaused(ref, fp, now)
 	return ok
 }
 
 // autoPaused is autoBackoff with the plan's reason: what failed and when
-// the next try is.
-func (d *Dispatcher) autoPaused(ref, fp string, now time.Time) (string, bool) {
+// the next try is. hard is a stop that needs you (the repo lacks the
+// command), held until the item changes.
+func (d *Dispatcher) autoPaused(ref, fp string, now time.Time) (why string, hard, ok bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	f, ok := d.autoFails[ref]
-	if !ok || f.fp != fp || now.Sub(f.at) >= f.pause {
-		return "", false
+	if !ok || f.fp != fp {
+		return "", false, false
+	}
+	if f.hard {
+		return f.why, true, true
+	}
+	if now.Sub(f.at) >= f.pause {
+		return "", false, false
 	}
 	left := (f.at.Add(f.pause).Sub(now) + time.Minute - 1).Truncate(time.Minute)
-	return fmt.Sprintf("failed, retry in %s: %s", strings.TrimSuffix(left.String(), "0s"), f.why), true
+	return fmt.Sprintf("failed, retry in %s: %s", strings.TrimSuffix(left.String(), "0s"), f.why), false, true
 }
 
 // failWhy shortens a dispatch error for the plan: a "no candidate took"
@@ -2116,7 +2129,8 @@ func failWhy(err error) string {
 }
 
 // autoFailed records an auto dispatch's outcome for ref and returns the
-// pause before the next try (0 when it took).
+// pause before the next try: 0 when it took, or when it stopped for good
+// (the plan then says it needs you, and stopNote reports it once).
 func (d *Dispatcher) autoFailed(ref, fp string, now time.Time, err error) time.Duration {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -2130,6 +2144,10 @@ func (d *Dispatcher) autoFailed(ref, fp string, now time.Time, err error) time.D
 	pause := autoRetryFirst
 	if f, ok := d.autoFails[ref]; ok && f.fp == fp {
 		pause = min(f.pause*2, autoRetryMax)
+	}
+	if nc := (*noCommandError)(nil); errors.As(err, &nc) {
+		d.autoFails[ref] = autoFail{fp: fp, at: now, why: nc.short(), hard: true}
+		return 0
 	}
 	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause, why: failWhy(err)}
 	return pause

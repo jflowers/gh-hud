@@ -154,7 +154,20 @@ func tuiHasCommand(ctx context.Context, m Machine, dir, base, command string) er
 			return nil
 		}
 	}
-	return fmt.Errorf("opencode has no /%s command in %s (is the repo scaffolded for it?)", command, filepath.Base(dir))
+	return &noCommandError{command: command, repo: filepath.Base(dir)}
+}
+
+// noCommandError is a dispatch whose command the repo doesn't have: no
+// retry helps until the repo gains it, so auto dispatch stops on it.
+type noCommandError struct{ command, repo string }
+
+func (e *noCommandError) Error() string {
+	return fmt.Sprintf("opencode has no /%s command in %s (is the repo scaffolded for it?)", e.command, e.repo)
+}
+
+// short is the reason the plan shows.
+func (e *noCommandError) short() string {
+	return fmt.Sprintf("no /%s in %s", e.command, e.repo)
 }
 
 // withAgent adds the agent to an API body when one is configured; an

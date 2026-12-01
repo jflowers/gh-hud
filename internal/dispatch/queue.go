@@ -288,8 +288,12 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 		if st.Kind == StageNext {
 			// A step whose auto dispatch keeps failing waits out its
 			// pause; it isn't next while it does.
-			if why, ok := d.autoPaused(ref, fingerprint(st.Task, it), time.Now()); ok {
-				st = Stage{Kind: StageWait, Task: st.Task, Reason: why}
+			if why, hard, ok := d.autoPaused(ref, fingerprint(st.Task, it), time.Now()); ok {
+				kind := StageWait
+				if hard {
+					kind = StageNeedsYou
+				}
+				st = Stage{Kind: kind, Task: st.Task, Reason: why}
 			}
 		}
 		if _, shown := order[st.Kind]; !shown {

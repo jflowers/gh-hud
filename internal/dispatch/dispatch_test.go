@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -584,11 +585,29 @@ func TestAutoPausedReason(t *testing.T) {
 	now := time.Now()
 	err := errors.New("no candidate took o/r#8 — o@chai: opencode has no /uf.review-pr command in r (is the repo scaffolded for it?) · o@coffee: busy")
 	d.autoFailed("o/r#8", "fp", now, err)
-	why, ok := d.autoPaused("o/r#8", "fp", now.Add(3*time.Minute))
+	why, _, ok := d.autoPaused("o/r#8", "fp", now.Add(3*time.Minute))
 	if want := "failed, retry in 7m: opencode has no /uf.review-pr command in r (is the repo scaffolded for it?)"; !ok || why != want {
 		t.Errorf("autoPaused = %q %v, want %q", why, ok, want)
 	}
 	if got := failWhy(errors.New("herdr tab: boom")); got != "herdr tab: boom" {
 		t.Errorf("failWhy single = %q", got)
+	}
+}
+
+// A repo without the command stops auto dispatch on the item until it
+// changes: the plan says it needs you, and no retry relaunches it.
+func TestAutoNoCommandStops(t *testing.T) {
+	d := &Dispatcher{}
+	now := time.Now()
+	err := fmt.Errorf("tui: %w", &noCommandError{command: "uf.review-pr", repo: "homebrew-tap"})
+	if p := d.autoFailed("o/r#8", "fp", now, err); p != 0 {
+		t.Errorf("pause = %s, want 0 (stopped)", p)
+	}
+	why, hard, ok := d.autoPaused("o/r#8", "fp", now.Add(24*time.Hour))
+	if !ok || !hard || why != "no /uf.review-pr in homebrew-tap" {
+		t.Errorf("autoPaused a day on = %q hard=%v ok=%v", why, hard, ok)
+	}
+	if _, _, ok := d.autoPaused("o/r#8", "fp2", now); ok {
+		t.Error("item changed: want a retry")
 	}
 }
