@@ -600,7 +600,7 @@ func (d *Dispatcher) Configured(task Task) (string, bool) {
 }
 
 // Dispatch launches an agent session for task: it ranks candidate
-// placements across machines (capacity-based; see pickMachines) and tries
+// placements across machines (fewest running first; see pickMachines) and tries
 // them in order, skipping candidates that turn out busy or unreachable.
 // The opencode process is detached: it keeps running after gh-hud exits.
 // auto records whether this dispatch came from the auto-drain queue.

@@ -57,17 +57,46 @@ func TestPickMachinesRanking(t *testing.T) {
 		t.Errorf("all free = %v, want local lap1 lap2", got)
 	}
 
-	// lap2 has proportionally more free slots (4/4 vs 2/2): lap2 first.
+	// Fewest running first: lap2 runs none, the others one each.
 	// (The local machine's live count is keyed by "" like Record.Machine.)
 	v.live[""], v.live["lap1"] = 1, 1
 	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap2", "local", "lap1") {
-		t.Errorf("free fraction = %v, want lap2 local lap1", got)
+		t.Errorf("fewest running = %v, want lap2 local lap1", got)
 	}
 
-	// Equal free fractions keep config order after local.
-	v.live[""], v.live["lap1"], v.live["lap2"] = 1, 1, 2
+	// Equal counts keep config order after local, whatever the slot
+	// counts (lap2 has 4 slots and would win on free fraction).
+	v.live[""], v.live["lap1"], v.live["lap2"] = 1, 1, 1
 	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1", "lap2") {
 		t.Errorf("tie = %v, want local lap1 lap2", got)
+	}
+
+	// A machine that finishes one is next in line, even with fewer free
+	// slots than another (lap1 1/2 free vs lap2 2/4).
+	v.live[""], v.live["lap1"], v.live["lap2"] = 2, 1, 2
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap1", "lap2") {
+		t.Errorf("one finished = %v, want lap1 lap2 (local full)", got)
+	}
+}
+
+// The fleet's fill order: hub, then the remotes in config order, round
+// by round, each machine dropping out once full.
+func TestPickMachinesFillOrder(t *testing.T) {
+	v := testView()
+	v.local = localM(3)
+	v.remotes = []Machine{remoteM("lap2", 4), remoteM("lap1", 2)}
+	var got []string
+	for range 9 {
+		ms := pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})
+		if len(ms) == 0 {
+			break
+		}
+		got = append(got, machineLabel(ms[0]))
+		v.live[ms[0].key()]++
+	}
+	want := []string{"local", "lap2", "lap1", "local", "lap2", "lap1", "local", "lap2", "lap2"}
+	if !equalNames(got, want...) {
+		t.Errorf("fill order = %v, want %v", got, want)
 	}
 }
 

@@ -829,8 +829,9 @@ the hub and the workers: a machine qualifies when it is enabled and
 reachable (`herdr machine status`), allows the task (per-machine `tasks`
 allowlist), takes the item's labels (`labels` / `exclude_labels`), has a
 free slot (`max_concurrent`), and has a matching idle
-checkout under its `ghws_root`. Machines are ranked by free-slot fraction
-(ties: local first, then config order) and busy or unreachable candidates
+checkout under its `ghws_root`. Machines are ranked by fewest running
+agents (ties: local first, then config order, so list workers in the
+order you want them filled) and busy or unreachable candidates
 are skipped in favor of the next one. A PR/issue is never live on two
 machines at once. Workers are herdr-managed machines saved with
 `herdr machine add` and reached over ssh (key auth); gh-hud never starts a
