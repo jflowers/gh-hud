@@ -3,8 +3,11 @@ package dispatch
 // Placement: which machine runs a task. Candidates are machines that are
 // enabled, reachable, allow the task, accept the item's labels, have a free
 // slot, are not draining (fleet rollout), and don't conflict with a live
-// record for the same ref on another machine — ranked by free slot
-// fraction, ties keeping local first and then config order.
+// record for the same ref on another machine — ranked by fewest running
+// agents, ties keeping local first and then config order. The order is
+// deterministic: with every machine idle the hub takes the first agent,
+// then each remote in config order; once each runs one, a second goes the
+// same way round, and a machine that finishes one is next in line.
 
 import (
 	"fmt"
@@ -38,8 +41,8 @@ type placement struct {
 // pickMachines returns the machines that may take task for the item, best
 // first: enabled and reachable, task allowed, its label rules accepting the
 // item, a free slot, not draining, and no other machine already running the
-// ref (cross-machine ref dedupe). Ranking is by free slot fraction; ties
-// keep local first, then config order.
+// ref (cross-machine ref dedupe). Ranking is by fewest running agents;
+// ties keep local first, then config order.
 func pickMachines(v machineView, task Task, it model.Item) []Machine {
 	qualified := []Machine{v.local}
 	qualified = append(qualified, v.remotes...)
@@ -50,7 +53,7 @@ func pickMachines(v machineView, task Task, it model.Item) []Machine {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		return freeFrac(out[i], v) > freeFrac(out[j], v)
+		return v.live[out[i].key()] < v.live[out[j].key()]
 	})
 	return out
 }
@@ -156,16 +159,7 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 	return fmt.Sprintf("every %s of %s is busy (%d on %s)", kind, it.Repo, total, strings.Join(names, ", "))
 }
 
-// freeFrac is the machine's free slot fraction, in [0, 1].
-func freeFrac(m Machine, v machineView) float64 {
-	slots := m.Max
-	if slots < 1 {
-		slots = 1
-	}
-	return float64(slots-v.live[m.key()]) / float64(slots)
-}
-
-// candidates returns ranked placements for the item: capacity-ranked
+// candidates returns ranked placements for the item: load-ranked
 // machines × their matching checkouts of its repo (branch match first, per
 // ghws.Resolve). instancesOnly restricts targets to @ instance workspaces;
 // checkouts with a live record on the machine are skipped.
