@@ -41,3 +41,52 @@ func TestPrintDrift(t *testing.T) {
 		t.Errorf("printed before any check: %q", b.String())
 	}
 }
+
+func TestPrimeReport(t *testing.T) {
+	runs := []toolkit.Run{
+		{Tool: toolkit.Tool{Name: "uf"}, Version: "0.23.0"},
+		{Tool: toolkit.Tool{Name: "replicator"}, Version: "0.8.0"},
+		{Tool: toolkit.Tool{Name: "gaze"}, Version: "2.7.0"},
+		{Tool: toolkit.Tool{Name: "dewey"}, Version: "3.14.0"},
+	}
+	var b strings.Builder
+	primeReport(&b, runs, map[string]string{"dewey": "3.14.0", "gaze": "2.4.0", "uf": "0.25.0"})
+	out := b.String()
+	for _, want := range []string{
+		"uf", "0.23.0", "ahead of the pin (has 0.25.0)", // recorded newer than the pin
+		"replicator", "0.8.0", "will apply (never scaffolded by gh-hud)",
+		"gaze", "2.7.0", "will apply (has 2.4.0)", // behind the pin
+		"dewey", "3.14.0", "at pin", // already at the pin
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+
+	b.Reset()
+	primeReport(&b, nil, nil)
+	if b.Len() != 0 {
+		t.Errorf("printed with no runs: %q", b.String())
+	}
+}
+
+func TestRunToolkitPrimeUsage(t *testing.T) {
+	// prime with no target is a usage error (exit 2) reported before any
+	// manifest is loaded, so it never depends on one being present.
+	var out, errb strings.Builder
+	if code := runToolkit([]string{"prime"}, &out, &errb); code != 2 {
+		t.Errorf("exit = %d, want 2", code)
+	}
+	if !strings.Contains(errb.String(), "name at least one target") {
+		t.Errorf("missing the hint in\n%s", errb.String())
+	}
+
+	// -h prints the usage, which lists prime.
+	errb.Reset()
+	if code := runToolkit([]string{"prime", "-h"}, &out, &errb); code != 2 {
+		t.Errorf("exit = %d, want 2", code)
+	}
+	if !strings.Contains(errb.String(), "gh-hud toolkit prime") {
+		t.Errorf("usage doesn't mention prime:\n%s", errb.String())
+	}
+}
