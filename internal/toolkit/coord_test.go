@@ -471,3 +471,21 @@ func TestHoldBlocksSteps(t *testing.T) {
 		t.Fatal("Step still blocked after release")
 	}
 }
+
+// A check run GitHub left at IN_PROGRESS after it concluded counts by its
+// conclusion, not as pending.
+func TestPRStateStaleInProgressCheck(t *testing.T) {
+	fx := newCoord(t)
+	const url = "https://github.com/acme/app/pull/9"
+	for rollup, want := range map[string]string{
+		`[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":"SUCCESS"}]`: "pass",
+		`[{"status":"IN_PROGRESS","conclusion":"FAILURE"}]`:                                               "fail",
+		`[{"status":"IN_PROGRESS","conclusion":""}]`:                                                      "pending",
+	} {
+		fx.f.answers["gh pr view "+url] = `{"state":"OPEN","statusCheckRollup":` + rollup + `}`
+		st, err := fx.c.prState(context.Background(), url)
+		if err != nil || st.CI != want {
+			t.Errorf("%s: CI = %q (%v), want %q", rollup, st.CI, err, want)
+		}
+	}
+}

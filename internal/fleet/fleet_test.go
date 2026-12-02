@@ -253,6 +253,15 @@ func TestEvaluateCheckRuns(t *testing.T) {
 			{Status: "completed", Conclusion: "success"},
 			{Status: "completed", Conclusion: "failure"},
 		}, CIFailed},
+		// GitHub left a concluded run's status at in_progress: it's done.
+		{"stale in_progress with a conclusion", []CheckRun{
+			{Status: "completed", Conclusion: "success"},
+			{Status: "in_progress", Conclusion: "success"},
+		}, CIGreen},
+		{"stale in_progress that failed", []CheckRun{
+			{Status: "completed", Conclusion: "success"},
+			{Status: "in_progress", Conclusion: "failure"},
+		}, CIFailed},
 	}
 	for _, tc := range cases {
 		if got := evaluateCheckRuns(tc.runs); got.Status != tc.want {

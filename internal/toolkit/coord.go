@@ -940,7 +940,7 @@ func (c *Coordinator) prState(ctx context.Context, url string) (prStatus, error)
 		switch {
 		case concl == "FAILURE" || concl == "ERROR" || concl == "TIMED_OUT" || concl == "CANCELLED" || concl == "ACTION_REQUIRED":
 			st.CI = "fail"
-		case st.CI != "fail" && (ch.Status != "" && ch.Status != "COMPLETED" || concl == "PENDING" || concl == "EXPECTED"):
+		case st.CI != "fail" && (ch.Status != "" && ch.Status != "COMPLETED" && ch.Conclusion == "" || concl == "PENDING" || concl == "EXPECTED"):
 			st.CI = "pending"
 		case st.CI == "":
 			st.CI = "pass"
