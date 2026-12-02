@@ -1557,7 +1557,7 @@ that is a git repo of its own:
 An overlay that a checkout with a live agent, or a dispatch in preflight,
 links into waits for the next sweep. The pass holds the machine's
 maintenance slot like any upkeep, and `[upkeep] mode` applies: `report`
-fetches and lists what it would fast-forward. The Workspaces tab shows each
+fetches and lists what it would fast-forward. The Workspaces list (TUI, Mac and Android apps) shows each
 machine's last pass as an `overlays` row: what it fast-forwarded and,
 as "left", every overlay it left and why. A root with no overlays shows
 no row.
@@ -1583,7 +1583,7 @@ and no commits, stashes or tags no remote has. A repo that does, or a dir
 that isn't a git repo, is kept, and the upkeep alert names it. One a process
 is working in waits for the next sweep. A workspace dir goes once nothing
 in it is kept. `[upkeep] mode` applies: `report` lists what it would remove,
-`auto` removes it. The Workspaces tab shows each such worker's last
+`auto` removes it. The Workspaces list (TUI, Mac and Android apps) shows each such worker's last
 removal as an `unmanaged` row.
 
 The hub never removes anything. It isn't a `[[machines]]` entry, the switch

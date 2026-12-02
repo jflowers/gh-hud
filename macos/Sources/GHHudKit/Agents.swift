@@ -171,6 +171,16 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
         health = h
         place = h.machine.isEmpty ? h.workspace : "\(h.machine):\(h.workspace)"
         machine = h.machine.isEmpty ? "local" : h.machine
+        if h.unmanaged {
+            // A machine-wide upkeep pass, not a checkout (WorkspacePass).
+            repo = WorkspacePass.repo(h)
+            sync = "—"
+            (state, tone) = WorkspacePass.state(h, now: now)
+            notes = ""
+            explanation = WorkspacePass.explanation(h)
+            (index, indexTone) = ("—", .muted)
+            return
+        }
         repo = h.repo.split(separator: "/", maxSplits: 1).last.map(String.init) ?? h.repo
         if h.behind < 0 || h.ahead < 0 {
             sync = "—"
@@ -347,10 +357,83 @@ public enum WorkspaceActions {
     }
 }
 
+/// A Workspaces row that isn't a checkout but a machine-wide upkeep pass
+/// (the hub's CheckoutHealth.unmanaged): a machine's sync of every overlay
+/// under its ghws root (workspace "overlays"), or a worker's removal of
+/// what isn't the fleet's (workspace "unmanaged").
+public enum WorkspacePass {
+    public static func isOverlays(_ h: Ghhud_V1_CheckoutHealth) -> Bool {
+        h.unmanaged && h.workspace == "overlays"
+    }
+
+    /// The Repo column: what the pass covers.
+    static func repo(_ h: Ghhud_V1_CheckoutHealth) -> String {
+        isOverlays(h) ? "every overlay" : "what isn't the fleet's"
+    }
+
+    /// The State column, as the TUI's row says it.
+    static func state(_ h: Ghhud_V1_CheckoutHealth, now: Date) -> (String, Tone) {
+        let u = h.hasLastUpkeep ? h.lastUpkeep : nil
+        if isOverlays(h) {
+            if h.upkeeping { return (with("syncing overlays", h, now), .pending) }
+            if let u, !u.error.isEmpty { return ("overlay sync failed", .bad) }
+            if let u, !u.left.isEmpty { return ("\(u.left.count) overlay(s) left", .warn) }
+            return ("overlays current", .muted)
+        }
+        if h.upkeeping { return (with("removing unmanaged", h, now), .pending) }
+        if let u, !u.error.isEmpty { return ("kept work", .warn) }
+        return ("unmanaged removal", .muted)
+    }
+
+    private static func with(_ s: String, _ h: Ghhud_V1_CheckoutHealth, _ now: Date) -> String {
+        h.hasActionStarted ? s + " · " + ItemList.age(h.actionStarted.date, now: now) : s
+    }
+
+    /// What the pass does, for the detail.
+    static func explanation(_ h: Ghhud_V1_CheckoutHealth) -> String {
+        isOverlays(h)
+            ? "Upkeep fast-forwards every overlay under this machine's ghws root at most hourly, "
+                + "and leaves one with work in it, on another branch or in use by a run."
+            : "Upkeep removes what isn't the fleet's from this worker's ghws root at most hourly, "
+                + "and keeps anything holding work found nowhere else."
+    }
+
+    /// The detail's facts: where the pass looks and when it last ran.
+    public static func facts(_ h: Ghhud_V1_CheckoutHealth, now: Date = Date()) -> [(String, String)] {
+        var facts = [(isOverlays(h) ? "overlays" : "root", h.dir)]
+        if h.hasLastUpkeep, h.lastUpkeep.hasAt {
+            facts.append(("last run", DeweyIndex.stamp(h.lastUpkeep.at.date, now: now)))
+        }
+        return facts
+    }
+
+    /// The detail's sections: what the last pass did (or would do), and
+    /// what it left or kept, each with its lines.
+    public static func sections(_ h: Ghhud_V1_CheckoutHealth) -> [(title: String, lines: [String], tone: Tone)] {
+        guard h.hasLastUpkeep else { return [] }
+        let u = h.lastUpkeep
+        var out: [(title: String, lines: [String], tone: Tone)] = []
+        if isOverlays(h) {
+            if !u.did.isEmpty { out.append((u.report ? "Would do" : "Did", u.did, .good)) }
+            if !u.error.isEmpty { out.append(("Failed", [u.error], .bad)) }
+            if !u.left.isEmpty { out.append(("Left as they are", u.left, .warn)) }
+        } else {
+            let removed = u.did.flatMap { d in
+                (d.hasPrefix("remove ") ? String(d.dropFirst(7)) : d).components(separatedBy: ", ")
+            }
+            if !removed.isEmpty { out.append((u.report ? "Would remove" : "Removed", removed, .good)) }
+            if !u.error.isEmpty { out.append(("Kept", [u.error], .warn)) }
+            if !u.left.isEmpty { out.append(("Left for the next sweep", u.left, .muted)) }
+        }
+        return out
+    }
+}
+
 public enum WorkspaceList {
-    /// The checkouts; a worker's unmanaged-removal row isn't one.
+    /// Every row: the checkouts, then the machine-wide upkeep passes
+    /// (WorkspacePass), which are never ready.
     public static func rows(_ s: Ghhud_V1_Snapshot, now: Date = Date()) -> [WorkspaceRow] {
-        s.workspaces.filter { !$0.unmanaged }.map { WorkspaceRow($0, now: now) }
+        s.workspaces.map { WorkspaceRow($0, now: now) }
     }
 
     /// Checkouts the next run could use: the sidebar's count.
