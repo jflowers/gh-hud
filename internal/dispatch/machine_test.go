@@ -105,6 +105,41 @@ func TestMachineAllowsTask(t *testing.T) {
 	}
 }
 
+// TestParseRemoteScanManifest: the remote scan reads the canonical org
+// manifest's repo list, so a clone of a repo dropped from it is not in
+// the fleet.
+func TestParseRemoteScanManifest(t *testing.T) {
+	base := func(toml string) string {
+		return base64.StdEncoding.EncodeToString([]byte(toml))
+	}
+	out := strings.Join([]string{
+		"ROOT /home/me/Projects/github",
+		"WS uf",
+		"META " + base("[[repo]]\n  name = \"dewey\"\n"),
+		"REPO dewey",
+		"REPO containerfile",
+		"WS uf@redwood",
+		"META " + base("org = \"uf\"\nlabel = \"redwood\"\n"),
+		"REPO dewey",
+		"REPO containerfile",
+	}, "\n")
+	ix, err := parseRemoteScan(out)
+	if err != nil {
+		t.Fatalf("parseRemoteScan: %v", err)
+	}
+	if n := len(ix.Checkouts()); n != 4 {
+		t.Fatalf("checkouts = %d, want 4", n)
+	}
+	fleet := ix.Fleet([]string{"uf"}).Checkouts()
+	if len(fleet) != 1 || fleet[0].Dir != "/home/me/Projects/github/uf@redwood/dewey" {
+		t.Errorf("fleet = %+v, want only uf@redwood/dewey", fleet)
+	}
+	plain := ix.Plain([]string{"uf"}).Checkouts()
+	if len(plain) != 1 || plain[0].Repo != "uf/dewey" {
+		t.Errorf("plain = %+v, want only uf/dewey", plain)
+	}
+}
+
 func TestParseRemoteScan(t *testing.T) {
 	base := func(toml string) string {
 		return base64.StdEncoding.EncodeToString([]byte(toml))

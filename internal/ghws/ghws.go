@@ -44,6 +44,9 @@ type Meta struct {
 	Target  string
 	Branch  string
 	Enabled bool
+	// Repos names the repos a canonical org manifest lists ([[repo]]
+	// name); instance manifests list none.
+	Repos []string
 }
 
 type metaToml struct {
@@ -52,6 +55,9 @@ type metaToml struct {
 	Target  string `toml:"target"`
 	Branch  string `toml:"branch"`
 	Enabled *bool  `toml:"enabled"`
+	Repo    []struct {
+		Name string `toml:"name"`
+	} `toml:"repo"`
 }
 
 // ParseMeta decodes a workspace's .ghws.toml into its Meta.
@@ -60,13 +66,19 @@ func ParseMeta(data []byte) (Meta, error) {
 	if err := toml.Unmarshal(data, &raw); err != nil {
 		return Meta{}, err
 	}
-	return Meta{
+	m := Meta{
 		Org:     raw.Org,
 		Label:   raw.Label,
 		Target:  raw.Target,
 		Branch:  raw.Branch,
 		Enabled: raw.Enabled == nil || *raw.Enabled,
-	}, nil
+	}
+	for _, r := range raw.Repo {
+		if r.Name != "" {
+			m.Repos = append(m.Repos, r.Name)
+		}
+	}
+	return m, nil
 }
 
 // Owner derives the repo owner prefix for a workspace directory name and
@@ -88,6 +100,52 @@ type Index struct {
 	checkouts []Checkout
 	byRepo    map[string][]Checkout
 	byDir     map[string]string
+	// listed maps a lowercased org to the repos its canonical manifest
+	// lists. An org without an entry lists none, and all its clones count.
+	listed map[string]map[string]bool
+}
+
+// Manifests records the repos each org's canonical workspace manifest
+// lists, for Listed. It is built while scanning workspaces.
+type Manifests map[string][]string
+
+// Add records the repos a canonical (non-instance) workspace's manifest
+// lists; an instance's or an empty list is ignored.
+func (ms Manifests) Add(name string, m Meta) {
+	if strings.Contains(name, "@") || len(m.Repos) == 0 {
+		return
+	}
+	ms[strings.ToLower(Owner(name, m))] = m.Repos
+}
+
+// WithManifests sets the org manifests that Listed checks against.
+func (ix *Index) WithManifests(ms Manifests) *Index {
+	if ix == nil {
+		return nil
+	}
+	ix.listed = map[string]map[string]bool{}
+	for org, repos := range ms {
+		set := map[string]bool{}
+		for _, r := range repos {
+			set[strings.ToLower(r)] = true
+		}
+		ix.listed[org] = set
+	}
+	return ix
+}
+
+// Listed reports whether co's repo is one its org's canonical manifest
+// lists. A repo dropped from the manifest keeps its clones on disk (ghws
+// never removes one), but they are no longer the fleet's: no dispatch,
+// upkeep or Dewey reindex. An org whose manifest lists no repos keeps
+// every clone.
+func (ix *Index) Listed(co Checkout) bool {
+	if ix == nil {
+		return true
+	}
+	org, name, _ := strings.Cut(co.Repo, "/")
+	set, ok := ix.listed[strings.ToLower(org)]
+	return !ok || set[strings.ToLower(name)]
 }
 
 // InFleet reports whether co is a fleet checkout (#157): an org@label
@@ -119,32 +177,34 @@ func ownedBy(co Checkout, orgs []string) bool {
 	return false
 }
 
-// Plain is the index of ix's plain dirs of orgs (IsPlain); nil for nil.
+// Plain is the index of ix's plain dirs of orgs (IsPlain) whose repo
+// its org's manifest lists (Listed); nil for nil.
 func (ix *Index) Plain(orgs []string) *Index {
 	if ix == nil {
 		return nil
 	}
 	var cos []Checkout
 	for _, co := range ix.checkouts {
-		if IsPlain(co, orgs) {
+		if IsPlain(co, orgs) && ix.Listed(co) {
 			cos = append(cos, co)
 		}
 	}
-	return NewIndex(cos)
+	return NewIndex(cos).withListed(ix.listed)
 }
 
-// Fleet is the index of ix's fleet checkouts (InFleet); nil for nil.
+// Fleet is the index of ix's fleet checkouts (InFleet) whose repo its
+// org's manifest lists (Listed); nil for nil.
 func (ix *Index) Fleet(orgs []string) *Index {
 	if ix == nil {
 		return nil
 	}
 	var cos []Checkout
 	for _, co := range ix.checkouts {
-		if InFleet(co, orgs) {
+		if InFleet(co, orgs) && ix.Listed(co) {
 			cos = append(cos, co)
 		}
 	}
-	return NewIndex(cos)
+	return NewIndex(cos).withListed(ix.listed)
 }
 
 // Checkouts returns every discovered checkout in a stable order.
@@ -213,6 +273,7 @@ func Discover(root string) (*Index, error) {
 		return nil, fmt.Errorf("ghws root: %w", err)
 	}
 	var cos []Checkout
+	ms := Manifests{}
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
@@ -230,6 +291,7 @@ func Discover(root string) (*Index, error) {
 		if err != nil {
 			continue // malformed manifest
 		}
+		ms.Add(name, meta)
 		if !meta.Enabled {
 			continue
 		}
@@ -257,7 +319,7 @@ func Discover(root string) (*Index, error) {
 			})
 		}
 	}
-	return NewIndex(cos), nil
+	return NewIndex(cos).WithManifests(ms), nil
 }
 
 // NewIndex assembles an Index over checkouts. Resolve re-ranks per repo,
@@ -268,6 +330,11 @@ func NewIndex(cos []Checkout) *Index {
 		ix.byRepo[co.Repo] = append(ix.byRepo[co.Repo], co)
 		ix.byDir[co.Dir] = co.Repo
 	}
+	return ix
+}
+
+func (ix *Index) withListed(l map[string]map[string]bool) *Index {
+	ix.listed = l
 	return ix
 }
 
