@@ -164,3 +164,69 @@ func TestPlain(t *testing.T) {
 		t.Error("nil index has plain dirs")
 	}
 }
+
+// TestManifestListed: a repo dropped from its org's canonical manifest
+// keeps its clones on disk, but they leave the fleet and the plain dirs.
+// An org whose manifest lists no repos keeps every clone.
+func TestManifestListed(t *testing.T) {
+	root := t.TempDir()
+	acme := mkWS(t, root, "acme", "[[repo]]\n  name = \"kept\"\n\n[[repo]]\n  name = \"Mixed\"\n")
+	mkRepo(t, acme, "kept")
+	mkRepo(t, acme, "dropped")
+	inst := mkWS(t, root, "acme@a", "org = \"acme\"\nlabel = \"a\"\n")
+	mkRepo(t, inst, "kept")
+	mkRepo(t, inst, "dropped")
+	mkRepo(t, inst, "mixed")
+	open := mkWS(t, root, "open", "")
+	_ = os.WriteFile(filepath.Join(open, ".ghws.toml"), []byte("# no repos listed\n"), 0o644)
+	mkRepo(t, open, "any")
+	openInst := mkWS(t, root, "open@b", "org = \"open\"\nlabel = \"b\"\n")
+	mkRepo(t, openInst, "any")
+
+	ix, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if n := len(ix.Checkouts()); n != 7 {
+		t.Errorf("checkouts = %d, want 7: an unlisted clone is still discovered", n)
+	}
+	repos := func(x *Index) map[string]bool {
+		m := map[string]bool{}
+		for _, co := range x.Checkouts() {
+			m[co.Workspace+"/"+co.Repo] = true
+		}
+		return m
+	}
+	fleet := repos(ix.Fleet([]string{"acme", "open"}))
+	want := map[string]bool{"acme@a/acme/kept": true, "acme@a/acme/mixed": true, "open@b/open/any": true}
+	if len(fleet) != len(want) {
+		t.Errorf("fleet = %v, want %v", fleet, want)
+	}
+	for k := range want {
+		if !fleet[k] {
+			t.Errorf("fleet = %v, missing %s", fleet, k)
+		}
+	}
+	plain := repos(ix.Plain([]string{"acme", "open"}))
+	if len(plain) != 2 || !plain["acme/acme/kept"] || !plain["open/open/any"] {
+		t.Errorf("plain = %v, want acme/kept and open/any", plain)
+	}
+	// The fleet sub-index still knows the manifests.
+	if ix.Fleet([]string{"acme"}).Listed(Checkout{Repo: "acme/dropped"}) {
+		t.Error("fleet index lost the manifests: acme/dropped counted as listed")
+	}
+	var none *Index
+	if !none.Listed(Checkout{Repo: "acme/dropped"}) {
+		t.Error("nil index: want every repo listed")
+	}
+}
+
+func TestParseMetaRepos(t *testing.T) {
+	m, err := ParseMeta([]byte("gitcomet = [\"a\"]\n\n[[repo]]\n  name = \"a\"\n  origin = \"o\"\n\n[[repo]]\n  name = \"b\"\n"))
+	if err != nil {
+		t.Fatalf("ParseMeta: %v", err)
+	}
+	if len(m.Repos) != 2 || m.Repos[0] != "a" || m.Repos[1] != "b" {
+		t.Errorf("repos = %v, want [a b]", m.Repos)
+	}
+}

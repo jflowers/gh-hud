@@ -1476,6 +1476,13 @@ never dispatch targets, and the Workspaces tab lists them as `upkeep
 only`, never ready. The hub's plain dirs are its user's, and gh-hud
 leaves them alone.
 
+A fleet checkout's repo must be one its org's manifest
+(`<org>/.ghws.toml`, its `[[repo]]` entries) lists. ghws never removes
+a clone when a repo is dropped from the manifest, so the clones stay on
+disk, but gh-hud stops treating them as the fleet's: no dispatch, no
+upkeep, no Dewey reindex. An org whose manifest lists no repos keeps
+every clone.
+
 Each upkeep:
 
 1. fetches the remote the checkout syncs from (`upstream`, else

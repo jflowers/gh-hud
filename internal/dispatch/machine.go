@@ -243,6 +243,7 @@ func parseRemoteScan(out string) (*ghws.Index, error) {
 	var meta ghws.Meta
 	haveMeta := false
 	var cos []ghws.Checkout
+	ms := ghws.Manifests{}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimRight(line, "\r")
 		switch {
@@ -258,6 +259,7 @@ func parseRemoteScan(out string) (*ghws.Index, error) {
 			}
 			if mt, err := ghws.ParseMeta(data); err == nil {
 				meta, haveMeta = mt, true
+				ms.Add(wsName, mt)
 			}
 		case strings.HasPrefix(line, "REPO "):
 			sub := strings.TrimSpace(strings.TrimPrefix(line, "REPO "))
@@ -276,5 +278,5 @@ func parseRemoteScan(out string) (*ghws.Index, error) {
 	if root == "" {
 		return nil, fmt.Errorf("remote scan: no ghws root in output")
 	}
-	return ghws.NewIndex(cos), nil
+	return ghws.NewIndex(cos).WithManifests(ms), nil
 }
