@@ -56,9 +56,14 @@ func (c checkContext) label() string {
 }
 
 func (c checkContext) verdict() string {
-	// CheckRun flavor.
+	// CheckRun flavor. A run with a conclusion is done whatever its
+	// status says: GitHub can leave a finished run at IN_PROGRESS.
 	if c.Status != "" {
-		switch c.Status {
+		status := c.Status
+		if c.Conclusion != "" {
+			status = "COMPLETED"
+		}
+		switch status {
 		case "COMPLETED":
 			switch c.Conclusion {
 			case "SUCCESS", "NEUTRAL", "SKIPPED", "CANCELLED":

@@ -13,6 +13,15 @@ type CheckRun struct {
 	Conclusion string `json:"conclusion"` // success, failure, skipped, neutral, ...
 }
 
+// finished reports whether the check run is done. A run with a
+// conclusion is done whatever its status says: GitHub can leave a
+// finished run's status at in_progress (2026-12-01, a dotfiles render
+// job that concluded success at 23:08 still read in_progress the next
+// morning), which held the rollout at "still running" overnight.
+func (r CheckRun) finished() bool {
+	return r.Status == "completed" || r.Conclusion != ""
+}
+
 // checkRunsPayload mirrors `gh api repos/<repo>/commits/<sha>/check-runs`.
 type checkRunsPayload struct {
 	TotalCount int        `json:"total_count"`
@@ -85,7 +94,7 @@ func evaluateCheckRuns(runs []CheckRun) CIResult {
 	}
 	pending := 0
 	for _, r := range runs {
-		if r.Status != "completed" {
+		if !r.finished() {
 			pending++
 		}
 	}

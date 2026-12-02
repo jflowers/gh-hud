@@ -28,6 +28,9 @@ func TestCIEmoji(t *testing.T) {
 			{Name: "other", Status: "QUEUED"},
 		}, CIFail},
 		{"neutral ok", []checkContext{{Name: "n", Status: "COMPLETED", Conclusion: "NEUTRAL"}}, CIOK},
+		// GitHub can leave a concluded run at IN_PROGRESS: it's done.
+		{"stale in_progress ok", []checkContext{{Name: "hub", Status: "IN_PROGRESS", Conclusion: "SUCCESS"}}, CIOK},
+		{"stale in_progress fail", []checkContext{{Name: "hub", Status: "IN_PROGRESS", Conclusion: "FAILURE"}}, CIFail},
 	}
 	for _, tc := range cases {
 		if got := CIEmoji(tc.checks); got != tc.want {
