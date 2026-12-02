@@ -478,6 +478,34 @@ do {
     check(WorkspaceList.ready(s) == 2, "ready count")
     check(TableFilter.rows(ws, query: "where:chai", kept: []).map(\.workspace) == ["busy"], "workspace where")
     check(TableFilter.rows(ws, query: "uncommitted", kept: []).map(\.workspace) == ["dirty"], "free text, any column")
+
+    // The machine-wide upkeep passes are rows too, never ready.
+    var ov = Ghhud_V1_UpkeepResult()
+    ov.did = ["fast-forward fullsend-ai/.uf/agents by 21"]
+    ov.left = ["fullsend-ai@x/.uf/agents: on wip, not main"]
+    var rm = Ghhud_V1_UpkeepResult()
+    rm.report = true
+    rm.did = ["remove Opencode-DCP, jflowers/x"]
+    rm.error = "kept, work found nowhere else: jflowers/y"
+    var passes = s
+    passes.workspaces = [
+        health("overlays") { $0.machine = "lap1"; $0.unmanaged = true; $0.dir = "~/Projects/github/*/.uf/*"
+            $0.ahead = -1; $0.behind = -1; $0.lastUpkeep = ov },
+        health("overlays") { $0.unmanaged = true; $0.dir = "/h/*/.uf/*"; $0.ahead = -1; $0.behind = -1 },
+        health("overlays") { $0.machine = "lap2"; $0.unmanaged = true; $0.dir = "~/g/*/.uf/*"; $0.upkeeping = true },
+        health("unmanaged") { $0.machine = "lap1"; $0.unmanaged = true; $0.dir = "~/Projects/github"; $0.lastUpkeep = rm },
+    ]
+    let pr = WorkspaceList.rows(passes)
+    check(pr.map(\.state) == ["1 overlay(s) left", "overlays current", "syncing overlays", "kept work"], "pass states \(pr.map(\.state))")
+    check(pr.map(\.tone) == [.warn, .muted, .pending, .warn], "pass tones")
+    check(pr.allSatisfy { !$0.ready && $0.sync == "—" && $0.index == "—" && $0.notes.isEmpty }, "passes: never ready, no sync or index")
+    check(pr[0].repo == "every overlay" && pr[3].repo == "what isn't the fleet's", "pass repos")
+    check(WorkspaceList.ready(passes) == 0, "passes don't count as ready")
+    let sec = WorkspacePass.sections(pr[0].health)
+    check(sec.map(\.title) == ["Did", "Left as they are"] && sec[1].lines == ov.left, "overlays sections \(sec.map(\.title))")
+    let rsec = WorkspacePass.sections(pr[3].health)
+    check(rsec.map(\.title) == ["Would remove", "Kept"] && rsec[0].lines == ["Opencode-DCP", "jflowers/x"], "removal sections \(rsec.map(\.lines))")
+    check(WorkspacePass.facts(pr[1].health).map(\.0) == ["overlays"], "pass facts without a run")
     check(TableFilter.rows(ws, query: "", kept: [ColumnFilter("state", "ready", exclude: true)]).count == 6, "hide ready")
     let bySync = ws.sorted(using: KeyPathComparator(\.syncKey)).map(\.workspace)
     check(bySync == ["busy", "broken", "elsewhere", "plain", "dirty", "diverged", "ready", "lost"],

@@ -84,6 +84,7 @@ public object WorkspaceDetail {
 
     public fun facts(r: WorkspaceRow, now: Instant = Instant.now()): List<Fact> {
         val h = r.health
+        if (h.unmanaged) return WorkspacePass.facts(h, now)
         return listOfNotNull(
             Fact("dir", h.dir),
             if (h.branch.isEmpty()) {
@@ -112,6 +113,7 @@ public object WorkspaceDetail {
 
     public fun lists(r: WorkspaceRow): List<FactList> {
         val h: CheckoutHealth = r.health
+        if (h.unmanaged) return WorkspacePass.lists(h)
         return listOfNotNull(
             if (h.dirtyCount > 0) FactList("Uncommitted (${h.dirtyCount})", null, h.dirtyList, Tone.WARN) else null,
             if (h.localOnlyCount > 0) {

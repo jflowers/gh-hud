@@ -179,6 +179,7 @@ public data class WorkspaceRow(
         public val COLUMNS: List<String> = listOf("where", "workspace", "repo", "branch", "state")
 
         public fun of(h: CheckoutHealth, now: Instant = Instant.now()): WorkspaceRow {
+            if (h.unmanaged) return WorkspacePass.row(h, now)
             val sync = if (h.behind < 0 || h.ahead < 0) {
                 "—"
             } else {
@@ -255,9 +256,82 @@ public data class WorkspaceRow(
     }
 }
 
+/**
+ * A Workspaces row that isn't a checkout but a machine-wide upkeep pass
+ * (the hub's CheckoutHealth.unmanaged): a machine's sync of every overlay
+ * under its ghws root (workspace "overlays"), or a worker's removal of
+ * what isn't the fleet's (workspace "unmanaged").
+ */
+public object WorkspacePass {
+    public fun isOverlays(h: CheckoutHealth): Boolean = h.unmanaged && h.workspace == "overlays"
+
+    internal fun row(h: CheckoutHealth, now: Instant): WorkspaceRow {
+        val u = if (h.hasLastUpkeep()) h.lastUpkeep else null
+        fun with(s: String) = if (h.hasActionStarted()) s + " · " + ItemList.age(h.actionStarted.instant, now) else s
+        val (state, tone) = if (isOverlays(h)) {
+            when {
+                h.upkeeping -> with("syncing overlays") to Tone.PENDING
+                u != null && u.error.isNotEmpty() -> "overlay sync failed" to Tone.BAD
+                u != null && u.leftCount > 0 -> "${u.leftCount} overlay(s) left" to Tone.WARN
+                else -> "overlays current" to Tone.MUTED
+            }
+        } else {
+            when {
+                h.upkeeping -> with("removing unmanaged") to Tone.PENDING
+                u != null && u.error.isNotEmpty() -> "kept work" to Tone.WARN
+                else -> "unmanaged removal" to Tone.MUTED
+            }
+        }
+        return WorkspaceRow(
+            id = h.machine + "\u0000" + h.dir,
+            health = h,
+            place = if (h.machine.isEmpty()) h.workspace else "${h.machine}:${h.workspace}",
+            machine = h.machine.ifEmpty { "local" },
+            repo = if (isOverlays(h)) "every overlay" else "what isn't the fleet's",
+            sync = "—",
+            state = state,
+            tone = tone,
+            notes = "",
+            explanation = if (isOverlays(h)) {
+                "Upkeep fast-forwards every overlay under this machine's ghws root at most hourly, " +
+                    "and leaves one with work in it, on another branch or in use by a run."
+            } else {
+                "Upkeep removes what isn't the fleet's from this worker's ghws root at most hourly, " +
+                    "and keeps anything holding work found nowhere else."
+            },
+        )
+    }
+
+    /** The detail's facts: where the pass looks and when it last ran. */
+    public fun facts(h: CheckoutHealth, now: Instant = Instant.now()): List<Fact> = listOfNotNull(
+        Fact(if (isOverlays(h)) "overlays" else "root", h.dir),
+        if (h.hasLastUpkeep() && h.lastUpkeep.hasAt()) Fact("last run", AgentDetail.whenText(h.lastUpkeep.at.instant, now)) else null,
+    )
+
+    /** The detail's lists: what the last pass did (or would do), and what it left or kept. */
+    public fun lists(h: CheckoutHealth): List<FactList> {
+        if (!h.hasLastUpkeep()) return emptyList()
+        val u = h.lastUpkeep
+        return if (isOverlays(h)) {
+            listOfNotNull(
+                if (u.didCount > 0) FactList(if (u.report) "Would do" else "Did", null, u.didList, Tone.GOOD) else null,
+                if (u.error.isNotEmpty()) FactList("Failed", null, listOf(u.error), Tone.BAD) else null,
+                if (u.leftCount > 0) FactList("Left as they are", null, u.leftList, Tone.WARN) else null,
+            )
+        } else {
+            val removed = u.didList.flatMap { it.removePrefix("remove ").split(", ") }
+            listOfNotNull(
+                if (removed.isNotEmpty()) FactList(if (u.report) "Would remove" else "Removed", null, removed, Tone.GOOD) else null,
+                if (u.error.isNotEmpty()) FactList("Kept", null, listOf(u.error), Tone.WARN) else null,
+                if (u.leftCount > 0) FactList("Left for the next sweep", null, u.leftList, Tone.MUTED) else null,
+            )
+        }
+    }
+}
+
 public object WorkspaceList {
-    /** The checkouts; a worker's unmanaged-removal row isn't one. */
-    public fun rows(s: Snapshot): List<WorkspaceRow> = s.workspacesList.filter { !it.unmanaged }.map { WorkspaceRow.of(it) }
+    /** Every row: the checkouts and the machine-wide upkeep passes (WorkspacePass), which are never ready. */
+    public fun rows(s: Snapshot): List<WorkspaceRow> = s.workspacesList.map { WorkspaceRow.of(it) }
 
     /**
      * The checkout an alert names: "[machine:]workspace", or with "/repo"

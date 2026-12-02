@@ -325,7 +325,7 @@ struct WorkspacesPane: View {
                     }
                     if !actions.isEmpty { Divider() }
                     Button("Copy Directory") { copy(r.health.dir) }
-                    if r.machine == "local", !r.health.dir.isEmpty {
+                    if r.machine == "local", !r.health.dir.isEmpty, !r.health.unmanaged {
                         Button("Show in Finder") {
                             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: r.health.dir)
                         }
@@ -411,7 +411,14 @@ struct WorkspaceDetail: View {
             } else {
                 Text(row.state.capitalizedFirst + ".")
             }
-            Facts(rows: facts(h))
+            if h.unmanaged {
+                Facts(rows: WorkspacePass.facts(h))
+                ForEach(Array(WorkspacePass.sections(h).enumerated()), id: \.offset) { _, sec in
+                    list(sec.title, sec.lines, color: sec.tone.color)
+                }
+            } else {
+                Facts(rows: facts(h))
+            }
             if !h.dirty.isEmpty {
                 list("Uncommitted (\(h.dirty.count))", h.dirty, color: .orange)
             }
