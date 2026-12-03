@@ -730,6 +730,15 @@ rather than a prompt; sessions you start yourself keep the config's `ask`.
 `zero-dot-force`) run as the `uf-divisor` machine account, auto or by hand with `a`. Everything else runs as your own `gh`
 login, including reviews of other people's PRs in those orgs.
 
+`bot_review_repos` adds single repos outside those orgs, which then count
+as bot-org repos everywhere gh-hud asks (the Queue, review identity,
+Dependabot reviews). `uf-divisor` needs write access to each, or its
+approval won't count toward a required review:
+
+```toml
+bot_review_repos = ["jflowers/get-out"]  # owner/name; the hub applies a change on reload
+```
+
 | Task | your PR in a bot org | anything else |
 | --- | --- | --- |
 | `review` | `uf-divisor` (Dependabot's PRs too) | you |
@@ -2346,6 +2355,7 @@ refresh_secs = 120         # auto-refresh interval
 limit = 100                # queue-sweep PRs to read (others' PRs, the costly search); your own sections read up to 300
 my_prs_everywhere = false  # "Mine" ignores `orgs` and covers all of GitHub
 watch_repos = []           # e.g. ["owner/repo"]: show failed Actions runs
+bot_review_repos = []      # e.g. ["owner/repo"]: uf-divisor reviews your PRs there, as in the bot orgs
 known_bots = ["fullsend-ai-", "codecov", "github-actions", "qodo-code-", "dependabot", "renovate", "greenkeeper"]
 url_click = "cmd+right"    # gesture → copy URL
 ref_click = "shift+click"  # gesture → copy owner/repo#N

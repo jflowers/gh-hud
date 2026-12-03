@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,18 @@ const BotLogin = "uf-divisor"
 // BotOrgs are the orgs where BotLogin reviews my PRs: it's a member with
 // write access in each, so its approval counts toward required reviews.
 var BotOrgs = []string{"unbound-force", "zero-dot-force"}
+
+// botRepos are single "owner/name" repos outside BotOrgs where BotLogin
+// also reviews my PRs (config bot_review_repos). It's set at startup and
+// on each hub config reload, and read from every goroutine.
+var botRepos atomic.Pointer[[]string]
+
+// SetBotRepos replaces the single repos BotLogin reviews my PRs in, on top
+// of BotOrgs. BotLogin needs write access there for its approval to count.
+func SetBotRepos(repos []string) {
+	r := slices.Clone(repos)
+	botRepos.Store(&r)
+}
 
 // Kind identifies what an item is.
 type Kind uint8
@@ -208,11 +221,21 @@ func (i Item) MyMaintainerReady() bool {
 		i.WaitingOn == "them"
 }
 
-// InBotOrg reports whether the item's repo is owned by one of BotOrgs.
-// GitHub owners are case-insensitive.
+// InBotOrg reports whether BotLogin reviews my PRs in the item's repo: one
+// owned by one of BotOrgs, or one SetBotRepos named. GitHub owners and
+// names are case-insensitive.
 func (i Item) InBotOrg() bool {
 	owner, _, ok := strings.Cut(i.Repo, "/")
-	return ok && slices.ContainsFunc(BotOrgs, func(o string) bool { return strings.EqualFold(owner, o) })
+	if !ok {
+		return false
+	}
+	if slices.ContainsFunc(BotOrgs, func(o string) bool { return strings.EqualFold(owner, o) }) {
+		return true
+	}
+	if r := botRepos.Load(); r != nil {
+		return slices.ContainsFunc(*r, func(o string) bool { return strings.EqualFold(i.Repo, o) })
+	}
+	return false
 }
 
 // choreTitle matches a conventional-commit chore title, with or without a

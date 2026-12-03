@@ -125,6 +125,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "config:", err)
 		return 1
 	}
+	model.SetBotRepos(cfg.BotReviewRepos)
 	client := gh.New()
 
 	if *snapshot != "" {

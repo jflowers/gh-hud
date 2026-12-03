@@ -30,6 +30,10 @@ type Config struct {
 	WatchRepos      []string `toml:"watch_repos"`
 	// KnownBots are login prefixes considered bots for review/actor logic.
 	KnownBots []string `toml:"known_bots"`
+	// BotReviewRepos are single "owner/name" repos outside the bot orgs
+	// (unbound-force, zero-dot-force) where uf-divisor reviews my PRs,
+	// as it does there. It needs write access for its approval to count.
+	BotReviewRepos []string `toml:"bot_review_repos"`
 	// URLClick / RefClick pick the mouse gesture that copies the item URL /
 	// its owner/repo#N reference. One of Gestures; a plain click always opens.
 	URLClick string `toml:"url_click"`

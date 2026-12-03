@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/model"
 )
 
 // restartOnly are the settings a running hub can't take on: they shape
@@ -112,6 +113,7 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	h.alertMu.Lock()
 	h.alerter.SetConfig(next)
 	h.alertMu.Unlock()
+	model.SetBotRepos(next.BotReviewRepos)
 	h.cfg.Store(next)
 
 	warn := slices.Clip(next.Warnings)
