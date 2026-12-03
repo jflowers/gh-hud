@@ -27,6 +27,13 @@ func TestAutoMergeAction(t *testing.T) {
 	approved := func(i *model.Item) {
 		i.ReviewDecision, i.MergeState, i.CI = "APPROVED", "CLEAN", model.CIOK
 	}
+	// unstable is an approved PR whose only failing check the base branch
+	// doesn't require (unbound-force's OSV-Scanner on the distill PRs).
+	unstable := func(i *model.Item) {
+		i.ReviewDecision, i.MergeState, i.CI = "APPROVED", "UNSTABLE", model.CIFail
+		i.ChecksRequired = true
+		i.FailingChecks = []string{"OSV-Scanner (plugin transitive)"}
+	}
 	cases := []struct {
 		name   string
 		change func(*model.Item)
@@ -58,6 +65,20 @@ func TestAutoMergeAction(t *testing.T) {
 		{"approved, threads past what's read", func(i *model.Item) { approved(i); i.ThreadsMore = true }, mergeEnable},
 		{"clean, not approved", func(i *model.Item) { i.MergeState = "CLEAN" }, mergeEnable},
 		{"approved and held", func(i *model.Item) { approved(i); i.Labels = []string{"hold"} }, mergeNone},
+		{"approved, unstable, only unrequired checks failing", unstable, mergeNow},
+		{"approved, unstable, a required check failing", func(i *model.Item) {
+			unstable(i)
+			i.RequiredFails = []string{"Standardized CI OK"}
+		}, mergeEnable},
+		{"approved, unstable, no checks required", func(i *model.Item) { unstable(i); i.ChecksRequired = false }, mergeEnable},
+		{"approved, unstable, checks still running", func(i *model.Item) { unstable(i); i.CI = model.CIPending }, mergeEnable},
+		{"approved, unstable, a check cancelled", func(i *model.Item) {
+			unstable(i)
+			i.CancelledChecks = []string{"Build and Test"}
+		}, mergeEnable},
+		{"approved, unstable, open thread", func(i *model.Item) { unstable(i); i.Thread = 1 }, mergeEnable},
+		{"unstable, not approved", func(i *model.Item) { unstable(i); i.ReviewDecision = "REVIEW_REQUIRED" }, mergeEnable},
+		{"unstable and held", func(i *model.Item) { unstable(i); i.Labels = []string{"hold"} }, mergeNone},
 	}
 	for _, tc := range cases {
 		it := mergeablePR()
