@@ -219,11 +219,19 @@ func (i Item) InBotOrg() bool {
 // scope: "chore: x", "chore(dewey): x", "chore!: x".
 var choreTitle = regexp.MustCompile(`(?i)^chore(\([^)]*\))?!?:`)
 
+// DistillBranchPrefix starts the head branch of Dewey's rolling distill
+// PRs ("dewey-distill/change-management-102f2698"), one per theme.
+const DistillBranchPrefix = "dewey-distill/"
+
 // IsChore reports whether the item is a chore PR, which never dispatches
 // on its own. A Dependabot PR isn't one, whatever its title: it has a path
 // of its own (ship arms it, then a bot review where the rules need one).
+// Dewey's distill PRs are chores whatever their title ("dewey-distill:
+// <theme>"): Dewey checks their citations itself, so no agent reviews or
+// reworks them (gh-hud#243).
 func (i Item) IsChore() bool {
-	return i.Kind == KindPR && choreTitle.MatchString(i.Title) && !i.Dependabot()
+	return i.Kind == KindPR && !i.Dependabot() &&
+		(choreTitle.MatchString(i.Title) || strings.HasPrefix(i.HeadBranch, DistillBranchPrefix))
 }
 
 // ShipArmed reports whether ship's deps-automerge workflow turned on

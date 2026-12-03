@@ -168,6 +168,86 @@ func TestToolkitApprovalDue(t *testing.T) {
 	}
 }
 
+func distillPR() model.Item {
+	return model.Item{
+		Kind: model.KindPR, Cats: model.CatMy, Repo: "unbound-force/unbound-force", Num: 1360,
+		Title: "dewey-distill: change-management", NodeID: "PR_D",
+		HeadOID: "fed", HeadBranch: "dewey-distill/change-management-102f2698", Merge: " ",
+		Labels: []string{"dewey-distill"}, BotReviewDue: true, AutoMergeOn: true,
+	}
+}
+
+// Dewey's distill PRs (gh-hud#243) land like learnings PRs once Dewey
+// stops gating them: the bot approves one that carries the dewey-distill
+// label and changes only compiled articles, and never one Dewey held or
+// left to a person.
+func TestDistillApprovalDue(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*model.Item)
+		want   bool
+	}{
+		{"due", func(*model.Item) {}, true},
+		{"label in another case", func(i *model.Item) { i.Labels = []string{"Dewey-Distill"} }, true},
+		{"no distill label", func(i *model.Item) { i.Labels = nil }, false},
+		{"human gate (Dewey's human merge mode)", func(i *model.Item) { i.Labels = []string{"human-gate", "dewey-distill"} }, false},
+		{"held by Dewey's audit", func(i *model.Item) { i.Labels = []string{"dewey-distill", "hold"} }, false},
+		{"bot reviewed head", func(i *model.Item) { i.BotReviewDue = false }, false},
+		{"not mine", func(i *model.Item) { i.Cats = model.CatQueue }, false},
+		{"other branch", func(i *model.Item) { i.HeadBranch = "feat/dewey-distill" }, false},
+		{"bare branch prefix", func(i *model.Item) { i.HeadBranch = "dewey-distill/" }, false},
+		{"draft", func(i *model.Item) { i.Draft = true }, false},
+		{"conflict", func(i *model.Item) { i.Merge = "⚠️" }, false},
+	}
+	for _, tc := range cases {
+		it := distillPR()
+		tc.change(&it)
+		if got := choreApprovalDue(distillChore, it, "hold", "human-gate"); got != tc.want {
+			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+	if k, ok := choreKindOf(distillPR()); !ok || k.name != "distill" {
+		t.Errorf("choreKindOf(distill PR) = %v, %v", k.name, ok)
+	}
+	if !distillPR().IsChore() {
+		t.Error("a distill PR isn't a chore, so agents would dispatch on it")
+	}
+	if !onlyUnder(distillDir, []prFile{{Path: ".uf/dewey/compiled/gh-cli.md", ChangeType: "ADDED"},
+		{Path: ".uf/dewey/compiled/openspec.md", ChangeType: "MODIFIED"}}, 2) {
+		t.Error("onlyUnder(compiled/): a distill run's articles refused")
+	}
+	for _, f := range []string{".uf/dewey/learnings/x.md", ".uf/dewey/config.yaml", "AGENTS.md"} {
+		if onlyUnder(distillDir, []prFile{{Path: ".uf/dewey/compiled/a.md", ChangeType: "MODIFIED"}, {Path: f, ChangeType: "MODIFIED"}}, 2) {
+			t.Errorf("onlyUnder(compiled/): accepted %s", f)
+		}
+	}
+}
+
+// A distill PR is approved in a covered repo and named as distill.
+func TestApproveDistillCoveredRepos(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	cfg := testMergeConfig
+	cfg.Repos = []string{"unbound-force/unbound-force"}
+	d.opts.AutoMerge = cfg
+	d.graphql = func(context.Context, string, map[string]any) error { return nil }
+	var approved []string
+	d.choreFiles = func(_ context.Context, k choreKind, _ model.Item) error {
+		if k.dir != distillDir {
+			return fmt.Errorf("checked %s", k.dir)
+		}
+		return nil
+	}
+	d.approve = func(_ context.Context, k choreKind, it model.Item) error {
+		approved = append(approved, k.name+" "+it.Ref())
+		return nil
+	}
+	got := d.AutoMerge(context.Background(), []model.Item{distillPR()})
+	if len(approved) != 1 || approved[0] != "distill unbound-force/unbound-force#1360" ||
+		!containsMsg(got, "approved distill unbound-force/unbound-force#1360") {
+		t.Fatalf("approved = %v, msgs = %v", approved, got)
+	}
+}
+
 // Toolkit PRs are approved only in repos [auto_merge] covers, since
 // nothing else would merge them.
 func TestApproveToolkitCoveredRepos(t *testing.T) {
