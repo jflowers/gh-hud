@@ -50,7 +50,7 @@ concurrency:
 jobs:
   release:
     name: Release
-    uses: jflowers/ship/.github/workflows/tag-release.yml@01e205c8897d54daac4d30b81710c695bfd1f31b # v0.10.0
+    uses: jflowers/ship/.github/workflows/tag-release.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
     with:
       tag: ${{ inputs.tag }}
       # The required checks. Mac app, Android app and the macOS test run
@@ -64,7 +64,7 @@ jobs:
     name: Mac app
     needs: release
     if: needs.release.outputs.tag != ''
-    uses: jflowers/ship/.github/workflows/mac-app-release.yml@01e205c8897d54daac4d30b81710c695bfd1f31b # v0.10.0
+    uses: jflowers/ship/.github/workflows/mac-app-release.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
     with:
       tag: ${{ needs.release.outputs.tag }}
       checks: make mac-check
