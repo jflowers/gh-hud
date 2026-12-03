@@ -10,7 +10,11 @@ package dispatch
 // the head commit checked, so a later push needs a new one.
 //
 // Toolkit rollouts' scaffold PRs get the same treatment once every
-// changed file is under .opencode/. Both kinds are approved in any repo
+// changed file is under .opencode/, and Dewey's distill PRs once every
+// changed file is a compiled article under .uf/dewey/compiled/ (gh-hud#243):
+// Dewey verifies each article's citations and audits a sample before it
+// opens or updates the PR, and holds the PR (the hold label) when the
+// audit fails, so the bot only checks the PR's shape. Both kinds are approved in any repo
 // [auto_merge] covers, and merged by gh-hud itself in its chore_repos,
 // which have no branch rules (and no bot access) to approve against.
 //
@@ -42,7 +46,11 @@ const (
 	toolkitTitlePrefix  = "chore(toolkit): re-scaffold with "
 	toolkitDir          = ".opencode/"
 	toolkitReviewBody   = "Toolkit rollout: every changed file is tool `init` output under `" + toolkitDir + "`, approved by gh-hud without an agent review."
-	dependabotRebase    = "@dependabot rebase"
+	// distillLabel is the label Dewey puts on every distill PR.
+	distillLabel      = "dewey-distill"
+	distillDir        = ".uf/dewey/compiled/"
+	distillReviewBody = "Dewey distill: every changed file is a compiled article under `" + distillDir + "`, citation-checked by Dewey; approved by gh-hud without an agent review (gh-hud#243)."
+	dependabotRebase  = "@dependabot rebase"
 
 	prFilesQuery = `
 query($id: ID!) {
@@ -61,6 +69,7 @@ type choreKind struct {
 	name         string // in notices: "approved learnings unbound-force/gaze#358"
 	branchPrefix string
 	titlePrefix  string // "" for any title
+	label        string // a label the PR must carry; "" for none
 	dir          string
 	body         string // the review's body
 }
@@ -74,8 +83,12 @@ var (
 	// rule.
 	toolkitChore = choreKind{name: "toolkit", branchPrefix: toolkitBranchPrefix,
 		titlePrefix: toolkitTitlePrefix, dir: toolkitDir, body: toolkitReviewBody}
+	// Dewey's rolling distill PRs, one per theme (gh-hud#243). A run
+	// that still wants a person adds human-gate, which keeps them out.
+	distillChore = choreKind{name: "distill", branchPrefix: model.DistillBranchPrefix,
+		label: distillLabel, dir: distillDir, body: distillReviewBody}
 
-	choreKinds = []choreKind{learningsChore, toolkitChore}
+	choreKinds = []choreKind{learningsChore, toolkitChore, distillChore}
 )
 
 // errOutsideChore marks a chore branch whose PR changes something outside
@@ -83,12 +96,13 @@ var (
 var errOutsideChore = errors.New("changes files outside")
 
 // choreApprovalDue reports whether the bot should approve a PR as a chore
-// of kind k: mine, on k's branch (and title), not held, gated, drafted or
-// conflicted, and its head not yet reviewed by the bot.
+// of kind k: mine, on k's branch (and title, and label), not held, gated,
+// drafted or conflicted, and its head not yet reviewed by the bot.
 func choreApprovalDue(k choreKind, it model.Item, holdLabel, humanGate string) bool {
 	if it.Kind != model.KindPR || !mine(it) || it.Draft ||
 		!strings.HasPrefix(it.HeadBranch, k.branchPrefix) || len(it.HeadBranch) == len(k.branchPrefix) ||
 		(k.titlePrefix != "" && !strings.HasPrefix(it.Title, k.titlePrefix)) ||
+		(k.label != "" && !slices.ContainsFunc(it.Labels, func(l string) bool { return strings.EqualFold(l, k.label) })) ||
 		!it.BotReviewDue || it.HeadOID == "" || it.NodeID == "" || it.Merge == "⚠️" {
 		return false
 	}

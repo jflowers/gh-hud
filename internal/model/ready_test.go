@@ -280,6 +280,13 @@ func TestReviewQueueReadyDependabot(t *testing.T) {
 	if !(Item{Kind: KindPR, Author: "me", Title: dep.Title}).IsChore() {
 		t.Error("my chore(deps) PR is still a chore")
 	}
+	distill := Item{Kind: KindPR, Author: "me", Title: "dewey-distill: gh-cli", HeadBranch: "dewey-distill/gh-cli-1a2b3c4d"}
+	if !distill.IsChore() || distill.ReviewQueueReady("me", window, bots) {
+		t.Error("a Dewey distill PR must be a chore that never queues for review")
+	}
+	if (Item{Kind: KindPR, Author: "me", Title: "feat: x", HeadBranch: "feat/dewey-distill"}).IsChore() {
+		t.Error("a feature branch merely naming dewey-distill counted as a chore")
+	}
 }
 
 func TestDependabotSettled(t *testing.T) {

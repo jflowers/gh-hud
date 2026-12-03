@@ -746,7 +746,7 @@ feedback run is still pushing (see [Coordination](#coordination)).
 Chore PRs skip the Queue, so
 they only get a review if you start one with `a`; on a branch that requires
 an approval, they won't auto-merge without one. Two kinds are handled for
-you: gh-hud's own learnings and toolkit scaffold PRs, in any repo
+you: gh-hud's own learnings and toolkit scaffold PRs, and Dewey's distill PRs, in any repo
 `[auto_merge]` covers, get a `uf-divisor` approval with no agent (see [Auto-merge](#auto-merge)), and Dependabot's PRs (in
 the bot orgs)
 aren't chores, so they reach the Queue and get a bot review like yours. No task auto-dispatches on a
@@ -1946,6 +1946,15 @@ access to the repo for its approval to count. A PR the scaffolder held
 your look, and gh-hud approves it at the next refresh. ship's `pr-scope.yml` skips the heavy CI jobs on the
 same rule (and for learnings), so a repo whose CI calls it, with one
 always-run job as its required check, lands a rollout in about a minute.
+
+**Distill PRs** (Dewey's rolling `dewey-distill/<theme>-…` PRs, one per
+theme, labelled `dewey-distill`) get the same treatment once every changed
+file is a compiled article under `.uf/dewey/compiled/`. They're chores
+whatever their title, so no agent reviews or reworks them: Dewey checks
+each article's citations before it pushes, and holds a run's PR with the
+`hold` label when its sampled audit finds an unsupported citation. A run
+Dewey leaves to a person carries `human-gate`, which gh-hud never approves.
+Cover the repo whose vault Dewey distills (`repos = ["unbound-force/unbound-force"]`).
 
 **Dependabot PRs** get a real `uf-divisor` review through the Queue, then
 auto-merge like yours, for every bump size. They stay out of the merge
