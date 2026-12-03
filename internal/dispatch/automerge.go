@@ -78,11 +78,27 @@ func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
 	}
 	// GitHub refuses auto-merge when nothing is pending. An admin's direct
 	// merge can bypass rules, so this path checks everything itself.
-	if it.ReviewDecision == "APPROVED" && it.MergeState == "CLEAN" && it.ThreadsClear() &&
-		(it.CI == model.CIOK || it.CI == model.CINone) {
+	if it.ReviewDecision == "APPROVED" && it.ThreadsClear() && (cleanReady(it) || unstableReady(it)) {
 		return mergeNow
 	}
 	return mergeEnable
+}
+
+// cleanReady reports a PR GitHub calls CLEAN whose checks all pass.
+func cleanReady(it model.Item) bool {
+	return it.MergeState == "CLEAN" && (it.CI == model.CIOK || it.CI == model.CINone)
+}
+
+// unstableReady reports a PR GitHub calls UNSTABLE, mergeable with a check
+// that isn't passing, where the base branch requires checks and none of
+// the required ones fail: the failing checks are ones the rules don't
+// require, so the merge isn't waiting on anything. Auto-merge can't
+// be armed there (nothing is pending), so without this it never landed.
+// A base branch that requires no checks can't tell which failures
+// matter, so every failure still blocks there, as in ciMatters.
+func unstableReady(it model.Item) bool {
+	return it.MergeState == "UNSTABLE" && it.ChecksRequired && len(it.RequiredFails) == 0 &&
+		it.CI != model.CIPending && len(it.CancelledChecks) == 0
 }
 
 // AutoMerge applies autoMergeAction to the items. Each PR state is tried
