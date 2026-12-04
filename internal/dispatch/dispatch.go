@@ -633,41 +633,87 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	}
 	// An issue run resumes where its earlier run left work (#61).
 	cands = d.preferOwnLeftovers(cands, task, it.Ref())
-	var refusals []string
+	var rec Record
 	noToken := false
-	for _, c := range cands {
+	refusals, err := tryCandidates(ctx, cands, func(ctx context.Context, c placement) (bool, error) {
 		cargs := args
 		if prep != nil {
 			a, err := prep(ctx, c.machine, c.checkout)
 			if err != nil {
-				if len(cands) == 1 {
-					return Record{}, err
-				}
-				refusals = append(refusals, placementLabel(c)+": "+err.Error())
-				continue
+				return len(cands) == 1, err
 			}
 			cargs = a
 		}
-		rec, err := d.dispatchCore(ctx, task, it, c.machine, c.checkout, name, cargs, title, auto)
+		r, err := d.dispatchCore(ctx, task, it, c.machine, c.checkout, name, cargs, title, auto)
 		if err == nil {
-			return rec, nil
+			rec = r
+			return true, nil
 		}
-		if len(cands) == 1 {
-			return Record{}, err
-		}
-		if nc := (*noCommandError)(nil); errors.As(err, &nc) {
-			// The checkouts all sit on the default branch: another one
-			// lacks the command too.
-			return Record{}, err
-		}
+		// The checkouts all sit on the default branch: another one lacks
+		// the command too.
+		nc := (*noCommandError)(nil)
 		noToken = noToken || errors.Is(err, errBotToken)
-		refusals = append(refusals, placementLabel(c)+": "+err.Error())
+		return len(cands) == 1 || errors.As(err, &nc), err
+	})
+	if err != nil || refusals == nil {
+		return rec, err
 	}
 	err = fmt.Errorf("no candidate took %s — %s", it.Ref(), strings.Join(refusals, " · "))
 	if noToken {
 		err = fmt.Errorf("%w (%w)", err, errBotToken)
 	}
 	return Record{}, err
+}
+
+// candidateTimeout caps one candidate placement's attempt while others are
+// still waiting, so one stalled machine (an opencode that hangs on a busy
+// database, a slow ssh) can't spend the whole dispatch's time and leave
+// the rest untried. The last candidate gets whatever time is left. A var
+// for tests.
+var candidateTimeout = time.Minute
+
+// sessionBusyTimeout bounds the opencode session listing behind the busy
+// check; past it the dispatch goes ahead, as on any listing error.
+const sessionBusyTimeout = 20 * time.Second
+
+// tryCandidates tries each placement in order until try takes one (stop
+// with a nil error) or rejects the dispatch outright (stop with an error,
+// returned as is). Every other failure is a refusal, labelled by
+// placement; nil refusals and a nil error mean a candidate took it. Each
+// candidate but the last runs under candidateTimeout. Once the dispatch's
+// own deadline passes, the rest are reported as never tried rather than
+// each failing with a deadline error that reads like an outage.
+func tryCandidates(ctx context.Context, cands []placement, try func(context.Context, placement) (stop bool, err error)) ([]string, error) {
+	refusals := []string{}
+	for i, c := range cands {
+		if ctx.Err() != nil {
+			refusals = append(refusals, fmt.Sprintf("%d more not tried: out of time", len(cands)-i))
+			break
+		}
+		cctx, cancel := ctx, context.CancelFunc(func() {})
+		if i < len(cands)-1 {
+			cctx, cancel = context.WithTimeout(ctx, candidateTimeout)
+		}
+		stop, err := try(cctx, c)
+		timedOut := err != nil && cctx.Err() != nil && ctx.Err() == nil
+		outOfTime := err != nil && ctx.Err() != nil
+		cancel()
+		if err == nil {
+			return nil, nil
+		}
+		if stop {
+			return nil, err
+		}
+		msg := err.Error()
+		switch {
+		case timedOut:
+			msg = fmt.Sprintf("gave up after %s (%s)", candidateTimeout, msg)
+		case outOfTime:
+			msg = fmt.Sprintf("out of time (%s)", msg)
+		}
+		refusals = append(refusals, placementLabel(c)+": "+msg)
+	}
+	return refusals, nil
 }
 
 // DispatchIn launches the task at one exact placement (machine +
@@ -826,7 +872,12 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		}
 	}
 
-	if rs, err := d.listSessions(ctx, m, co.Dir); err == nil {
+	// Best effort: an opencode that hangs on a busy database once held
+	// this check for minutes, so it gets a short leash of its own.
+	sctx, scancel := context.WithTimeout(ctx, sessionBusyTimeout)
+	rs, err := d.listSessions(sctx, m, co.Dir)
+	scancel()
+	if err == nil {
 		ours := map[string]bool{}
 		for _, r := range recs {
 			if r.Machine == m.key() {
