@@ -1,0 +1,663 @@
+package main
+
+// gh-hud mcp: the hub as an MCP server on stdio, so an agent (Claude Code,
+// Claude Desktop, opencode) can read the dashboard, watch runs and drive
+// dispatch. It reaches the hub as every other subcommand does (hubconn.go)
+// and offers the same views as gh-hud status/runs/choices/… (ctl.go).
+//
+// It never offers what stays with you: approving epic plans or supervisor
+// proposals, clearing gates, merging. Reached with the hub's agent-token,
+// the hub refuses those anyway; on this machine's socket, leaving them out
+// here is what keeps them yours.
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/jflowers/gh-hud/internal/api"
+	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/hub"
+	"github.com/jflowers/gh-hud/internal/model"
+)
+
+const mcpUsage = `usage: gh-hud mcp [-read-only] [-hub ADDR -token-file F]
+
+Serves the hub as an MCP server on stdin/stdout. Register it with an agent,
+for example:
+
+  claude mcp add gh-hud -- gh-hud mcp
+
+It reaches the hub on this machine's socket, or with -hub one on another
+machine (use the hub's agent-token there). The hub needn't be up when the
+agent starts: each tool call dials it.
+`
+
+const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatcher. Its hub refreshes GitHub, runs coding agents in checkouts across a fleet of machines, auto-merges, and keeps a plan and a queue of agent work.
+
+Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, and hud_workspaces for checkouts in trouble.
+
+The tools that act (dispatch, queue, cancel, reinspect, refresh) change real work: dispatch starts an agent that may push to a PR. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
+
+Refs are owner/repo#N or an issue or PR URL.`
+
+// hubCaller is what the MCP tools call on the hub: *api.Client.
+type hubCaller interface {
+	Fetch(ctx context.Context) (hub.Snapshot, error)
+	Refresh(ctx context.Context) error
+	ItemChoices(ctx context.Context, ref string) (model.Item, []dispatch.MenuChoice, string, error)
+	Dispatch(ctx context.Context, task dispatch.Task, url string) (dispatch.Record, error)
+	Enqueue(ctx context.Context, task dispatch.Task, url string) (int, error)
+	Unqueue(ctx context.Context, task dispatch.Task, ref string) error
+	CancelRun(ctx context.Context, runID string) error
+	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
+	ReadPane(ctx context.Context, runID, sessionID string, lines int) (string, error)
+	Transcript(ctx context.Context, runID string, last int) (hub.Transcript, error)
+}
+
+var _ hubCaller = (*api.Client)(nil)
+
+// lazyHub dials the hub on first use and again after a call fails to
+// reach it, so the server outlives hub restarts and can start before one.
+type lazyHub struct {
+	dial func() (hubCaller, error)
+	mu   sync.Mutex
+	c    hubCaller
+}
+
+func (l *lazyHub) get() (hubCaller, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.c != nil {
+		return l.c, nil
+	}
+	c, err := l.dial()
+	if err != nil {
+		return nil, err
+	}
+	l.c = c
+	return c, nil
+}
+
+// drop forgets the client after err, when err says the hub wasn't there.
+func (l *lazyHub) drop(err error) {
+	if err == nil || !unreachable(err) {
+		return
+	}
+	l.mu.Lock()
+	l.c = nil
+	l.mu.Unlock()
+}
+
+func unreachable(err error) bool {
+	s := err.Error()
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) ||
+		strings.Contains(s, "connection refused") || strings.Contains(s, "no such file") ||
+		strings.Contains(s, "unavailable")
+}
+
+func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	hf := addHubFlags(fs)
+	readOnly := fs.Bool("read-only", false, "offer only the tools that read")
+	fs.Usage = func() {
+		fmt.Fprint(stderr, mcpUsage)
+		fmt.Fprintln(stderr, "\nflags:")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+	// Resolve now so a bad -hub or token file fails at start, not per call.
+	if _, err := resolveHub(hf, realOS); err != nil {
+		fmt.Fprintf(stderr, "gh-hud mcp: %v\n", err)
+		return 1
+	}
+	lh := &lazyHub{dial: func() (hubCaller, error) { return dialHub(hf) }}
+	s := newMCPServer(lh, *readOnly)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	t := &mcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}
+	if err := s.Run(ctx, t); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
+		fmt.Fprintf(stderr, "gh-hud mcp: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
+// --- tool inputs and outputs (object roots: MCP's structured content) ---
+
+type noArgs struct{}
+
+type refArg struct {
+	Ref string `json:"ref" jsonschema:"the item: owner/repo#N or its URL"`
+}
+
+type attentionArgs struct {
+	Section string `json:"section,omitempty" jsonschema:"only this section: review, mine, issues, ci, inbox, ready or queue (default: all)"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many items, highest attention first (default 30)"`
+}
+
+type attentionItem struct {
+	Ref       string    `json:"ref"`
+	URL       string    `json:"url"`
+	Kind      string    `json:"kind"`
+	Title     string    `json:"title"`
+	Sections  []string  `json:"sections"`
+	Author    string    `json:"author,omitempty"`
+	Draft     bool      `json:"draft,omitempty"`
+	CI        string    `json:"ci,omitempty"`
+	Review    string    `json:"review,omitempty"`
+	Conflict  bool      `json:"conflict,omitempty"`
+	Threads   int       `json:"open_threads,omitempty"`
+	WaitingOn string    `json:"waiting_on,omitempty"`
+	Reasons   []string  `json:"notification_reasons,omitempty"`
+	Labels    []string  `json:"labels,omitempty"`
+	Updated   time.Time `json:"updated"`
+	Stage     string    `json:"stage,omitempty"`
+	StageWhy  string    `json:"stage_reason,omitempty"`
+	LastRun   *runBrief `json:"last_run,omitempty"`
+	Score     int       `json:"score"`
+}
+
+type runBrief struct {
+	ID     string `json:"id"`
+	Task   string `json:"task"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type attentionOut struct {
+	FetchedAt time.Time       `json:"fetched_at"`
+	User      string          `json:"user,omitempty"`
+	Total     int             `json:"total"`
+	Items     []attentionItem `json:"items"`
+	CutShort  []string        `json:"cut_short,omitempty"`
+	Errors    []string        `json:"errors,omitempty"`
+}
+
+type runsArgs struct {
+	N      int    `json:"n,omitempty" jsonschema:"how many, newest first (default 20)"`
+	Ref    string `json:"ref,omitempty" jsonschema:"only this item's runs"`
+	Status string `json:"status,omitempty" jsonschema:"only runs in this state: running, blocked, ok, failed, left-work or unknown"`
+}
+
+type runsOut struct {
+	Runs []runView `json:"runs"`
+}
+
+type runArg struct {
+	Run string `json:"run" jsonschema:"a run ID, or an item ref for its newest run"`
+}
+
+type transcriptArgs struct {
+	Run  string `json:"run" jsonschema:"a run ID, or an item ref for its newest run"`
+	Last int    `json:"last,omitempty" jsonschema:"only the last N messages (default: the hub's)"`
+}
+
+type paneArgs struct {
+	Run   string `json:"run" jsonschema:"a run ID, or an item ref for its newest run"`
+	Lines int    `json:"lines,omitempty" jsonschema:"how many lines of the screen (default 60)"`
+}
+
+type textOut struct {
+	Run  string `json:"run"`
+	Text string `json:"text"`
+}
+
+type transcriptOut struct {
+	Run runView        `json:"run"`
+	Tr  hub.Transcript `json:"transcript"`
+}
+
+type casesOut struct {
+	Cases []dispatch.Case `json:"cases"`
+}
+
+type workspacesArgs struct {
+	Machine string `json:"machine,omitempty" jsonschema:"only this machine's checkouts"`
+	All     bool   `json:"all,omitempty" jsonschema:"every checkout, not only those with a problem or leftovers"`
+}
+
+type taskArgs struct {
+	Ref  string `json:"ref" jsonschema:"the item: owner/repo#N or its URL"`
+	Task string `json:"task,omitempty" jsonschema:"the task (issue, review, ci, feedback, rebase, …); default: the one hud_choices suggests"`
+}
+
+type unqueueArgs struct {
+	Ref  string `json:"ref" jsonschema:"the item: owner/repo#N or its URL"`
+	Task string `json:"task" jsonschema:"the queued task"`
+}
+
+type queuedOut struct {
+	Ref      string `json:"ref"`
+	Task     string `json:"task"`
+	Position int    `json:"position"`
+}
+
+type doneOut struct {
+	Done string `json:"done"`
+}
+
+// --- the server ---
+
+func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "gh-hud", Title: "gh-hud hub", Version: version},
+		&mcp.ServerOptions{Instructions: mcpInstructions})
+
+	ro := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}
+	acts := func(destructive bool) *mcp.ToolAnnotations {
+		return &mcp.ToolAnnotations{DestructiveHint: new(destructive), OpenWorldHint: new(true)}
+	}
+	// call runs f with the hub, forgetting the client when the hub is gone.
+	call := func(ctx context.Context, timeout time.Duration, f func(context.Context, hubCaller) error) error {
+		c, err := lh.get()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		err = f(ctx, c)
+		lh.drop(err)
+		return err
+	}
+	snapshot := func(ctx context.Context) (hub.Snapshot, error) {
+		var snap hub.Snapshot
+		err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) (err error) {
+			snap, err = c.Fetch(ctx)
+			return err
+		})
+		return snap, err
+	}
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_status", Annotations: ro,
+		Description: "The hub's state: machines and their agent slots, live agents, the plan (what starts next and why the rest waits), your queue, enrolled epics, and config warnings."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, statusView, error) {
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, statusView{}, err
+			}
+			return nil, statusOf(snap), nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_attention", Annotations: ro,
+		Description: "The dashboard: PRs, issues, CI failures and notifications that need attention, highest first, with each item's pipeline stage and latest agent run. Sections: review (PRs awaiting my review), mine (my PRs), issues, ci, inbox (unread notifications), ready (my PRs waiting only on a maintainer), queue (PRs ready for an agent review)."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in attentionArgs) (*mcp.CallToolResult, attentionOut, error) {
+			cat, err := sectionCat(in.Section)
+			if err != nil {
+				return nil, attentionOut{}, err
+			}
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, attentionOut{}, err
+			}
+			return nil, attentionOf(snap, cat, in.Limit), nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_runs", Annotations: ro,
+		Description: "Recent agent runs, newest first: task, item, where it ran, status (running, blocked, ok, failed, left-work, unknown), the failure reason, what it pushed and what it left behind."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runsArgs) (*mcp.CallToolResult, runsOut, error) {
+			want := ""
+			if in.Ref != "" {
+				r, err := normalizeRef(in.Ref)
+				if err != nil {
+					return nil, runsOut{}, err
+				}
+				want = r
+			}
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, runsOut{}, err
+			}
+			return nil, runsOut{Runs: runsOf(snap.Runs, want, in.Status, in.N)}, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_run", Annotations: ro,
+		Description: "One agent run in full, including the agent's final message (summary)."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runArg) (*mcp.CallToolResult, runView, error) {
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, runView{}, err
+			}
+			r, err := findRun(snap.Runs, in.Run)
+			if err != nil {
+				return nil, runView{}, err
+			}
+			return nil, runOf(r), nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_transcript", Annotations: ro,
+		Description: "A run's conversation: the agent's messages and tool calls (failed ones marked)."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in transcriptArgs) (*mcp.CallToolResult, transcriptOut, error) {
+			var out transcriptOut
+			err := call(ctx, time.Minute, func(ctx context.Context, c hubCaller) error {
+				snap, err := c.Fetch(ctx)
+				if err != nil {
+					return err
+				}
+				r, err := findRun(snap.Runs, in.Run)
+				if err != nil {
+					return err
+				}
+				tr, err := c.Transcript(ctx, r.ID, in.Last)
+				out = transcriptOut{Run: runOf(r), Tr: tr}
+				return err
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_pane", Annotations: ro,
+		Description: "The screen of a live run's terminal pane: what the agent shows right now."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in paneArgs) (*mcp.CallToolResult, textOut, error) {
+			lines := in.Lines
+			if lines <= 0 {
+				lines = 60
+			}
+			var out textOut
+			err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+				snap, err := c.Fetch(ctx)
+				if err != nil {
+					return err
+				}
+				r, err := findRun(snap.Runs, in.Run)
+				if err != nil {
+					return err
+				}
+				text, err := c.ReadPane(ctx, r.ID, r.SessionID, lines)
+				out = textOut{Run: r.ID, Text: text}
+				return err
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_choices", Annotations: ro,
+		Description: "The agent tasks that can run on an item now, where each would run, and which one is suggested; or why nothing can."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in refArg) (*mcp.CallToolResult, choicesView, error) {
+			var out choicesView
+			err := call(ctx, time.Minute, func(ctx context.Context, c hubCaller) error {
+				it, cs, why, err := c.ItemChoices(ctx, in.Ref)
+				out = choicesOf(it, cs, why)
+				return err
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_cases", Annotations: ro,
+		Description: "Open supervisor cases: situations the rules can't settle (a check failing on main or across several PRs, review replies), with the live decision, whether a supervisor run is looking, and any proposal waiting for Jay's approval."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, casesOut, error) {
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, casesOut{}, err
+			}
+			cs := snap.Cases
+			if cs == nil {
+				cs = []dispatch.Case{}
+			}
+			return nil, casesOut{Cases: cs}, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_workspaces", Annotations: ro,
+		Description: "The fleet's checkouts with a problem or leftovers (dirty files, local-only branches, stashes, unreadable, behind upstream, index health) and each one's last run; all=true for every checkout."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in workspacesArgs) (*mcp.CallToolResult, workspacesView, error) {
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, workspacesView{}, err
+			}
+			return nil, workspacesOf(snap, in.Machine, !in.All), nil
+		})
+
+	if readOnly {
+		return s
+	}
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_refresh", Annotations: acts(false),
+		Description: "Ask the hub to refresh from GitHub now instead of waiting for its next poll."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, doneOut, error) {
+			err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error { return c.Refresh(ctx) })
+			return nil, doneOut{Done: "refresh started"}, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_dispatch", Annotations: acts(false),
+		Description: "Start an agent task on an item now, as pressing `a` on the dashboard does. The agent works in a checkout of the repo and may push to the PR. Check hud_choices first; task defaults to the suggested one."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in taskArgs) (*mcp.CallToolResult, dispatchedView, error) {
+			var out dispatchedView
+			err := call(ctx, 4*time.Minute, func(ctx context.Context, c hubCaller) error {
+				it, cs, why, err := c.ItemChoices(ctx, in.Ref)
+				if err != nil {
+					return err
+				}
+				pick, err := pickTask(choicesOf(it, cs, why), in.Task)
+				if err != nil {
+					return err
+				}
+				rec, err := c.Dispatch(ctx, dispatch.Task(pick.Task), it.URL)
+				out = dispatchedOf(rec)
+				return err
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_queue_add", Annotations: acts(false),
+		Description: "Put an agent task on an item at the end of Jay's queue; it starts when a slot frees. Task defaults to the suggested one."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in taskArgs) (*mcp.CallToolResult, queuedOut, error) {
+			var out queuedOut
+			err := call(ctx, time.Minute, func(ctx context.Context, c hubCaller) error {
+				it, cs, why, err := c.ItemChoices(ctx, in.Ref)
+				if err != nil {
+					return err
+				}
+				t := in.Task
+				if t == "" {
+					pick, err := pickTask(choicesOf(it, cs, why), "")
+					if err != nil {
+						return err
+					}
+					t = pick.Task
+				}
+				at, err := c.Enqueue(ctx, dispatch.Task(t), it.URL)
+				out = queuedOut{Ref: it.Ref(), Task: t, Position: at}
+				return err
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_queue_remove", Annotations: acts(true),
+		Description: "Take a task off Jay's queue."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in unqueueArgs) (*mcp.CallToolResult, doneOut, error) {
+			ref, err := normalizeRef(in.Ref)
+			if err != nil {
+				return nil, doneOut{}, err
+			}
+			if in.Task == "" {
+				return nil, doneOut{}, errors.New("task is required")
+			}
+			err = call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+				return c.Unqueue(ctx, dispatch.Task(in.Task), ref)
+			})
+			return nil, doneOut{Done: in.Task + " on " + ref + " taken off the queue"}, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_cancel_run", Annotations: acts(true),
+		Description: "Stop a running agent run. Its checkout is inspected as for any finished run; nothing it left is discarded."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runArg) (*mcp.CallToolResult, doneOut, error) {
+			var id string
+			err := call(ctx, time.Minute, func(ctx context.Context, c hubCaller) error {
+				snap, err := c.Fetch(ctx)
+				if err != nil {
+					return err
+				}
+				r, err := findRun(snap.Runs, in.Run)
+				if err != nil {
+					return err
+				}
+				id = r.ID
+				return c.CancelRun(ctx, r.ID)
+			})
+			return nil, doneOut{Done: "cancelled run " + id}, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_reinspect_run", Annotations: acts(false),
+		Description: "Re-check a finished run's checkout, after its leftovers were committed, pushed or discarded, so the checkout takes work again."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runArg) (*mcp.CallToolResult, runView, error) {
+			var out runView
+			err := call(ctx, 2*time.Minute, func(ctx context.Context, c hubCaller) error {
+				snap, err := c.Fetch(ctx)
+				if err != nil {
+					return err
+				}
+				r, err := findRun(snap.Runs, in.Run)
+				if err != nil {
+					return err
+				}
+				nr, err := c.Reinspect(ctx, r.ID)
+				out = runOf(nr)
+				return err
+			})
+			return nil, out, err
+		})
+
+	return s
+}
+
+// sections maps hud_attention's section names to dashboard sections.
+var sections = []struct {
+	name string
+	cat  model.Cats
+}{
+	{"review", model.CatRQ}, {"mine", model.CatMy}, {"issues", model.CatISS}, {"ci", model.CatCI},
+	{"inbox", model.CatNT}, {"ready", model.CatReady}, {"queue", model.CatQueue},
+}
+
+func sectionCat(name string) (model.Cats, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" || name == "all" {
+		return 0, nil
+	}
+	var names []string
+	for _, s := range sections {
+		if s.name == name {
+			return s.cat, nil
+		}
+		names = append(names, s.name)
+	}
+	return 0, fmt.Errorf("no section %q (want one of %s)", name, strings.Join(names, ", "))
+}
+
+func sectionNames(c model.Cats) []string {
+	out := []string{}
+	for _, s := range sections {
+		if c&s.cat != 0 {
+			out = append(out, s.name)
+		}
+	}
+	return out
+}
+
+func ciText(s model.CIState) string {
+	switch s {
+	case model.CIOK:
+		return "pass"
+	case model.CIPending:
+		return "pending"
+	case model.CIFail:
+		return "fail"
+	case model.CINone:
+		return "none"
+	default:
+		return ""
+	}
+}
+
+// attentionOf is the dashboard's items in cat (0: all), highest score
+// first, at most limit (default 30).
+func attentionOf(s hub.Snapshot, cat model.Cats, limit int) attentionOut {
+	if limit <= 0 {
+		limit = 30
+	}
+	out := attentionOut{FetchedAt: s.FetchedAt, Items: []attentionItem{}}
+	if s.Res == nil {
+		out.Errors = []string{"the hub hasn't finished its first fetch"}
+		if s.FetchErr != "" {
+			out.Errors = []string{s.FetchErr}
+		}
+		return out
+	}
+	out.User = s.Res.User
+	for _, e := range s.Res.Errors {
+		out.Errors = append(out.Errors, fmt.Sprint(e))
+	}
+	for _, c := range s.Res.CutShort {
+		out.CutShort = append(out.CutShort, fmt.Sprint(c))
+	}
+	latest := map[string]dispatch.Run{}
+	for _, r := range s.Runs { // newest first
+		if _, ok := latest[r.Ref]; !ok {
+			latest[r.Ref] = r
+		}
+	}
+	var items []model.Item
+	for _, it := range s.Res.Items {
+		if cat == 0 || it.Cats&cat != 0 {
+			items = append(items, it)
+		}
+	}
+	slices.SortStableFunc(items, func(a, b model.Item) int { return b.Score() - a.Score() })
+	out.Total = len(items)
+	for _, it := range items {
+		if len(out.Items) == limit {
+			break
+		}
+		ai := attentionItem{Ref: it.Ref(), URL: it.URL, Kind: it.Kind.String(), Title: it.Title,
+			Sections: sectionNames(it.Cats), Author: it.Author, Draft: it.Draft, CI: ciText(it.CI),
+			Review: strings.TrimSpace(it.Review), Conflict: it.Merge == "⚠️", Threads: it.ThreadOpen,
+			WaitingOn: it.WaitingOn, Reasons: it.Reasons, Labels: it.Labels, Updated: it.UpdatedAt, Score: it.Score()}
+		if st, ok := s.Stages[it.URL]; ok {
+			ai.Stage, ai.StageWhy = string(st.Kind), st.Reason
+		}
+		if r, ok := latest[ai.Ref]; ok && it.Num > 0 {
+			ai.LastRun = &runBrief{ID: r.ID, Task: string(r.Task), Status: string(r.Status), Reason: r.Reason}
+		}
+		out.Items = append(out.Items, ai)
+	}
+	return out
+}
+
+// runsOf is runs on ref ("" any) in status ("" any), at most n (default
+// 20), newest first.
+func runsOf(runs []dispatch.Run, ref, status string, n int) []runView {
+	if n <= 0 {
+		n = 20
+	}
+	out := []runView{}
+	for _, r := range runs {
+		if ref != "" && r.Ref != ref || status != "" && string(r.Status) != status {
+			continue
+		}
+		out = append(out, runOf(r))
+		if len(out) == n {
+			break
+		}
+	}
+	return out
+}
