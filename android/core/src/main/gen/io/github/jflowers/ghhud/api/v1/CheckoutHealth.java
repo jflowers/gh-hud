@@ -1704,6 +1704,59 @@ public  final class CheckoutHealth extends
     bitField0_ = (bitField0_ & ~0x00000010);
   }
 
+  public static final int OVERLAY_FIELD_NUMBER = 33;
+  private boolean overlay_;
+  /**
+   * <pre>
+   * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+   * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+   * it syncs from, and busy is a run in a checkout that links to it.
+   * Upkeep's overlay sync keeps it current; the checkout actions but
+   * reindex work on it. Never ready; its state is "overlay" when nothing
+   * else stands out.
+   * </pre>
+   *
+   * <code>bool overlay = 33 [json_name = "overlay"];</code>
+   * @return The overlay.
+   */
+  @java.lang.Override
+  public boolean getOverlay() {
+    return overlay_;
+  }
+  /**
+   * <pre>
+   * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+   * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+   * it syncs from, and busy is a run in a checkout that links to it.
+   * Upkeep's overlay sync keeps it current; the checkout actions but
+   * reindex work on it. Never ready; its state is "overlay" when nothing
+   * else stands out.
+   * </pre>
+   *
+   * <code>bool overlay = 33 [json_name = "overlay"];</code>
+   * @param value The overlay to set.
+   */
+  private void setOverlay(boolean value) {
+    
+    overlay_ = value;
+  }
+  /**
+   * <pre>
+   * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+   * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+   * it syncs from, and busy is a run in a checkout that links to it.
+   * Upkeep's overlay sync keeps it current; the checkout actions but
+   * reindex work on it. Never ready; its state is "overlay" when nothing
+   * else stands out.
+   * </pre>
+   *
+   * <code>bool overlay = 33 [json_name = "overlay"];</code>
+   */
+  private void clearOverlay() {
+
+    overlay_ = false;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.CheckoutHealth parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -3534,6 +3587,61 @@ public  final class CheckoutHealth extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+     * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+     * it syncs from, and busy is a run in a checkout that links to it.
+     * Upkeep's overlay sync keeps it current; the checkout actions but
+     * reindex work on it. Never ready; its state is "overlay" when nothing
+     * else stands out.
+     * </pre>
+     *
+     * <code>bool overlay = 33 [json_name = "overlay"];</code>
+     * @return The overlay.
+     */
+    @java.lang.Override
+    public boolean getOverlay() {
+      return instance.getOverlay();
+    }
+    /**
+     * <pre>
+     * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+     * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+     * it syncs from, and busy is a run in a checkout that links to it.
+     * Upkeep's overlay sync keeps it current; the checkout actions but
+     * reindex work on it. Never ready; its state is "overlay" when nothing
+     * else stands out.
+     * </pre>
+     *
+     * <code>bool overlay = 33 [json_name = "overlay"];</code>
+     * @param value The overlay to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOverlay(boolean value) {
+      copyOnWrite();
+      instance.setOverlay(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+     * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+     * it syncs from, and busy is a run in a checkout that links to it.
+     * Upkeep's overlay sync keeps it current; the checkout actions but
+     * reindex work on it. Never ready; its state is "overlay" when nothing
+     * else stands out.
+     * </pre>
+     *
+     * <code>bool overlay = 33 [json_name = "overlay"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOverlay() {
+      copyOnWrite();
+      instance.clearOverlay();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.CheckoutHealth)
   }
   @java.lang.Override
@@ -3583,14 +3691,15 @@ public  final class CheckoutHealth extends
             "upkeepOnly_",
             "action_",
             "actionStarted_",
+            "overlay_",
           };
           java.lang.String info =
-              "\u0000 \u0000\u0001\u0001  \u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000!\u0000\u0001\u0001!!\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0002\b\u0002\t\u021a\n\u0002\u000b\u021a" +
               "\f\u0002\r\u0208\u000e\u0007\u000f\u0208\u0010\u0208\u0011\u1009\u0000\u0012\u0002" +
               "\u0013\u0002\u0014\u0002\u0015\u1009\u0001\u0016\u0007\u0017\u1009\u0002\u0018\u0007" +
               "\u0019\u1009\u0003\u001a\u0208\u001b\u0002\u001c\u021a\u001d\u0007\u001e\u0007\u001f" +
-              "\f \u1009\u0004";
+              "\f \u1009\u0004!\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

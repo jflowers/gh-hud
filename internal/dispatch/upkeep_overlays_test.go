@@ -113,14 +113,23 @@ func TestSyncAllOverlays(t *testing.T) {
 		t.Errorf("dirty overlay's change gone: %q", b)
 	}
 
-	// The machine's overlays row carries it; it isn't a checkout.
-	rows := d.overlayRows([]Machine{d.localMachine()}, d.upkeepingDirs(), d.lastUpkeeps())
-	if len(rows) != 1 || !rows[0].IsOverlays() || rows[0].Dir != root+"/*/.uf/*" || rows[0].LastUpkeep == nil ||
-		!sameSet(rows[0].LastUpkeep.Did, wantDid) {
-		t.Fatalf("rows = %+v", rows)
+	// Each overlay's row carries what the pass did there; the machine's
+	// overlays row shows only while it runs or when it failed.
+	if rows := d.overlayRows([]Machine{d.localMachine()}, d.upkeepingDirs(), d.lastUpkeeps()); len(rows) != 0 {
+		t.Fatalf("overlays row after a pass that didn't fail: %+v", rows)
 	}
-	if upkeepDue(rows[0], time.Now().Add(2*upkeepEvery)) || rows[0].Ready() {
-		t.Error("the overlays row reads as a checkout")
+	ups := d.lastUpkeeps()
+	for rel, want := range map[string]string{
+		"acme/.uf/agents":     "fast-forward main by 1",
+		"acme/.uf/cache":      "restore Dewey's cache; fast-forward main by 1",
+		"acme/.uf/dirty":      "left: 1 uncommitted",
+		"acme@fox/.uf/busy":   "left: in use by a run",
+		"acme/.uf/feature":    "left: on feature, not main",
+		"acme@fox/.uf/agents": "fast-forward main by 1",
+	} {
+		if u, ok := ups[deweyBaseKey("", root+"/"+rel)]; !ok || u.String() != want || u.At.IsZero() {
+			t.Errorf("%s: last upkeep %q (%v), want %q", rel, u, ok, want)
+		}
 	}
 
 	// Again: only what it leaves.
@@ -174,14 +183,17 @@ func TestStartUpkeepSyncsOverlays(t *testing.T) {
 	if !d.overlaysDue(m, time.Now().Add(upkeepEvery)) {
 		t.Error("not due an upkeepEvery later")
 	}
-	var found bool
+	var found int
 	for _, h := range d.Workspaces(context.Background()) {
 		if h.IsOverlays() {
-			found = h.Machine == "" && h.LastUpkeep != nil && len(h.LastUpkeep.Left) == 4
+			t.Errorf("an overlays row after a pass that didn't fail: %+v", h)
+		}
+		if h.Overlay && h.LastUpkeep != nil {
+			found++
 		}
 	}
-	if !found {
-		t.Error("no overlays row in the Workspaces read")
+	if found != 7 {
+		t.Errorf("%d overlay rows with a last upkeep, want 7", found)
 	}
 }
 
@@ -211,9 +223,14 @@ func sameSet(a, b []string) bool {
 }
 
 func TestParseOverlays(t *testing.T) {
-	u, seen := parseOverlays("noise\nOV did fast-forward a/.uf/x by 2\nOV left\tb/.uf/y\ton wip, not main\nOV seen\t2\n", false)
-	if seen != 2 || !slices.Equal(u.Did, []string{"fast-forward a/.uf/x by 2"}) || !slices.Equal(u.Left, []string{"b/.uf/y: on wip, not main"}) {
-		t.Errorf("parse = %+v %d", u, seen)
+	u, each := parseOverlays("noise\nOV at\ta/.uf/x\nOV did\ta/.uf/x\tfast-forward a/.uf/x by 2\tfast-forward main by 2\n"+
+		"OV at\tb/.uf/y\nOV left\tb/.uf/y\ton wip, not main\nOV at\tc/.uf/z\n", false)
+	if len(each) != 3 || !slices.Equal(u.Did, []string{"fast-forward a/.uf/x by 2"}) || !slices.Equal(u.Left, []string{"b/.uf/y: on wip, not main"}) {
+		t.Errorf("parse = %+v %v", u, each)
+	}
+	if each["a/.uf/x"].String() != "fast-forward main by 2" || each["b/.uf/y"].String() != "left: on wip, not main" ||
+		each["c/.uf/z"].String() != "up to date" {
+		t.Errorf("each = %+v", each)
 	}
 	if u, _ := parseOverlays("OV err no ghws root\n", true); u.Err != "no ghws root" || !u.Failed() {
 		t.Errorf("err = %+v", u)

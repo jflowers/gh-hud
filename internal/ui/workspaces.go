@@ -72,8 +72,9 @@ func wsCells(h dispatch.CheckoutHealth) (glyph string, color lipgloss.Color, sta
 		return "●", cTeal, runningText(h, time.Now())
 	case h.NoUpstream:
 		return "◆", cYellow, h.Problem()
-	case h.Problem() == "upkeep only":
-		// a worker's plain dir: kept current for new instances, no runs
+	case h.Problem() == "upkeep only", h.Overlay && h.Problem() == "overlay":
+		// a worker's plain dir (kept current for new instances) or an
+		// overlay (kept current for the checkouts linking to it): no runs
 		return "◇", cDim, h.Problem()
 	case !h.Ready():
 		return "✗", cRed, h.Problem()
@@ -119,6 +120,14 @@ func wsNotes(h dispatch.CheckoutHealth) string {
 		parts = append(parts, "upkeep failed")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// wsRepo is the Repo column: the repo's name, or an overlay's .uf/<name>.
+func wsRepo(h dispatch.CheckoutHealth) string {
+	if h.Overlay {
+		return h.Repo
+	}
+	return repoName(h.Repo)
 }
 
 func repoName(repo string) string {
@@ -177,7 +186,7 @@ func (m *Model) workspacesView() string {
 			branch += " ←"
 		}
 		row := padPlain(mach, wsMachW, false) + " " + padPlain(h.Workspace, wsNameW, false) + " " +
-			padPlain(repoName(h.Repo), wsRepoW, false) + " " + padPlain(branch, wsBranchW, false) + " " +
+			padPlain(wsRepo(h), wsRepoW, false) + " " + padPlain(branch, wsBranchW, false) + " " +
 			padPlain(wsSync(h), wsSyncW, false) + " "
 		st := padPlain(state, wsStateW, false)
 		idxText, idxColor := wsIndex(h, now)
@@ -214,8 +223,8 @@ func (m *Model) workspacesView() string {
 	busy, others := 0, 0
 	for _, h := range list {
 		switch {
-		case h.Unmanaged:
-			others++ // a worker's removal row, not a checkout
+		case h.Unmanaged, h.Overlay:
+			others++ // an upkeep pass's row or an overlay, not a checkout
 		case h.Busy != "" || h.Reindexing || h.Upkeeping:
 			busy++
 		}
@@ -288,6 +297,12 @@ func wsDetail(h dispatch.CheckoutHealth, w int) []string {
 		state += " — a run here fast-forwards " + h.Default + " to upstream"
 	case h.UpkeepOnly:
 		state += " — ghws clones new instances from it: upkeep keeps it current, no run starts here"
+	case h.Overlay && h.Problem() == "overlay":
+		state += " — a stealth overlay the workspace's checkouts link into: upkeep keeps it current, no run starts here"
+	case h.Overlay && h.Default != "" && h.Branch != h.Default:
+		state += " — upkeep leaves an overlay on another branch as it is"
+	case h.Overlay && len(h.Dirty) > 0 && h.Busy == "":
+		state += " — upkeep leaves it as it is until these are committed or discarded"
 	case len(h.Dirty) > 0 && h.Busy == "":
 		state += " — a run here is refused until these are committed or discarded"
 	case h.Ahead > 0 && h.Behind > 0:
@@ -301,7 +316,10 @@ func wsDetail(h dispatch.CheckoutHealth, w int) []string {
 		}
 		lines = append(lines, field("branch", b))
 	}
-	if h.Behind >= 0 {
+	if h.Behind >= 0 && h.Overlay {
+		lines = append(lines, field("upstream", fmt.Sprintf("%s is %d behind, %d ahead of its remote's %s (as of the last fetch)",
+			h.Default, h.Behind, h.Ahead, h.Default)))
+	} else if h.Behind >= 0 {
 		lines = append(lines, field("upstream", fmt.Sprintf("%s is %d behind, %d ahead of upstream/%s (as of the last fetch)",
 			h.Default, h.Behind, h.Ahead, h.Default)))
 	}

@@ -110,6 +110,12 @@ func (d *Dispatcher) StartCheckoutAction(machine, dir string, a CheckoutAction, 
 	}
 	key := m.key()
 	where := filepath.Base(filepath.Dir(dir)) + "/" + filepath.Base(dir) + " on " + machineLabel(m)
+	if rel := overlayRel(m, dir); rel != "" {
+		where = rel + " on " + machineLabel(m)
+		if a == CheckoutReindex {
+			return "", errors.New("an overlay has no Dewey index of its own: reindex a checkout that links to it")
+		}
+	}
 	limit := upkeepTimeout
 	work := &d.upkeepWork
 	release := func() { d.releaseUpkeepSlot(key, dir) }
@@ -189,6 +195,9 @@ func (d *Dispatcher) heldSlots() map[string]heldSlot {
 // checkoutAction runs a on dir with the slot held and returns its outcome
 // line.
 func (d *Dispatcher) checkoutAction(ctx context.Context, m Machine, dir string, a CheckoutAction) (string, error) {
+	if rel := overlayRel(m, dir); rel != "" {
+		return d.overlayAction(ctx, m, dir, rel, a)
+	}
 	switch a {
 	case CheckoutPull, CheckoutUpkeep:
 		u, err := d.upkeepHeld(ctx, m, dir, false, a == CheckoutUpkeep)

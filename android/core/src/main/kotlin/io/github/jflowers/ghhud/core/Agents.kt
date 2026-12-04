@@ -195,7 +195,7 @@ public data class WorkspaceRow(
                 }
                 h.reindexing || h.upkeeping -> WorkspaceActions.runningText(h, now) to Tone.PENDING
                 h.noUpstream -> problem to Tone.WARN
-                problem == UPKEEP_ONLY -> problem to Tone.MUTED
+                problem == UPKEEP_ONLY || (h.overlay && problem == OVERLAY) -> problem to Tone.MUTED
                 problem.isNotEmpty() -> problem to Tone.BAD
                 else -> "ready" to Tone.GOOD
             }
@@ -217,6 +217,11 @@ public data class WorkspaceRow(
                 h.upkeeping -> "gh-hud is fetching and fast-forwarding it: no run starts here until it ends."
                 problem == UPKEEP_ONLY ->
                     "ghws clones new instances from it: upkeep keeps it current, and no run starts here."
+                h.overlay && problem == OVERLAY ->
+                    "A stealth overlay the workspace's checkouts link into: upkeep keeps it current, and no run starts here."
+                h.overlay && problem.startsWith("on ") -> "Upkeep leaves an overlay on another branch as it is."
+                h.overlay && h.dirtyCount > 0 && h.busy.isEmpty() ->
+                    "Upkeep leaves it as it is until these are committed or discarded."
                 h.dirtyCount > 0 && h.busy.isEmpty() -> "A run here is refused until these are committed or discarded."
                 h.ahead > 0 && h.behind > 0 -> "${h.defaultBranch} can't fast-forward to upstream/${h.defaultBranch}."
                 else -> null
@@ -226,7 +231,7 @@ public data class WorkspaceRow(
                 health = h,
                 place = if (h.machine.isEmpty()) h.workspace else "${h.machine}:${h.workspace}",
                 machine = h.machine.ifEmpty { "local" },
-                repo = h.repo.split("/", limit = 2).last(),
+                repo = if (h.overlay) h.repo else h.repo.split("/", limit = 2).last(),
                 sync = sync,
                 state = state,
                 tone = tone,
@@ -243,12 +248,17 @@ public data class WorkspaceRow(
             h.noUpstream -> "no upstream remote"
             h.dirtyCount > 0 -> "${h.dirtyCount} uncommitted"
             h.ahead > 0 && h.behind > 0 -> h.defaultBranch + " diverged"
+            h.overlay && h.defaultBranch.isNotEmpty() && h.branch != h.defaultBranch -> "on " + h.branch
+            h.overlay -> OVERLAY
             h.upkeepOnly -> UPKEEP_ONLY
             else -> ""
         }
 
         /** problem for a worker's plain ghws dir with nothing else to report. */
         private const val UPKEEP_ONLY = "upkeep only"
+
+        /** problem for an overlay with nothing else to report. */
+        private const val OVERLAY = "overlay"
 
         /** Commits on no remote, across branches ("branch\tcount" lines). */
         internal fun localOnlyCommits(h: CheckoutHealth): Int =

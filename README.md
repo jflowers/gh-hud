@@ -968,7 +968,8 @@ these on a checkout: `pull`, `learnings`, `save`, `upkeep`, `reindex` or
 `discard`.
 `<machine>` is `local` for the hub; `<checkout>` is its name as the list
 shows it (its directory's last two elements, like
-`unbound-force@chai/dewey` or `fullsend-ai/agents`), its directory, or its
+`unbound-force@chai/dewey` or `fullsend-ai/agents`, or for an overlay
+`fullsend-ai@chai/.uf/agents`), its directory, or its
 workspace name or the directory's last element when that names one
 checkout. The list cuts a long last upkeep or reindex short; `-json` has
 it whole. It doesn't ask first, and it needs the hub's LAN token, not the
@@ -1604,10 +1605,39 @@ that is a git repo of its own:
 An overlay that a checkout with a live agent, or a dispatch in preflight,
 links into waits for the next sweep. The pass holds the machine's
 maintenance slot like any upkeep, and `[upkeep] mode` applies: `report`
-fetches and lists what it would fast-forward. The Workspaces list (TUI, Mac and Android apps) shows each
-machine's last pass as an `overlays` row: what it fast-forwarded and,
-as "left", every overlay it left and why. A root with no overlays shows
-no row.
+fetches and lists what it would fast-forward.
+
+The Workspaces list (TUI, Mac and Android apps, `gh-hud workspaces`)
+shows every overlay as a row of its own: its workspace, `.uf/<name>` as
+the repo, and its branch, sync, uncommitted files and local-only commits
+read against the remote it syncs from (its upstream's, else `origin`).
+It's never a dispatch target: its state is a muted "overlay" when
+nothing else stands out, "on <branch>" off its default branch, and
+"running #N" while a checkout that links into it has a run. Its last
+upkeep is what the last pass did there, or why it left it. While the
+pass runs, or when it failed as a whole, the machine also shows an
+`overlays` row for it.
+
+An overlay's row takes the checkout actions above (right-click in the
+Mac app, buttons in the Android app, `gh-hud checkout <action> <machine>
+<workspace>/.uf/<name>`), refused while a checkout that links into it has
+a run:
+
+- **Fast-Forward**: the pass above on this overlay alone.
+- **Keep Up Now**: Fast-Forward, then its learnings PR when nothing was
+  left.
+- **Open Learnings PR**: its untracked learnings on the day's branch,
+  pushed to its `origin`, as after a run.
+- **Save Work to a Draft PR**: commits its uncommitted files (but
+  untracked learnings and Dewey's cache) and its commits no remote has on
+  `wip/<label>/<name>-saved-<time>`, built aside so nothing moves until
+  the push succeeded, pushes it to the overlay's `origin`, opens a draft
+  PR into its default branch, and puts the overlay back on that branch at
+  the remote's tip.
+- **Discard Uncommitted Changes**, as on a checkout.
+
+There's no Reindex Dewey: the vault is reindexed through the checkouts
+that link into it.
 
 #### Removing what isn't the fleet's
 

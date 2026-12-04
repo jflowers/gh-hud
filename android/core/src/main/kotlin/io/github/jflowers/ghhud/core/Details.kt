@@ -96,7 +96,8 @@ public object WorkspaceDetail {
             if (h.behind >= 0) {
                 Fact(
                     "upstream",
-                    "${h.defaultBranch} is ${h.behind} behind, ${h.ahead} ahead of upstream/${h.defaultBranch} (as of the last fetch)",
+                    "${h.defaultBranch} is ${h.behind} behind, ${h.ahead} ahead of " +
+                        (if (h.overlay) "its remote's ${h.defaultBranch}" else "upstream/${h.defaultBranch}") + " (as of the last fetch)",
                 )
             } else {
                 null

@@ -447,7 +447,7 @@ struct WorkspaceDetail: View {
         }
         if h.behind >= 0 {
             facts.append(("upstream", "\(h.defaultBranch) is \(h.behind) behind, \(h.ahead) ahead of "
-                + "upstream/\(h.defaultBranch) (as of the last fetch)"))
+                + (h.overlay ? "its remote's \(h.defaultBranch)" : "upstream/\(h.defaultBranch)") + " (as of the last fetch)"))
         }
         if h.stashes > 0 { facts.append(("stashes", "\(h.stashes)")) }
         if h.learnings > 0 {

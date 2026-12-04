@@ -87,6 +87,7 @@ type workspaceView struct {
 	LastReindex      *outcomeView `json:"last_reindex,omitempty"`
 	UpkeepOnly       bool         `json:"upkeep_only,omitempty"`
 	Unmanaged        bool         `json:"unmanaged,omitempty"`
+	Overlay          bool         `json:"overlay,omitempty"`
 }
 
 // workspacesView is what gh-hud workspaces prints.
@@ -103,7 +104,7 @@ func workspaceOf(h dispatch.CheckoutHealth) workspaceView {
 		Problem: h.Problem(), Ready: h.Ready(), Dirty: h.Dirty, Learnings: h.Learnings,
 		LocalOnly: h.LocalOnly, LocalOnlyCommits: h.LocalOnlyCommits(), Stashes: h.Stashes,
 		Index: h.Index, Upkeeping: h.Upkeeping, Reindexing: h.Reindexing,
-		UpkeepOnly: h.UpkeepOnly, Unmanaged: h.Unmanaged,
+		UpkeepOnly: h.UpkeepOnly, Unmanaged: h.Unmanaged, Overlay: h.Overlay,
 		Running: h.Running(), Action: string(h.Action), ActionStarted: h.ActionStarted,
 	}
 	if u := h.LastUpkeep; u != nil {
@@ -185,13 +186,23 @@ func printWorkspaces(w io.Writer, v workspacesView) {
 // elements (unbound-force@chai/dewey, or fullsend-ai/agents for a plain
 // org dir), which tell one machine's checkouts apart where the workspace
 // alone can't (a workspace holds a checkout per repo, and every plain dir
-// of an org shares the org's name). A row that isn't a checkout is its
+// of an org shares the org's name). An overlay's is its last three
+// (fullsend-ai@chai/.uf/agents). A row that isn't a checkout is its
 // directory.
 func checkoutName(c workspaceView) string {
 	if c.Unmanaged {
 		return c.Dir
 	}
-	return dirName(c.Dir)
+	return rowName(c.Dir, c.Overlay)
+}
+
+// rowName is a checkout's or overlay's name (checkoutName).
+func rowName(dir string, overlay bool) string {
+	if overlay {
+		dir = filepath.Clean(dir)
+		return filepath.Join(dirName(filepath.Dir(dir)), filepath.Base(dir))
+	}
+	return dirName(dir)
 }
 
 // dirName is dir's last two elements.
@@ -287,7 +298,7 @@ func findCheckout(ws []dispatch.CheckoutHealth, machine, arg string) (dispatch.C
 		}
 	}
 	for _, h := range onMachine {
-		if !h.Unmanaged && dirName(h.Dir) == filepath.Clean(arg) {
+		if !h.Unmanaged && rowName(h.Dir, h.Overlay) == filepath.Clean(arg) {
 			hits = append(hits, h)
 		}
 	}
@@ -308,7 +319,7 @@ func findCheckout(ws []dispatch.CheckoutHealth, machine, arg string) (dispatch.C
 	}
 	var names []string
 	for _, h := range hits {
-		names = append(names, dirName(h.Dir))
+		names = append(names, rowName(h.Dir, h.Overlay))
 	}
 	return dispatch.CheckoutHealth{}, fmt.Errorf("%s names more than one checkout on %s: %s; say which", arg, machine, strings.Join(names, ", "))
 }

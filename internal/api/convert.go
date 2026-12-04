@@ -703,6 +703,7 @@ func checkoutToPB(h dispatch.CheckoutHealth) *pb.CheckoutHealth {
 		LastUpkeep:        upkeepToPB(h.LastUpkeep),
 		Unmanaged:         h.Unmanaged,
 		UpkeepOnly:        h.UpkeepOnly,
+		Overlay:           h.Overlay,
 		Action:            checkoutActionToPB(h.Action),
 		ActionStarted:     ts(h.ActionStarted),
 	}
@@ -775,6 +776,7 @@ func checkoutFromPB(p *pb.CheckoutHealth) dispatch.CheckoutHealth {
 		LastUpkeep:        upkeepFromPB(p.GetLastUpkeep()),
 		Unmanaged:         p.GetUnmanaged(),
 		UpkeepOnly:        p.GetUpkeepOnly(),
+		Overlay:           p.GetOverlay(),
 		Action:            checkoutActionOrNone(p.GetAction()),
 		ActionStarted:     fromTS(p.GetActionStarted()),
 		Index:             p.GetIndex(),

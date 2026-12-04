@@ -7029,6 +7029,13 @@ type CheckoutHealth struct {
 	// upkeep, reindex or action started (unset when none runs).
 	Action        CheckoutActionKind     `protobuf:"varint,31,opt,name=action,proto3,enum=ghhud.v1.CheckoutActionKind" json:"action,omitempty"`
 	ActionStarted *timestamppb.Timestamp `protobuf:"bytes,32,opt,name=action_started,json=actionStarted,proto3" json:"action_started,omitempty"`
+	// A stealth overlay (<ghws root>/<workspace>/.uf/<name>), not a
+	// checkout: repo is ".uf/<name>", its state is read against the remote
+	// it syncs from, and busy is a run in a checkout that links to it.
+	// Upkeep's overlay sync keeps it current; the checkout actions but
+	// reindex work on it. Never ready; its state is "overlay" when nothing
+	// else stands out.
+	Overlay       bool `protobuf:"varint,33,opt,name=overlay,proto3" json:"overlay,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7285,6 +7292,13 @@ func (x *CheckoutHealth) GetActionStarted() *timestamppb.Timestamp {
 		return x.ActionStarted
 	}
 	return nil
+}
+
+func (x *CheckoutHealth) GetOverlay() bool {
+	if x != nil {
+		return x.Overlay
+	}
+	return false
 }
 
 // CheckoutEvent is one thing gh-hud did to a fleet checkout.
@@ -9698,7 +9712,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	" \x01(\bR\acleared\x12\x16\n" +
 	"\x06labels\x18\v \x03(\tR\x06labels\x12!\n" +
 	"\flabels_known\x18\f \x01(\bR\vlabelsKnown\x12\x12\n" +
-	"\x04area\x18\r \x03(\tR\x04area\"\xfc\b\n" +
+	"\x04area\x18\r \x03(\tR\x04area\"\x96\t\n" +
 	"\x0eCheckoutHealth\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x12\n" +
@@ -9740,7 +9754,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\vupkeep_only\x18\x1e \x01(\bR\n" +
 	"upkeepOnly\x124\n" +
 	"\x06action\x18\x1f \x01(\x0e2\x1c.ghhud.v1.CheckoutActionKindR\x06action\x12A\n" +
-	"\x0eaction_started\x18  \x01(\v2\x1a.google.protobuf.TimestampR\ractionStarted\"\xf5\x02\n" +
+	"\x0eaction_started\x18  \x01(\v2\x1a.google.protobuf.TimestampR\ractionStarted\x12\x18\n" +
+	"\aoverlay\x18! \x01(\bR\aoverlay\"\xf5\x02\n" +
 	"\rCheckoutEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x124\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1c.ghhud.v1.CheckoutActionKindR\x06action\x12\x18\n" +

@@ -23,7 +23,8 @@ public object WorkspaceActions {
     /**
      * The actions for a checkout, in menu order. A busy checkout (an agent,
      * a reindex or an upkeep in it) offers them all disabled; a plain ghws
-     * dir only fast-forwards and keeps up.
+     * dir only fast-forwards and keeps up; an overlay has no Dewey index of
+     * its own to reindex, and opens its learnings PR whatever its own state.
      */
     public fun actions(h: CheckoutHealth): List<Action> {
         if (h.unmanaged) return emptyList()
@@ -46,7 +47,7 @@ public object WorkspaceActions {
                     Action(
                         CheckoutActionKind.CHECKOUT_ACTION_KIND_LEARNINGS,
                         "Open learnings PR" + if (h.learnings > 0) " (${h.learnings})" else "",
-                        enabled = idle && h.learnings > 0 && h.dirtyCount == 0 && onDefault,
+                        enabled = idle && h.learnings > 0 && (h.overlay || (h.dirtyCount == 0 && onDefault)),
                         confirm = true,
                     ),
                 )
@@ -54,13 +55,22 @@ public object WorkspaceActions {
                 add(Action(CheckoutActionKind.CHECKOUT_ACTION_KIND_DISCARD, "Discard uncommitted changes…", idle && h.dirtyCount > 0, true))
             }
             add(Action(CheckoutActionKind.CHECKOUT_ACTION_KIND_UPKEEP, "Keep up now", idle, false))
-            if (!h.upkeepOnly) add(Action(CheckoutActionKind.CHECKOUT_ACTION_KIND_REINDEX, "Reindex Dewey", idle && vault, false))
+            if (!h.upkeepOnly && !h.overlay) add(Action(CheckoutActionKind.CHECKOUT_ACTION_KIND_REINDEX, "Reindex Dewey", idle && vault, false))
         }
     }
 
     /** What the confirmation says an action will do; "" when it doesn't ask. */
     public fun confirmation(kind: CheckoutActionKind, h: CheckoutHealth): String {
-        val where = "${h.workspace}/${h.repo.split("/").last()}"
+        val where = "${h.workspace}/" + if (h.overlay) h.repo else h.repo.split("/").last()
+        if (h.overlay && kind == CheckoutActionKind.CHECKOUT_ACTION_KIND_SAVE) {
+            return "Commits everything in $where (but untracked learnings) and its unpushed commits on a wip branch, " +
+                "pushes it to the overlay's origin, opens a draft PR from it, and puts the overlay back on " +
+                "${h.defaultBranch} at its remote's tip."
+        }
+        if (h.overlay && kind == CheckoutActionKind.CHECKOUT_ACTION_KIND_LEARNINGS) {
+            return "Commits the ${h.learnings} untracked learning(s) on the day's learnings branch, pushes it to " +
+                "the overlay's origin and opens the PR."
+        }
         return when (kind) {
             CheckoutActionKind.CHECKOUT_ACTION_KIND_SAVE ->
                 "Commits everything in $where (but untracked learnings) on a wip branch, pushes it to your fork, " +
