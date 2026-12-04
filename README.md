@@ -180,6 +180,44 @@ hub the Mac app on this Mac is set to, with the token the app keeps in the
 Keychain (macOS asks before handing it over). A command reaches the hub you
 named or fails; nothing falls back to another one.
 
+### The hub as an MCP server
+
+`gh-hud mcp` serves the hub to an agent (Claude Code, Claude Desktop,
+opencode) as an MCP server on stdin/stdout, so the agent can watch the
+dashboard and the runs and act on them:
+
+```
+claude mcp add gh-hud -- gh-hud mcp                  # this machine's hub
+claude mcp add gh-hud -- gh-hud mcp -read-only       # tools that only read
+claude mcp add gh-hud -- gh-hud mcp -hub macbook.local:7377 -token-file ~/.config/gh-hud/agent-token
+```
+
+For Claude Desktop's chat, add the same command under `mcpServers` in
+`claude_desktop_config.json`. It reaches the hub as the commands above do.
+The hub needn't be up when the agent starts: each tool call dials it, and
+says `no hub is running here` until one answers.
+
+| Tool | What it does |
+|---|---|
+| `hud_status` | machines and slots, live agents, the plan, your queue, epics, config warnings |
+| `hud_attention` | the dashboard's items, highest attention first, with stage and latest run (`section`: review, mine, issues, ci, inbox, ready, queue) |
+| `hud_runs` / `hud_run` | recent runs (filter by `ref` or `status`: failed, left-work, unknown, …) / one run in full |
+| `hud_transcript` / `hud_pane` | a run's conversation / its live pane's screen |
+| `hud_choices` | the tasks that can run on an item, and where |
+| `hud_cases` | open supervisor cases, their decisions and proposals waiting for you |
+| `hud_workspaces` | checkouts with a problem or leftovers (`all` for every one) |
+| `hud_refresh` | refresh from GitHub now |
+| `hud_dispatch` | start a task on an item now (default: the suggested one) |
+| `hud_queue_add` / `hud_queue_remove` | edit your queue |
+| `hud_cancel_run` | stop a running run |
+| `hud_reinspect_run` | re-check a run's checkout after its leftovers are dealt with |
+
+`-read-only` leaves out the last six. No tool approves epic plans or
+supervisor proposals, clears gates or merges: those stay with you, whether
+the server reaches the hub on the socket or with the `agent-token` (which the
+hub would refuse them anyway). Use the agent-token, not the lan-token, for
+an agent on another machine.
+
 ### Running the hub under launchd
 
 Save as `~/Library/LaunchAgents/gh-hud.hub.plist`, with your username in
