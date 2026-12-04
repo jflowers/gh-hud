@@ -465,4 +465,19 @@ public interface CheckoutHealthOrBuilder extends
    * @return The actionStarted.
    */
   com.google.protobuf.Timestamp getActionStarted();
+
+  /**
+   * <pre>
+   * A stealth overlay (&lt;ghws root&gt;/&lt;workspace&gt;/.uf/&lt;name&gt;), not a
+   * checkout: repo is ".uf/&lt;name&gt;", its state is read against the remote
+   * it syncs from, and busy is a run in a checkout that links to it.
+   * Upkeep's overlay sync keeps it current; the checkout actions but
+   * reindex work on it. Never ready; its state is "overlay" when nothing
+   * else stands out.
+   * </pre>
+   *
+   * <code>bool overlay = 33 [json_name = "overlay"];</code>
+   * @return The overlay.
+   */
+  boolean getOverlay();
 }

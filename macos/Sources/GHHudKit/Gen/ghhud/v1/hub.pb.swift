@@ -3338,6 +3338,17 @@ public nonisolated struct Ghhud_V1_CheckoutHealth: @unchecked Sendable {
   /// Clears the value of `actionStarted`. Subsequent reads from it will return its default value.
   public mutating func clearActionStarted() {_uniqueStorage()._actionStarted = nil}
 
+  /// A stealth overlay (<ghws root>/<workspace>/.uf/<name>), not a
+  /// checkout: repo is ".uf/<name>", its state is read against the remote
+  /// it syncs from, and busy is a run in a checkout that links to it.
+  /// Upkeep's overlay sync keeps it current; the checkout actions but
+  /// reindex work on it. Never ready; its state is "overlay" when nothing
+  /// else stands out.
+  public var overlay: Bool {
+    get {_storage._overlay}
+    set {_uniqueStorage()._overlay = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8979,7 +8990,7 @@ nonisolated extension Ghhud_V1_EpicNode: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CheckoutHealth"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}machine\0\u{1}workspace\0\u{1}repo\0\u{1}dir\0\u{1}branch\0\u{3}default_branch\0\u{1}ahead\0\u{1}behind\0\u{1}dirty\0\u{1}learnings\0\u{3}local_only\0\u{1}stashes\0\u{1}busy\0\u{3}no_upstream\0\u{1}error\0\u{1}index\0\u{3}index_built\0\u{3}index_pages\0\u{3}index_blocks\0\u{3}index_embeddings\0\u{3}index_status_at\0\u{1}reindexing\0\u{3}last_reindex\0\u{1}upkeeping\0\u{3}last_upkeep\0\u{3}index_dewey_version\0\u{3}index_format\0\u{3}index_reasons\0\u{1}unmanaged\0\u{3}upkeep_only\0\u{1}action\0\u{3}action_started\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}machine\0\u{1}workspace\0\u{1}repo\0\u{1}dir\0\u{1}branch\0\u{3}default_branch\0\u{1}ahead\0\u{1}behind\0\u{1}dirty\0\u{1}learnings\0\u{3}local_only\0\u{1}stashes\0\u{1}busy\0\u{3}no_upstream\0\u{1}error\0\u{1}index\0\u{3}index_built\0\u{3}index_pages\0\u{3}index_blocks\0\u{3}index_embeddings\0\u{3}index_status_at\0\u{1}reindexing\0\u{3}last_reindex\0\u{1}upkeeping\0\u{3}last_upkeep\0\u{3}index_dewey_version\0\u{3}index_format\0\u{3}index_reasons\0\u{1}unmanaged\0\u{3}upkeep_only\0\u{1}action\0\u{3}action_started\0\u{1}overlay\0")
 
   fileprivate class _StorageClass {
     var _machine: String = String()
@@ -9014,6 +9025,7 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
     var _upkeepOnly: Bool = false
     var _action: Ghhud_V1_CheckoutActionKind = .unspecified
     var _actionStarted: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _overlay: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9056,6 +9068,7 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
       _upkeepOnly = source._upkeepOnly
       _action = source._action
       _actionStarted = source._actionStarted
+      _overlay = source._overlay
     }
   }
 
@@ -9106,6 +9119,7 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
         case 30: try { try decoder.decodeSingularBoolField(value: &_storage._upkeepOnly) }()
         case 31: try { try decoder.decodeSingularEnumField(value: &_storage._action) }()
         case 32: try { try decoder.decodeSingularMessageField(value: &_storage._actionStarted) }()
+        case 33: try { try decoder.decodeSingularBoolField(value: &_storage._overlay) }()
         default: break
         }
       }
@@ -9214,6 +9228,9 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._actionStarted {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 32)
       } }()
+      if _storage._overlay != false {
+        try visitor.visitSingularBoolField(value: _storage._overlay, fieldNumber: 33)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9255,6 +9272,7 @@ nonisolated extension Ghhud_V1_CheckoutHealth: SwiftProtobuf.Message, SwiftProto
         if _storage._upkeepOnly != rhs_storage._upkeepOnly {return false}
         if _storage._action != rhs_storage._action {return false}
         if _storage._actionStarted != rhs_storage._actionStarted {return false}
+        if _storage._overlay != rhs_storage._overlay {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -392,7 +392,7 @@ func (d *Dispatcher) upkeepingDirs() map[string]string {
 // upkeepDue reports whether a checkout from the Workspaces read is idle
 // and hasn't been kept up within upkeepEvery.
 func upkeepDue(h CheckoutHealth, now time.Time) bool {
-	if h.Unmanaged || h.Err != "" || h.Busy != "" || h.Reindexing || h.Upkeeping {
+	if h.Unmanaged || h.Overlay || h.Err != "" || h.Busy != "" || h.Reindexing || h.Upkeeping {
 		return false
 	}
 	return h.LastUpkeep == nil || now.Sub(h.LastUpkeep.At) >= upkeepEvery
@@ -525,6 +525,12 @@ func (d *Dispatcher) recordUpkeep(machine, dir string, u UpkeepResult) {
 		d.upkeeps = map[string]UpkeepResult{}
 	}
 	d.upkeeps[deweyBaseKey(machine, dir)] = u
+	d.saveUpkeepsLocked()
+}
+
+// saveUpkeepsLocked writes the last upkeeps, on the dispatch owner only.
+// Caller holds baseMu.
+func (d *Dispatcher) saveUpkeepsLocked() {
 	d.ownMu.Lock()
 	owner := d.lock != nil
 	d.ownMu.Unlock()
@@ -543,6 +549,26 @@ func (d *Dispatcher) recordUpkeep(machine, dir string, u UpkeepResult) {
 	if st, err := os.Stat(path); err == nil {
 		d.upkeepsMod = st.ModTime()
 	}
+}
+
+// storeUpkeeps keeps, as one write and without a history event each, the
+// last upkeeps of the overlays a pass on machine looked at (by their path
+// under root), stamped at.
+func (d *Dispatcher) storeUpkeeps(machine, root string, each map[string]UpkeepResult, at time.Time) {
+	if len(each) == 0 {
+		return
+	}
+	d.baseMu.Lock()
+	defer d.baseMu.Unlock()
+	d.loadUpkeepsLocked()
+	if d.upkeeps == nil {
+		d.upkeeps = map[string]UpkeepResult{}
+	}
+	for rel, u := range each {
+		u.At = at
+		d.upkeeps[deweyBaseKey(machine, overlayDir(root, rel))] = u
+	}
+	d.saveUpkeepsLocked()
 }
 
 // loadUpkeepsLocked (re)reads the last upkeeps when the file changed since

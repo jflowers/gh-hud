@@ -163,14 +163,20 @@ func (d *Dispatcher) learningsPR(ctx context.Context, m Machine, r Record, def s
 // them untracked where they were. Per overlay it prints
 // "onone|oexists|oskip|ofail<TAB>overlay[<TAB>why]" or
 // "opr<TAB>overlay<TAB>count<TAB>url".
-func overlayLearningsPRScript(dir, branch, title, body string) string {
+//
+// With only set, dir is an overlay and only its own learnings go.
+func overlayLearningsPRScript(dir, branch, title, body string, only bool) string {
 	q := shellQuote
+	list := "$(" + overlayScan + ")"
+	if only {
+		list = "\"$(pwd -P)\""
+	}
 	return "cd -- " + shellQuoteTilde(dir) + " || exit 1\n" +
 		learningsBranchPick +
 		"tmp=$(mktemp -d) || exit 1\n" +
 		"trap 'rm -rf \"$tmp\"' EXIT\n" +
 		"list=\"$tmp/list\" idx=\"$tmp/index\"\n" +
-		"for o in $(" + overlayScan + "); do\n" +
+		"for o in " + list + "; do\n" +
 		"  rm -f \"$list\" \"$idx\"\n" +
 		"  git -C \"$o\" ls-files -z --others --exclude-standard -- " + learningsDir + " >\"$list\" 2>/dev/null\n" +
 		"  n=$(tr -cd '\\000' <\"$list\" | wc -c | tr -d ' ')\n" +
@@ -196,6 +202,12 @@ func overlayLearningsPRScript(dir, branch, title, body string) string {
 // returns a "Pushed" line per PR it opened; overlays that failed come back
 // as the error (the others still count).
 func (d *Dispatcher) overlayLearningsPRs(ctx context.Context, m Machine, r Record) ([]string, error) {
+	return d.overlayLearningsPRsIn(ctx, m, r, false)
+}
+
+// overlayLearningsPRsIn is overlayLearningsPRs; with only set, r.Dir is
+// an overlay and only its own learnings go.
+func (d *Dispatcher) overlayLearningsPRsIn(ctx context.Context, m Machine, r Record, only bool) ([]string, error) {
 	if !d.o().LearningsPR {
 		return nil, nil
 	}
@@ -205,7 +217,7 @@ func (d *Dispatcher) overlayLearningsPRs(ctx context.Context, m Machine, r Recor
 	}
 	title := "chore(dewey): store learnings from " + r.Workspace
 	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s` into this stealth overlay, collected by gh-hud after a run.", where)
-	out, err := m.shell(ctx, overlayLearningsPRScript(r.Dir, learningsBranch(r, time.Now()), title, body))
+	out, err := m.shell(ctx, overlayLearningsPRScript(r.Dir, learningsBranch(r, time.Now()), title, body, only))
 	if err != nil {
 		return nil, err
 	}

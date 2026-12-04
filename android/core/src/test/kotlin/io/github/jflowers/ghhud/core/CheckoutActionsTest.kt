@@ -47,6 +47,23 @@ class CheckoutActionsTest {
     }
 
     @Test
+    fun whatAnOverlayOffers() {
+        val ov = clean.toBuilder().setOverlay(true).setWorkspace("acme@lap1").setRepo(".uf/agents").setIndex("")
+            .addDirty(" M a.txt").setLearnings(2).build()
+        assertEquals(listOf("PULL", "LEARNINGS", "SAVE", "DISCARD", "UPKEEP"), kinds(ov))
+        assertEquals(listOf("PULL", "LEARNINGS", "SAVE", "DISCARD", "UPKEEP"), kinds(ov, enabled = true))
+        assertTrue(WorkspaceActions.confirmation(CheckoutActionKind.CHECKOUT_ACTION_KIND_SAVE, ov).contains("acme@lap1/.uf/agents"))
+        assertTrue(WorkspaceActions.confirmation(CheckoutActionKind.CHECKOUT_ACTION_KIND_SAVE, ov).contains("overlay's origin"))
+        val row = WorkspaceRow.of(ov, now)
+        assertEquals(".uf/agents", row.repo)
+        assertEquals("1 uncommitted", row.state)
+        val clean = ov.toBuilder().clearDirty().build()
+        assertEquals("overlay", WorkspaceRow.of(clean, now).state)
+        assertEquals(Tone.MUTED, WorkspaceRow.of(clean, now).tone)
+        assertEquals("on wip", WorkspaceRow.of(clean.toBuilder().setBranch("wip").build(), now).state)
+    }
+
+    @Test
     fun whatRunsInACheckout() {
         assertEquals("", WorkspaceActions.running(clean.toBuilder().setAction(CheckoutActionKind.CHECKOUT_ACTION_KIND_SAVE).build()))
         val sweep = clean.toBuilder().setUpkeeping(true).build()

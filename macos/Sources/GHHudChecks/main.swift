@@ -567,6 +567,17 @@ do {
     check(!on(nv).contains(.reindex), "workspace actions: no reindex outside a vault")
     var un = h; un.unmanaged = true
     check(kinds(un).isEmpty, "workspace actions: the unmanaged row has none")
+    var ov = h; ov.overlay = true; ov.workspace = "acme@lap1"; ov.repo = ".uf/agents"; ov.learnings = 2; ov.dirty = ["M a.txt"]
+    check(kinds(ov) == [.pull, .learnings, .save, .discard, .upkeep], "workspace actions: an overlay has all but reindex \(kinds(ov))")
+    check(on(ov).contains(.learnings), "workspace actions: an overlay's learnings PR doesn't need it clean")
+    check(WorkspaceActions.confirmation(.save, ov).contains("acme@lap1/.uf/agents") &&
+          WorkspaceActions.confirmation(.save, ov).contains("overlay's origin"), "workspace actions: overlay save confirmation")
+    let ovRow = WorkspaceRow(ov)
+    check(ovRow.repo == ".uf/agents" && ovRow.state == "1 uncommitted", "workspace row: overlay \(ovRow.repo) \(ovRow.state)")
+    var ovClean = ov; ovClean.dirty = []
+    check(WorkspaceRow(ovClean).state == "overlay" && WorkspaceRow(ovClean).tone == .muted, "workspace row: a clean overlay is muted")
+    var ovBranch = ovClean; ovBranch.branch = "wip"
+    check(WorkspaceRow(ovBranch).state == "on wip", "workspace row: an overlay on another branch")
 
     var u = Ghhud_V1_UpkeepResult()
     u.did = ["fast-forward main by 1"]

@@ -1008,6 +1008,13 @@ message CheckoutHealth {
   // upkeep, reindex or action started (unset when none runs).
   CheckoutActionKind action = 31;
   google.protobuf.Timestamp action_started = 32;
+  // A stealth overlay (<ghws root>/<workspace>/.uf/<name>), not a
+  // checkout: repo is ".uf/<name>", its state is read against the remote
+  // it syncs from, and busy is a run in a checkout that links to it.
+  // Upkeep's overlay sync keeps it current; the checkout actions but
+  // reindex work on it. Never ready; its state is "overlay" when nothing
+  // else stands out.
+  bool overlay = 33;
 }
 
 // CheckoutEvent is one thing gh-hud did to a fleet checkout.

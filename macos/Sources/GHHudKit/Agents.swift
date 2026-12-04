@@ -181,7 +181,7 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
             (index, indexTone) = ("—", .muted)
             return
         }
-        repo = h.repo.split(separator: "/", maxSplits: 1).last.map(String.init) ?? h.repo
+        repo = h.overlay ? h.repo : h.repo.split(separator: "/", maxSplits: 1).last.map(String.init) ?? h.repo
         if h.behind < 0 || h.ahead < 0 {
             sync = "—"
         } else {
@@ -199,7 +199,7 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
             (state, tone) = (Self.runningText(h, now: now), .pending)
         case h.noUpstream:
             (state, tone) = (problem, .warn)
-        case problem == "upkeep only":
+        case problem == "upkeep only", h.overlay && problem == "overlay":
             (state, tone) = (problem, .muted)
         case !problem.isEmpty:
             (state, tone) = (problem, .bad)
@@ -221,6 +221,12 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
             explanation = "A run here fast-forwards \(h.defaultBranch) to upstream."
         } else if h.upkeepOnly, problem == "upkeep only" {
             explanation = "ghws clones new instances from it: upkeep keeps it current, and no run starts here."
+        } else if h.overlay, problem == "overlay" {
+            explanation = "A stealth overlay the workspace's checkouts link into: upkeep keeps it current, and no run starts here."
+        } else if h.overlay, problem.hasPrefix("on ") {
+            explanation = "Upkeep leaves an overlay on another branch as it is."
+        } else if h.overlay, !h.dirty.isEmpty, h.busy.isEmpty {
+            explanation = "Upkeep leaves it as it is until these are committed or discarded."
         } else if !h.dirty.isEmpty, h.busy.isEmpty {
             explanation = "A run here is refused until these are committed or discarded."
         } else if h.ahead > 0, h.behind > 0 {
@@ -239,6 +245,8 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
         if h.noUpstream { return "no upstream remote" }
         if !h.dirty.isEmpty { return "\(h.dirty.count) uncommitted" }
         if h.ahead > 0, h.behind > 0 { return h.defaultBranch + " diverged" }
+        if h.overlay, !h.defaultBranch.isEmpty, h.branch != h.defaultBranch { return "on " + h.branch }
+        if h.overlay { return "overlay" }
         if h.upkeepOnly { return "upkeep only" }
         return ""
     }
@@ -292,7 +300,9 @@ public enum WorkspaceActions {
 
     /// The actions for a checkout, in menu order. A busy checkout (an
     /// agent, a reindex or an upkeep in it) offers them all disabled; a
-    /// plain ghws dir only fast-forwards and keeps up.
+    /// plain ghws dir only fast-forwards and keeps up; an overlay has no
+    /// Dewey index of its own to reindex, and opens its learnings PR off
+    /// its upstream's tip whatever its own state.
     public static func actions(_ h: Ghhud_V1_CheckoutHealth) -> [Action] {
         guard !h.unmanaged else { return [] }
         let idle = h.busy.isEmpty && !h.reindexing && !h.upkeeping && h.error.isEmpty
@@ -306,14 +316,14 @@ public enum WorkspaceActions {
         ]
         if !h.upkeepOnly {
             out.append(Action(kind: .learnings, title: "Open Learnings PR" + (h.learnings > 0 ? " (\(h.learnings))" : ""),
-                              enabled: idle && h.learnings > 0 && h.dirty.isEmpty && onDefault, confirm: true))
+                              enabled: idle && h.learnings > 0 && (h.overlay || (h.dirty.isEmpty && onDefault)), confirm: true))
             out.append(Action(kind: .save, title: "Save Work to a Draft PR…",
                               enabled: idle && work && !h.noUpstream, confirm: true))
             out.append(Action(kind: .discard, title: "Discard Uncommitted Changes…",
                               enabled: idle && !h.dirty.isEmpty, confirm: true))
         }
         out.append(Action(kind: .upkeep, title: "Keep Up Now", enabled: idle, confirm: false))
-        if !h.upkeepOnly {
+        if !h.upkeepOnly, !h.overlay {
             out.append(Action(kind: .reindex, title: "Reindex Dewey", enabled: idle && vault, confirm: false))
         }
         return out
@@ -321,15 +331,22 @@ public enum WorkspaceActions {
 
     /// What the confirmation says an action will do.
     public static func confirmation(_ kind: Ghhud_V1_CheckoutActionKind, _ h: Ghhud_V1_CheckoutHealth) -> String {
+        let name = h.workspace + "/" + (h.overlay ? h.repo : h.repo.split(separator: "/").last.map(String.init) ?? h.repo)
         switch kind {
+        case .save where h.overlay:
+            return "Commits everything in \(name) (but untracked learnings) and its unpushed commits on a wip branch, "
+                + "pushes it to the overlay's origin, opens a draft PR from it, and puts the overlay back on "
+                + "\(h.defaultBranch) at its remote's tip."
         case .save:
-            return "Commits everything in \(h.workspace)/\(h.repo.split(separator: "/").last.map(String.init) ?? h.repo) "
+            return "Commits everything in \(name) "
                 + "(but untracked learnings) on a wip branch, pushes it to your fork, opens a draft PR from it, "
                 + "and puts the checkout back on \(h.defaultBranch)."
         case .discard:
-            return "Throws away the \(h.dirty.count) uncommitted change(s) in \(h.workspace)/"
-                + "\(h.repo.split(separator: "/").last.map(String.init) ?? h.repo): edits are reset and untracked "
+            return "Throws away the \(h.dirty.count) uncommitted change(s) in \(name): edits are reset and untracked "
                 + "files deleted. Commits and untracked learnings stay. This can't be undone."
+        case .learnings where h.overlay:
+            return "Commits the \(h.learnings) untracked learning(s) on the day's learnings branch, pushes it to "
+                + "the overlay's origin and opens the PR."
         case .learnings:
             return "Commits the \(h.learnings) untracked learning(s) on the day's learnings branch, pushes it to "
                 + "your fork and opens the PR."

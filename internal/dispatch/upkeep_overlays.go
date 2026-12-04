@@ -22,14 +22,14 @@ package dispatch
 // It leaves alone the overlays a checkout with a live agent (or a dispatch
 // in preflight) links to. It holds the machine's one slot, like every
 // upkeep. mode "report" fetches and says what it would do. The outcome is
-// the Workspaces row "overlays" of the machine (an Unmanaged row: not a
-// checkout, never a dispatch target).
+// each overlay's last upkeep, on its own Workspaces row (Overlay), and
+// the pass's, on the machine's row "overlays" (an Unmanaged row, shown
+// while the pass runs or when it failed as a whole).
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -53,14 +53,16 @@ func (h CheckoutHealth) IsOverlays() bool {
 }
 
 // overlaysScript fast-forwards (with report set, says it would) every
-// overlay under root but those the checkouts in busy link to, printing
-// tab-separated lines (paths relative to root):
+// overlay under root, or with only set the one at that path under root,
+// but those the checkouts in busy link to, printing tab-separated lines
+// (paths relative to root):
 //
-//	OV seen <n>               overlays it found
-//	OV did <what>             a change it made (would make)
-//	OV left <path> <why>      an overlay it left as it is
-//	OV err <msg>              nothing ran
-func overlaysScript(root string, busy []string, report bool) string {
+//	OV at <path>                      an overlay it looked at
+//	OV did <path> <what> <what here>  a change it made (would make), said
+//	                                  for the pass and for the overlay
+//	OV left <path> <why>              an overlay it left as it is
+//	OV err <msg>                      nothing ran
+func overlaysScript(root string, busy []string, report bool, only string) string {
 	dry := "0"
 	if report {
 		dry = "1"
@@ -69,22 +71,25 @@ func overlaysScript(root string, busy []string, report bool) string {
 	for _, b := range busy {
 		scan.WriteString("( cd -- " + shellQuoteTilde(b) + " 2>/dev/null && {\n" + overlayScan + "\n} )\n")
 	}
+	list := "*/.uf/*/"
+	if only != "" {
+		list = shellQuote(only + "/")
+	}
 	return `cd -- ` + shellQuoteTilde(root) + ` || { echo 'OV err no ghws root'; exit 0; }
 dry=` + dry + `
 skip=$(
 :
 ` + scan.String() + `)
-seen=0
-for o in */.uf/*/; do
+for o in ` + list + `; do
   o=${o%/}
   [ -d "$o" ] || continue
   t=$(git -C "$o" rev-parse --show-toplevel 2>/dev/null) || continue
   [ "$t" = "$(cd -- "$o" && pwd -P)" ] || continue
-  seen=$((seen + 1))
+  printf 'OV at\t%s\n' "$o"
   if [ -n "$skip" ] && printf '%s\n' "$skip" | grep -qxF "$t"; then printf 'OV left\t%s\tin use by a run\n' "$o"; continue; fi
   if [ -n "$(git -C "$o" status --porcelain --untracked-files=all -- ` + deweyCacheDir + `)" ]; then
     [ "$dry" = 1 ] || { ` + restoreCacheScript(`-C "$o" `) + `; }
-    printf "OV did restore Dewey's cache in %s\n" "$o"
+    printf "OV did\t%s\trestore Dewey's cache in %s\trestore Dewey's cache\n" "$o" "$o"
   fi
   n=$(git -C "$o" status --porcelain --untracked-files=all | ` + churnGrep + ` | grep -c .)
   if [ "$n" -gt 0 ]; then printf 'OV left\t%s\t%s uncommitted\n' "$o" "$n"; continue; fi
@@ -103,19 +108,18 @@ for o in */.uf/*/; do
   if [ "$ahead" -gt 0 ]; then printf 'OV left\t%s\t%s unpushed commit(s)\n' "$o" "$ahead"; continue; fi
   behind=$(git -C "$o" rev-list --count 'HEAD..@{u}')
   [ "$behind" -gt 0 ] || continue
-  if [ "$dry" = 1 ]; then printf 'OV did fast-forward %s by %s\n' "$o" "$behind"; continue; fi
-  if out=$(git -C "$o" merge -q --ff-only '@{u}' 2>&1); then printf 'OV did fast-forward %s by %s\n' "$o" "$behind"
+  if [ "$dry" = 1 ]; then printf 'OV did\t%s\tfast-forward %s by %s\tfast-forward %s by %s\n' "$o" "$o" "$behind" "$def" "$behind"; continue; fi
+  if out=$(git -C "$o" merge -q --ff-only '@{u}' 2>&1); then printf 'OV did\t%s\tfast-forward %s by %s\tfast-forward %s by %s\n' "$o" "$o" "$behind" "$def" "$behind"
   else printf 'OV left\t%s\tfast-forward refused: %s\n' "$o" "$(printf '%s' "$out" | sed '/^[[:space:]]*$/d' | head -n 1)"; fi
 done
-printf 'OV seen\t%s\n' "$seen"
 `
 }
 
-// parseOverlays reads overlaysScript's output into an upkeep result and
-// the number of overlays it found.
-func parseOverlays(out string, report bool) (UpkeepResult, int) {
+// parseOverlays reads overlaysScript's output into the pass's upkeep
+// result and each overlay's own (by its path under the root).
+func parseOverlays(out string, report bool) (UpkeepResult, map[string]UpkeepResult) {
 	u := UpkeepResult{Report: report}
-	seen := 0
+	each := map[string]UpkeepResult{}
 	for _, line := range nonEmptyLines(out) {
 		rest, ok := strings.CutPrefix(line, "OV ")
 		if !ok {
@@ -125,15 +129,21 @@ func parseOverlays(out string, report bool) (UpkeepResult, int) {
 		switch {
 		case strings.HasPrefix(rest, "err "):
 			u.Err = strings.TrimPrefix(rest, "err ")
-		case strings.HasPrefix(rest, "did "):
-			u.Did = append(u.Did, strings.TrimPrefix(rest, "did "))
+		case f[0] == "at" && len(f) == 2:
+			each[f[1]] = UpkeepResult{Report: report}
+		case f[0] == "did" && len(f) == 4:
+			u.Did = append(u.Did, f[2])
+			o := each[f[1]]
+			o.Did = append(o.Did, f[3])
+			each[f[1]] = o
 		case f[0] == "left" && len(f) == 3:
 			u.Left = append(u.Left, f[1]+": "+f[2])
-		case f[0] == "seen" && len(f) == 2:
-			seen, _ = strconv.Atoi(f[1])
+			o := each[f[1]]
+			o.Left = append(o.Left, f[2])
+			each[f[1]] = o
 		}
 	}
-	return u, seen
+	return u, each
 }
 
 // syncAllOverlays keeps every overlay under m's ghws root current
@@ -154,17 +164,18 @@ func (d *Dispatcher) syncAllOverlays(ctx context.Context, m Machine) (UpkeepResu
 	}
 	defer d.releaseUpkeepSlot(key, dir)
 	report := mode != config.UpkeepAuto
-	out, err := m.shell(ctx, overlaysScript(m.GhwsRoot, d.busyDirs(ctx, m, dir), report))
-	u, seen := parseOverlays(out, report)
+	out, err := m.shell(ctx, overlaysScript(m.GhwsRoot, d.busyDirs(ctx, m, dir), report, ""))
+	u, each := parseOverlays(out, report)
 	u.At = time.Now()
 	if err != nil && u.Err == "" {
 		u.Err = err.Error()
 	}
-	if seen > 0 || u.Err != "" {
+	if len(each) > 0 || u.Err != "" {
 		d.recordUpkeep(key, dir, u)
 	} else {
 		d.noteOverlaysChecked(key, u.At)
 	}
+	d.storeUpkeeps(key, m.GhwsRoot, each, u.At)
 	if u.Err != "" {
 		return u, errors.New(u.Err)
 	}
@@ -232,8 +243,9 @@ func (d *Dispatcher) overlaysDue(m Machine, now time.Time) bool {
 	return !ok || now.Sub(at) >= upkeepEvery
 }
 
-// overlayRows are the Workspaces rows carrying each machine's last
-// overlay sync.
+// overlayRows are the Workspaces rows carrying each machine's overlay
+// sync, while it runs or when it last failed as a whole: each overlay's
+// own row carries what the pass did there.
 func (d *Dispatcher) overlayRows(machines []Machine, upkeeping map[string]string, upkeeps map[string]UpkeepResult) []CheckoutHealth {
 	var out []CheckoutHealth
 	for _, m := range machines {
@@ -246,7 +258,7 @@ func (d *Dispatcher) overlayRows(machines []Machine, upkeeping map[string]string
 			h.Upkeeping = true
 		}
 		u, ok := upkeeps[deweyBaseKey(h.Machine, h.Dir)]
-		if !ok && !h.Upkeeping {
+		if !h.Upkeeping && (!ok || !u.Failed()) {
 			continue
 		}
 		if ok {

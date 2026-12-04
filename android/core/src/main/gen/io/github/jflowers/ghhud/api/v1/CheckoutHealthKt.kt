@@ -966,6 +966,41 @@ public object CheckoutHealthKt {
 
     public val CheckoutHealthKt.Dsl.actionStartedOrNull: com.google.protobuf.Timestamp?
       get() = _builder.actionStartedOrNull
+
+    /**
+     * ```
+     * A stealth overlay (<ghws root>/<workspace>/.uf/<name>), not a
+     * checkout: repo is ".uf/<name>", its state is read against the remote
+     * it syncs from, and busy is a run in a checkout that links to it.
+     * Upkeep's overlay sync keeps it current; the checkout actions but
+     * reindex work on it. Never ready; its state is "overlay" when nothing
+     * else stands out.
+     * ```
+     *
+     * `bool overlay = 33 [json_name = "overlay"];`
+     */
+    public var overlay: kotlin.Boolean
+      @kotlin.jvm.JvmName("getOverlay")
+        get() = _builder.overlay
+      @kotlin.jvm.JvmName("setOverlay")
+        set(value) {
+        _builder.overlay = value
+      }
+    /**
+     * ```
+     * A stealth overlay (<ghws root>/<workspace>/.uf/<name>), not a
+     * checkout: repo is ".uf/<name>", its state is read against the remote
+     * it syncs from, and busy is a run in a checkout that links to it.
+     * Upkeep's overlay sync keeps it current; the checkout actions but
+     * reindex work on it. Never ready; its state is "overlay" when nothing
+     * else stands out.
+     * ```
+     *
+     * `bool overlay = 33 [json_name = "overlay"];`
+     */
+    public fun clearOverlay() {
+      _builder.clearOverlay()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CheckoutHealth.copy(block: `io.github.jflowers.ghhud.api.v1`.CheckoutHealthKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CheckoutHealth =
