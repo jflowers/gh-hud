@@ -402,8 +402,9 @@ func upkeepDue(h CheckoutHealth, now time.Time) bool {
 // read that are due: one sweep per machine, one checkout after another,
 // and none on a machine whose sweep is still running. A worker with
 // remove_unmanaged then removes what isn't the fleet's, when that's due
-// (upkeep_unmanaged.go), and last every machine's overlays are
-// fast-forwarded, when that's due (upkeep_overlays.go). Only the dispatch owner keeps up; with mode off
+// (upkeep_unmanaged.go), every machine's overlays are fast-forwarded,
+// when that's due (upkeep_overlays.go), and last its opencode database
+// is trimmed, when that's due (upkeep_opencode.go). Only the dispatch owner keeps up; with mode off
 // it does nothing.
 func (d *Dispatcher) StartUpkeep(ws []CheckoutHealth) {
 	if d.o().Upkeep == config.UpkeepOff || !d.owns() {
@@ -422,7 +423,7 @@ func (d *Dispatcher) StartUpkeep(ws []CheckoutHealth) {
 		}
 	}
 	for _, m := range d.upkeepMachines() {
-		if _, ok := due[m.key()]; !ok && d.overlaysDue(m, now) {
+		if _, ok := due[m.key()]; !ok && (d.overlaysDue(m, now) || d.opencodeTrimDue(m, now)) {
 			due[m.key()] = nil
 		}
 	}
@@ -448,6 +449,11 @@ func (d *Dispatcher) StartUpkeep(ws []CheckoutHealth) {
 			if d.overlaysDue(m, time.Now()) {
 				ctx, cancel := context.WithTimeout(context.Background(), upkeepTimeout)
 				_, _ = d.syncAllOverlays(ctx, m)
+				cancel()
+			}
+			if d.opencodeTrimDue(m, time.Now()) {
+				ctx, cancel := context.WithTimeout(context.Background(), opencodeTrimTimeout)
+				_, _ = d.trimOpencode(ctx, m)
 				cancel()
 			}
 		}()
