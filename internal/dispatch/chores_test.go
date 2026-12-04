@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,6 +166,44 @@ func TestToolkitApprovalDue(t *testing.T) {
 	}
 	if onlyUnder(toolkitDir, []prFile{{Path: ".opencode/a.md", ChangeType: "ADDED"}, {Path: "go.mod", ChangeType: "MODIFIED"}}, 2) {
 		t.Error("onlyUnder(.opencode/): a code file accepted")
+	}
+}
+
+// A new target's first scaffold also writes .uf/, AGENTS.md and the rest
+// (unbound-force/eval-infra#14); the toolkit kind takes those, and still
+// refuses anything else.
+func TestToolkitFirstScaffoldFiles(t *testing.T) {
+	k := toolkitChore
+	first := []prFile{
+		{Path: ".opencode/commands/uf.review-pr.md", ChangeType: "ADDED"},
+		{Path: ".gitignore", ChangeType: "MODIFIED"},
+		{Path: ".uf/review-matrix.yaml", ChangeType: "ADDED"},
+		{Path: ".uf/schemas/review-verdict/v2.0.0.schema.json", ChangeType: "ADDED"},
+		{Path: ".specify/.gitignore", ChangeType: "ADDED"},
+		{Path: "AGENTS.md", ChangeType: "MODIFIED"},
+		{Path: "opencode.json", ChangeType: "MODIFIED"},
+		{Path: "openspec/config.yaml", ChangeType: "ADDED"},
+	}
+	if !onlyIn(k.dir, k.also, first, len(first)) {
+		t.Error("a first scaffold's files refused")
+	}
+	for _, f := range []prFile{
+		{Path: "go.mod", ChangeType: "MODIFIED"},
+		{Path: "docs/AGENTS.md", ChangeType: "MODIFIED"}, // only the root file
+		{Path: "AGENTS.md.bak", ChangeType: "ADDED"},     // exact, not a prefix
+		{Path: ".uf", ChangeType: "ADDED"},               // the directory itself
+		{Path: ".uf/../go.mod", ChangeType: "MODIFIED"},  // no escaping
+		{Path: ".github/workflows/ci.yml", ChangeType: "ADDED"},
+		{Path: "AGENTS.md", ChangeType: "RENAMED"}, // a rename could carry anything in
+	} {
+		files := append(slices.Clone(first[:1]), f)
+		if onlyIn(k.dir, k.also, files, len(files)) {
+			t.Errorf("accepted %s %s", f.ChangeType, f.Path)
+		}
+	}
+	// The other kinds don't widen: a learnings PR can't touch AGENTS.md.
+	if onlyIn(learningsChore.dir, learningsChore.also, []prFile{{Path: "AGENTS.md", ChangeType: "MODIFIED"}}, 1) {
+		t.Error("learnings kind accepted AGENTS.md")
 	}
 }
 

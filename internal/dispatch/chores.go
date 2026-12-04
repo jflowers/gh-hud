@@ -10,7 +10,8 @@ package dispatch
 // the head commit checked, so a later push needs a new one.
 //
 // Toolkit rollouts' scaffold PRs get the same treatment once every
-// changed file is under .opencode/, and Dewey's distill PRs once every
+// changed file is under .opencode/, or is one of the paths a repo's
+// first scaffold also writes (toolkitFirstScaffold), and Dewey's distill PRs once every
 // changed file is a compiled article under .uf/dewey/compiled/ (gh-hud#243):
 // Dewey verifies each article's citations and audits a sample before it
 // opens or updates the PR, and holds the PR (the hold label) when the
@@ -45,7 +46,7 @@ const (
 	toolkitBranchPrefix = "chore/toolkit-"
 	toolkitTitlePrefix  = "chore(toolkit): re-scaffold with "
 	toolkitDir          = ".opencode/"
-	toolkitReviewBody   = "Toolkit rollout: every changed file is tool `init` output under `" + toolkitDir + "`, approved by gh-hud without an agent review."
+	toolkitReviewBody   = "Toolkit rollout: every changed file is tool `init` output under `" + toolkitDir + "` or a path a first scaffold writes, approved by gh-hud without an agent review."
 	// distillLabel is the label Dewey puts on every distill PR.
 	distillLabel      = "dewey-distill"
 	distillDir        = ".uf/dewey/compiled/"
@@ -71,8 +72,21 @@ type choreKind struct {
 	titlePrefix  string // "" for any title
 	label        string // a label the PR must carry; "" for none
 	dir          string
-	body         string // the review's body
+	// also are other paths the kind may change: a directory when it ends
+	// in "/", else one file at exactly that path.
+	also []string
+	body string // the review's body
 }
+
+// toolkitFirstScaffold are the paths outside .opencode/ that the inits
+// write when they first scaffold a repo: uf's .uf/ config and schemas,
+// .specify/ and openspec/, and its section of AGENTS.md, opencode.json
+// and .gitignore. Once a repo is scaffolded the inits leave the user-owned
+// ones (AGENTS.md, opencode.json, .gitignore) alone, so in practice a
+// later rollout's PR still stays under .opencode/. Without these, a new
+// target's first scaffold PR had nobody to approve it: no agent can
+// review a repo before the scaffold gives it the review command.
+var toolkitFirstScaffold = []string{".uf/", ".specify/", "openspec/", "AGENTS.md", "opencode.json", ".gitignore"}
 
 var (
 	// Learnings PRs (issue #18).
@@ -82,7 +96,7 @@ var (
 	// version. ship's pr-scope.yml skips their CI's heavy jobs on the same
 	// rule.
 	toolkitChore = choreKind{name: "toolkit", branchPrefix: toolkitBranchPrefix,
-		titlePrefix: toolkitTitlePrefix, dir: toolkitDir, body: toolkitReviewBody}
+		titlePrefix: toolkitTitlePrefix, dir: toolkitDir, also: toolkitFirstScaffold, body: toolkitReviewBody}
 	// Dewey's rolling distill PRs, one per theme (gh-hud#243). A run
 	// that still wants a person adds human-gate, which keeps them out.
 	distillChore = choreKind{name: "distill", branchPrefix: model.DistillBranchPrefix,
@@ -132,14 +146,30 @@ type prFile struct {
 // changed or deleted in place. A rename could carry a file in from
 // elsewhere, and the list must be complete.
 func onlyUnder(dir string, files []prFile, total int) bool {
+	return onlyIn(dir, nil, files, total)
+}
+
+// onlyIn is onlyUnder that also takes the paths in also: a directory when
+// it ends in "/", else exactly that file.
+func onlyIn(dir string, also []string, files []prFile, total int) bool {
 	if total == 0 || total != len(files) {
 		return false
 	}
+	under := func(path, d string) bool { return strings.HasPrefix(path, d) && len(path) > len(d) }
 	for _, f := range files {
-		if !strings.HasPrefix(f.Path, dir) || len(f.Path) == len(dir) || strings.Contains(f.Path, "..") ||
+		if strings.Contains(f.Path, "..") ||
 			strings.EqualFold(f.ChangeType, "RENAMED") || strings.EqualFold(f.ChangeType, "COPIED") {
 			return false
 		}
+		if under(f.Path, dir) || slices.ContainsFunc(also, func(a string) bool {
+			if strings.HasSuffix(a, "/") {
+				return under(f.Path, a)
+			}
+			return f.Path == a
+		}) {
+			continue
+		}
+		return false
 	}
 	return true
 }
@@ -162,7 +192,7 @@ func choreFilesGH(ctx context.Context, k choreKind, it model.Item) error {
 	if res.Node.HeadRefOid != it.HeadOID {
 		return fmt.Errorf("head moved to %.7s", res.Node.HeadRefOid)
 	}
-	if !onlyUnder(k.dir, res.Node.Files.Nodes, res.Node.Files.TotalCount) {
+	if !onlyIn(k.dir, k.also, res.Node.Files.Nodes, res.Node.Files.TotalCount) {
 		return fmt.Errorf("%w %s", errOutsideChore, k.dir)
 	}
 	return nil

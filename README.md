@@ -1987,7 +1987,11 @@ chore_repos = ["jflowers/fullsend-ai-uf-agents", "jflowers/fullsend-ai-uf-fullse
 
 **Toolkit PRs** (the [toolkit rollout's](#toolkit-rollouts) `chore/toolkit-…`
 scaffold PRs, titled `chore(toolkit): re-scaffold with …`) get the same
-treatment once every changed file is under `.opencode/`. `uf-divisor` needs write
+treatment once every changed file is under `.opencode/`, or is one of the paths
+a repo's first scaffold also writes: `.uf/`, `.specify/`, `openspec/`, and the
+root `AGENTS.md`, `opencode.json` and `.gitignore` (the inits leave those last
+three alone once a repo is scaffolded). A new target's first PR has no agent to
+review it, since the review command arrives with it. `uf-divisor` needs write
 access to the repo for its approval to count. A PR the scaffolder held
 (`hold_paths`, none by default) waits for you; taking the label off is
 your look, and gh-hud approves it at the next refresh. ship's `pr-scope.yml` skips the heavy CI jobs on the
@@ -2135,7 +2139,8 @@ For each target, it:
 3. If anything changed, it commits on `chore/toolkit-<tool>-<version>…`,
    pushes to `origin` (your fork), and opens one PR on the repo for all
    the tools. gh-hud approves it as `uf-divisor` with no agent when every
-   file is under `.opencode/` (see [Auto-merge](#auto-merge)), and
+   file is under `.opencode/`, or a first scaffold's other paths (see
+   [Auto-merge](#auto-merge)), and
    auto-merge and the `ci` task take it from there. Nothing is held by
    default; list path prefixes in `hold_paths` to have a change there get
    the `hold` label (created if missing) and wait for your look.
