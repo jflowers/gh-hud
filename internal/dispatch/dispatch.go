@@ -295,6 +295,10 @@ type Options struct {
 	// KeepBackups is how long branch pruning keeps upkeep's wip/ and
 	// backup/ branches on the forks (upkeep_prune.go); 0 is 14 days.
 	KeepBackups time.Duration
+	// KeepSessions is how long upkeep keeps each machine's opencode
+	// sessions after their last update (upkeep_opencode.go); 0 keeps
+	// them all.
+	KeepSessions time.Duration
 }
 
 // Dispatcher launches and tracks agent sessions.

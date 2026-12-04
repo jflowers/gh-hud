@@ -631,6 +631,15 @@ func TestUpkeepMode(t *testing.T) {
 	if _, err := load("[upkeep]\nmode = \"sometimes\"\n"); err == nil || !strings.Contains(err.Error(), "upkeep mode") {
 		t.Errorf("bad mode: %v", err)
 	}
+	if cfg, err := load("[upkeep]\nmode = \"auto\"\n"); err != nil || cfg.Upkeep.KeepSessions != 14 {
+		t.Errorf("keep_sessions default = %+v, %v; want 14", cfg.Upkeep, err)
+	}
+	if cfg, err := load("[upkeep]\nkeep_sessions = 0\n"); err != nil || cfg.Upkeep.KeepSessions != 0 {
+		t.Errorf("keep_sessions 0 = %+v, %v; want 0 (keep all)", cfg.Upkeep, err)
+	}
+	if _, err := load("[upkeep]\nkeep_sessions = -1\n"); err == nil || !strings.Contains(err.Error(), "keep_sessions") {
+		t.Errorf("negative keep_sessions: %v", err)
+	}
 }
 
 // remove_unmanaged and keep load per machine; the switch is refused for a

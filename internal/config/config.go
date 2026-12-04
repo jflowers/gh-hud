@@ -203,7 +203,7 @@ func Default() *Config {
 		Dispatch:            DefaultDispatch(),
 		DeweyReindex:        DeweyReindexReport,
 		DeweyReindexTimeout: DefaultDeweyReindexTimeout,
-		Upkeep:              UpkeepConfig{Mode: UpkeepReport, KeepBackups: 14},
+		Upkeep:              UpkeepConfig{Mode: UpkeepReport, KeepBackups: 14, KeepSessions: 14},
 		Fleet:               DefaultFleet(),
 		Hub:                 HubConfig{Listen: "127.0.0.1:0"},
 
@@ -294,6 +294,10 @@ type UpkeepConfig struct {
 	// backup/ branches upkeep pushes to the forks (default 14; a wip
 	// branch goes sooner once its item is closed or merged).
 	KeepBackups int `toml:"keep_backups"`
+	// KeepSessions is how many days upkeep keeps each machine's opencode
+	// sessions after their last update before deleting them (default 14;
+	// 0 keeps them all).
+	KeepSessions int `toml:"keep_sessions"`
 }
 
 // [upkeep] mode values.
@@ -716,6 +720,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Upkeep.KeepBackups < 1 {
 		cfg.Upkeep.KeepBackups = 14
+	}
+	if cfg.Upkeep.KeepSessions < 0 {
+		return nil, fmt.Errorf("%s: upkeep keep_sessions %d: want 0 (keep all) or more days", path, cfg.Upkeep.KeepSessions)
 	}
 	switch cfg.Upkeep.Mode {
 	case "":

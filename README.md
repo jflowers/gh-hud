@@ -1609,6 +1609,29 @@ machine's last pass as an `overlays` row: what it fast-forwarded and,
 as "left", every overlay it left and why. A root with no overlays shows
 no row.
 
+#### Trimming the opencode database
+
+opencode keeps every session in one database per machine
+(`~/.local/share/opencode/opencode.db`) and never deletes one, so it only
+grows: lap1's reached 5.9 GB, and commands that read it, like the
+`opencode session list` a dispatch runs, stalled for minutes while it was
+busy. So each machine's upkeep (the hub's and every worker's), once a
+day, deletes the sessions last updated more than `keep_sessions` days ago,
+oldest first, at most 200 a day. It deletes through `opencode session
+delete`, which also removes each session's sub-agent sessions, messages
+and events. It leaves alone the sessions of a checkout with a live agent
+(or a dispatch in preflight) and a live run's own session. A transcript of
+a run older than `keep_sessions` is gone with its session.
+
+The database file doesn't shrink: SQLite reuses the freed space, so it
+stops growing. In `report` mode upkeep counts what it would delete. The
+last trim is recorded in `upkeep.json` under the `opencode.db` key.
+
+```toml
+[upkeep]
+keep_sessions = 14  # days; 0 keeps every session
+```
+
 #### Removing what isn't the fleet's
 
 A worker can carry checkouts nothing uses: other orgs' workspaces
@@ -2494,6 +2517,7 @@ update_method = "merge"    # merge train's branch update: merge or rebase
 [upkeep]
 mode = "report"            # off, report (record what it would do) or auto
 keep_backups = 14          # days before branch pruning deletes upkeep's wip/ and backup/ fork branches
+keep_sessions = 14         # days upkeep keeps each machine's opencode sessions after their last update (0: all)
 
 # The Mac app's Releases pane (see "Mac app" above): what jflowers/ship
 # releases and where each repo stands. Off unless manifest is set.
