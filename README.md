@@ -879,7 +879,9 @@ free slot (`max_concurrent`), and has a matching idle
 checkout under its `ghws_root`. Machines are ranked by fewest running
 agents (ties: local first, then config order, so list workers in the
 order you want them filled) and busy or unreachable candidates
-are skipped in favor of the next one. A PR/issue is never live on two
+are skipped in favor of the next one. Each candidate but the last gets
+at most a minute, so one stalled machine can't use up the dispatch's
+time and leave the rest untried. A PR/issue is never live on two
 machines at once. Workers are herdr-managed machines saved with
 `herdr machine add` and reached over ssh (key auth); gh-hud never starts a
 remote herdr server itself.
