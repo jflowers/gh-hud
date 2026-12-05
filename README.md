@@ -112,6 +112,13 @@ can open it).
 - `gh-hud serve` runs the hub with no dashboard and logs its notices and
   alerts to stderr. It refuses to start while another hub serves the
   socket. Run it under launchd to keep a hub up without a terminal.
+- Every start by hand (the dashboard's `a`, the apps, the phone, MCP) is
+  in that log: when it was asked, how long each step took (finding the
+  item, reading the machines, then per checkout tried: bot token, agents,
+  dirty check, session scan, preflight, overlays, PR checkout, toolchain,
+  launch), and how it ended. If the caller stopped waiting first, as the
+  phone does after 150s, the outcome is also a notice, so the apps show
+  it.
 - Apps that can't open a unix socket (the Mac app) reach the hub on
   loopback TCP instead: the hub picks a free port, makes a new random
   token each time it starts, and writes both to `hub.json` in the state

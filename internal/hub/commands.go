@@ -122,11 +122,15 @@ func (h *Hub) MenuChoices(ctx context.Context, url string) ([]dispatch.MenuChoic
 }
 
 // Dispatch starts an agent task on an item now, then refreshes agents.
-func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (dispatch.Record, error) {
+func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (rec dispatch.Record, err error) {
 	d, err := h.disp()
 	if err != nil {
 		return dispatch.Record{}, err
 	}
+	caller := ctx
+	ctx, trace := dispatch.WithTrace(ctx)
+	h.opts.Logf("dispatch %s %s: asked", task, url)
+	defer func() { h.logDispatch(caller, task, url, trace, rec, err) }()
 	// An item you named with ItemChoices may not be in the refresh.
 	it, err := h.find(ctx, url)
 	if err != nil {
@@ -139,11 +143,33 @@ func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (dis
 		}
 		return dispatch.Record{}, fmt.Errorf("%s doesn't run on %s, %s", task, it.Ref(), what)
 	}
+	trace.Mark("find")
 	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
 	defer cancel()
-	rec, err := d.Dispatch(ctx, task, it, false)
+	rec, err = d.Dispatch(ctx, task, it, false)
 	poke(h.agentsReq)
 	return rec, err
+}
+
+// logDispatch logs how a start by hand ended and where its time went. When
+// the caller stopped waiting first (the phone's deadline, a dropped
+// connection), nobody saw the outcome, so it is also a notice.
+func (h *Hub) logDispatch(caller context.Context, task dispatch.Task, url string, trace *dispatch.Trace, rec dispatch.Record, err error) {
+	took := trace.Took()
+	h.opts.Logf("dispatch %s %s: %s", task, url, trace)
+	target := rec.Workspace
+	if rec.Machine != "" {
+		target = rec.Machine + ":" + target
+	}
+	line := fmt.Sprintf("%s %s started in %s after %s", task, url, target, took)
+	if err != nil {
+		line = fmt.Sprintf("%s %s didn't start after %s: %v", task, url, took, err)
+	}
+	if caller.Err() == nil {
+		h.opts.Logf("dispatch %s", line)
+		return
+	}
+	h.emit(Event{Kind: EventNotice, Text: line + " (the caller had stopped waiting: " + caller.Err().Error() + ")"})
 }
 
 // PruneBranches sweeps the dispatch checkouts for branches whose PR is
