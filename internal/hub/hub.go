@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -237,6 +238,9 @@ type Options struct {
 	Notifier notify.Notifier
 	// Now is the clock (time.Now when nil).
 	Now func() time.Time
+	// Logf writes the hub's log (log.Printf when nil): what isn't a notice
+	// for the apps, such as a dispatch's step timings.
+	Logf func(format string, args ...any)
 
 	// Cadences; zero means the default.
 	AgentsEvery     time.Duration // agent sessions, runs, slot usage (30s)
@@ -380,6 +384,9 @@ type subscriber struct {
 func New(opts Options) *Hub {
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.Logf == nil {
+		opts.Logf = log.Printf
 	}
 	if opts.AgentsEvery <= 0 {
 		opts.AgentsEvery = DefaultAgentsEvery

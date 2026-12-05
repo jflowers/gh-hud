@@ -628,6 +628,7 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	}
 	v := d.buildState(ctx)
 	cands := candidates(v, task, it, d.o().InstancesOnly)
+	mark(ctx, "machines")
 	if len(cands) == 0 {
 		return Record{}, fmt.Errorf("no dispatch target for %s: %s", it.Ref(), noPlacement(v, task, it, d.o().InstancesOnly))
 	}
@@ -694,7 +695,12 @@ func tryCandidates(ctx context.Context, cands []placement, try func(context.Cont
 		if i < len(cands)-1 {
 			cctx, cancel = context.WithTimeout(ctx, candidateTimeout)
 		}
+		tracePlacement(ctx, placementLabel(c))
 		stop, err := try(cctx, c)
+		if err != nil {
+			mark(ctx, "refused")
+		}
+		tracePlacement(ctx, "")
 		timedOut := err != nil && cctx.Err() != nil && ctx.Err() == nil
 		outOfTime := err != nil && ctx.Err() != nil
 		cancel()
@@ -821,6 +827,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		if err := prepareBot(ctx, m, ref); err != nil {
 			return Record{}, err
 		}
+		mark(ctx, "bot")
 	}
 	recs := d.snapshot()
 	snaps := d.agentsSnapshot(ctx)
@@ -833,6 +840,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 			agents = fresh
 		}
 	}
+	mark(ctx, "agents")
 
 	live := 0
 	for _, r := range recs {
@@ -861,6 +869,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	// as it is (resume.go, #61): no dirty refusal, preflight or overlay
 	// sync, which would refuse, stash or move that work.
 	resume := d.resumes(ctx, m, co.Dir, task, ref)
+	mark(ctx, "resume")
 
 	// Refuse a dirty checkout before anything starts opencode in it: the
 	// session scan below bootstraps opencode in the checkout, and a first
@@ -870,6 +879,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		if err := d.refuseDirty(ctx, m, co.Dir); err != nil {
 			return Record{}, err
 		}
+		mark(ctx, "dirty")
 	}
 
 	// Best effort: an opencode that hangs on a busy database once held
@@ -877,6 +887,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	sctx, scancel := context.WithTimeout(ctx, sessionBusyTimeout)
 	rs, err := d.listSessions(sctx, m, co.Dir)
 	scancel()
+	mark(ctx, "sessions")
 	if err == nil {
 		ours := map[string]bool{}
 		for _, r := range recs {
@@ -896,24 +907,29 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		if stash, err = d.preflight(ctx, m, co.Dir, task, ref); err != nil {
 			return Record{}, err
 		}
+		mark(ctx, "preflight")
 		if err := d.syncOverlays(ctx, m, co.Dir); err != nil {
 			return Record{}, err
 		}
+		mark(ctx, "overlays")
 	}
 	if task.onPRHead() && it.Kind == model.KindPR {
 		if err := d.checkoutPR(ctx, m, co.Dir, it); err != nil {
 			return Record{}, err
 		}
+		mark(ctx, "checkout-pr")
 	}
 	if err := d.prepareToolchain(ctx, m, co.Dir); err != nil {
 		return Record{}, err
 	}
+	mark(ctx, "toolchain")
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
 
 	if d.o().Runner == "herdr" {
 		rec, err := d.dispatchHerdr(ctx, task, it, m, co, name, args, title, stash, auto)
 		if !errors.Is(err, errHerdrDown) {
 			if err == nil {
+				mark(ctx, "launch")
 				rec = d.setStart(rec, startHead, d.opencodeVersion(m))
 				d.invalidateScan(co.Dir)
 			}
@@ -932,6 +948,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 	rec, err := d.dispatchLocal(task, it, co, name, args, title, stash, auto)
 	if err == nil {
+		mark(ctx, "launch")
 		rec = d.setStart(rec, startHead, d.opencodeVersion(m))
 		d.invalidateScan(co.Dir)
 	}
