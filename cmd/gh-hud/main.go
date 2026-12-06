@@ -30,6 +30,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/notify"
 	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/selfrestart"
+	"github.com/jflowers/gh-hud/internal/toolkit"
 	"github.com/jflowers/gh-hud/internal/ui"
 )
 
@@ -481,7 +482,14 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		}
 	}
 
+	// tk is the toolkit, on at start or once its manifest appears.
+	var tkMu sync.Mutex
 	tk := buildToolkit(cfg, stateDir)
+	toolkitNow := func() *toolkit.Coordinator {
+		tkMu.Lock()
+		defer tkMu.Unlock()
+		return tk
+	}
 
 	hopts := hub.Options{
 		Config:          cfg,
@@ -495,6 +503,24 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		},
 		Notifier: notify.OSAScript{},
 		Restart:  restart,
+	}
+	if tk == nil && !toolkitOff(cfg) {
+		hopts.LateToolkit = func(cfg *config.Config) hub.Toolkit {
+			if toolkitOff(cfg) {
+				return nil
+			}
+			if _, err := os.Stat(toolkitManifest(cfg)); err != nil {
+				return nil
+			}
+			c := buildToolkit(cfg, stateDir)
+			if c == nil {
+				return nil // a nil *Coordinator is not a nil Toolkit
+			}
+			tkMu.Lock()
+			tk = c
+			tkMu.Unlock()
+			return c
+		}
 	}
 	// Leave nil pointers out: a nil *Dispatcher in an interface is not nil.
 	if disp != nil {
@@ -519,8 +545,8 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			case <-time.After(5 * time.Second):
 			}
 		}
-		if tk != nil {
-			tk.Hold() // never released: the process execs or exits
+		if t := toolkitNow(); t != nil {
+			t.Hold() // never released: the process execs or exits
 		}
 	}
 	return h, cleanup, quiet

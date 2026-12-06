@@ -547,10 +547,11 @@ func (h *Hub) DeweyReindexCancel(_ context.Context, machine string) ([]string, e
 
 // ToolkitFixDrift starts the fix for a drifted target.
 func (h *Hub) ToolkitFixDrift(_ context.Context, target string) error {
-	if h.opts.Toolkit == nil {
+	t := h.toolkit()
+	if t == nil {
 		return ErrNoToolkit
 	}
-	err := h.opts.Toolkit.FixDrift(target)
+	err := t.FixDrift(target)
 	h.publish()
 	return err
 }
@@ -562,10 +563,11 @@ var _ Backend = (*Hub)(nil)
 
 // ToolkitRollout starts rolling tool out at version ("" for the latest).
 func (h *Hub) ToolkitRollout(ctx context.Context, tool, version string) (string, error) {
-	if h.opts.Toolkit == nil {
+	t := h.toolkit()
+	if t == nil {
 		return "", ErrNoToolkit
 	}
-	id, err := h.opts.Toolkit.Start(ctx, tool, version)
+	id, err := t.Start(ctx, tool, version)
 	h.publish()
 	return id, err
 }
@@ -573,7 +575,7 @@ func (h *Hub) ToolkitRollout(ctx context.Context, tool, version string) (string,
 // ToolkitControl cancels, retries or dismisses a rollout, or asks for a
 // status check.
 func (h *Hub) ToolkitControl(_ context.Context, action ToolkitAction, id string) error {
-	t := h.opts.Toolkit
+	t := h.toolkit()
 	if t == nil {
 		return ErrNoToolkit
 	}

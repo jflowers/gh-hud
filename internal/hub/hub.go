@@ -243,6 +243,10 @@ type Options struct {
 	Fleet      Fleet
 	Toolkit    Toolkit  // nil when the toolkit is off
 	Releases   Releases // nil when the Releases view is off
+	// Toolkit is nil when the toolkit is off. LateToolkit, when set, is
+	// asked on each config check while it is: it returns the toolkit once
+	// its manifest appears (nil until then), and the hub starts it.
+	LateToolkit func(*config.Config) Toolkit
 	// RegisterMachines saves in herdr the [[machines]] that take agents and
 	// herdr lacks (dispatch.RegisterMachines), returning those added and
 	// why others weren't; nil leaves herdr to you. The hub runs it when
@@ -376,6 +380,9 @@ type Hub struct {
 	subs   map[*subscriber]struct{}
 
 	fetchReq, agentsReq, wsReq, cfgReq, regReq chan struct{}
+	// tk is the toolkit (a toolkitBox): Options.Toolkit, or one
+	// Options.LateToolkit turned on after start.
+	tk atomic.Value
 	// regSaid is the last word on each machine's herdr registration
 	// (register.go), so a failure is said once, not every pass.
 	regSaid map[string]string
@@ -448,6 +455,7 @@ func New(opts Options) *Hub {
 		h.snap.Fleet = &fs
 	}
 	if opts.Toolkit != nil {
+		h.tk.Store(toolkitBox{opts.Toolkit})
 		ts := opts.Toolkit.Snapshot()
 		h.snap.Toolkit = &ts
 	}
@@ -465,8 +473,8 @@ func (h *Hub) Run(ctx context.Context) {
 	if h.opts.Fleet != nil && h.ownsDispatch() {
 		go h.opts.Fleet.Run(ctx)
 	}
-	if h.opts.Toolkit != nil && h.ownsDispatch() {
-		go h.opts.Toolkit.Run(ctx)
+	if t := h.toolkit(); t != nil && h.ownsDispatch() {
+		go t.Run(ctx)
 	}
 	// Releases only reads, so a follower runs it too.
 	if h.opts.Releases != nil {
@@ -741,8 +749,8 @@ func (h *Hub) publish() {
 		fs = &v
 	}
 	var ts *toolkit.Snapshot
-	if h.opts.Toolkit != nil {
-		v := h.opts.Toolkit.Snapshot()
+	if t := h.toolkit(); t != nil {
+		v := t.Snapshot()
 		ts = &v
 	}
 	var rs *releases.Snapshot
@@ -835,4 +843,30 @@ func (h *Hub) Subscribe(ctx context.Context) (<-chan Snapshot, <-chan Event) {
 		h.subsMu.Unlock()
 	}()
 	return s.snaps, s.events
+}
+
+// toolkitBox holds the toolkit in an atomic.Value (one concrete type).
+type toolkitBox struct{ t Toolkit }
+
+// toolkit is the toolkit in effect, nil when it is off.
+func (h *Hub) toolkit() Toolkit {
+	b, _ := h.tk.Load().(toolkitBox)
+	return b.t
+}
+
+// lateToolkit turns the toolkit on once its manifest appears, when it
+// was off at start for want of one. Only the hub that owns dispatch runs
+// it, as at start.
+func (h *Hub) lateToolkit(ctx context.Context) {
+	if h.opts.LateToolkit == nil || h.toolkit() != nil || !h.ownsDispatch() {
+		return
+	}
+	t := h.opts.LateToolkit(h.Config())
+	if t == nil {
+		return
+	}
+	h.tk.Store(toolkitBox{t})
+	go t.Run(ctx)
+	h.emit(Event{Kind: EventNotice, Text: "toolkit: its manifest appeared; the toolkit is on"})
+	h.publish()
 }

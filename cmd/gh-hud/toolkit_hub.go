@@ -57,7 +57,7 @@ func runToolkitHub(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	fail := func(err error) int {
 		if errors.Is(err, hub.ErrNoToolkit) {
-			err = errors.New("the hub runs no toolkit: it needs ~/.config/gh-hud/toolkit.toml at start (or [toolkit] manifest)")
+			err = errors.New("the hub runs no toolkit: it needs ~/.config/gh-hud/toolkit.toml (or [toolkit] manifest), and turns it on once that appears")
 		}
 		fmt.Fprintf(stderr, "gh-hud toolkit %s: %v\n", cmd, err)
 		return 1

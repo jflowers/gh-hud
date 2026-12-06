@@ -271,15 +271,25 @@ func printResults(results []toolkit.Result, stdout io.Writer) int {
 	return code
 }
 
+// toolkitManifest is the toolkit manifest's path.
+func toolkitManifest(cfg *config.Config) string {
+	if m := expandHome(cfg.Toolkit.Manifest); m != "" {
+		return m
+	}
+	return toolkit.DefaultPath()
+}
+
+// toolkitOff says [toolkit] enabled = false.
+func toolkitOff(cfg *config.Config) bool {
+	return cfg.Toolkit.Enabled != nil && !*cfg.Toolkit.Enabled
+}
+
 // buildToolkit builds the hub's rollout coordinator, or returns nil when
 // [toolkit] is off or has no manifest.
 func buildToolkit(cfg *config.Config, stateDir string) *toolkit.Coordinator {
 	tc := cfg.Toolkit
-	manifest := expandHome(tc.Manifest)
-	if manifest == "" {
-		manifest = toolkit.DefaultPath()
-	}
-	if tc.Enabled != nil && !*tc.Enabled {
+	manifest := toolkitManifest(cfg)
+	if toolkitOff(cfg) {
 		return nil
 	}
 	if _, err := os.Stat(manifest); err != nil {
