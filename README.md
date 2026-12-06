@@ -144,7 +144,10 @@ can open it).
   addresses (your LAN, link-local, a VPN such as Tailscale), never the
   open internet. It's plain HTTP: anyone on the same network can read
   the traffic, token included, so turn it on only on a network you
-  trust. Delete `lan-token` and restart the hub to make a new one.
+  trust. To change it, write a new token into `lan-token` (or
+  `agent-token`): the hub rereads the file when it changes, and the old
+  token stops working at once. Deleting the file keeps the token in use
+  until the hub restarts, when it makes a new one.
 - `[hub] agent_token = true` has the LAN listener also take a second,
   limited token for agents and scripts (`agent-token` in the state
   directory, made once, readable only by you). With it a caller can read
@@ -174,6 +177,7 @@ gh-hud dispatch acme/app#8 [-task issue]   # start one now (default: the suggest
 gh-hud queue [add|rm] …           # your queue
 gh-hud transcript <run|ref>       # a run's conversation (a ref: its newest run)
 gh-hud pane <run|ref>             # the screen of a run's live pane
+gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
 gh-hud dewey reindex [-force] <machine>|-all   # reindex the Dewey vaults there that need it now (see "Reindex the vaults now")
 gh-hud workspaces [-machine M] [-problems]     # every fleet checkout: problem, uncommitted, local-only commits, last upkeep and reindex
 gh-hud checkout pull|learnings|save|upkeep|reindex <machine> <checkout>   # act on one checkout now (see the Workspaces tab)
@@ -282,6 +286,14 @@ terminal (or herdr pane). A binary that fails to run is skipped until it
 changes again, so a broken build leaves the running hub alone. Set
 `[hub] self_restart = false` to restart it yourself. A dashboard running
 its own hub never restarts itself.
+
+`gh-hud restart` restarts the hub the same way when you ask, on the hub or
+from another machine (`-hub`, with the LAN token; the agent token can't).
+It's for the settings a config reload can't apply. It waits until no
+rollout step runs, then execs the gh-hud a fresh start would run, in
+place; `-now` doesn't wait. Exec rather than exit means the hub comes back
+whatever started it. If no gh-hud runs `-version`, it keeps serving and
+logs why.
 
 ## Mac app
 
@@ -884,14 +896,17 @@ reachable (`herdr machine status`), allows the task (per-machine `tasks`
 allowlist), takes the item's labels (`labels` / `exclude_labels`), has a
 free slot (`max_concurrent`), and has a matching idle
 checkout under its `ghws_root`. Machines are ranked by fewest running
-agents (ties: local first, then config order, so list workers in the
-order you want them filled) and busy or unreachable candidates
+agents (ties: `dispatch_first`'s machines in its order, then local, then
+config order, so list workers in the order you want them filled) and busy or unreachable candidates
 are skipped in favor of the next one. Each candidate but the last gets
 at most a minute, so one stalled machine can't use up the dispatch's
 time and leave the rest untried. A PR/issue is never live on two
-machines at once. Workers are herdr-managed machines saved with
-`herdr machine add` and reached over ssh (key auth); gh-hud never starts a
-remote herdr server itself.
+machines at once. Workers are herdr-managed machines reached over ssh
+(key auth). The hub that owns dispatch saves each enabled agent machine
+herdr lacks (`herdr machine add <ssh> --label <name>`): at start, when
+`[[machines]]` changes, and every ten minutes after a failure. It says
+what it saved, and a failure once until it changes. It never starts a
+remote herdr server any other way.
 
 Each worker needs, before gh-hud can place work on it: a running herdr
 server (e.g. a systemd user unit), the same opencode/uf toolchain and
@@ -1797,6 +1812,17 @@ draining for a fleet rollout, an idle checkout of the repo) by free-slot
 fraction, hub first on ties, then config order. A PR or issue never runs on
 two machines at once.
 
+`dispatch_first` (top level, before any table) changes the tie order: the
+machines it names, by `name` or `local`, come first, in its order. To put
+a new worker first in line:
+
+```toml
+dispatch_first = ["mini2"]
+```
+
+Fewest running agents still decides first, so the others take work once
+`mini2` is busier than they are.
+
 Label rules match the item's GitHub labels, ignoring case (both PRs and
 issues carry theirs, up to 20; an epic piece outside the refresh uses
 the labels its epic's status check last read, and while none has read
@@ -2425,7 +2451,8 @@ or definitions change), or an overlay commit, as a rollout would. The agent
 token can't. `X` (**Check Drift**, **Drift** on the phone) checks now, and a
 repo that newly drifts notifies.
 
-The toolkit runs when `~/.config/gh-hud/toolkit.toml` exists at hub start:
+The toolkit runs when `~/.config/gh-hud/toolkit.toml` exists. A hub that
+started without it turns the toolkit on once the file appears:
 
 ```toml
 [toolkit]
@@ -2443,10 +2470,15 @@ With no `orgs`, searches cover all of GitHub.
 The hub checks the file every few seconds (and on `r`) and applies a
 change without a restart, saying what changed:
 `config reloaded: supervisor.enabled false→true, max_concurrent 2→3`.
-- **Needs a restart:** `ghws_root`, `runner`, `[hub]` and `[fleet]`. A
-  reload keeps their old values and says so until you restart the hub.
+- **Needs a restart:** `ghws_root`, `runner`, `[hub]` and `[fleet]`, except
+  `[fleet] order`. A reload keeps their old values and says so until you
+  restart the hub (`gh-hud restart`).
   Runs already on a machine you remove carry on; it just gets no new
   work.
+- **`[fleet] order` applies live:** a machine you add joins the rollout
+  and gets the current target. A machine you drop while it is mid-step
+  (or running a Dewey pass) keeps the old order until that ends or the
+  hub restarts, and the notice says why.
 - **A file that doesn't load** (a typo, a bad value) leaves the hub on
   the config it has. The error shows in the dashboard's footer, the Mac
   menu and the serve log until you fix it.
