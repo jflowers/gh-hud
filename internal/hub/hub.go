@@ -243,6 +243,12 @@ type Options struct {
 	Fleet      Fleet
 	Toolkit    Toolkit  // nil when the toolkit is off
 	Releases   Releases // nil when the Releases view is off
+	// RegisterMachines saves in herdr the [[machines]] that take agents and
+	// herdr lacks (dispatch.RegisterMachines), returning those added and
+	// why others weren't; nil leaves herdr to you. The hub runs it when
+	// it owns dispatch: at start, now and then, and when [[machines]]
+	// changes.
+	RegisterMachines func(ctx context.Context, cfg *config.Config) (added []string, failed map[string]error, err error)
 	// Restart schedules gh-hud serve's in-place restart (now: without
 	// waiting for rollout steps) and says what it will do; nil when the
 	// hub can't restart itself (it isn't gh-hud serve).
@@ -369,7 +375,10 @@ type Hub struct {
 	subsMu sync.Mutex
 	subs   map[*subscriber]struct{}
 
-	fetchReq, agentsReq, wsReq, cfgReq chan struct{}
+	fetchReq, agentsReq, wsReq, cfgReq, regReq chan struct{}
+	// regSaid is the last word on each machine's herdr registration
+	// (register.go), so a failure is said once, not every pass.
+	regSaid map[string]string
 
 	cfg atomic.Pointer[config.Config] // the config in effect
 	// Only the config loop uses these: ConfigPath when last read, and
@@ -425,6 +434,8 @@ func New(opts Options) *Hub {
 		agentsReq: make(chan struct{}, 1),
 		wsReq:     make(chan struct{}, 1),
 		cfgReq:    make(chan struct{}, 1),
+		regReq:    make(chan struct{}, 1),
+		regSaid:   map[string]string{},
 	}
 	h.cfg.Store(opts.Config)
 	if opts.ConfigPath != "" {
@@ -468,6 +479,9 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 	if h.opts.ConfigPath != "" {
 		go loop(ctx, every(h.opts.ConfigEvery), h.cfgReq, h.checkConfig)
+	}
+	if h.opts.RegisterMachines != nil {
+		go loop(ctx, every(registerEvery), h.regReq, h.registerMachines)
 	}
 	t := time.NewTicker(h.opts.PublishEvery)
 	defer t.Stop()
