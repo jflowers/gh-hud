@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -121,17 +123,23 @@ func callName(proc string) string { return proc[strings.LastIndex(proc, "/")+1:]
 // agentCalls allows; logf (when set) hears of every agent call that
 // changes something and every one refused.
 func lanCheck(token, agent string, logf func(string, ...any)) func(context.Context, string, http.Header) error {
-	want := []byte("Bearer " + token)
-	var wantAgent []byte
-	if agent != "" {
-		wantAgent = []byte("Bearer " + agent)
-	}
+	return lanCheckLive(func() string { return token }, func() string { return agent }, logf)
+}
+
+// lanCheckLive is lanCheck with the tokens read at each call, so a
+// replaced token file applies at once.
+func lanCheckLive(token, agent func() string, logf func(string, ...any)) func(context.Context, string, http.Header) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
 	return func(ctx context.Context, addr string, h http.Header) error {
 		if !privatePeer(addr) {
 			return connect.NewError(connect.CodePermissionDenied, errors.New("the hub's LAN listener only answers private network addresses"))
+		}
+		want := []byte("Bearer " + token())
+		var wantAgent []byte
+		if a := agent(); a != "" {
+			wantAgent = []byte("Bearer " + a)
 		}
 		got := []byte(h.Get("Authorization"))
 		if subtle.ConstantTimeCompare(got, want) == 1 {
@@ -192,12 +200,15 @@ func ServeLAN(ctx context.Context, addr, dir string, b hub.Backend, ready func(L
 	if err != nil {
 		return fmt.Errorf("hub lan token: %w", err)
 	}
-	agent, agentFile := "", ""
+	lanTok := newLiveToken(filepath.Join(dir, LANTokenName), token, o.logf)
+	agentTok, agentFile := func() string { return "" }, ""
 	if o.agent {
-		if agent, err = AgentToken(dir); err != nil {
+		agent, err := AgentToken(dir)
+		if err != nil {
 			return fmt.Errorf("hub agent token: %w", err)
 		}
 		agentFile = filepath.Join(dir, AgentTokenName)
+		agentTok = newLiveToken(agentFile, agent, o.logf).get
 	}
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -206,7 +217,7 @@ func ServeLAN(ctx context.Context, addr, dir string, b hub.Backend, ready func(L
 	if ready != nil {
 		ready(LANInfo{URLs: lanURLs(l.Addr()), TokenFile: filepath.Join(dir, LANTokenName), AgentTokenFile: agentFile})
 	}
-	return Serve(ctx, l, b, withCheck(lanCheck(token, agent, o.logf)))
+	return Serve(ctx, l, b, withCheck(lanCheckLive(lanTok.get, agentTok, o.logf)))
 }
 
 // lanURLs are the URLs other machines can use for a listener: the
@@ -241,4 +252,48 @@ func lanURLs(a net.Addr) []string {
 		}
 	}
 	return urls
+}
+
+// liveToken is a token file reread when it changes, so writing a new
+// token there (rotating it) applies without a hub restart. A file gone
+// or emptied keeps the last token: a slip must not lock you out, nor
+// let anyone in.
+type liveToken struct {
+	path string
+	logf func(string, ...any)
+
+	mu    sync.Mutex
+	mod   time.Time
+	size  int64
+	token string
+}
+
+func newLiveToken(path, token string, logf func(string, ...any)) *liveToken {
+	t := &liveToken{path: path, logf: logf, token: token}
+	if fi, err := os.Stat(path); err == nil {
+		t.mod, t.size = fi.ModTime(), fi.Size()
+	}
+	return t
+}
+
+// get returns the token, reading the file again when it changed.
+func (t *liveToken) get() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	fi, err := os.Stat(t.path)
+	if err != nil || (fi.ModTime().Equal(t.mod) && fi.Size() == t.size) {
+		return t.token
+	}
+	t.mod, t.size = fi.ModTime(), fi.Size()
+	b, err := os.ReadFile(t.path)
+	if err != nil {
+		return t.token
+	}
+	if s := strings.TrimSpace(string(b)); s != "" && s != t.token {
+		t.token = s
+		if t.logf != nil {
+			t.logf("hub: %s changed; the new token applies now", filepath.Base(t.path))
+		}
+	}
+	return t.token
 }
