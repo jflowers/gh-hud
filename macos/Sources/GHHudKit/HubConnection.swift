@@ -35,9 +35,6 @@ public final class HubConnection {
     @ObservationIgnored private var hub: HubDiscovery?
     /// The client for commands, made once per hub (a URLSession each).
     @ObservationIgnored private var commands: Ghhud_V1_HubServiceClient?
-    /// The client for Dispatch alone: starting an agent takes the hub up to
-    /// 2 minutes, and the hub sends nothing until it's done.
-    @ObservationIgnored private var dispatcher: Ghhud_V1_HubServiceClient?
 
     private static let firstRetry: Duration = .milliseconds(250)
     private static let longestRetry: Duration = .seconds(5)
@@ -63,7 +60,6 @@ public final class HubConnection {
         source = s
         hub = nil
         commands = nil
-        dispatcher = nil
         snapshot = Ghhud_V1_Snapshot()
         attention = .empty
         status = .connecting
@@ -171,13 +167,15 @@ public final class HubConnection {
         return Self.result(await client.itemChoices(request: req, headers: hub.authHeaders))
     }
 
-    /// Starts an agent task on an item.
-    public func dispatch(task: String, url: String) async -> Result<Ghhud_V1_DispatchResponse, CommandError> {
-        guard let hub, let client = dispatcher else { return .failure(.notConnected) }
-        var req = Ghhud_V1_DispatchRequest()
+    /// Asks the hub to start an agent task on an item. It answers once it
+    /// has the request, then does the starting: it tries at once, then
+    /// every minute, until the task starts or the answer's time passes.
+    public func start(task: String, url: String) async -> Result<Date, CommandError> {
+        guard let hub, let client = commands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_StartRequest()
         req.task = task
         req.url = url
-        return Self.result(await client.dispatch(request: req, headers: hub.authHeaders))
+        return Self.result(await client.start(request: req, headers: hub.authHeaders)).map(\.expires.date)
     }
 
     /// The tasks that can join your queue for an item.
@@ -403,15 +401,13 @@ public final class HubConnection {
             } catch {
                 hub = nil
                 commands = nil
-                dispatcher = nil
-                status = .noHub(error.description)
+                        status = .noHub(error.description)
                 try? await Task.sleep(for: Self.longestRetry)
                 continue
             }
             if hub != d {
                 hub = d
                 commands = Self.client(for: d, streaming: false)
-                dispatcher = Self.client(for: d, streaming: false, timeout: Self.dispatchTimeout)
             }
             let (got, why) = await stream(d)
             if got {
@@ -482,11 +478,6 @@ public final class HubConnection {
     /// How long a command may go without an answer. URLSession's request
     /// timeout counts quiet, and a unary call is quiet until the hub answers.
     static let commandTimeout: TimeInterval = 15
-
-    /// Over the hub's 2 minutes for starting an agent (dispatchTimeout in
-    /// internal/hub/commands.go): giving up sooner drops the call, and the
-    /// hub stops starting the agent with it.
-    static let dispatchTimeout: TimeInterval = 150
 
     /// A client for the hub. The subscription gets its own session with a
     /// long timeout: an idle hub sends nothing, and URLSession would

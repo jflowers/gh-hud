@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/fleet"
@@ -30,6 +31,7 @@ type Fake struct {
 	Run       dispatch.Run
 	Sweep     dispatch.BranchSweep
 	Pos       int            // Enqueue's position and MoveQueued's index
+	Expires   time.Time      // what Start returns
 	Pane      string         // what ReadPane returns
 	Talk      hub.Transcript // what Transcript returns
 	// Pass is what DeweyReindex returns; DeweyReindexCancel returns its
@@ -139,6 +141,13 @@ func (f *Fake) QueueChoices(_ context.Context, url string) ([]dispatch.Task, err
 		return nil, err
 	}
 	return f.QueueOpts, nil
+}
+
+func (f *Fake) Start(_ context.Context, task dispatch.Task, url string) (time.Time, error) {
+	if err := f.call("Start %s %s", task, url); err != nil {
+		return time.Time{}, err
+	}
+	return f.Expires, nil
 }
 
 func (f *Fake) Enqueue(_ context.Context, task dispatch.Task, url string) (int, error) {

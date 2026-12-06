@@ -419,6 +419,73 @@ public  final class PlanRow extends
 
   }
 
+  public static final int EXPIRES_FIELD_NUMBER = 9;
+  private com.google.protobuf.Timestamp expires_;
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   */
+  @java.lang.Override
+  public boolean hasExpires() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getExpires() {
+    return expires_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : expires_;
+  }
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   */
+  private void setExpires(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    expires_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeExpires(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (expires_ != null &&
+        expires_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      expires_ =
+        com.google.protobuf.Timestamp.newBuilder(expires_).mergeFrom(value).buildPartial();
+    } else {
+      expires_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   */
+  private void clearExpires() {
+    expires_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.PlanRow parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -926,6 +993,77 @@ public  final class PlanRow extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    @java.lang.Override
+    public boolean hasExpires() {
+      return instance.hasExpires();
+    }
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getExpires() {
+      return instance.getExpires();
+    }
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    public Builder setExpires(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setExpires(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    public Builder setExpires(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setExpires(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    public Builder mergeExpires(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeExpires(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+     */
+    public Builder clearExpires() {  copyOnWrite();
+      instance.clearExpires();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.PlanRow)
   }
   @java.lang.Override
@@ -951,10 +1089,12 @@ public  final class PlanRow extends
             "missing_",
             "epic_",
             "rule_",
+            "expires_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u1009\u0000\u0002\u0208\u0003" +
-              "\u1009\u0001\u0004\u0002\u0005\u0208\u0006\u0007\u0007\u0208\b\u0208";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u1009\u0000\u0002\u0208\u0003" +
+              "\u1009\u0001\u0004\u0002\u0005\u0208\u0006\u0007\u0007\u0208\b\u0208\t\u1009\u0002" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

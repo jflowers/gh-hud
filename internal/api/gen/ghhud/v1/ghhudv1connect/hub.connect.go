@@ -55,6 +55,8 @@ const (
 	HubServiceMenuChoicesProcedure = "/ghhud.v1.HubService/MenuChoices"
 	// HubServiceDispatchProcedure is the fully-qualified name of the HubService's Dispatch RPC.
 	HubServiceDispatchProcedure = "/ghhud.v1.HubService/Dispatch"
+	// HubServiceStartProcedure is the fully-qualified name of the HubService's Start RPC.
+	HubServiceStartProcedure = "/ghhud.v1.HubService/Start"
 	// HubServiceItemChoicesProcedure is the fully-qualified name of the HubService's ItemChoices RPC.
 	HubServiceItemChoicesProcedure = "/ghhud.v1.HubService/ItemChoices"
 	// HubServiceReinspectProcedure is the fully-qualified name of the HubService's Reinspect RPC.
@@ -137,7 +139,14 @@ type HubServiceClient interface {
 	// Dispatch. These fail with FAILED_PRECONDITION when dispatch is off,
 	// and the hub refuses changes while another gh-hud owns dispatch.
 	MenuChoices(context.Context, *connect.Request[v1.MenuChoicesRequest]) (*connect.Response[v1.MenuChoicesResponse], error)
+	// Dispatch starts a task and answers once it has started, or failed
+	// to. Start answers as soon as the hub has the request: the hub tries
+	// at once, then every minute, choosing a checkout each time, until the
+	// task starts or an hour has passed. Meanwhile the start waits at the
+	// front of the queue (QueueEntry.expires set, last_error saying why it
+	// hasn't started); each start, new refusal and give-up is a notice.
 	Dispatch(context.Context, *connect.Request[v1.DispatchRequest]) (*connect.Response[v1.DispatchResponse], error)
+	Start(context.Context, *connect.Request[v1.StartRequest]) (*connect.Response[v1.StartResponse], error)
 	// ItemChoices looks up an issue or PR you name, in the latest refresh
 	// or else on GitHub, and lists every task that fits it (MenuChoices
 	// lists only those its state calls for, and only for refreshed items).
@@ -265,6 +274,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			httpClient,
 			baseURL+HubServiceDispatchProcedure,
 			connect.WithSchema(hubServiceMethods.ByName("Dispatch")),
+			connect.WithClientOptions(opts...),
+		),
+		start: connect.NewClient[v1.StartRequest, v1.StartResponse](
+			httpClient,
+			baseURL+HubServiceStartProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("Start")),
 			connect.WithClientOptions(opts...),
 		),
 		itemChoices: connect.NewClient[v1.ItemChoicesRequest, v1.ItemChoicesResponse](
@@ -451,6 +466,7 @@ type hubServiceClient struct {
 	refresh         *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
 	menuChoices     *connect.Client[v1.MenuChoicesRequest, v1.MenuChoicesResponse]
 	dispatch        *connect.Client[v1.DispatchRequest, v1.DispatchResponse]
+	start           *connect.Client[v1.StartRequest, v1.StartResponse]
 	itemChoices     *connect.Client[v1.ItemChoicesRequest, v1.ItemChoicesResponse]
 	reinspect       *connect.Client[v1.ReinspectRequest, v1.ReinspectResponse]
 	cancelRun       *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
@@ -505,6 +521,11 @@ func (c *hubServiceClient) MenuChoices(ctx context.Context, req *connect.Request
 // Dispatch calls ghhud.v1.HubService.Dispatch.
 func (c *hubServiceClient) Dispatch(ctx context.Context, req *connect.Request[v1.DispatchRequest]) (*connect.Response[v1.DispatchResponse], error) {
 	return c.dispatch.CallUnary(ctx, req)
+}
+
+// Start calls ghhud.v1.HubService.Start.
+func (c *hubServiceClient) Start(ctx context.Context, req *connect.Request[v1.StartRequest]) (*connect.Response[v1.StartResponse], error) {
+	return c.start.CallUnary(ctx, req)
 }
 
 // ItemChoices calls ghhud.v1.HubService.ItemChoices.
@@ -665,7 +686,14 @@ type HubServiceHandler interface {
 	// Dispatch. These fail with FAILED_PRECONDITION when dispatch is off,
 	// and the hub refuses changes while another gh-hud owns dispatch.
 	MenuChoices(context.Context, *connect.Request[v1.MenuChoicesRequest]) (*connect.Response[v1.MenuChoicesResponse], error)
+	// Dispatch starts a task and answers once it has started, or failed
+	// to. Start answers as soon as the hub has the request: the hub tries
+	// at once, then every minute, choosing a checkout each time, until the
+	// task starts or an hour has passed. Meanwhile the start waits at the
+	// front of the queue (QueueEntry.expires set, last_error saying why it
+	// hasn't started); each start, new refusal and give-up is a notice.
 	Dispatch(context.Context, *connect.Request[v1.DispatchRequest]) (*connect.Response[v1.DispatchResponse], error)
+	Start(context.Context, *connect.Request[v1.StartRequest]) (*connect.Response[v1.StartResponse], error)
 	// ItemChoices looks up an issue or PR you name, in the latest refresh
 	// or else on GitHub, and lists every task that fits it (MenuChoices
 	// lists only those its state calls for, and only for refreshed items).
@@ -789,6 +817,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		HubServiceDispatchProcedure,
 		svc.Dispatch,
 		connect.WithSchema(hubServiceMethods.ByName("Dispatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceStartHandler := connect.NewUnaryHandler(
+		HubServiceStartProcedure,
+		svc.Start,
+		connect.WithSchema(hubServiceMethods.ByName("Start")),
 		connect.WithHandlerOptions(opts...),
 	)
 	hubServiceItemChoicesHandler := connect.NewUnaryHandler(
@@ -977,6 +1011,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceMenuChoicesHandler.ServeHTTP(w, r)
 		case HubServiceDispatchProcedure:
 			hubServiceDispatchHandler.ServeHTTP(w, r)
+		case HubServiceStartProcedure:
+			hubServiceStartHandler.ServeHTTP(w, r)
 		case HubServiceItemChoicesProcedure:
 			hubServiceItemChoicesHandler.ServeHTTP(w, r)
 		case HubServiceReinspectProcedure:
@@ -1062,6 +1098,10 @@ func (UnimplementedHubServiceHandler) MenuChoices(context.Context, *connect.Requ
 
 func (UnimplementedHubServiceHandler) Dispatch(context.Context, *connect.Request[v1.DispatchRequest]) (*connect.Response[v1.DispatchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.Dispatch is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) Start(context.Context, *connect.Request[v1.StartRequest]) (*connect.Response[v1.StartResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.Start is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) ItemChoices(context.Context, *connect.Request[v1.ItemChoicesRequest]) (*connect.Response[v1.ItemChoicesResponse], error) {

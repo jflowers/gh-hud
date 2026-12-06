@@ -246,6 +246,16 @@ func (c *Client) Dispatch(ctx context.Context, task dispatch.Task, url string) (
 	return recordFromPB(resp.Msg), nil
 }
 
+func (c *Client) Start(ctx context.Context, task dispatch.Task, url string) (time.Time, error) {
+	ctx, cancel := withDeadline(ctx, lookupDeadline)
+	defer cancel()
+	resp, err := c.rpc.Start(ctx, connect.NewRequest(&pb.StartRequest{Task: string(task), Url: url}))
+	if err != nil {
+		return time.Time{}, fromConnect(err)
+	}
+	return fromTS(resp.Msg.GetExpires()), nil
+}
+
 func (c *Client) ItemChoices(ctx context.Context, ref string) (model.Item, []dispatch.MenuChoice, string, error) {
 	ctx, cancel := withDeadline(ctx, lookupDeadline)
 	defer cancel()

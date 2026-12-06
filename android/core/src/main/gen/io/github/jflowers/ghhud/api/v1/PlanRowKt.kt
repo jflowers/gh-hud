@@ -216,6 +216,45 @@ public object PlanRowKt {
     public fun clearRule() {
       _builder.clearRule()
     }
+
+    /**
+     * ```
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 9 [json_name = "expires"];`
+     */
+    public var expires: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getExpires")
+        get() = _builder.expires
+      @kotlin.jvm.JvmName("setExpires")
+        set(value) {
+        _builder.expires = value
+      }
+    /**
+     * ```
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 9 [json_name = "expires"];`
+     */
+    public fun clearExpires() {
+      _builder.clearExpires()
+    }
+    /**
+     * ```
+     * A queued start by hand's deadline (QueueEntry.expires).
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 9 [json_name = "expires"];`
+     * @return Whether the expires field is set.
+     */
+    public fun hasExpires(): kotlin.Boolean {
+      return _builder.hasExpires()
+    }
+
+    public val PlanRowKt.Dsl.expiresOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.expiresOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.PlanRow.copy(block: `io.github.jflowers.ghhud.api.v1`.PlanRowKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.PlanRow =
@@ -226,4 +265,7 @@ public val io.github.jflowers.ghhud.api.v1.PlanRowOrBuilder.itemOrNull: io.githu
 
 public val io.github.jflowers.ghhud.api.v1.PlanRowOrBuilder.stageOrNull: io.github.jflowers.ghhud.api.v1.Stage?
   get() = if (hasStage()) getStage() else null
+
+public val io.github.jflowers.ghhud.api.v1.PlanRowOrBuilder.expiresOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasExpires()) getExpires() else null
 

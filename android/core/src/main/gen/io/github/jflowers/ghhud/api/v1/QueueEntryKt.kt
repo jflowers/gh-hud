@@ -123,6 +123,48 @@ public object QueueEntryKt {
     public fun clearLastError() {
       _builder.clearLastError()
     }
+
+    /**
+     * ```
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 6 [json_name = "expires"];`
+     */
+    public var expires: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getExpires")
+        get() = _builder.expires
+      @kotlin.jvm.JvmName("setExpires")
+        set(value) {
+        _builder.expires = value
+      }
+    /**
+     * ```
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 6 [json_name = "expires"];`
+     */
+    public fun clearExpires() {
+      _builder.clearExpires()
+    }
+    /**
+     * ```
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * ```
+     *
+     * `.google.protobuf.Timestamp expires = 6 [json_name = "expires"];`
+     * @return Whether the expires field is set.
+     */
+    public fun hasExpires(): kotlin.Boolean {
+      return _builder.hasExpires()
+    }
+
+    public val QueueEntryKt.Dsl.expiresOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.expiresOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.QueueEntry.copy(block: `io.github.jflowers.ghhud.api.v1`.QueueEntryKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.QueueEntry =
@@ -130,4 +172,7 @@ public inline fun io.github.jflowers.ghhud.api.v1.QueueEntry.copy(block: `io.git
 
 public val io.github.jflowers.ghhud.api.v1.QueueEntryOrBuilder.addedOrNull: com.google.protobuf.Timestamp?
   get() = if (hasAdded()) getAdded() else null
+
+public val io.github.jflowers.ghhud.api.v1.QueueEntryOrBuilder.expiresOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasExpires()) getExpires() else null
 
