@@ -6,6 +6,7 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -539,6 +540,59 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	c.syncDrainLocked()
 	c.persistLocked()
 	return false
+}
+
+// SetMachines puts a reloaded fleet order in effect: machines, in rollout
+// order. A machine kept keeps its progress; a new one is pending, so it
+// gets the current target on the next step. It refuses, changing nothing,
+// when a machine it would drop is mid-step (draining, applying,
+// reindexing, verifying) or running a Dewey pass: that waits for the
+// step to end, or for a hub restart.
+func (c *Coordinator) SetMachines(machines []dispatch.Machine) error {
+	if len(machines) == 0 {
+		return errors.New("fleet: no machines configured")
+	}
+	want := make(map[string]bool, len(machines))
+	for _, m := range machines {
+		want[m.Name] = true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	have := make(map[string]*machineState, len(c.machines))
+	for _, ms := range c.machines {
+		have[ms.Name] = ms
+		if want[ms.Name] {
+			continue
+		}
+		switch {
+		case ms.State == StateDraining || ms.State == StateApplying || ms.State == StateReindexing || ms.State == StateVerifying:
+			return fmt.Errorf("fleet: %s is %s; it leaves the rollout once that ends", ms.Name, ms.State)
+		case ms.passCancel != nil:
+			return fmt.Errorf("fleet: %s is running a Dewey reindex pass; it leaves the rollout once that ends", ms.Name)
+		}
+	}
+	next := make([]*machineState, 0, len(machines))
+	isLocal := make(map[string]bool, len(machines))
+	for _, m := range machines {
+		isLocal[m.Name] = m.Local
+		ms := have[m.Name]
+		if ms == nil {
+			ms = &machineState{Name: m.Name, State: StatePending}
+			c.rolloutDone = false // the new machine still needs the target
+		}
+		next = append(next, ms)
+	}
+	if mr, ok := c.opts.Runner.(*machineRunner); ok {
+		mr.set(machines)
+	}
+	c.machines, c.isLocal = next, isLocal
+	c.syncDrainLocked()
+	c.persistLocked()
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // Busy reports whether a machine is applying or verifying a rollout, or

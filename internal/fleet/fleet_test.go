@@ -774,3 +774,50 @@ func TestFailureDetailLeadsWithReason(t *testing.T) {
 		t.Errorf("empty failureDetail = %q", got)
 	}
 }
+
+// A machine added on a config reload joins the rollout pending, in order.
+func TestSetMachinesAddsAMachine(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{
+		"lap1": targetSHA, "lap2": targetSHA, "local": targetSHA,
+	})
+	h.coord.poll(context.Background())
+	ms := append([]dispatch.Machine{{Name: "mini2", SSH: "mini2", Max: 4, Enabled: true}}, machines()...)
+	if err := h.coord.SetMachines(ms); err != nil {
+		t.Fatal(err)
+	}
+	snap := h.coord.Snapshot()
+	var names []string
+	for _, m := range snap.Machines {
+		names = append(names, m.Name)
+	}
+	if strings.Join(names, " ") != "mini2 lap1 lap2 local" {
+		t.Errorf("order %v", names)
+	}
+	if st := stateOf(t, snap, "mini2").State; st != StatePending {
+		t.Errorf("mini2 %s, want pending", st)
+	}
+	if st := stateOf(t, snap, "lap1").State; st != StateCurrent {
+		t.Errorf("lap1 %s, want it kept current", st)
+	}
+	h.coord.mu.Lock()
+	done := h.coord.rolloutDone
+	h.coord.mu.Unlock()
+	if done {
+		t.Error("rollout done with mini2 still to apply")
+	}
+}
+
+// A machine mid-step can't leave the rollout: nothing changes.
+func TestSetMachinesKeepsAMachineMidStep(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA})
+	h.coord.mu.Lock()
+	h.coord.machineLocked("lap1").State = StateApplying
+	h.coord.mu.Unlock()
+	err := h.coord.SetMachines(machines()[1:])
+	if err == nil || !strings.Contains(err.Error(), "lap1 is applying") {
+		t.Fatalf("err = %v, want lap1 applying", err)
+	}
+	if n := len(h.coord.Snapshot().Machines); n != 3 {
+		t.Errorf("%d machines, want the 3 kept", n)
+	}
+}

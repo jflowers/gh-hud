@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -92,16 +94,25 @@ func (h *Hub) configProblem(msg string) {
 // until the hub restarts.
 func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	cur := h.Config()
+	order, orderErr := h.applyFleetMachines(cur, next)
 	for _, c := range config.Changes(cur, next) {
 		key, _, _ := strings.Cut(c, " ")
 		top, _, _ := strings.Cut(key, ".")
+		if key == "fleet.order" && orderErr == nil {
+			changes = append(changes, c)
+			continue
+		}
 		if slices.Contains(restartOnly, top) {
+			if key == "fleet.order" && orderErr != nil {
+				key += " (" + orderErr.Error() + ")"
+			}
 			restart = append(restart, key)
 			continue
 		}
 		changes = append(changes, c)
 	}
 	next.GhwsRoot, next.Runner, next.Hub, next.Fleet = cur.GhwsRoot, cur.Runner, cur.Hub, cur.Fleet
+	next.Fleet.Order = order
 
 	if d := h.opts.Dispatcher; d != nil && h.opts.DispatchOptions != nil {
 		for _, r := range d.SetOptions(h.opts.DispatchOptions(next)) {
@@ -126,4 +137,37 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	h.publish()
 	poke(h.fetchReq) // orgs, repos and limits apply on the next fetch
 	return changes, restart
+}
+
+// fleetSetter is a fleet that takes a reloaded machine list
+// (*fleet.Coordinator).
+type fleetSetter interface {
+	SetMachines([]dispatch.Machine) error
+}
+
+// errFleetFixed says the fleet's machines can't change without a restart.
+var errFleetFixed = errors.New("the fleet started off or can't take a new order")
+
+// applyFleetMachines hands the fleet a reloaded [fleet] order and the
+// [[machines]] it names, when they changed. It returns the order in
+// effect after: next's when the fleet took it, else cur's, with why not.
+func (h *Hub) applyFleetMachines(cur, next *config.Config) ([]string, error) {
+	if h.opts.FleetMachines == nil {
+		if slices.Equal(cur.Fleet.Order, next.Fleet.Order) {
+			return cur.Fleet.Order, nil
+		}
+		return cur.Fleet.Order, errFleetFixed
+	}
+	was, now := h.opts.FleetMachines(cur), h.opts.FleetMachines(next)
+	if reflect.DeepEqual(was, now) {
+		return next.Fleet.Order, nil
+	}
+	f, ok := h.opts.Fleet.(fleetSetter)
+	if !ok || h.opts.Fleet == nil || !cur.Fleet.Enabled {
+		return cur.Fleet.Order, errFleetFixed
+	}
+	if err := f.SetMachines(now); err != nil {
+		return cur.Fleet.Order, err
+	}
+	return next.Fleet.Order, nil
 }

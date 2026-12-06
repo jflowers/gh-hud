@@ -467,30 +467,12 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 
 	var fleetCoord *fleet.Coordinator
 	if cfg.Fleet.Enabled {
-		fleetMachines := make([]dispatch.Machine, 0, len(cfg.Fleet.Order))
-		for _, name := range cfg.Fleet.Order {
-			if name == "local" {
-				fleetMachines = append(fleetMachines, dispatch.Machine{
-					Name: "local", Max: cfg.MaxConcurrent, GhwsRoot: cfg.GhwsRoot, Enabled: true, Local: true,
-				})
-				continue
-			}
-			for _, mc := range cfg.Machines {
-				if mc.Name != name {
-					continue
-				}
-				fleetMachines = append(fleetMachines, dispatch.Machine{
-					Name: mc.Name, SSH: mc.SSH, Max: mc.MaxConcurrent, GhwsRoot: mc.GhwsRoot, Tasks: mc.Tasks, Enabled: true,
-				})
-				break
-			}
-		}
 		var sched fleet.Scheduler
 		var dewey fleet.Dewey
 		if disp != nil {
 			sched, dewey = disp, disp
 		}
-		c, err := fleet.New(fleet.Options{Config: cfg.Fleet, Machines: fleetMachines, Scheduler: sched, Dewey: dewey, StateDir: stateDir, SelfRestart: selfRestart})
+		c, err := fleet.New(fleet.Options{Config: cfg.Fleet, Machines: fleetMachines(cfg), Scheduler: sched, Dewey: dewey, StateDir: stateDir, SelfRestart: selfRestart})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "fleet:", err)
 		} else {
@@ -505,6 +487,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		Config:          cfg,
 		ConfigPath:      cfgPath,
 		DispatchOptions: dispOptions,
+		FleetMachines:   fleetMachines,
 		// The current config, so a reload's orgs and repos apply.
 		Fetch: func(ctx context.Context) *model.FetchResult { return model.FetchAll(ctx, client, h.Config()) },
 		Lookup: func(ctx context.Context, ref string) (model.Item, error) {
@@ -544,6 +527,29 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 
 // dispatchOptions are the dispatcher's options for cfg; the checkout dirs
 // and the ghws index come from startup (a change to them needs a restart).
+// fleetMachines are the rollout's machines, in [fleet] order.
+func fleetMachines(cfg *config.Config) []dispatch.Machine {
+	out := make([]dispatch.Machine, 0, len(cfg.Fleet.Order))
+	for _, name := range cfg.Fleet.Order {
+		if name == "local" {
+			out = append(out, dispatch.Machine{
+				Name: "local", Max: cfg.MaxConcurrent, GhwsRoot: cfg.GhwsRoot, Enabled: true, Local: true,
+			})
+			continue
+		}
+		for _, mc := range cfg.Machines {
+			if mc.Name != name {
+				continue
+			}
+			out = append(out, dispatch.Machine{
+				Name: mc.Name, SSH: mc.SSH, Max: mc.MaxConcurrent, GhwsRoot: mc.GhwsRoot, Tasks: mc.Tasks, Enabled: true,
+			})
+			break
+		}
+	}
+	return out
+}
+
 func dispatchOptions(cfg *config.Config, stateDir string, wsDirs []string, idx *ghws.Index) dispatch.Options {
 	machines := make([]dispatch.Machine, 0, len(cfg.Machines))
 	for _, mc := range cfg.Machines {
