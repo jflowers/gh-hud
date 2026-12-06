@@ -36,6 +36,8 @@ var agentDenied = map[string]bool{
 	ghhudv1connect.HubServiceCheckoutActionProcedure: true,
 	// It opens a scaffold PR on your approval of what drifted.
 	ghhudv1connect.HubServiceToolkitFixDriftProcedure: true,
+	// It stops the hub, and with now cuts a rollout step short.
+	ghhudv1connect.HubServiceRestartHubProcedure: true,
 }
 
 func TestEveryProcedureIsDecidedForTheAgent(t *testing.T) {

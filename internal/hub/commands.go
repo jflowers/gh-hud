@@ -18,6 +18,7 @@ var (
 	ErrNoDispatch = errors.New("dispatch unavailable")
 	ErrNoFleet    = errors.New("fleet is off")
 	ErrNoToolkit  = errors.New("toolkit is off")
+	ErrNoRestart  = errors.New("this hub can't restart itself: it isn't gh-hud serve")
 )
 
 // Deadlines for the slower commands (as the TUI used them).
@@ -593,4 +594,17 @@ func (h *Hub) ToolkitControl(_ context.Context, action ToolkitAction, id string)
 	}
 	h.publish()
 	return err
+}
+
+// RestartHub schedules the hub's in-place restart and says so.
+func (h *Hub) RestartHub(_ context.Context, now bool) (string, error) {
+	if h.opts.Restart == nil {
+		return "", ErrNoRestart
+	}
+	msg, err := h.opts.Restart(now)
+	if err != nil {
+		return "", err
+	}
+	h.emit(Event{Kind: EventNotice, Text: msg})
+	return msg, nil
 }

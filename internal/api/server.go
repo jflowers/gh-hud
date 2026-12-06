@@ -42,7 +42,7 @@ func toConnect(err error) error {
 		return nil
 	}
 	switch {
-	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix):
+	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix), errors.Is(err, hub.ErrNoRestart):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, model.ErrBadRef):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -341,4 +341,9 @@ func (s *Server) ToolkitControl(ctx context.Context, req *connect.Request[pb.Too
 
 func (s *Server) ToolkitFixDrift(ctx context.Context, req *connect.Request[pb.ToolkitFixDriftRequest]) (*connect.Response[pb.ToolkitFixDriftResponse], error) {
 	return reply(&pb.ToolkitFixDriftResponse{}, s.b.ToolkitFixDrift(ctx, req.Msg.GetTarget()))
+}
+
+func (s *Server) RestartHub(ctx context.Context, req *connect.Request[pb.RestartHubRequest]) (*connect.Response[pb.RestartHubResponse], error) {
+	msg, err := s.b.RestartHub(ctx, req.Msg.GetNow())
+	return reply(&pb.RestartHubResponse{Message: msg}, err)
 }

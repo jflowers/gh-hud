@@ -123,6 +123,14 @@ service HubService {
   // it went. FAILED_PRECONDITION when the target has nothing to fix or a
   // fix is open; the agent token can't call it.
   rpc ToolkitFixDrift(ToolkitFixDriftRequest) returns (ToolkitFixDriftResponse);
+
+  // RestartHub restarts gh-hud serve in place (the same pid), into the
+  // gh-hud a fresh start would run, to apply settings a config reload
+  // can't. It waits, as a self restart does, until no fleet or toolkit
+  // rollout step runs; with now it doesn't wait. It returns once the
+  // restart is scheduled. FAILED_PRECONDITION when the hub isn't
+  // gh-hud serve; the agent token can't call it.
+  rpc RestartHub(RestartHubRequest) returns (RestartHubResponse);
 }
 
 message GetSnapshotRequest {}
@@ -409,6 +417,14 @@ message TranscriptPart {
   string text = 1; // the words; for a tool, what it did ("go test ./...")
   string tool = 2; // the tool's name, for a tool call
   bool failed = 3; // a tool call that errored
+}
+
+message RestartHubRequest {
+  bool now = 1; // don't wait for rollout steps to finish
+}
+
+message RestartHubResponse {
+  string message = 1; // what the hub will do
 }
 
 message FleetControlRequest {

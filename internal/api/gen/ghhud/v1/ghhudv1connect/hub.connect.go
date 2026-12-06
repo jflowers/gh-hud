@@ -120,6 +120,8 @@ const (
 	// HubServiceToolkitFixDriftProcedure is the fully-qualified name of the HubService's
 	// ToolkitFixDrift RPC.
 	HubServiceToolkitFixDriftProcedure = "/ghhud.v1.HubService/ToolkitFixDrift"
+	// HubServiceRestartHubProcedure is the fully-qualified name of the HubService's RestartHub RPC.
+	HubServiceRestartHubProcedure = "/ghhud.v1.HubService/RestartHub"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -215,6 +217,13 @@ type HubServiceClient interface {
 	// it went. FAILED_PRECONDITION when the target has nothing to fix or a
 	// fix is open; the agent token can't call it.
 	ToolkitFixDrift(context.Context, *connect.Request[v1.ToolkitFixDriftRequest]) (*connect.Response[v1.ToolkitFixDriftResponse], error)
+	// RestartHub restarts gh-hud serve in place (the same pid), into the
+	// gh-hud a fresh start would run, to apply settings a config reload
+	// can't. It waits, as a self restart does, until no fleet or toolkit
+	// rollout step runs; with now it doesn't wait. It returns once the
+	// restart is scheduled. FAILED_PRECONDITION when the hub isn't
+	// gh-hud serve; the agent token can't call it.
+	RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -426,6 +435,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("ToolkitFixDrift")),
 			connect.WithClientOptions(opts...),
 		),
+		restartHub: connect.NewClient[v1.RestartHubRequest, v1.RestartHubResponse](
+			httpClient,
+			baseURL+HubServiceRestartHubProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("RestartHub")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -464,6 +479,7 @@ type hubServiceClient struct {
 	toolkitRollout  *connect.Client[v1.ToolkitRolloutRequest, v1.ToolkitRolloutResponse]
 	toolkitControl  *connect.Client[v1.ToolkitControlRequest, v1.ToolkitControlResponse]
 	toolkitFixDrift *connect.Client[v1.ToolkitFixDriftRequest, v1.ToolkitFixDriftResponse]
+	restartHub      *connect.Client[v1.RestartHubRequest, v1.RestartHubResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -631,6 +647,11 @@ func (c *hubServiceClient) ToolkitFixDrift(ctx context.Context, req *connect.Req
 	return c.toolkitFixDrift.CallUnary(ctx, req)
 }
 
+// RestartHub calls ghhud.v1.HubService.RestartHub.
+func (c *hubServiceClient) RestartHub(ctx context.Context, req *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error) {
+	return c.restartHub.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -724,6 +745,13 @@ type HubServiceHandler interface {
 	// it went. FAILED_PRECONDITION when the target has nothing to fix or a
 	// fix is open; the agent token can't call it.
 	ToolkitFixDrift(context.Context, *connect.Request[v1.ToolkitFixDriftRequest]) (*connect.Response[v1.ToolkitFixDriftResponse], error)
+	// RestartHub restarts gh-hud serve in place (the same pid), into the
+	// gh-hud a fresh start would run, to apply settings a config reload
+	// can't. It waits, as a self restart does, until no fleet or toolkit
+	// rollout step runs; with now it doesn't wait. It returns once the
+	// restart is scheduled. FAILED_PRECONDITION when the hub isn't
+	// gh-hud serve; the agent token can't call it.
+	RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -931,6 +959,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("ToolkitFixDrift")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceRestartHubHandler := connect.NewUnaryHandler(
+		HubServiceRestartHubProcedure,
+		svc.RestartHub,
+		connect.WithSchema(hubServiceMethods.ByName("RestartHub")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -999,6 +1033,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceToolkitControlHandler.ServeHTTP(w, r)
 		case HubServiceToolkitFixDriftProcedure:
 			hubServiceToolkitFixDriftHandler.ServeHTTP(w, r)
+		case HubServiceRestartHubProcedure:
+			hubServiceRestartHubHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1138,4 +1174,8 @@ func (UnimplementedHubServiceHandler) ToolkitControl(context.Context, *connect.R
 
 func (UnimplementedHubServiceHandler) ToolkitFixDrift(context.Context, *connect.Request[v1.ToolkitFixDriftRequest]) (*connect.Response[v1.ToolkitFixDriftResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ToolkitFixDrift is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.RestartHub is not implemented"))
 }

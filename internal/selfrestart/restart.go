@@ -2,6 +2,7 @@ package selfrestart
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -179,4 +180,33 @@ func (w *Watch) Fallbacks(failed string) []string {
 	}
 	add(w.exe)
 	return out
+}
+
+// Target is the gh-hud a restart you ask for runs: the one a fresh start
+// would run when that changed, else the running binary, then any fallback
+// (Fallbacks); the first that runs `-version` wins. verify nil checks
+// that; an error says none runs.
+func (w *Watch) Target(ctx context.Context, verify func(ctx context.Context, path string) error) (string, error) {
+	if verify == nil {
+		verify = runsVersion
+	}
+	_, first := w.Changed()
+	if first == "" {
+		first = w.exe
+	}
+	var errs []error
+	for _, p := range append([]string{first}, w.Fallbacks(first)...) {
+		if p == "" {
+			continue
+		}
+		err := verify(ctx, p)
+		if err == nil {
+			return p, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", p, err))
+	}
+	if len(errs) == 0 {
+		return "", errors.New("no gh-hud binary found")
+	}
+	return "", errors.Join(errs...)
 }

@@ -70,7 +70,7 @@ func (h *Hub) checkConfig(context.Context) {
 		msg += ": " + strings.Join(changes, ", ")
 	}
 	if len(restart) > 0 {
-		msg += " (restart the hub to apply " + strings.Join(restart, ", ") + ")"
+		msg += " (restart the hub to apply " + strings.Join(restart, ", ") + ": gh-hud restart)"
 	}
 	h.emit(Event{Kind: EventNotice, Text: msg})
 }
@@ -118,7 +118,7 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 
 	warn := slices.Clip(next.Warnings)
 	if len(restart) > 0 {
-		warn = append(warn, "config: restart the hub to apply "+strings.Join(restart, ", "))
+		warn = append(warn, "config: restart the hub to apply "+strings.Join(restart, ", ")+" (gh-hud restart)")
 	}
 	h.mu.Lock()
 	h.snap.ConfigWarnings = warn
