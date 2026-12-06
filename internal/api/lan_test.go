@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,5 +114,40 @@ func TestServeLAN(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("ServeLAN after cancel: %v", err)
+	}
+}
+
+// A token written to the file applies with no restart; emptying the file
+// keeps the last token.
+func TestLiveTokenFollowsTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), LANTokenName)
+	if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	tok := newLiveToken(path, "old", func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+	check := lanCheckLive(tok.get, func() string { return "" }, nil)
+	bearer := func(s string) http.Header { return http.Header{"Authorization": {"Bearer " + s}} }
+	if err := check(t.Context(), "192.168.1.5:1", bearer("old")); err != nil {
+		t.Fatalf("old token: %v", err)
+	}
+	// A new size, so the change shows whatever the clock's resolution.
+	if err := os.WriteFile(path, []byte("rotated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(t.Context(), "192.168.1.5:1", bearer("rotated")); err != nil {
+		t.Errorf("rotated token: %v", err)
+	}
+	if err := check(t.Context(), "192.168.1.5:1", bearer("old")); err == nil {
+		t.Error("the old token still works after rotating")
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], LANTokenName+" changed") {
+		t.Errorf("logged %q", logged)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := tok.get(); got != "rotated" {
+		t.Errorf("emptied file: token %q, want the last one kept", got)
 	}
 }
