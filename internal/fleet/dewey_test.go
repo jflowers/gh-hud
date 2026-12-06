@@ -221,23 +221,37 @@ func filterEvents(evs []string, prefixes ...string) []string {
 	return out
 }
 
+// settle polls once and waits for the reindexes the rollout started in
+// the background.
+func settle(c *Coordinator) {
+	c.poll(context.Background())
+	c.passWork.Wait()
+}
+
 // A pin change reindexes every vault on each machine, one at a time,
-// after its apply and before its verify, with the hub last; the fleet
-// view shows the progress while it runs.
+// once its apply has verified: in the background, with the machine back
+// in placement, while the rollout moves on. The fleet view shows the
+// progress while it runs.
 func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 	h, fd := newDeweyHarness(t, config.DeweyReindexAuto)
-	var progress []string
+	var mu sync.Mutex
+	progress := map[string][]string{}
 	fd.onIndex = func(machine, dir string) {
 		ms := stateOf(t, h.coord.Snapshot(), machine)
-		progress = append(progress, machine+" "+ms.StateText())
+		mu.Lock()
+		progress[machine] = append(progress[machine], ms.StateText())
+		mu.Unlock()
 		if !h.coord.Busy() {
 			t.Error("not Busy while reindexing")
 		}
-		if !slices.Contains(h.sched.drain, machine) {
-			t.Errorf("%s not drained while reindexing (drain %v)", machine, h.sched.drain)
+		h.sched.mu.Lock()
+		drained := slices.Contains(h.sched.drain, machine)
+		h.sched.mu.Unlock()
+		if drained {
+			t.Errorf("%s drained while reindexing", machine)
 		}
 	}
-	h.coord.poll(context.Background())
+	settle(h.coord)
 
 	snap := h.coord.Snapshot()
 	for _, ms := range snap.Machines {
@@ -245,28 +259,34 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 			t.Fatalf("%s = %s (%s), want current", ms.Name, ms.State, ms.LastErr)
 		}
 	}
-	want := []string{
-		"apply lap1", "reindex lap1 /w/acme@a/r", "reindex lap1 /w/acme@b/r", "reindex lap1 /w/acme/r", "check lap1",
-		"apply lap2", "reindex lap2 /w/acme@a/r", "check lap2",
-		"apply hub", "reindex hub /h/acme@a/r", "reindex hub /h/acme@b/r", "check hub",
+	for m, want := range map[string][]string{
+		"lap1": {"apply lap1", "check lap1", "reindex lap1 /w/acme@a/r", "reindex lap1 /w/acme@b/r", "reindex lap1 /w/acme/r"},
+		"lap2": {"apply lap2", "check lap2", "reindex lap2 /w/acme@a/r"},
+		"hub":  {"apply hub", "check hub", "reindex hub /h/acme@a/r", "reindex hub /h/acme@b/r"},
+	} {
+		if got := filterEvents(fd.eventLog(), "apply "+m, "check "+m, "reindex "+m); !slices.Equal(got, want) {
+			t.Errorf("%s order:\n got %v\nwant %v", m, got, want)
+		}
+		if fd.maxOn[m] != 1 {
+			t.Errorf("%d reindexes at once on %s, want 1", fd.maxOn[m], m)
+		}
 	}
-	if got := filterEvents(fd.eventLog(), "apply", "reindex", "check"); !slices.Equal(got, want) {
-		t.Errorf("order:\n got %v\nwant %v", got, want)
-	}
-	if fd.maxRun != 1 {
-		t.Errorf("%d reindexes at once, want 1", fd.maxRun)
-	}
-	wantProgress := []string{
-		"lap1 reindexing 0/3", "lap1 reindexing 1/3", "lap1 reindexing 2/3",
-		"lap2 reindexing 0/1", "hub reindexing 0/2", "hub reindexing 1/2",
-	}
-	if !slices.Equal(progress, wantProgress) {
-		t.Errorf("progress = %v, want %v", progress, wantProgress)
+	for m, want := range map[string][]string{
+		"lap1": {"reindexing 0/3", "reindexing 1/3", "reindexing 2/3"},
+		"lap2": {"reindexing 0/1"},
+		"hub":  {"reindexing 0/2", "reindexing 1/2"},
+	} {
+		if !slices.Equal(progress[m], want) {
+			t.Errorf("%s progress = %v, want %v", m, progress[m], want)
+		}
 	}
 	lap1 := stateOf(t, snap, "lap1")
 	if lap1.Reindex.Done != 3 || lap1.Reindex.Total != 3 || len(lap1.Reindex.Failed) != 0 ||
-		lap1.Reindex.Note != "dewey pin changed (1.0.0 → 1.1.0): reindexed 3/3" {
-		t.Errorf("lap1 reindex = %+v", lap1.Reindex)
+		lap1.Reindex.Note != "dewey pin changed (1.0.0 → 1.1.0): reindexed 3/3" || lap1.ReindexRunning {
+		t.Errorf("lap1 reindex = %+v running %v", lap1.Reindex, lap1.ReindexRunning)
+	}
+	if h.coord.Busy() {
+		t.Error("Busy after the reindexes ended")
 	}
 	if h.notes.count() != 0 {
 		t.Errorf("notes = %v", h.notes.notes)
@@ -275,7 +295,7 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 	// The next rollout leaves dewey alone: nothing is reindexed.
 	before := len(filterEvents(fd.eventLog(), "reindex"))
 	h.gh.sha = nextSHA
-	h.coord.poll(context.Background())
+	settle(h.coord)
 	if n := len(filterEvents(fd.eventLog(), "reindex")); n != before {
 		t.Errorf("unchanged pin reindexed %d vaults", n-before)
 	}
@@ -294,7 +314,7 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 func TestRolloutReindexFailureDoesNotFailRollout(t *testing.T) {
 	h, fd := newDeweyHarness(t, config.DeweyReindexAuto)
 	fd.fail["/w/acme@b/r"] = true
-	h.coord.poll(context.Background())
+	settle(h.coord)
 
 	snap := h.coord.Snapshot()
 	for _, ms := range snap.Machines {
@@ -325,7 +345,7 @@ func TestRolloutReindexFailureDoesNotFailRollout(t *testing.T) {
 func TestRolloutReindexStopsOnStuckMachine(t *testing.T) {
 	h, fd := newDeweyHarness(t, config.DeweyReindexAuto)
 	fd.stuck = map[string]string{"/w/acme@a/r": "pid 7 survived SIGKILL"}
-	h.coord.poll(context.Background())
+	settle(h.coord)
 
 	if got := filterEvents(fd.eventLog(), "reindex lap1"); !slices.Equal(got, []string{"reindex lap1 /w/acme@a/r"}) {
 		t.Errorf("lap1 reindexes = %v, want only the stuck one", got)
@@ -344,7 +364,7 @@ func TestRolloutReindexStopsOnStuckMachine(t *testing.T) {
 // doesn't even look.
 func TestRolloutDeweyReportAndOff(t *testing.T) {
 	h, fd := newDeweyHarness(t, config.DeweyReindexReport)
-	h.coord.poll(context.Background())
+	settle(h.coord)
 	if got := filterEvents(fd.eventLog(), "reindex"); len(got) != 0 {
 		t.Errorf("report mode reindexed: %v", got)
 	}
@@ -355,7 +375,7 @@ func TestRolloutDeweyReportAndOff(t *testing.T) {
 	}
 
 	h, fd = newDeweyHarness(t, config.DeweyReindexOff)
-	h.coord.poll(context.Background())
+	settle(h.coord)
 	if got := filterEvents(fd.eventLog(), "binary", "vaults", "reindex"); len(got) != 0 {
 		t.Errorf("off mode looked: %v", got)
 	}
@@ -371,7 +391,7 @@ func TestRolloutDeweyReportAndOff(t *testing.T) {
 func TestRolloutDeweyChangeUnknown(t *testing.T) {
 	h, fd := newDeweyHarness(t, config.DeweyReindexAuto)
 	fd.binErr["lap1"] = errors.New("ssh lap1: timeout") // before the apply only
-	h.coord.poll(context.Background())
+	settle(h.coord)
 	lap1 := stateOf(t, h.coord.Snapshot(), "lap1")
 	if lap1.State != StateCurrent || lap1.Reindex.Total != 0 ||
 		lap1.Reindex.Note != "dewey pin change unknown (ssh lap1: timeout); no reindex" {
@@ -408,7 +428,7 @@ func TestRolloutDeweyBeforePersists(t *testing.T) {
 	if got := h2.coord.machineLocked("lap1").DeweyBefore; got != deweyV1 {
 		t.Fatalf("restored DeweyBefore = %q", got)
 	}
-	h2.coord.poll(context.Background())
+	settle(h2.coord)
 	if got := filterEvents(fd.eventLog(), "reindex lap1"); len(got) != 3 {
 		t.Errorf("resumed rollout reindexes = %v, want lap1's three", got)
 	}
@@ -441,7 +461,7 @@ func TestRolloutReindexesOnlyWhatDeweyFlags(t *testing.T) {
 				"/w/acme/r":   {Machine: "no embeddings, and the m embedding model isn't available"},
 			}
 			fd.checkErr = map[string]string{"/h/acme@b/r": "another agent is active in the checkout"}
-			h.coord.poll(context.Background())
+			settle(h.coord)
 
 			wantRx := []string{"reindex lap1 /w/acme@b/r", "reindex hub /h/acme@a/r"} // lap2 has only /w/acme@a/r: up to date
 			if mode == config.DeweyReindexReport {

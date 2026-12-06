@@ -20,6 +20,8 @@ type persistedMachine struct {
 	State       State  `json:"state,omitempty"`
 	Error       string `json:"error,omitempty"`
 	DeweyBefore string `json:"dewey_before,omitempty"`
+	// NoDrain is a held machine applying a pin-only range (pinonly.go).
+	NoDrain bool `json:"no_drain,omitempty"`
 }
 
 // persistedState is the fleet.json shape.
@@ -57,10 +59,11 @@ func (c *Coordinator) loadPersisted() {
 		}
 		ms.DeweyBefore = pm.DeweyBefore
 		switch pm.State {
-		case StateDraining, StateApplying, StateReindexing, StateVerifying:
+		case StateDraining, StateApplying, StateVerifying:
 			ms.State = StateDraining
 			ms.DrainStart = c.opts.Clock.Now()
 			ms.LastErr = pm.Error
+			ms.NoDrain = pm.NoDrain
 		case StateFailed:
 			ms.State = StateFailed
 			ms.LastErr = pm.Error
@@ -73,8 +76,8 @@ func (c *Coordinator) persistLocked() {
 	p := persistedState{Target: c.target, Paused: c.paused, Machines: map[string]persistedMachine{}}
 	for _, ms := range c.machines {
 		switch ms.State {
-		case StateDraining, StateApplying, StateReindexing, StateVerifying:
-			p.Machines[ms.Name] = persistedMachine{State: StateDraining, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore}
+		case StateDraining, StateApplying, StateVerifying:
+			p.Machines[ms.Name] = persistedMachine{State: StateDraining, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore, NoDrain: ms.NoDrain}
 		case StateFailed:
 			p.Machines[ms.Name] = persistedMachine{State: ms.State, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore}
 		default:

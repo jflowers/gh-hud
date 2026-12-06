@@ -2,7 +2,10 @@ package fleet
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/jflowers/gh-hud/internal/gh"
 )
@@ -35,7 +38,22 @@ type GH interface {
 	HeadSHA(ctx context.Context, repo, branch string) (string, error)
 	// CheckRuns lists the commit's check runs.
 	CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error)
+	// Compare lists what changed from base to head (pinonly.go).
+	Compare(ctx context.Context, repo, base, head string) (Comparison, error)
+	// FileAt returns a file's contents at ref.
+	FileAt(ctx context.Context, repo, ref, path string) ([]byte, error)
 }
+
+// Comparison is the part of `gh api repos/<repo>/compare/<base>...<head>`
+// the pin-only check reads.
+type Comparison struct {
+	Status    string   // ahead, behind, diverged, identical
+	Files     []string // changed paths (renames by their new path)
+	Truncated bool     // GitHub listed only part of the files
+}
+
+// compareFilesCap is how many files GitHub's compare lists at most.
+const compareFilesCap = 300
 
 // ghClient talks to GitHub through the gh CLI (reusing its auth).
 type ghClient struct{ client *gh.Client }
@@ -62,6 +80,38 @@ func (g ghClient) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, 
 		return nil, err
 	}
 	return p.CheckRuns, nil
+}
+
+func (g ghClient) Compare(ctx context.Context, repo, base, head string) (Comparison, error) {
+	var out struct {
+		Status string `json:"status"`
+		Files  []struct {
+			Filename string `json:"filename"`
+		} `json:"files"`
+	}
+	if err := g.client.REST(ctx, fmt.Sprintf("repos/%s/compare/%s...%s", repo, base, head), &out); err != nil {
+		return Comparison{}, err
+	}
+	c := Comparison{Status: out.Status, Truncated: len(out.Files) >= compareFilesCap}
+	for _, f := range out.Files {
+		c.Files = append(c.Files, f.Filename)
+	}
+	return c, nil
+}
+
+func (g ghClient) FileAt(ctx context.Context, repo, ref, path string) ([]byte, error) {
+	var out struct {
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	endpoint := fmt.Sprintf("repos/%s/contents/%s?ref=%s", repo, path, url.QueryEscape(ref))
+	if err := g.client.REST(ctx, endpoint, &out); err != nil {
+		return nil, err
+	}
+	if out.Encoding != "base64" {
+		return nil, fmt.Errorf("%s@%s: content encoding %q", path, shortSHA(ref), out.Encoding)
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(out.Content, "\n", ""))
 }
 
 // CIStatus is the target commit's CI gate verdict.

@@ -1,0 +1,149 @@
+package fleet
+
+// Pin-only rollouts skip the drain. Most fleet commits only bump a tool's
+// pin in the mise config, and mise installs each version in a directory
+// of its own and keeps the versions a running process was started from
+// (mise prune, prune.go), so an agent mid-run keeps the binaries it has.
+// What a drain guards against is the rest of an apply: chezmoi run
+// scripts that restart herdr (killing its panes) or rebuild opencode
+// plugins, and config files agents read rewritten under them. A commit
+// range that changes nothing but [tools] pins in the mise config, and
+// none of the pins whose change restarts something agents run in, needs
+// none of that, so the machine applies with its agents still running.
+//
+// The range is the machine's applied sha to the target, read from GitHub
+// (compare, then the mise config at both ends). Anything the check can't
+// establish drains: an unknown applied sha, a target that doesn't descend
+// from it, another file, a change outside [tools], a herdr pin, a GitHub
+// error. An undrained apply runs fleet-apply with FLEET_APPLY_UNDRAINED=1,
+// which keeps chezmoi from refreshing its externals (the opencode plugin
+// checkouts a refresh would rebuild); a machine whose applied fleet-apply
+// doesn't read it drains. [fleet] drain = "always" turns this off.
+//
+// Dewey isn't an exception: every open of a vault takes dewey.lock, so a
+// reindex can't touch a vault a live agent's dewey has open, and a new
+// Dewey serves an old-format index until it is reindexed (dewey.go).
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/jflowers/gh-hud/internal/config"
+)
+
+const (
+	// misePinFile is the fleet's mise config in the dotfiles repo.
+	misePinFile = "dot_config/mise/config.toml"
+	// fleetApplyFile is fleet-apply in the dotfiles repo.
+	fleetApplyFile = "dot_local/bin/executable_fleet-apply"
+	// undrainedEnv tells fleet-apply its machine wasn't drained.
+	undrainedEnv = "FLEET_APPLY_UNDRAINED"
+)
+
+// restartPins are the mise tools whose pin change restarts something
+// agents run inside: the herdr server (run_onchange_after_30 restarts it,
+// and every pane with it).
+var restartPins = []string{"herdr"}
+
+// drainReason says why rolling the machine from applied to target needs a
+// drain, or "" when the range only bumps pins and it can apply undrained.
+func (c *Coordinator) drainReason(ctx context.Context, applied, target string) string {
+	if c.opts.Config.Drain == config.FleetDrainAlways {
+		return "drain = \"always\""
+	}
+	if applied == "" {
+		return "no applied commit to compare"
+	}
+	repo := c.opts.Config.Repo
+	cmp, err := c.opts.GH.Compare(ctx, repo, applied, target)
+	if err != nil {
+		return "compare: " + err.Error()
+	}
+	if cmp.Status != "ahead" {
+		return "target is " + cmp.Status + " of the applied commit"
+	}
+	if cmp.Truncated {
+		return "too many changed files"
+	}
+	if len(cmp.Files) != 1 || cmp.Files[0] != misePinFile {
+		return changedFilesReason(cmp.Files)
+	}
+	before, err := c.opts.GH.FileAt(ctx, repo, applied, misePinFile)
+	if err != nil {
+		return "mise config at the applied commit: " + err.Error()
+	}
+	after, err := c.opts.GH.FileAt(ctx, repo, target, misePinFile)
+	if err != nil {
+		return "mise config at the target: " + err.Error()
+	}
+	if why := pinOnlyChange(before, after); why != "" {
+		return why
+	}
+	script, err := c.opts.GH.FileAt(ctx, repo, applied, fleetApplyFile)
+	if err != nil {
+		return "fleet-apply at the applied commit: " + err.Error()
+	}
+	if !strings.Contains(string(script), undrainedEnv) {
+		return "the machine's fleet-apply predates undrained applies"
+	}
+	return ""
+}
+
+// changedFilesReason names the files that make a range more than pins.
+func changedFilesReason(files []string) string {
+	var other []string
+	for _, f := range files {
+		if f != misePinFile {
+			other = append(other, f)
+		}
+	}
+	switch {
+	case len(other) == 0:
+		return "no files changed"
+	case len(other) == 1:
+		return "changes " + other[0]
+	}
+	return fmt.Sprintf("changes %s and %d more files", other[0], len(other)-1)
+}
+
+// pinOnlyChange says why a change to the mise config isn't pin-only, or
+// "" when it only changes [tools] and none of restartPins.
+func pinOnlyChange(before, after []byte) string {
+	var b, a map[string]any
+	if _, err := toml.Decode(string(before), &b); err != nil {
+		return "mise config at the applied commit doesn't parse"
+	}
+	if _, err := toml.Decode(string(after), &a); err != nil {
+		return "mise config at the target doesn't parse"
+	}
+	bt, _ := b["tools"].(map[string]any)
+	at, _ := a["tools"].(map[string]any)
+	delete(b, "tools")
+	delete(a, "tools")
+	if !reflect.DeepEqual(b, a) {
+		var keys []string
+		for k := range a {
+			if !reflect.DeepEqual(a[k], b[k]) {
+				keys = append(keys, k)
+			}
+		}
+		for k := range b {
+			if _, ok := a[k]; !ok {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		return "mise config changes more than [tools] (" + strings.Join(keys, ", ") + ")"
+	}
+	for _, t := range restartPins {
+		if !reflect.DeepEqual(bt[t], at[t]) {
+			return t + " pin changed (restarts its server)"
+		}
+	}
+	return ""
+}

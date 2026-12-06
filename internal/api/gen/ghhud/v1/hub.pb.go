@@ -8032,7 +8032,16 @@ type FleetMachine struct {
 	// What pruning unused tool versions did after the machine's last
 	// verified apply (gh-hud#86): "mise prune: removed 12 versions, freed
 	// 2.7 GB"; "" when none ran since the hub started.
-	PruneNote     string `protobuf:"bytes,14,opt,name=prune_note,json=pruneNote,proto3" json:"prune_note,omitempty"`
+	PruneNote string `protobuf:"bytes,14,opt,name=prune_note,json=pruneNote,proto3" json:"prune_note,omitempty"`
+	// The rollout's Dewey reindex is still running (state shows
+	// "reindexing" meanwhile): it runs after the apply verifies.
+	ReindexRunning bool `protobuf:"varint,15,opt,name=reindex_running,json=reindexRunning,proto3" json:"reindex_running,omitempty"`
+	// The machine rolls out a commit range that only bumps mise pins, with
+	// its agents running: no drain (gh-hud fleet, pinonly.go).
+	NoDrain bool `protobuf:"varint,16,opt,name=no_drain,json=noDrain,proto3" json:"no_drain,omitempty"`
+	// Why a draining machine drains ("changes dot_config/…", "herdr pin
+	// changed (restarts its server)"); "" when it doesn't.
+	DrainWhy      string `protobuf:"bytes,17,opt,name=drain_why,json=drainWhy,proto3" json:"drain_why,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8161,6 +8170,27 @@ func (x *FleetMachine) GetReindexCurrent() []string {
 func (x *FleetMachine) GetPruneNote() string {
 	if x != nil {
 		return x.PruneNote
+	}
+	return ""
+}
+
+func (x *FleetMachine) GetReindexRunning() bool {
+	if x != nil {
+		return x.ReindexRunning
+	}
+	return false
+}
+
+func (x *FleetMachine) GetNoDrain() bool {
+	if x != nil {
+		return x.NoDrain
+	}
+	return false
+}
+
+func (x *FleetMachine) GetDrainWhy() string {
+	if x != nil {
+		return x.DrainWhy
 	}
 	return ""
 }
@@ -10049,7 +10079,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\n" +
 	"last_error\x18\n" +
 	" \x01(\tR\tlastError\x122\n" +
-	"\bmachines\x18\v \x03(\v2\x16.ghhud.v1.FleetMachineR\bmachines\"\xf9\x03\n" +
+	"\bmachines\x18\v \x03(\v2\x16.ghhud.v1.FleetMachineR\bmachines\"\xda\x04\n" +
 	"\fFleetMachine\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1c\n" +
@@ -10068,7 +10098,10 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"dewey_pass\x18\f \x01(\v2\x13.ghhud.v1.DeweyPassR\tdeweyPass\x12'\n" +
 	"\x0freindex_current\x18\r \x03(\tR\x0ereindexCurrent\x12\x1d\n" +
 	"\n" +
-	"prune_note\x18\x0e \x01(\tR\tpruneNote\"\xcd\x02\n" +
+	"prune_note\x18\x0e \x01(\tR\tpruneNote\x12'\n" +
+	"\x0freindex_running\x18\x0f \x01(\bR\x0ereindexRunning\x12\x19\n" +
+	"\bno_drain\x18\x10 \x01(\bR\anoDrain\x12\x1b\n" +
+	"\tdrain_why\x18\x11 \x01(\tR\bdrainWhy\"\xcd\x02\n" +
 	"\tDeweyPass\x12\x18\n" +
 	"\arunning\x18\x01 \x01(\bR\arunning\x12\x12\n" +
 	"\x04done\x18\x02 \x01(\x05R\x04done\x12\x14\n" +

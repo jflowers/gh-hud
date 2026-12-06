@@ -24,6 +24,7 @@ public  final class FleetMachine extends
     reindexNote_ = "";
     reindexCurrent_ = emptyProtobufList();
     pruneNote_ = "";
+    drainWhy_ = "";
   }
   private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
@@ -846,6 +847,160 @@ public  final class FleetMachine extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     pruneNote_ = value.toStringUtf8();
+
+  }
+
+  public static final int REINDEX_RUNNING_FIELD_NUMBER = 15;
+  private boolean reindexRunning_;
+  /**
+   * <pre>
+   * The rollout's Dewey reindex is still running (state shows
+   * "reindexing" meanwhile): it runs after the apply verifies.
+   * </pre>
+   *
+   * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+   * @return The reindexRunning.
+   */
+  @java.lang.Override
+  public boolean getReindexRunning() {
+    return reindexRunning_;
+  }
+  /**
+   * <pre>
+   * The rollout's Dewey reindex is still running (state shows
+   * "reindexing" meanwhile): it runs after the apply verifies.
+   * </pre>
+   *
+   * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+   * @param value The reindexRunning to set.
+   */
+  private void setReindexRunning(boolean value) {
+    
+    reindexRunning_ = value;
+  }
+  /**
+   * <pre>
+   * The rollout's Dewey reindex is still running (state shows
+   * "reindexing" meanwhile): it runs after the apply verifies.
+   * </pre>
+   *
+   * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+   */
+  private void clearReindexRunning() {
+
+    reindexRunning_ = false;
+  }
+
+  public static final int NO_DRAIN_FIELD_NUMBER = 16;
+  private boolean noDrain_;
+  /**
+   * <pre>
+   * The machine rolls out a commit range that only bumps mise pins, with
+   * its agents running: no drain (gh-hud fleet, pinonly.go).
+   * </pre>
+   *
+   * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+   * @return The noDrain.
+   */
+  @java.lang.Override
+  public boolean getNoDrain() {
+    return noDrain_;
+  }
+  /**
+   * <pre>
+   * The machine rolls out a commit range that only bumps mise pins, with
+   * its agents running: no drain (gh-hud fleet, pinonly.go).
+   * </pre>
+   *
+   * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+   * @param value The noDrain to set.
+   */
+  private void setNoDrain(boolean value) {
+    
+    noDrain_ = value;
+  }
+  /**
+   * <pre>
+   * The machine rolls out a commit range that only bumps mise pins, with
+   * its agents running: no drain (gh-hud fleet, pinonly.go).
+   * </pre>
+   *
+   * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+   */
+  private void clearNoDrain() {
+
+    noDrain_ = false;
+  }
+
+  public static final int DRAIN_WHY_FIELD_NUMBER = 17;
+  private java.lang.String drainWhy_;
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @return The drainWhy.
+   */
+  @java.lang.Override
+  public java.lang.String getDrainWhy() {
+    return drainWhy_;
+  }
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @return The bytes for drainWhy.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDrainWhyBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(drainWhy_);
+  }
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @param value The drainWhy to set.
+   */
+  private void setDrainWhy(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    drainWhy_ = value;
+  }
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   */
+  private void clearDrainWhy() {
+
+    drainWhy_ = getDefaultInstance().getDrainWhy();
+  }
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @param value The bytes for drainWhy to set.
+   */
+  private void setDrainWhyBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    drainWhy_ = value.toStringUtf8();
 
   }
 
@@ -1795,6 +1950,166 @@ public  final class FleetMachine extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The rollout's Dewey reindex is still running (state shows
+     * "reindexing" meanwhile): it runs after the apply verifies.
+     * </pre>
+     *
+     * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+     * @return The reindexRunning.
+     */
+    @java.lang.Override
+    public boolean getReindexRunning() {
+      return instance.getReindexRunning();
+    }
+    /**
+     * <pre>
+     * The rollout's Dewey reindex is still running (state shows
+     * "reindexing" meanwhile): it runs after the apply verifies.
+     * </pre>
+     *
+     * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+     * @param value The reindexRunning to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReindexRunning(boolean value) {
+      copyOnWrite();
+      instance.setReindexRunning(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The rollout's Dewey reindex is still running (state shows
+     * "reindexing" meanwhile): it runs after the apply verifies.
+     * </pre>
+     *
+     * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReindexRunning() {
+      copyOnWrite();
+      instance.clearReindexRunning();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The machine rolls out a commit range that only bumps mise pins, with
+     * its agents running: no drain (gh-hud fleet, pinonly.go).
+     * </pre>
+     *
+     * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+     * @return The noDrain.
+     */
+    @java.lang.Override
+    public boolean getNoDrain() {
+      return instance.getNoDrain();
+    }
+    /**
+     * <pre>
+     * The machine rolls out a commit range that only bumps mise pins, with
+     * its agents running: no drain (gh-hud fleet, pinonly.go).
+     * </pre>
+     *
+     * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+     * @param value The noDrain to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNoDrain(boolean value) {
+      copyOnWrite();
+      instance.setNoDrain(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The machine rolls out a commit range that only bumps mise pins, with
+     * its agents running: no drain (gh-hud fleet, pinonly.go).
+     * </pre>
+     *
+     * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNoDrain() {
+      copyOnWrite();
+      instance.clearNoDrain();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * </pre>
+     *
+     * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+     * @return The drainWhy.
+     */
+    @java.lang.Override
+    public java.lang.String getDrainWhy() {
+      return instance.getDrainWhy();
+    }
+    /**
+     * <pre>
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * </pre>
+     *
+     * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+     * @return The bytes for drainWhy.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDrainWhyBytes() {
+      return instance.getDrainWhyBytes();
+    }
+    /**
+     * <pre>
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * </pre>
+     *
+     * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+     * @param value The drainWhy to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDrainWhy(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDrainWhy(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * </pre>
+     *
+     * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDrainWhy() {
+      copyOnWrite();
+      instance.clearDrainWhy();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * </pre>
+     *
+     * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+     * @param value The bytes for drainWhy to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDrainWhyBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDrainWhyBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.FleetMachine)
   }
   @java.lang.Override
@@ -1826,11 +2141,15 @@ public  final class FleetMachine extends
             "deweyPass_",
             "reindexCurrent_",
             "pruneNote_",
+            "reindexRunning_",
+            "noDrain_",
+            "drainWhy_",
           };
           java.lang.String info =
-              "\u0000\u000e\u0000\u0001\u0001\u000e\u000e\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0007\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0004" +
-              "\n\u021a\u000b\u0208\f\u1009\u0001\r\u021a\u000e\u0208";
+              "\n\u021a\u000b\u0208\f\u1009\u0001\r\u021a\u000e\u0208\u000f\u0007\u0010\u0007\u0011" +
+              "\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

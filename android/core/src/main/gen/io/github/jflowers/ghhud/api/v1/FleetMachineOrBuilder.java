@@ -238,4 +238,48 @@ public interface FleetMachineOrBuilder extends
    */
   com.google.protobuf.ByteString
       getPruneNoteBytes();
+
+  /**
+   * <pre>
+   * The rollout's Dewey reindex is still running (state shows
+   * "reindexing" meanwhile): it runs after the apply verifies.
+   * </pre>
+   *
+   * <code>bool reindex_running = 15 [json_name = "reindexRunning"];</code>
+   * @return The reindexRunning.
+   */
+  boolean getReindexRunning();
+
+  /**
+   * <pre>
+   * The machine rolls out a commit range that only bumps mise pins, with
+   * its agents running: no drain (gh-hud fleet, pinonly.go).
+   * </pre>
+   *
+   * <code>bool no_drain = 16 [json_name = "noDrain"];</code>
+   * @return The noDrain.
+   */
+  boolean getNoDrain();
+
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @return The drainWhy.
+   */
+  java.lang.String getDrainWhy();
+  /**
+   * <pre>
+   * Why a draining machine drains ("changes dot_config/…", "herdr pin
+   * changed (restarts its server)"); "" when it doesn't.
+   * </pre>
+   *
+   * <code>string drain_why = 17 [json_name = "drainWhy"];</code>
+   * @return The bytes for drainWhy.
+   */
+  com.google.protobuf.ByteString
+      getDrainWhyBytes();
 }

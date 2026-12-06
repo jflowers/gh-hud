@@ -135,9 +135,10 @@ func (c *Coordinator) StartDeweyReindex(machine string, force bool) (PassStart, 
 	return st, nil
 }
 
-// CancelDeweyReindex cancels the pass running on the named machine, or on
-// every machine for "", and returns the machines it cancelled. The vault
-// being reindexed is stopped (its last reindex says "cancelled").
+// CancelDeweyReindex cancels the pass (or rollout reindex) running on the
+// named machine, or on every machine for "", and returns the machines it
+// cancelled. The vault being reindexed is stopped (its last reindex says
+// "cancelled").
 func (c *Coordinator) CancelDeweyReindex(machine string) ([]string, error) {
 	names, err := c.passMachines(machine)
 	if err != nil {
@@ -146,8 +147,14 @@ func (c *Coordinator) CancelDeweyReindex(machine string) ([]string, error) {
 	var out []string
 	c.mu.Lock()
 	for _, name := range names {
-		if ms := c.machineLocked(name); ms != nil && ms.Pass.Running && ms.passCancel != nil {
+		ms := c.machineLocked(name)
+		switch {
+		case ms == nil:
+		case ms.Pass.Running && ms.passCancel != nil:
 			ms.passCancel()
+			out = append(out, name)
+		case ms.ReindexRunning && ms.reindexCancel != nil:
+			ms.reindexCancel()
 			out = append(out, name)
 		}
 	}
@@ -193,8 +200,8 @@ func passRefusalLocked(ms *machineState) string {
 		return "a Dewey reindex pass is already running (" + ms.Pass.Text() + "); cancel it or wait for it"
 	case ms.State == StateApplying:
 		return "its fleet rollout is applying; ask again once it's verified"
-	case ms.State == StateReindexing:
-		return "its fleet rollout is reindexing every vault already"
+	case ms.ReindexRunning:
+		return "its fleet rollout is reindexing the vaults that need it already"
 	}
 	return ""
 }

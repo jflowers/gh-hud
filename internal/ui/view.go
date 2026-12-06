@@ -879,6 +879,9 @@ func (m *Model) fleetView() string {
 			line += " " + bad.Render(truncatePlain(strings.ReplaceAll(ms.LastErr, "\n", " "), 40))
 		}
 		lines = append(lines, line)
+		if ms.State == fleet.StateDraining && ms.DrainWhy != "" {
+			lines = append(lines, comment.Render("    drains: "+truncatePlain(ms.DrainWhy, 74)))
+		}
 		lines = append(lines, fleetReindexLines(ms.Reindex, comment, bad)...)
 		lines = append(lines, fleetPassLines(ms.Pass, time.Now(), comment, bad)...)
 		if ms.Pruned != "" {

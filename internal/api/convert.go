@@ -820,6 +820,9 @@ func fleetToPB(f fleet.Snapshot) *pb.FleetSnapshot {
 				ReindexCurrent: strs(m.Reindex.Current),
 				DeweyPass:      passToPB(m.Pass),
 				PruneNote:      m.Pruned,
+				ReindexRunning: m.ReindexRunning,
+				NoDrain:        m.NoDrain,
+				DrainWhy:       m.DrainWhy,
 			}
 		}),
 	}
@@ -847,8 +850,11 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 					Failed: m.GetReindexFailures(), Note: m.GetReindexNote(),
 					Current: strs(m.GetReindexCurrent()),
 				},
-				Pass:   passFromPB(m.GetDeweyPass()),
-				Pruned: m.GetPruneNote(),
+				ReindexRunning: m.GetReindexRunning(),
+				Pass:           passFromPB(m.GetDeweyPass()),
+				Pruned:         m.GetPruneNote(),
+				NoDrain:        m.GetNoDrain(),
+				DrainWhy:       m.GetDrainWhy(),
 			}
 		}),
 	}

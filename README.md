@@ -2187,26 +2187,52 @@ next poll. After the local apply succeeds, a banner says gh-hud restarts
 into the new binary once idle (see "The hub"). With `self_restart = false`
 it reminds you to restart it.
 
+A commit range that only bumps tool pins skips the drain. mise installs
+each version in a directory of its own, and an agent that's running keeps
+the binaries it started with, so the machine applies with its agents
+still running. It still takes no new agents until the apply verifies. The
+state reads `draining (pins)`, then `applying (pins)`. gh-hud checks the
+range from the machine's applied commit to the target on GitHub. It skips
+the drain only when the range changes nothing but `[tools]` in
+`dot_config/mise/config.toml`, the herdr pin isn't one of the changes (a
+new herdr restarts its server, and every pane with it), and the
+machine's `fleet-apply` reads `FLEET_APPLY_UNDRAINED`. gh-hud sets that
+variable, and `fleet-apply` then applies without refreshing chezmoi's
+externals, so the opencode plugin checkouts aren't pulled and rebuilt
+under a live agent. Any other file, a change outside `[tools]`, a target
+that doesn't descend from the applied commit, or a check that can't run
+means a drain. The fleet view gives the reason under a machine that
+drains ("drains: changes run_after_40-opencode-plugins.sh.tmpl").
+`[fleet] drain = "always"` drains for every apply.
+
 When an apply changes the machine's Dewey binary (`mise which dewey`,
 else `command -v dewey`, compared before and after; mise's install path
-carries the version), the machine goes `applying` → `reindexing 7/15` →
-`verifying`: still drained, it checks every Dewey vault in its ghws `@`
-instances, plus the base checkouts that have a `graph.db`, with the new
-Dewey, and reindexes the ones the check flags (unindexed, or Dewey
-recommends a reindex because the new Dewey writes a newer index format),
-one at a time, under the same rules as the automatic reindex (busy
-`reindexing`, none with a live agent, leftovers or a held `dewey.lock`).
-A pin bump that doesn't change the index format reindexes nothing. A
-vault that fails, is skipped or can't be checked is listed under the
-machine in the fleet view and notified once, and the rollout goes on.
+carries the version), the machine reindexes once its apply verifies. Its
+state reads `reindexing 7/15` while that runs. It's back in placement by
+then, and the rollout has moved on to the next machine. gh-hud checks
+every Dewey vault in the machine's ghws `@` instances, plus the base
+checkouts that have a `graph.db`, with the new Dewey. It reindexes the
+ones the check flags (unindexed, or Dewey recommends a reindex because
+the new Dewey writes a newer index format), one at a time, under the same
+rules as the automatic reindex (busy `reindexing`, none with a live
+agent, leftovers or a held `dewey.lock`). This needs no drain. Every
+Dewey that opens a vault takes its `dewey.lock`, so a vault a live
+agent's Dewey has open is skipped rather than rewritten under it. Until
+it's reindexed, the new Dewey serves the old-format index, and the
+vault's teardown check flags it once that agent ends. A pin bump that
+doesn't change the index format reindexes nothing. A vault that fails,
+is skipped or can't be checked is listed under the machine in the fleet
+view and notified once. `x` cancels the reindex, as it cancels a pass,
+and a hub restart ends it.
 This follows `[dispatch] dewey_reindex`: only `"auto"` reindexes;
 `"report"` (the default) checks the vaults, says how many need a
 reindex and touches nothing; `"off"` doesn't look. When the binary
 can't be read before or after the apply, the view says the change is
 unknown and nothing is reindexed. The hub is still last, so its own
-checkouts are reindexed after its own apply.
+checkouts are reindexed after its own apply. It restarts into a new
+gh-hud only once that reindex is done.
 
-Once a machine's apply verifies, and while it is still drained, gh-hud
+Once a machine's apply verifies, before it takes new agents again, gh-hud
 runs `mise prune --yes` there from the home directory (#86). Each pin
 bump leaves the old version installed, so without it a machine piles up
 dozens of versions and several GB. mise removes only versions that no
@@ -2645,6 +2671,7 @@ poll = "5m"                # target poll interval
 require_ci = true          # only roll out commits with green check runs
 # order = ["lap1", "lap2", "hub"]  # default: [[machines]] order, hub last
 max_wait = "4h"            # drain grace before notifying (never forces)
+drain = "auto"             # "auto": a pin-only commit range applies undrained; "always": drain every apply
 notify = true              # herdr push notifications (phone via Ovis)
 ```
 

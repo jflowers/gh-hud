@@ -255,3 +255,19 @@ func pressKey(t *testing.T, m *Model, key string) {
 		t.Fatal("Update did not return a model")
 	}
 }
+
+// A machine rolling out a pin-only range says so in its state; one that
+// drains says why under its row.
+func TestFleetViewDrainReason(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Machines[0] = fleet.MachineStatus{Name: "lap1", State: fleet.StateApplying, Reachable: true, NoDrain: true}
+	snap.Machines[1] = fleet.MachineStatus{Name: "lap2", State: fleet.StateDraining, Reachable: true,
+		DrainWhy: "changes run_after_40-opencode-plugins.sh.tmpl"}
+	m := &Model{cfg: config.Default(), width: 140, height: 30, fleetMode: true, fleetSnap: snap}
+	out := m.fleetView()
+	for _, want := range []string{"applying (pins)", "drains: changes run_after_40-opencode-plugins.sh.tmpl"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("fleet view missing %q:\n%s", want, out)
+		}
+	}
+}
