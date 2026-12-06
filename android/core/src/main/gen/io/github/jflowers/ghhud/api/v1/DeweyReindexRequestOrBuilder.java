@@ -12,7 +12,7 @@ public interface DeweyReindexRequestOrBuilder extends
 
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -21,7 +21,7 @@ public interface DeweyReindexRequestOrBuilder extends
   java.lang.String getMachine();
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>

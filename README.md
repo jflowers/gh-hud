@@ -723,7 +723,7 @@ reindex (see "Fleet rollout") existed leaves vaults nothing reindexed.
 Ask for a pass instead:
 
 ```
-gh-hud dewey reindex lap1        # the vaults on lap1 that need it (local is the hub)
+gh-hud dewey reindex lap1        # the vaults on lap1 that need it (hub is the hub)
 gh-hud dewey reindex -all        # every fleet machine, side by side
 gh-hud dewey reindex -force lap1 # every vault on lap1, whatever its check says
 gh-hud dewey status [lap1]       # reindexing 3/12, or the last summary
@@ -896,7 +896,7 @@ reachable (`herdr machine status`), allows the task (per-machine `tasks`
 allowlist), takes the item's labels (`labels` / `exclude_labels`), has a
 free slot (`max_concurrent`), and has a matching idle
 checkout under its `ghws_root`. Machines are ranked by fewest running
-agents (ties: `dispatch_first`'s machines in its order, then local, then
+agents (ties: `dispatch_first`'s machines in its order, then the hub, then
 config order, so list workers in the order you want them filled) and busy or unreachable candidates
 are skipped in favor of the next one. Each candidate but the last gets
 at most a minute, so one stalled machine can't use up the dispatch's
@@ -1813,7 +1813,7 @@ fraction, hub first on ties, then config order. A PR or issue never runs on
 two machines at once.
 
 `dispatch_first` (top level, before any table) changes the tie order: the
-machines it names, by `name` or `local`, come first, in its order. To put
+machines it names, by `name` or `hub`, come first, in its order. To put
 a new worker first in line:
 
 ```toml
@@ -2613,7 +2613,7 @@ repo = "jflowers/dotfiles" # dotfiles repo whose branch head is the target
 branch = "main"
 poll = "5m"                # target poll interval
 require_ci = true          # only roll out commits with green check runs
-# order = ["lap1", "lap2", "local"]  # default: [[machines]] order, local last
+# order = ["lap1", "lap2", "hub"]  # default: [[machines]] order, hub last
 max_wait = "4h"            # drain grace before notifying (never forces)
 notify = true              # herdr push notifications (phone via Ovis)
 ```

@@ -14,7 +14,7 @@ import (
 // Fixtures below are captured from real herdr 0.9.5 CLI output.
 
 // testLocalMachine is the hub machine for package-level calls in tests.
-var testLocalMachine = Machine{Name: "local", Max: 2, Enabled: true, Local: true}
+var testLocalMachine = Machine{Name: "hub", Max: 2, Enabled: true, Local: true}
 
 func TestHerdrParseWorkspaceList(t *testing.T) {
 	raw, err := herdrOutput(`{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[{"active_tab_id":"w5:t1","agent_status":"unknown","focused":true,"label":"~","number":1,"pane_count":1,"tab_count":1,"workspace_id":"w5"},{"active_tab_id":"w9:t1","agent_status":"working","focused":false,"label":"fullsend-ai@cats","number":2,"pane_count":3,"tab_count":2,"workspace_id":"w9"}]}}`)

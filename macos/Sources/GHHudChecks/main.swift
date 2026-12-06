@@ -408,7 +408,7 @@ do {
           "a dispatch reads its run: \(rows[0].name) \(rows[0].status)")
     check(rows[0].took.map(AgentList.duration) == "55m" && rows[0].run?.id == "run-1", "took \(String(describing: rows[0].took))")
     check(rows[1].status == "blocked" && rows[1].machine == "chai" && rows[1].name == "title s-blocked", "blocked session")
-    check(rows[2].status == "running" && rows[2].tone == .pending && rows[2].machine == "local", "running session")
+    check(rows[2].status == "running" && rows[2].tone == .pending && rows[2].machine == "hub", "running session")
     check(AgentList.running(s) == 1, "running count")
     let live = AgentList.rows(s, showStale: false, liveOnly: true, now: now)
     check(live.map(\.id) == ["s-blocked", "s-live"], "live only: blocked and running, not the finished run: \(live.map(\.id))")
@@ -645,14 +645,14 @@ do {
     check(rows[0].ref == "acme/r#1" && rows[0].id == "fix|acme/r#1", "plan ids")
     check(PlanList.starting(s) == 4, "starting: queued not running or missing, plus next: \(PlanList.starting(s))")
     var u1 = Ghhud_V1_MachineUsage()
-    u1.name = "local"
+    u1.name = "hub"
     u1.used = 1
     u1.max = 2
     u1.ok = true
     var u2 = Ghhud_V1_MachineUsage()
     u2.name = "oak"
     s.usage = [u1, u2]
-    check(PlanList.summary(s) == "4 start next · slots local 1/2, oak —", "summary \(PlanList.summary(s))")
+    check(PlanList.summary(s) == "4 start next · slots hub 1/2, oak —", "summary \(PlanList.summary(s))")
     s.follower = "9"
     check(PlanList.summary(s).hasSuffix(" · read-only"), "a follower says read-only")
 
@@ -779,7 +779,7 @@ do {
     check(FleetList.rows(s).isEmpty, "no fleet, no rows")
     s.fleet.targetShort = "bbb"
     s.fleet.machines = [
-        machine("local", "current", applied: "bbb"),
+        machine("hub", "current", applied: "bbb"),
         machine("chai", "draining", waited: 200),
         machine("oak", "unreachable", reachable: false, error: "ssh:\nno route"),
         machine("elm", "pending", reachable: false, applied: ""),

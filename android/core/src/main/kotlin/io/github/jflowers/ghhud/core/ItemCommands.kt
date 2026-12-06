@@ -106,7 +106,7 @@ public object ItemCommands {
     }
 
     private fun at(machine: String, workspace: String): String =
-        if (workspace.isEmpty()) "" else " in ${machine.ifEmpty { "local" }}:$workspace"
+        if (workspace.isEmpty()) "" else " in ${machine.ifEmpty { "hub" }}:$workspace"
 
     /** A run of task on ref the hub started at since or later, if any. */
     internal fun startedRun(s: Snapshot, ref: String, task: String, since: Instant): Run? {

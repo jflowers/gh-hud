@@ -1,6 +1,10 @@
 package dispatch
 
-import "context"
+import (
+	"context"
+
+	"github.com/jflowers/gh-hud/internal/config"
+)
 
 // Drain set: the GitOps fleet coordinator marks machines draining while it
 // waits for their live agents to exit before applying dotfiles. Draining
@@ -11,17 +15,17 @@ import "context"
 // scheduler does not poll that machine; a variable so tests can stub herdr.
 var drainAgents = herdrAgents
 
-// drainKey normalizes a machine name to the Record.Machine key ("local" and
-// "" both name the hub).
+// drainKey normalizes a machine name to the Record.Machine key ("hub",
+// the legacy "local" and "" all name the hub).
 func drainKey(name string) string {
-	if name == "local" {
+	if config.HubName(name) == config.HubMachine {
 		return ""
 	}
 	return name
 }
 
 // SetDraining replaces the set of draining machines; empty clears it. Names
-// are machine labels, with "local" (or "") naming the hub. Draining machines
+// are machine labels, with "hub" (or "") naming the hub. Draining machines
 // receive no new dispatch placements.
 func (d *Dispatcher) SetDraining(names ...string) {
 	set := make(map[string]bool, len(names))

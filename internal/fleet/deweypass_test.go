@@ -29,15 +29,15 @@ func TestDeweyPassReindexesEveryVault(t *testing.T) {
 		}
 	}
 	st, err := h.coord.StartDeweyReindex("", false)
-	if err != nil || !slices.Equal(st.Started, []string{"lap1", "lap2", "local"}) || len(st.Refused) != 0 {
+	if err != nil || !slices.Equal(st.Started, []string{"lap1", "lap2", "hub"}) || len(st.Refused) != 0 {
 		t.Fatalf("StartDeweyReindex = %+v, %v", st, err)
 	}
 	h.coord.passWork.Wait()
 
 	for machine, want := range map[string][]string{
-		"lap1":  {"requested lap1 /w/acme@a/r", "requested lap1 /w/acme@b/r", "requested lap1 /w/acme/r"},
-		"lap2":  {"requested lap2 /w/acme@a/r"},
-		"local": {"requested local /h/acme@a/r", "requested local /h/acme@b/r"},
+		"lap1": {"requested lap1 /w/acme@a/r", "requested lap1 /w/acme@b/r", "requested lap1 /w/acme/r"},
+		"lap2": {"requested lap2 /w/acme@a/r"},
+		"hub":  {"requested hub /h/acme@a/r", "requested hub /h/acme@b/r"},
 	} {
 		if got := filterEvents(fd.eventLog(), "requested "+machine); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", machine, got, want)
@@ -136,15 +136,15 @@ func TestDeweyPassRefusalsAndCancel(t *testing.T) {
 		t.Errorf("second start: %v", err)
 	}
 	h.coord.mu.Lock()
-	h.coord.machineLocked("local").State = StateApplying
+	h.coord.machineLocked("hub").State = StateApplying
 	h.coord.mu.Unlock()
 	st, err := h.coord.StartDeweyReindex("", false)
 	if err != nil || !slices.Equal(st.Started, []string{"lap2"}) || len(st.Refused) != 2 ||
 		!strings.HasPrefix(st.Refused[0], "lap1: a Dewey reindex pass is already running") ||
-		!strings.HasPrefix(st.Refused[1], "local: its fleet rollout is applying") {
+		!strings.HasPrefix(st.Refused[1], "hub: its fleet rollout is applying") {
 		t.Errorf("start all = %+v, %v", st, err)
 	}
-	if _, err := h.coord.StartDeweyReindex("nowhere", false); err == nil || !strings.Contains(err.Error(), "unknown machine \"nowhere\" (the fleet's: lap1, lap2, local)") {
+	if _, err := h.coord.StartDeweyReindex("nowhere", false); err == nil || !strings.Contains(err.Error(), "unknown machine \"nowhere\" (the fleet's: lap1, lap2, hub)") {
 		t.Errorf("unknown machine: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestDeweyPassRefusalsAndCancel(t *testing.T) {
 	if ev := fdOff.eventLog(); len(ev) != 0 {
 		t.Errorf("off looked: %v", ev)
 	}
-	none := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA})
+	none := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
 	if _, err := none.coord.StartDeweyReindex("", false); err == nil || !strings.Contains(err.Error(), "dispatch is off") {
 		t.Errorf("no dispatcher: %v", err)
 	}

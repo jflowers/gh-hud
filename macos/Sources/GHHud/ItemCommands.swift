@@ -256,7 +256,7 @@ final class AgentSheetModel: ObservableObject {
         }
         switch await conn.dispatch(task: c.task, url: url) {
         case .success(let rec):
-            let at = rec.workspace.isEmpty ? "" : " in \(rec.machine.isEmpty ? "local" : rec.machine):\(rec.workspace)"
+            let at = rec.workspace.isEmpty ? "" : " in \(rec.machine.isEmpty ? "hub" : rec.machine):\(rec.workspace)"
             return "Started \(rec.task.isEmpty ? c.task : rec.task) on \(ref)\(at)"
         case .failure(let why):
             error = "\(why)"

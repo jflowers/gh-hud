@@ -13,7 +13,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 )
 
-// Runner runs a command on a fleet machine: "local" executes on the hub,
+// Runner runs a command on a fleet machine: "hub" executes on the hub,
 // any other name goes over ssh to that machine. stdout and stderr are
 // returned regardless of exit status so callers can parse failure detail
 // (fleet-apply prints its FAIL line before exiting non-zero).

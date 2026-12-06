@@ -1,5 +1,7 @@
 package dispatch
 
+import "github.com/jflowers/gh-hud/internal/config"
+
 // Plain-text descriptions of a run, shared by every surface that shows
 // one: the TUI (which adds color), and desktop notifications.
 
@@ -37,11 +39,11 @@ func (s RunStatus) Words() string {
 	return "outcome unknown"
 }
 
-// Where is where a run ran: "lap1:ws" or "local:ws".
+// Where is where a run ran: "lap1:ws" or "hub:ws".
 func (r Run) Where() string {
 	mach := r.Machine
 	if mach == "" {
-		mach = "local"
+		mach = config.HubMachine
 	}
 	return mach + ":" + r.Workspace
 }

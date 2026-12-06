@@ -171,7 +171,7 @@ func machines() []dispatch.Machine {
 	return []dispatch.Machine{
 		{Name: "lap1", SSH: "lap1", Max: 2, Enabled: true},
 		{Name: "lap2", SSH: "lap2", Max: 2, Enabled: true},
-		{Name: "local", Max: 2, Enabled: true, Local: true},
+		{Name: "hub", Max: 2, Enabled: true, Local: true},
 	}
 }
 
@@ -308,7 +308,7 @@ func TestParseFleetApplyOutput(t *testing.T) {
 
 func TestMachinesAtTargetAreCurrent(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": targetSHA, "lap2": targetSHA, "local": targetSHA,
+		"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA,
 	})
 	h.coord.poll(context.Background())
 	snap := h.coord.Snapshot()
@@ -327,7 +327,7 @@ func TestMachinesAtTargetAreCurrent(t *testing.T) {
 
 func TestBannerWhenTheHubRestartsItself(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.coord.opts.SelfRestart = true
 	h.bin = "gh-hud at /x/gh-hud was replaced"
@@ -361,7 +361,7 @@ func TestBusyWhileApplying(t *testing.T) {
 
 func TestRolloutHappyPath(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.bin = "gh-hud at /x/gh-hud was replaced"
 	h.coord.poll(context.Background())
@@ -376,7 +376,7 @@ func TestRolloutHappyPath(t *testing.T) {
 		}
 	}
 	// Sequential rollout: lap1 → lap2 → local (local last).
-	want := []string{"lap1 " + targetSHA, "lap2 " + targetSHA, "local " + targetSHA}
+	want := []string{"lap1 " + targetSHA, "lap2 " + targetSHA, "hub " + targetSHA}
 	if len(h.run.applyCalls) != len(want) {
 		t.Fatalf("applyCalls = %v, want %v", h.run.applyCalls, want)
 	}
@@ -386,7 +386,7 @@ func TestRolloutHappyPath(t *testing.T) {
 		}
 	}
 	if !strings.Contains(snap.Banner, "restart gh-hud") || !strings.Contains(snap.Banner, h.bin) {
-		t.Errorf("banner = %q, want local restart advice", snap.Banner)
+		t.Errorf("banner = %q, want hub restart advice", snap.Banner)
 	}
 	if len(h.sched.drain) != 0 {
 		t.Errorf("drain set = %v, want empty after completion", h.sched.drain)
@@ -406,7 +406,7 @@ func TestRolloutHappyPath(t *testing.T) {
 		}
 	}
 	if snap.Banner == "" {
-		t.Error("banner should be set again after the second local apply")
+		t.Error("banner should be set again after the second hub apply")
 	}
 }
 
@@ -414,12 +414,12 @@ func TestRolloutHappyPath(t *testing.T) {
 // asks for no restart.
 func TestRolloutNoBannerWhenGhHudUnchanged(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.coord.poll(context.Background())
 	snap := h.coord.Snapshot()
-	if got := stateOf(t, snap, "local").State; got != StateCurrent {
-		t.Fatalf("local state = %s, want current", got)
+	if got := stateOf(t, snap, "hub").State; got != StateCurrent {
+		t.Fatalf("hub state = %s, want current", got)
 	}
 	if snap.Banner != "" {
 		t.Errorf("banner = %q, want none: gh-hud did not change", snap.Banner)
@@ -428,7 +428,7 @@ func TestRolloutNoBannerWhenGhHudUnchanged(t *testing.T) {
 
 func TestRolloutDrainWaitsForAgents(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	// Everyone is busy: the rollout drains but never applies.
 	for _, m := range machines() {
@@ -469,7 +469,7 @@ func TestRolloutDrainWaitsForAgents(t *testing.T) {
 
 func TestRolloutFailurePausesNotifiesStaysDrained(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.run.applyFail["lap1"] = "chezmoi: conflict\nfleet-apply: FAIL dirty source\n"
 	h.coord.poll(context.Background())
@@ -526,7 +526,7 @@ func TestRolloutFailurePausesNotifiesStaysDrained(t *testing.T) {
 
 func TestRolloutUnreachableSkipped(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.run.statusErr["lap1"] = errors.New("ssh lap1: connect timed out")
 	h.coord.poll(context.Background())
@@ -544,8 +544,8 @@ func TestRolloutUnreachableSkipped(t *testing.T) {
 	if ms := stateOf(t, snap, "lap2"); ms.State != StateCurrent {
 		t.Errorf("lap2 state = %s, want current (unreachable lap1 skipped)", ms.State)
 	}
-	if ms := stateOf(t, snap, "local"); ms.State != StateCurrent {
-		t.Errorf("local state = %s, want current", ms.State)
+	if ms := stateOf(t, snap, "hub"); ms.State != StateCurrent {
+		t.Errorf("hub state = %s, want current", ms.State)
 	}
 
 	// The next poll retries lap1.
@@ -561,7 +561,7 @@ func TestRolloutUnreachableSkipped(t *testing.T) {
 
 func TestRolloutMaxWaitNotifiesOnce(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.sched.live["lap1"] = liveCount{records: 3, agents: 1, ok: true}
 	h.coord.poll(context.Background())
@@ -585,7 +585,7 @@ func TestRolloutMaxWaitNotifiesOnce(t *testing.T) {
 
 func TestRolloutSkipWait(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.sched.live["lap1"] = liveCount{records: 2, agents: 1, ok: true}
 	h.sched.live["lap2"] = liveCount{records: 1, agents: 0, ok: true}
@@ -610,7 +610,7 @@ func TestRolloutSkipWait(t *testing.T) {
 
 func TestTargetBlockedByCI(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.gh.runs = []CheckRun{{Status: "completed", Conclusion: "failure"}}
 	h.coord.poll(context.Background())
@@ -634,7 +634,7 @@ func TestTargetBlockedByCI(t *testing.T) {
 
 func TestTargetPendingCIWaits(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.gh.runs = []CheckRun{{Status: "in_progress"}}
 	h.coord.poll(context.Background())
@@ -661,7 +661,7 @@ func TestTargetPendingCIWaits(t *testing.T) {
 func TestPersistenceRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, dir, map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.run.applyFail["lap1"] = "fleet-apply: FAIL dirty source\n"
 	h.coord.poll(context.Background())
@@ -706,7 +706,7 @@ func TestPersistenceRoundTrip(t *testing.T) {
 func TestPersistenceDrainingRestored(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, dir, map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.sched.live["lap1"] = liveCount{records: 1, agents: 0, ok: true}
 	h.coord.poll(context.Background())
@@ -778,7 +778,7 @@ func TestFailureDetailLeadsWithReason(t *testing.T) {
 // A machine added on a config reload joins the rollout pending, in order.
 func TestSetMachinesAddsAMachine(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": targetSHA, "lap2": targetSHA, "local": targetSHA,
+		"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA,
 	})
 	h.coord.poll(context.Background())
 	ms := append([]dispatch.Machine{{Name: "mini2", SSH: "mini2", Max: 4, Enabled: true}}, machines()...)
@@ -790,7 +790,7 @@ func TestSetMachinesAddsAMachine(t *testing.T) {
 	for _, m := range snap.Machines {
 		names = append(names, m.Name)
 	}
-	if strings.Join(names, " ") != "mini2 lap1 lap2 local" {
+	if strings.Join(names, " ") != "mini2 lap1 lap2 hub" {
 		t.Errorf("order %v", names)
 	}
 	if st := stateOf(t, snap, "mini2").State; st != StatePending {

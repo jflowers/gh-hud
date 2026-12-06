@@ -15,6 +15,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
+
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/hub"
@@ -381,7 +383,7 @@ type statusView struct {
 
 func machineName(m string) string {
 	if m == "" {
-		return "local"
+		return config.HubMachine
 	}
 	return m
 }

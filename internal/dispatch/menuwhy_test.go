@@ -30,7 +30,7 @@ func TestChoicesWhy(t *testing.T) {
 	}
 
 	other := model.Item{Kind: model.KindIssue, Repo: "acme/other", Num: 3}
-	if _, why := d.ItemChoicesWhy(other); why != "no checkout of acme/other on local" {
+	if _, why := d.ItemChoicesWhy(other); why != "no checkout of acme/other on hub" {
 		t.Errorf("no checkout: %q", why)
 	}
 
@@ -40,8 +40,8 @@ func TestChoicesWhy(t *testing.T) {
 	}
 
 	// A live agent on another item holds the only checkout: busy.
-	d.records = []Record{{Task: TaskIssue, Ref: "acme/r#9", Repo: "acme/r", Dir: dir, Workspace: "acme", Runner: "local", PID: os.Getpid()}}
-	if _, why := d.ItemChoicesWhy(iss); why != "every checkout of acme/r is busy (1 on local)" {
+	d.records = []Record{{Task: TaskIssue, Ref: "acme/r#9", Repo: "acme/r", Dir: dir, Workspace: "acme", Runner: "hub", PID: os.Getpid()}}
+	if _, why := d.ItemChoicesWhy(iss); why != "every checkout of acme/r is busy (1 on hub)" {
 		t.Errorf("busy: %q", why)
 	}
 
@@ -59,7 +59,7 @@ func TestNoPlacementMachines(t *testing.T) {
 	v.draining = map[string]bool{"lap2": true}
 	it := model.Item{Kind: model.KindIssue, Repo: "acme/r", Num: 1}
 	got := noPlacement(v, TaskIssue, it, false)
-	want := "no machine can take it now: local full (2 of 2 running), lap1 unreachable, lap2 draining for a fleet rollout"
+	want := "no machine can take it now: hub full (2 of 2 running), lap1 unreachable, lap2 draining for a fleet rollout"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}

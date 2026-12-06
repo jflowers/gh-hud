@@ -29,7 +29,7 @@ func epicLabelDispatcher(t *testing.T) *Dispatcher {
 	d.opts.Tasks = queueTasks()
 	d.opts.Tasks["issue"] = config.TaskConfig{Command: "/uf.run-pipeline-plan #{num}"}
 	d.opts.Epics = config.EpicsConfig{MaxActive: 5, MaxRuns: 2}
-	d.opts.Runner = "local"
+	d.opts.Runner = "hub"
 	ix, err := ghws.Discover(t.TempDir()) // no checkouts: nothing really starts
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestEpicPieceByLabel(t *testing.T) {
 	d := epicLabelDispatcher(t)
 	d.opts.LocalExcludeLabels = []string{v2Label}
 	withEpic(d, time.Now(), labelledPiece(2, v2Label), labelledPiece(3, "bug"))
-	want := "no machine takes label opencode-v2-migration: local excludes opencode-v2-migration"
+	want := "no machine takes label opencode-v2-migration: hub excludes opencode-v2-migration"
 
 	rows := rowsByRef(d.Plan(nil, nil))
 	if r := rows["acme/app#2"]; r.Stage != (Stage{Kind: StageWait, Task: TaskIssue, Reason: want}) {
@@ -65,12 +65,12 @@ func TestEpicPieceByLabel(t *testing.T) {
 	if r := rows["acme/app#2"]; r.Stage.Kind != StageNext {
 		t.Errorf("v2 piece on an accepting hub: %+v", r.Stage)
 	}
-	if r := rows["acme/app#3"]; r.Stage.Kind != StageWait || !strings.Contains(r.Stage.Reason, "local takes only opencode-v2-migration") {
+	if r := rows["acme/app#3"]; r.Stage.Kind != StageWait || !strings.Contains(r.Stage.Reason, "hub takes only opencode-v2-migration") {
 		t.Errorf("other piece: %+v", r.Stage)
 	}
 	_, err = d.startEpicPiece(context.Background(), rows["acme/app#2"])
-	if err == nil || !strings.Contains(err.Error(), "no checkout of acme/app on local") {
-		t.Errorf("startEpicPiece on an accepting hub: %v, want it placed on local", err)
+	if err == nil || !strings.Contains(err.Error(), "no checkout of acme/app on hub") {
+		t.Errorf("startEpicPiece on an accepting hub: %v, want it placed on hub", err)
 	}
 }
 

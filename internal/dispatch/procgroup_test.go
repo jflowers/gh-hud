@@ -76,7 +76,7 @@ func TestLocalCancelEndsTheGroup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := Machine{Name: "local", Local: true}.shell(ctx, longScript(dir))
+		_, err := Machine{Name: "hub", Local: true}.shell(ctx, longScript(dir))
 		done <- err
 	}()
 	pids := waitPids(t, dir)

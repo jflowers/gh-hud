@@ -613,6 +613,7 @@ func (c *Coordinator) Busy() bool {
 
 // machineLocked finds a machine by name.
 func (c *Coordinator) machineLocked(name string) *machineState {
+	name = config.HubName(name)
 	for _, ms := range c.machines {
 		if ms.Name == name {
 			return ms

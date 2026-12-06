@@ -76,7 +76,7 @@ func unmanagedRoot(t *testing.T, root string) (survive, removed []string) {
 	ahead := ghwsRepo(t, root, "work", upstream, "ahead") // a commit no remote has: kept
 	writeFile(t, filepath.Join(ahead, "c.txt"), "mine\n")
 	gitRun(t, ahead, "add", ".")
-	gitRun(t, ahead, "commit", "-q", "-m", "local")
+	gitRun(t, ahead, "commit", "-q", "-m", "hub")
 	stash := ghwsRepo(t, root, "work", upstream, "stash") // a stash: kept
 	writeFile(t, filepath.Join(stash, "a.txt"), "changed\n")
 	gitRun(t, stash, "stash", "-q")

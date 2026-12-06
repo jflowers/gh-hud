@@ -27,9 +27,9 @@ func TestTUISmoke(t *testing.T) {
 		t.Skip("set GHHUD_TUI_SMOKE=<machine label> and GHHUD_TUI_SMOKE_DIR=<checkout> to run the TUI smoke test")
 	}
 	m := Machine{Name: label, SSH: label, Max: 2, GhwsRoot: "~/Projects/github", Enabled: true, Mode: modeTUI}
-	if label == "local" {
+	if label == "hub" {
 		// Run on the machine itself, against its own herdr server.
-		m = Machine{Name: "local", Local: true, Max: 2, Enabled: true, Mode: modeTUI}
+		m = Machine{Name: "hub", Local: true, Max: 2, Enabled: true, Mode: modeTUI}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

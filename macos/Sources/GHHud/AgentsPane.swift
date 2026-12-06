@@ -241,7 +241,7 @@ struct AgentDetail: View {
 
     private func runFacts(_ r: Ghhud_V1_Run) -> [(String, String)] {
         var facts = [
-            ("where", "\(r.machine.isEmpty ? "local" : r.machine):\(r.workspace)  \(r.dir)"),
+            ("where", "\(r.machine.isEmpty ? "hub" : r.machine):\(r.workspace)  \(r.dir)"),
             ("started", Self.when(r.startedAt.date)),
         ]
         if let took = row.took { facts.append(("took", AgentList.duration(took))) }
@@ -325,7 +325,7 @@ struct WorkspacesPane: View {
                     }
                     if !actions.isEmpty { Divider() }
                     Button("Copy Directory") { copy(r.health.dir) }
-                    if r.machine == "local", !r.health.dir.isEmpty, !r.health.unmanaged {
+                    if r.machine == "hub", !r.health.dir.isEmpty, !r.health.unmanaged {
                         Button("Show in Finder") {
                             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: r.health.dir)
                         }

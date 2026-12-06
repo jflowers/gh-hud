@@ -105,7 +105,7 @@ public data class Attention(
                     AttentionRow(
                         id = "session:" + se.id,
                         title = se.title.ifEmpty { se.id },
-                        detail = listOf(se.task, se.ref, se.machine.ifEmpty { "local" })
+                        detail = listOf(se.task, se.ref, se.machine.ifEmpty { "hub" })
                             .filter { it.isNotEmpty() }.joinToString(" · "),
                         url = Links.forRef(se.ref),
                         updated = if (se.hasBlockedSince()) se.blockedSince.instant else null,

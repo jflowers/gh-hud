@@ -25,7 +25,7 @@ func fleetTestSnapshot() fleet.Snapshot {
 		Machines: []fleet.MachineStatus{
 			{Name: "lap1", State: fleet.StateCurrent, Reachable: true, Applied: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", AppliedShort: "aaaaaaa"},
 			{Name: "lap2", State: fleet.StateDraining, Reachable: true, Applied: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", AppliedShort: "bbbbbbb", Waited: 12 * time.Minute},
-			{Name: "local", State: fleet.StatePending, Applied: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", AppliedShort: "bbbbbbb"},
+			{Name: "hub", State: fleet.StatePending, Applied: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", AppliedShort: "bbbbbbb"},
 		},
 	}
 }
@@ -38,7 +38,7 @@ func TestFleetViewRendersRollout(t *testing.T) {
 		fleetMode: true,
 		fleetSnap: fleetTestSnapshot(),
 		machineUsage: []dispatch.MachineUsage{
-			{Name: "local", Used: 0, Max: 2, OK: true},
+			{Name: "hub", Used: 0, Max: 2, OK: true},
 			{Name: "lap1", Used: 0, Max: 2, OK: true},
 			{Name: "lap2", Used: 1, Max: 2, OK: true},
 		},
@@ -50,7 +50,7 @@ func TestFleetViewRendersRollout(t *testing.T) {
 	for _, want := range []string{
 		"fleet rollout",
 		"aaaaaaa", // target
-		"lap1", "lap2", "local",
+		"lap1", "lap2", "hub",
 		"current", "draining", "pending",
 		"bbbbbbb → aaaaaaa", // applied vs target
 		"1/2",               // slots from machine usage
@@ -144,7 +144,7 @@ func TestFleetKeysAskTheHub(t *testing.T) {
 		t.Fatal("F did not open the fleet view")
 	}
 	out := m.fleetView()
-	if !strings.Contains(out, "lap1") || !strings.Contains(out, "local") {
+	if !strings.Contains(out, "lap1") || !strings.Contains(out, "hub") {
 		t.Errorf("fleet view = %q, want machine rows", out)
 	}
 

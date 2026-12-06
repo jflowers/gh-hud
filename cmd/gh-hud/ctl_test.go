@@ -67,7 +67,7 @@ func fakeHub() *hubtest.Fake {
 	return &hubtest.Fake{
 		Snap: hub.Snapshot{
 			Dispatch: true,
-			Usage:    []dispatch.MachineUsage{{Name: "local", Used: 1, Max: 3, OK: true}, {Name: "lap1", Max: 2}},
+			Usage:    []dispatch.MachineUsage{{Name: "hub", Used: 1, Max: 3, OK: true}, {Name: "lap1", Max: 2}},
 			Sessions: []dispatch.Session{
 				{ID: "ses_1", Ref: "acme/app#7", Task: "issue", Machine: "lap2", Workspace: "app@oak", Running: true, State: "working"},
 				{ID: "ses_0", Ref: "acme/app#6", Task: "ci"}, // finished: not an agent
@@ -99,7 +99,7 @@ func TestStatusOverLAN(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, errOut)
 	}
-	for _, want := range []string{"machines: local 1/3  lap1 —", "agents (1)", "acme/app#7", "lap2:app@oak", "plan (1)", "epic acme/app#100",
+	for _, want := range []string{"machines: hub 1/3  lap1 —", "agents (1)", "acme/app#7", "lap2:app@oak", "plan (1)", "epic acme/app#100",
 		"1. rebase acme/app#9  queued  (no slot)", "acme/app#100  [approved]  3 pieces, 0 done, 1 ready, 1 running, 1 need you"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -119,7 +119,7 @@ func TestRunsFilter(t *testing.T) {
 	flags := lanHub(t, fakeHub())
 	_, out, _ := ctl(t, "runs", append(flags, "-ref", "https://github.com/acme/app/pull/5", "-json")...)
 	var rs []runView
-	if err := json.Unmarshal([]byte(out), &rs); err != nil || len(rs) != 1 || rs[0].ID != "r1" || rs[0].Machine != "local" || rs[0].Reason != "boom" {
+	if err := json.Unmarshal([]byte(out), &rs); err != nil || len(rs) != 1 || rs[0].ID != "r1" || rs[0].Machine != "hub" || rs[0].Reason != "boom" {
 		t.Errorf("runs -ref = %s (%v)", out, err)
 	}
 	_, out, _ = ctl(t, "runs", append(flags, "-n", "1")...)

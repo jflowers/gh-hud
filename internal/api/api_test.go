@@ -136,14 +136,14 @@ func TestCommandsOverSocket(t *testing.T) {
 	must(c.FleetApplyNow(ctx))
 	must(c.FleetSkipWait(ctx))
 	must(c.FleetRetry(ctx))
-	fake.Pass = fleet.PassStart{Started: []string{"lap2", "local"}, Refused: []string{"lap1: busy"}}
+	fake.Pass = fleet.PassStart{Started: []string{"lap2", "hub"}, Refused: []string{"lap1: busy"}}
 	if st, err := c.DeweyReindex(ctx, "", false); err != nil || !reflect.DeepEqual(st, fake.Pass) {
 		t.Errorf("DeweyReindex all = %+v, %v", st, err)
 	}
 	must2 := func(_ any, err error) { must(err) }
 	must2(c.DeweyReindex(ctx, "lap1", false))
 	must2(c.DeweyReindex(ctx, "lap1", true))
-	if got, err := c.DeweyReindexCancel(ctx, "lap1"); err != nil || !slices.Equal(got, []string{"lap2", "local"}) {
+	if got, err := c.DeweyReindexCancel(ctx, "lap1"); err != nil || !slices.Equal(got, []string{"lap2", "hub"}) {
 		t.Errorf("DeweyReindexCancel = %v, %v", got, err)
 	}
 	if id, err := c.ToolkitRollout(ctx, "uf", "0.22.0"); err != nil || id != "uf@0.22.0" {

@@ -31,7 +31,7 @@ public object DeweyReindexRequestKt {
 
     /**
      * ```
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * ```
      *
      * `string machine = 1 [json_name = "machine"];`
@@ -45,7 +45,7 @@ public object DeweyReindexRequestKt {
       }
     /**
      * ```
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * ```
      *
      * `string machine = 1 [json_name = "machine"];`

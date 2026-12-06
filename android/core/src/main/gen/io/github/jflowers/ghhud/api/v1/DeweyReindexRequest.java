@@ -21,7 +21,7 @@ public  final class DeweyReindexRequest extends
   private java.lang.String machine_;
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -33,7 +33,7 @@ public  final class DeweyReindexRequest extends
   }
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -46,7 +46,7 @@ public  final class DeweyReindexRequest extends
   }
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -60,7 +60,7 @@ public  final class DeweyReindexRequest extends
   }
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -71,7 +71,7 @@ public  final class DeweyReindexRequest extends
   }
   /**
    * <pre>
-   * a fleet machine ("local" is the hub); "" with all
+   * a fleet machine ("hub" is the hub); "" with all
    * </pre>
    *
    * <code>string machine = 1 [json_name = "machine"];</code>
@@ -300,7 +300,7 @@ public  final class DeweyReindexRequest extends
 
     /**
      * <pre>
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * </pre>
      *
      * <code>string machine = 1 [json_name = "machine"];</code>
@@ -312,7 +312,7 @@ public  final class DeweyReindexRequest extends
     }
     /**
      * <pre>
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * </pre>
      *
      * <code>string machine = 1 [json_name = "machine"];</code>
@@ -325,7 +325,7 @@ public  final class DeweyReindexRequest extends
     }
     /**
      * <pre>
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * </pre>
      *
      * <code>string machine = 1 [json_name = "machine"];</code>
@@ -340,7 +340,7 @@ public  final class DeweyReindexRequest extends
     }
     /**
      * <pre>
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * </pre>
      *
      * <code>string machine = 1 [json_name = "machine"];</code>
@@ -353,7 +353,7 @@ public  final class DeweyReindexRequest extends
     }
     /**
      * <pre>
-     * a fleet machine ("local" is the hub); "" with all
+     * a fleet machine ("hub" is the hub); "" with all
      * </pre>
      *
      * <code>string machine = 1 [json_name = "machine"];</code>

@@ -65,10 +65,10 @@ func TestPickMachinesByLabel(t *testing.T) {
 	if got := machineNames(pickMachines(v, TaskIssue, labelled(v2Label))); !equalNames(got, "lap2") {
 		t.Errorf("v2 issue: %v, want lap2 only", got)
 	}
-	if got := machineNames(pickMachines(v, TaskIssue, labelled("bug"))); !equalNames(got, "local", "lap1") {
+	if got := machineNames(pickMachines(v, TaskIssue, labelled("bug"))); !equalNames(got, "hub", "lap1") {
 		t.Errorf("other issue: %v, want local, lap1", got)
 	}
-	if got := machineNames(pickMachines(v, TaskIssue, labelled())); !equalNames(got, "local", "lap1") {
+	if got := machineNames(pickMachines(v, TaskIssue, labelled())); !equalNames(got, "hub", "lap1") {
 		t.Errorf("unlabelled issue: %v, want local, lap1", got)
 	}
 
@@ -78,7 +78,7 @@ func TestPickMachinesByLabel(t *testing.T) {
 	if got := machineNames(pickMachines(v, TaskIssue, labelled("bug"))); !equalNames(got, "lap1", "lap2") {
 		t.Errorf("hub labels: %v, want the remotes only", got)
 	}
-	if got := machineNames(pickMachines(v, TaskIssue, labelled(v2Label))); !equalNames(got, "local", "lap1", "lap2") {
+	if got := machineNames(pickMachines(v, TaskIssue, labelled(v2Label))); !equalNames(got, "hub", "lap1", "lap2") {
 		t.Errorf("hub labels, v2 issue: %v, want all", got)
 	}
 }
@@ -101,7 +101,7 @@ func TestNoPlacementNamesTheLabelRule(t *testing.T) {
 	v := v2View()
 	v.remotes[1].Labels = []string{"big"} // nothing takes a v2 issue now
 	got := noPlacement(v, TaskIssue, labelled(v2Label), false)
-	want := "no machine takes label opencode-v2-migration: local excludes opencode-v2-migration, " +
+	want := "no machine takes label opencode-v2-migration: hub excludes opencode-v2-migration, " +
 		"lap1 excludes opencode-v2-migration, lap2 takes only big"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
@@ -112,7 +112,7 @@ func TestNoPlacementNamesTheLabelRule(t *testing.T) {
 	v = v2View()
 	v.live["lap2"] = 4
 	got = noPlacement(v, TaskIssue, labelled(v2Label), false)
-	want = "no machine can take it now: local excludes opencode-v2-migration, " +
+	want = "no machine can take it now: hub excludes opencode-v2-migration, " +
 		"lap1 excludes opencode-v2-migration, lap2 full (4 of 4 running)"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
@@ -137,7 +137,7 @@ func TestChoicesWhyLabel(t *testing.T) {
 	d.opts.Tasks["issue"] = d.opts.Tasks["rebase"]
 	d.opts.LocalIndex = ghws.NewIndex([]ghws.Checkout{{Workspace: "acme", Repo: "acme/r", Dir: t.TempDir()}})
 	d.opts.LocalExcludeLabels = []string{v2Label}
-	if cs, why := d.ItemChoicesWhy(labelled(v2Label)); len(cs) != 0 || why != "no machine takes label opencode-v2-migration: local excludes opencode-v2-migration" {
+	if cs, why := d.ItemChoicesWhy(labelled(v2Label)); len(cs) != 0 || why != "no machine takes label opencode-v2-migration: hub excludes opencode-v2-migration" {
 		t.Errorf("v2 issue: %+v %q", cs, why)
 	}
 	if cs, why := d.ItemChoicesWhy(labelled("bug")); len(cs) != 1 || why != "" {
@@ -150,11 +150,11 @@ func TestDispatchRefusesByLabel(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.opts.Tasks = queueTasks()
 	d.opts.Tasks["issue"] = d.opts.Tasks["rebase"]
-	d.opts.Runner = "local"
+	d.opts.Runner = "hub"
 	d.opts.LocalIndex = ghws.NewIndex([]ghws.Checkout{{Workspace: "acme", Repo: "acme/r", Dir: t.TempDir()}})
 	d.opts.LocalLabels = []string{"big"}
 	_, err := d.Dispatch(context.Background(), TaskIssue, labelled(v2Label), false)
-	if err == nil || !strings.Contains(err.Error(), "no machine takes label opencode-v2-migration: local takes only big") {
+	if err == nil || !strings.Contains(err.Error(), "no machine takes label opencode-v2-migration: hub takes only big") {
 		t.Fatalf("err = %v, want the label rule", err)
 	}
 }
@@ -193,7 +193,7 @@ func TestPlanLabelWait(t *testing.T) {
 	if err := d.Enqueue(TaskReview, queued); err != nil {
 		t.Fatal(err)
 	}
-	want := "no machine takes label opencode-v2-migration: local excludes opencode-v2-migration, lap1 excludes opencode-v2-migration"
+	want := "no machine takes label opencode-v2-migration: hub excludes opencode-v2-migration, lap1 excludes opencode-v2-migration"
 	rows := d.Plan(items, nil)
 	if len(rows) != 2 {
 		t.Fatalf("plan rows = %+v", rows)
@@ -309,7 +309,7 @@ func waitVersion(t *testing.T, d *Dispatcher, m Machine, want string) {
 // MachineUsage reports it and a run's record keeps it.
 func TestLocalVersionOnUsageAndRecord(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.opts.Runner = "local"
+	d.opts.Runner = "hub"
 	calls := 0
 	d.ocLocal = func(context.Context) (string, error) {
 		d.cacheMu.Lock() // calls is read under the same lock below

@@ -32,11 +32,11 @@ func TestDeweyBinary(t *testing.T) {
 	f := fakeReindexDewey(t)
 	d := newTestDispatcher(t, "refuse")
 	ctx := context.Background()
-	if got, err := d.DeweyBinary(ctx, "local"); err != nil || got != f.v1 {
+	if got, err := d.DeweyBinary(ctx, "hub"); err != nil || got != f.v1 {
 		t.Errorf("DeweyBinary = %q, %v; want %s", got, err, f.v1)
 	}
 	writeFile(t, f.which, f.v2+"\n")
-	if got, err := d.DeweyBinary(ctx, "local"); err != nil || got != f.v2 {
+	if got, err := d.DeweyBinary(ctx, "hub"); err != nil || got != f.v2 {
 		t.Errorf("after the pin change = %q, %v; want %s", got, err, f.v2)
 	}
 	if _, err := d.DeweyBinary(ctx, "nowhere"); err == nil {
@@ -68,7 +68,7 @@ func TestDeweyVaults(t *testing.T) {
 	writeLearning(t, other, "x.md")
 	writeFile(t, filepath.Join(other, ".uf", "dewey", "graph.db"), "")
 
-	got, err := d.DeweyVaults(context.Background(), "local")
+	got, err := d.DeweyVaults(context.Background(), "hub")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestRolloutReindexByDeweysVerdict(t *testing.T) {
 	writeFile(t, filepath.Join(work, ".uf", "dewey", "graph.db"), "") // built before 3.9.0
 	ctx := context.Background()
 	writeFile(t, f.which, f.v2+"\n") // the rollout bumped the pin
-	h, err := d.VaultIndexHealth(ctx, "local", work)
+	h, err := d.VaultIndexHealth(ctx, "hub", work)
 	if reindex, _ := ReindexDecision(h); err != nil || !reindex ||
 		!slices.Equal(h.Reasons, []string{"index format 0, this Dewey writes 1"}) {
 		t.Fatalf("before the reindex: %+v %v, want Dewey's reason", h, err)
@@ -111,7 +111,7 @@ func TestRolloutReindexByDeweysVerdict(t *testing.T) {
 		d.releaseReindexSlot("", "/elsewhere")
 	}()
 
-	res, err := d.RolloutReindex(ctx, "local", work, h.Reasons)
+	res, err := d.RolloutReindex(ctx, "hub", work, h.Reasons)
 	if err != nil || res.Failed() || res.Binary != f.v2 || res.IndexFormat != 1 {
 		t.Fatalf("RolloutReindex = %+v, %v", res, err)
 	}
@@ -121,7 +121,7 @@ func TestRolloutReindexByDeweysVerdict(t *testing.T) {
 	if last, ok := d.lastReindex(work); !ok || !slices.Equal(last.Reasons, h.Reasons) {
 		t.Errorf("last reindex = %+v %v", last, ok)
 	}
-	if h, err := d.VaultIndexHealth(ctx, "local", work); err != nil || h.String() != "ok" {
+	if h, err := d.VaultIndexHealth(ctx, "hub", work); err != nil || h.String() != "ok" {
 		t.Errorf("check after the rollout = %s, %v", h, err)
 	}
 }
@@ -130,12 +130,12 @@ func TestVaultIndexHealthWithoutAVerdict(t *testing.T) {
 	fakeReindexDewey(t)
 	d := newTestDispatcher(t, "refuse")
 	_, plain := setupClone(t)
-	if _, err := d.VaultIndexHealth(context.Background(), "local", plain); err == nil || err.Error() != "not a Dewey vault" {
+	if _, err := d.VaultIndexHealth(context.Background(), "hub", plain); err == nil || err.Error() != "not a Dewey vault" {
 		t.Errorf("not a vault: %v", err)
 	}
 	work := vaultCheckout(t)
 	d.records = []Record{{Dir: work, StartedAt: time.Now(), PID: os.Getpid()}}
-	if _, err := d.VaultIndexHealth(context.Background(), "local", work); err == nil || !strings.Contains(err.Error(), "another agent") {
+	if _, err := d.VaultIndexHealth(context.Background(), "hub", work); err == nil || !strings.Contains(err.Error(), "another agent") {
 		t.Errorf("live agent: %v", err)
 	}
 	if _, err := d.VaultIndexHealth(context.Background(), "nowhere", work); err == nil {
@@ -152,7 +152,7 @@ func TestRolloutReindexSkipsLeftovers(t *testing.T) {
 	work := ghwsCheckout(t, d.o().Root, "acme@a", upstream, "r")
 	writeLearning(t, work, "x.md")
 	writeFile(t, filepath.Join(work, "wip.txt"), "wip\n")
-	_, err := d.RolloutReindex(context.Background(), "local", work, []string{reasonUnindexed})
+	_, err := d.RolloutReindex(context.Background(), "hub", work, []string{reasonUnindexed})
 	if !IsReindexSkip(err) || !strings.Contains(err.Error(), "leftovers") {
 		t.Errorf("leftovers: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestRequestedReindexPass(t *testing.T) {
 	writeFile(t, filepath.Join(busy, "wip.txt"), "wip\n")
 
 	ctx := context.Background()
-	vaults, err := d.DeweyVaults(ctx, "local")
+	vaults, err := d.DeweyVaults(ctx, "hub")
 	if err != nil || len(vaults) != 4 {
 		t.Fatalf("vaults = %v, %v", vaults, err)
 	}
@@ -196,7 +196,7 @@ func TestRequestedReindexPass(t *testing.T) {
 		for _, dir := range vaults {
 			reasons := []string{ReasonForced}
 			if !force {
-				h, err := d.VaultIndexHealth(ctx, "local", dir)
+				h, err := d.VaultIndexHealth(ctx, "hub", dir)
 				if err != nil {
 					t.Fatalf("%s: check: %v", dir, err)
 				}
@@ -210,7 +210,7 @@ func TestRequestedReindexPass(t *testing.T) {
 				}
 				reasons = h.Reasons
 			}
-			_, err := d.RequestedReindex(ctx, "local", dir, reasons)
+			_, err := d.RequestedReindex(ctx, "hub", dir, reasons)
 			outcome[dir] = err
 		}
 		return outcome, upToDate

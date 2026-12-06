@@ -15,6 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/hub"
 )
@@ -35,7 +36,7 @@ const checkoutUsage = `usage: gh-hud checkout pull <machine> <checkout>        f
        gh-hud checkout discard <machine> <checkout>     throw the uncommitted changes away (keeps
                                                         commits and untracked learnings)
 
-<machine> is a fleet machine's name, local for the hub. <checkout> is the
+<machine> is a fleet machine's name, hub for the hub. <checkout> is the
 checkout's name as gh-hud workspaces lists it (unbound-force@chai/dewey),
 its directory, or its workspace name or the directory's last element
 when that names one checkout. The action runs in the background on the
@@ -119,6 +120,7 @@ func workspaceOf(h dispatch.CheckoutHealth) workspaceView {
 // workspacesOf is the snapshot's checkouts, only machine's when set and
 // only those with a problem when problems is.
 func workspacesOf(s hub.Snapshot, machine string, problems bool) workspacesView {
+	machine = config.HubName(machine)
 	v := workspacesView{ReadAt: s.WorkspacesAt, Loading: s.WorkspacesLoading, Workspaces: []workspaceView{}}
 	for _, h := range s.Workspaces {
 		if machine != "" && machineName(h.Machine) != machine {
@@ -235,7 +237,7 @@ func runWorkspaces(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	hf := addHubFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
-	machine := fs.String("machine", "", "only this machine's checkouts (local for the hub)")
+	machine := fs.String("machine", "", "only this machine's checkouts (hub for the hub)")
 	problems := fs.Bool("problems", false, "only checkouts with a problem")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, workspacesUsage)
@@ -283,6 +285,7 @@ func runWorkspaces(args []string, stdout, stderr io.Writer) int {
 // its workspace name or its directory's last element, matching one
 // checkout only.
 func findCheckout(ws []dispatch.CheckoutHealth, machine, arg string) (dispatch.CheckoutHealth, error) {
+	machine = config.HubName(machine)
 	var onMachine, hits []dispatch.CheckoutHealth
 	for _, h := range ws {
 		if machineName(h.Machine) == machine {

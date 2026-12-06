@@ -19,7 +19,7 @@ func TestUnread(t *testing.T) {
 		{"legacy ssh timeout", Record{Machine: "lap1", FinishedAt: &end, FinishError: "ssh lap1: signal: killed"}, true},
 		{"read", Record{Machine: "lap1", FinishedAt: &end, ExitCode: new(int), Unread: true}, false},
 		{"other failure", Record{Machine: "lap1", FinishedAt: &end, FinishError: "ssh lap1: opencode: session not found"}, false},
-		{"local", Record{FinishedAt: &end, Unread: true}, false},
+		{"hub", Record{FinishedAt: &end, Unread: true}, false},
 		{"running", Record{Machine: "lap1", Unread: true}, false},
 	} {
 		if got := unread(tc.r); got != tc.want {
