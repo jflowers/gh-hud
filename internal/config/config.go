@@ -66,6 +66,11 @@ type Config struct {
 	// with `herdr machine add`, reached over ssh. Empty keeps the historic
 	// hub-only behavior.
 	Machines []Machine `toml:"machines"`
+	// DispatchFirst puts these machines (by [[machines]] name, "local" for
+	// the hub) first in line for new dispatches, in this order. Placement
+	// still prefers the machine running the fewest agents; this decides
+	// the ties, ahead of the default (the hub, then [[machines]] order).
+	DispatchFirst []string `toml:"dispatch_first"`
 
 	// Agent dispatch launches autonomous opencode/uf sessions from the
 	// dashboard against ghws checkouts.
@@ -749,6 +754,9 @@ func Load(path string) (*Config, error) {
 	if err := validateMachines(cfg.Machines); err != nil {
 		return nil, err
 	}
+	if err := validateDispatchFirst(cfg.DispatchFirst, cfg.Machines); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if err := normalizeLabelRules("", &cfg.Labels, &cfg.ExcludeLabels); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -926,6 +934,26 @@ func defaultFleetOrder(machines []Machine) []string {
 		out = append(out, m.Name)
 	}
 	return append(out, "local")
+}
+
+// validateDispatchFirst checks dispatch_first names machines that exist,
+// each once.
+func validateDispatchFirst(first []string, machines []Machine) error {
+	names := map[string]bool{"local": true}
+	for _, m := range machines {
+		names[m.Name] = true
+	}
+	seen := map[string]bool{}
+	for _, name := range first {
+		if !names[name] {
+			return fmt.Errorf("dispatch_first: %q is not a configured machine (or \"local\")", name)
+		}
+		if seen[name] {
+			return fmt.Errorf("dispatch_first: %q appears twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 // validateMachines checks [[machines]] entries before defaults are filled.

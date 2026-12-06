@@ -4,7 +4,8 @@ package dispatch
 // enabled, reachable, allow the task, accept the item's labels, have a free
 // slot, are not draining (fleet rollout), and don't conflict with a live
 // record for the same ref on another machine — ranked by fewest running
-// agents, ties keeping local first and then config order. The order is
+// agents, ties keeping dispatch_first's machines first, then local, then
+// config order. The order is
 // deterministic: with every machine idle the hub takes the first agent,
 // then each remote in config order; once each runs one, a second goes the
 // same way round, and a machine that finishes one is next in line.
@@ -30,6 +31,7 @@ type machineView struct {
 	liveDirs        map[string]map[string]bool // machine key → dirs with a live record
 	draining        map[string]bool            // machine key → drained for fleet rollout
 	index           map[string]*ghws.Index     // machine key → checkout index
+	first           []string                   // dispatch_first: names first in line
 }
 
 // placement is one dispatch target: a machine and one of its checkouts.
@@ -42,10 +44,22 @@ type placement struct {
 // first: enabled and reachable, task allowed, its label rules accepting the
 // item, a free slot, not draining, and no other machine already running the
 // ref (cross-machine ref dedupe). Ranking is by fewest running agents;
-// ties keep local first, then config order.
+// ties go to dispatch_first's machines in its order, then local, then
+// config order.
 func pickMachines(v machineView, task Task, it model.Item) []Machine {
 	qualified := []Machine{v.local}
 	qualified = append(qualified, v.remotes...)
+	if len(v.first) > 0 {
+		rank := func(m Machine) int {
+			for i, name := range v.first {
+				if name == m.Name {
+					return i
+				}
+			}
+			return len(v.first)
+		}
+		sort.SliceStable(qualified, func(i, j int) bool { return rank(qualified[i]) < rank(qualified[j]) })
+	}
 	out := make([]Machine, 0, len(qualified))
 	for _, m := range qualified {
 		if machineBlock(v, task, it, m) == "" {

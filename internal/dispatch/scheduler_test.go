@@ -81,6 +81,27 @@ func TestPickMachinesRanking(t *testing.T) {
 
 // The fleet's fill order: hub, then the remotes in config order, round
 // by round, each machine dropping out once full.
+func TestPickMachinesDispatchFirst(t *testing.T) {
+	// dispatch_first puts lap2 ahead of the hub on a tie.
+	v := testView()
+	v.first = []string{"lap2"}
+	it := model.Item{Repo: "acme/r", Num: 1}
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap2", "local", "lap1") {
+		t.Errorf("all free = %v, want lap2 local lap1", got)
+	}
+	// Fewest running still decides first: lap2 busy, the others idle.
+	v.live = map[string]int{"lap2": 1}
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "local", "lap1", "lap2") {
+		t.Errorf("lap2 busy = %v, want local lap1 lap2", got)
+	}
+	// Several, in the order given.
+	v.live = map[string]int{}
+	v.first = []string{"lap1", "lap2"}
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap1", "lap2", "local") {
+		t.Errorf("lap1, lap2 first = %v, want lap1 lap2 local", got)
+	}
+}
+
 func TestPickMachinesFillOrder(t *testing.T) {
 	v := testView()
 	v.local = localM(3)
