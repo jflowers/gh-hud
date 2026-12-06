@@ -30,8 +30,17 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `menuChoices`(request: Ghhud_V1_MenuChoicesRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_MenuChoicesResponse>
 
+    /// Dispatch starts a task and answers once it has started, or failed
+    /// to. Start answers as soon as the hub has the request: the hub tries
+    /// at once, then every minute, choosing a checkout each time, until the
+    /// task starts or an hour has passed. Meanwhile the start waits at the
+    /// front of the queue (QueueEntry.expires set, last_error saying why it
+    /// hasn't started); each start, new refusal and give-up is a notice.
     @available(iOS 13, *)
     func `dispatch`(request: Ghhud_V1_DispatchRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_DispatchResponse>
+
+    @available(iOS 13, *)
+    func `start`(request: Ghhud_V1_StartRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_StartResponse>
 
     /// ItemChoices looks up an issue or PR you name, in the latest refresh
     /// or else on GitHub, and lists every task that fits it (MenuChoices
@@ -203,6 +212,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `start`(request: Ghhud_V1_StartRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_StartResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/Start", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `itemChoices`(request: Ghhud_V1_ItemChoicesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ItemChoicesResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/ItemChoices", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -349,6 +363,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let refresh = Connect.MethodSpec(name: "Refresh", service: "ghhud.v1.HubService", type: .unary)
             public static let menuChoices = Connect.MethodSpec(name: "MenuChoices", service: "ghhud.v1.HubService", type: .unary)
             public static let dispatch = Connect.MethodSpec(name: "Dispatch", service: "ghhud.v1.HubService", type: .unary)
+            public static let start = Connect.MethodSpec(name: "Start", service: "ghhud.v1.HubService", type: .unary)
             public static let itemChoices = Connect.MethodSpec(name: "ItemChoices", service: "ghhud.v1.HubService", type: .unary)
             public static let reinspect = Connect.MethodSpec(name: "Reinspect", service: "ghhud.v1.HubService", type: .unary)
             public static let cancelRun = Connect.MethodSpec(name: "CancelRun", service: "ghhud.v1.HubService", type: .unary)

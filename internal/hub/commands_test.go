@@ -143,6 +143,25 @@ func (d *fakeDisp) Enqueue(task dispatch.Task, it model.Item) error {
 	return nil
 }
 
+func (d *fakeDisp) StartByHand(task dispatch.Task, it model.Item, expires time.Time) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.owner {
+		return errors.New("read-only")
+	}
+	d.queue = slices.DeleteFunc(d.queue, func(e dispatch.QueueEntry) bool { return e.Task == task && e.Ref == it.Ref() })
+	d.queue = slices.Insert(d.queue, 0, dispatch.QueueEntry{Task: task, Ref: it.Ref(), Title: it.Title, Expires: expires})
+	return nil
+}
+
+func (d *fakeDisp) TryQueued(ctx context.Context, task dispatch.Task, it model.Item) (dispatch.Record, error) {
+	rec, err := d.Dispatch(ctx, task, it, false)
+	if err == nil {
+		_ = d.Unqueue(task, it.Ref())
+	}
+	return rec, err
+}
+
 func (d *fakeDisp) CancelRun(_ context.Context, id string) error {
 	d.record("CancelRun %s", id)
 	return nil

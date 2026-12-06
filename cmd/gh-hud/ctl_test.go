@@ -130,13 +130,14 @@ func TestRunsFilter(t *testing.T) {
 
 func TestDispatchPicksTheSuggestedTask(t *testing.T) {
 	f := fakeHub()
+	f.Expires = time.Date(2026, 12, 6, 15, 4, 0, 0, time.Local)
 	flags := lanHub(t, f)
 	// Flags after the ref parse too.
 	code, out, errOut := ctl(t, "dispatch", append([]string{"acme/app#8"}, flags...)...)
-	if code != 0 || out != "issue on acme/app#8 started on lap2:app@oak\n" {
+	if code != 0 || out != "starting issue on acme/app#8; the hub keeps trying until 15:04\n" {
 		t.Fatalf("dispatch: %d %q %s", code, out, errOut)
 	}
-	if f.Called("Dispatch issue https://github.com/acme/app/issues/8") != 1 {
+	if f.Called("Start issue https://github.com/acme/app/issues/8") != 1 {
 		t.Errorf("calls %v", f.Calls)
 	}
 	code, _, errOut = ctl(t, "dispatch", append([]string{"acme/app#8", "-task", "review"}, flags...)...)
@@ -153,7 +154,7 @@ func TestDispatchSaysWhyNothingCanRun(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "nothing can run on acme/app#8: an agent is already running") {
 		t.Errorf("%d %s", code, errOut)
 	}
-	if f.Called("Dispatch issue https://github.com/acme/app/issues/8") != 0 {
+	if f.Called("Start issue https://github.com/acme/app/issues/8") != 0 {
 		t.Errorf("dispatched anyway: %v", f.Calls)
 	}
 }

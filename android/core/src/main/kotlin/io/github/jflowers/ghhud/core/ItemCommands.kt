@@ -2,13 +2,8 @@ package io.github.jflowers.ghhud.core
 
 import io.github.jflowers.ghhud.api.v1.ItemKind
 import io.github.jflowers.ghhud.api.v1.Run
-import io.github.jflowers.ghhud.api.v1.Snapshot
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 // The commands on an item: start an agent, add one to your queue, re-check
 // its last run. The hub does the work; these say how it went, in the Mac's
@@ -64,61 +59,35 @@ public object ItemCommands {
     }
 
     /** Starts or queues a choice; the answer is what to say. */
-    public suspend fun run(hub: HubConnection, row: ItemRow, c: AgentChoice, queue: Boolean, confirm: Duration = CONFIRM): Answer<String> {
+    public suspend fun run(hub: HubConnection, row: ItemRow, c: AgentChoice, queue: Boolean, zone: ZoneId = ZoneId.systemDefault()): Answer<String> {
         if (queue) {
             return when (val a = hub.enqueue(c.task, row.id)) {
                 is Answer.No -> a
                 is Answer.Ok -> Answer.Ok("Queued ${c.task} for ${row.ref}, number ${a.value} in your queue")
             }
         }
-        return dispatch(hub, row.id, row.ref, c, confirm)
+        return start(hub, row.id, row.ref, c, zone)
     }
 
     /**
-     * Starts c on an item and says how it went. When the call is cut off
-     * before the hub answers, the agent may have started anyway: it
-     * watches the hub's snapshot for confirm, and says it started if a run
-     * shows up, or that it may still be starting if none does.
+     * Asks the hub to start c on an item. The hub answers once it has the
+     * request and does the starting: it tries at once, then every minute,
+     * until the task starts or an hour has passed, and says how it went
+     * in notices. When the call is cut off the hub may not have the
+     * request; asking again is safe, since a start already asked for
+     * stays one start.
      */
-    private suspend fun dispatch(hub: HubConnection, url: String, ref: String, c: AgentChoice, confirm: Duration): Answer<String> {
-        val since = Instant.now()
-        return when (val a = hub.dispatch(c.task, url)) {
-            is Answer.Ok -> {
-                val rec = a.value
-                Answer.Ok("Started ${rec.task.ifEmpty { c.task }} on $ref${at(rec.machine, rec.workspace)}")
-            }
-            is Answer.No -> {
-                if (!a.unsure) return a
-                val run = withTimeoutOrNull(confirm) {
-                    hub.state.map { startedRun(it.snapshot, ref, c.task, since) }.first { it != null }
-                }
-                if (run != null) {
-                    Answer.Ok("Started ${c.task} on $ref${at(run.machine, run.workspace)}")
-                } else {
-                    Answer.No(
-                        "${a.why}, so ${c.task} may still be starting on ${c.target}. " +
-                            "Check Agents before you try again.",
-                        unsure = true,
-                    )
-                }
-            }
+    private suspend fun start(hub: HubConnection, url: String, ref: String, c: AgentChoice, zone: ZoneId): Answer<String> =
+        when (val a = hub.start(c.task, url)) {
+            is Answer.Ok -> Answer.Ok(
+                "Starting ${c.task} on $ref. The hub keeps trying until ${clock.withZone(zone).format(a.value)}; " +
+                    "Agents shows it once it starts.",
+            )
+            is Answer.No ->
+                if (!a.unsure) a else Answer.No("${a.why}, so it may not have the request. Starting again is safe.", unsure = true)
         }
-    }
 
-    private fun at(machine: String, workspace: String): String =
-        if (workspace.isEmpty()) "" else " in ${machine.ifEmpty { "local" }}:$workspace"
-
-    /** A run of task on ref the hub started at since or later, if any. */
-    internal fun startedRun(s: Snapshot, ref: String, task: String, since: Instant): Run? {
-        // The hub's clock and the phone's can differ by a little.
-        val from = since.minusSeconds(SKEW_SECONDS).epochSecond
-        return s.runsList.firstOrNull { it.ref == ref && it.task == task && it.startedAt.seconds >= from }
-    }
-
-    private const val SKEW_SECONDS = 30L
-
-    /** How long a cut-off Dispatch watches for its run to show up. */
-    private val CONFIRM: Duration = 15.seconds
+    private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
      * Asks the hub about an issue or PR you name (a GitHub URL or
@@ -148,8 +117,8 @@ public object ItemCommands {
     }
 
     /** Starts a choice on an item you named; the answer is what to say. */
-    public suspend fun run(hub: HubConnection, item: NamedItem, c: AgentChoice, confirm: Duration = CONFIRM): Answer<String> =
-        dispatch(hub, item.url, item.ref, c, confirm)
+    public suspend fun run(hub: HubConnection, item: NamedItem, c: AgentChoice, zone: ZoneId = ZoneId.systemDefault()): Answer<String> =
+        start(hub, item.url, item.ref, c, zone)
 
     /**
      * The first GitHub issue or PR link in shared text (a browser shares

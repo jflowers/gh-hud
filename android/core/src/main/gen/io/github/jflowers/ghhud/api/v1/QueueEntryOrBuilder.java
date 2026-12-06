@@ -68,4 +68,25 @@ public interface QueueEntryOrBuilder extends
    */
   com.google.protobuf.ByteString
       getLastErrorBytes();
+
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   * @return Whether the expires field is set.
+   */
+  boolean hasExpires();
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   * @return The expires.
+   */
+  com.google.protobuf.Timestamp getExpires();
 }

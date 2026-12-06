@@ -14,7 +14,6 @@ import io.github.jflowers.ghhud.api.v1.EventKind
 import io.github.jflowers.ghhud.api.v1.HubServiceClient
 import io.github.jflowers.ghhud.api.v1.Snapshot
 import io.github.jflowers.ghhud.api.v1.SubscribeResponse
-import io.github.jflowers.ghhud.api.v1.DispatchResponse
 import io.github.jflowers.ghhud.api.v1.DeweyReindexResponse
 import io.github.jflowers.ghhud.api.v1.deweyReindexRequest
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
@@ -24,7 +23,7 @@ import io.github.jflowers.ghhud.api.v1.MenuChoicesResponse
 import io.github.jflowers.ghhud.api.v1.itemChoicesRequest
 import io.github.jflowers.ghhud.api.v1.Run
 import io.github.jflowers.ghhud.api.v1.approveEpicRequest
-import io.github.jflowers.ghhud.api.v1.dispatchRequest
+import io.github.jflowers.ghhud.api.v1.startRequest
 import io.github.jflowers.ghhud.api.v1.dropEpicRequest
 import io.github.jflowers.ghhud.api.v1.FleetAction
 import io.github.jflowers.ghhud.api.v1.TranscriptResponse
@@ -63,6 +62,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -129,8 +129,6 @@ public class HubConnection(
 
     private val hub: HubServiceClient
 
-    /** The client for Dispatch alone, with its longer deadline. */
-    private val dispatcher: HubServiceClient
     private val headers: Map<String, List<String>> =
         if (address.token.isEmpty()) emptyMap() else mapOf("Authorization" to listOf("Bearer ${address.token}"))
     private var job: Job? = null
@@ -164,7 +162,6 @@ public class HubConnection(
             ),
         )
         hub = client(COMMAND_DEADLINE)
-        dispatcher = client(DISPATCH_DEADLINE)
     }
 
     /** Starts connecting (again, after stop). */
@@ -313,17 +310,20 @@ public class HubConnection(
     public suspend fun itemChoices(ref: String): Answer<ItemChoicesResponse> =
         answer(hub.itemChoices(itemChoicesRequest { this.ref = ref }, headers)) { it }
 
-    /** Starts an agent task on an item. */
-    public suspend fun dispatch(task: String, url: String): Answer<DispatchResponse> =
+    /**
+     * Asks the hub to start an agent task on an item. It answers once it
+     * has the request; the answer is until when it keeps trying.
+     */
+    public suspend fun start(task: String, url: String): Answer<Instant> =
         answer(
-            dispatcher.dispatch(
-                dispatchRequest {
+            hub.start(
+                startRequest {
                     this.task = task
                     this.url = url
                 },
                 headers,
             ),
-        ) { it }
+        ) { Instant.ofEpochSecond(it.expires.seconds, it.expires.nanos.toLong()) }
 
     /** The tasks that can join your queue for an item. */
     public suspend fun queueChoices(url: String): Answer<List<String>> =
@@ -461,8 +461,6 @@ public class HubConnection(
 
         val COMMAND_DEADLINE: Duration = 30.seconds
 
-        /** Over the hub's 2 minutes for starting an agent (dispatchTimeout). */
-        val DISPATCH_DEADLINE: Duration = 150.seconds
         val FIRST_RETRY: Duration = 250.milliseconds
         val LONGEST_RETRY: Duration = 5.seconds
 

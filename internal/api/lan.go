@@ -93,6 +93,7 @@ var agentCalls = map[string]bool{
 	// true: it changes something, so the hub logs it.
 	ghhudv1connect.HubServiceRefreshProcedure:    true,
 	ghhudv1connect.HubServiceDispatchProcedure:   true,
+	ghhudv1connect.HubServiceStartProcedure:      true,
 	ghhudv1connect.HubServiceReinspectProcedure:  true,
 	ghhudv1connect.HubServiceEnqueueProcedure:    true,
 	ghhudv1connect.HubServiceUnqueueProcedure:    true,

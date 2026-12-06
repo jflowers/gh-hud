@@ -1175,7 +1175,8 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			continue
 		}
 		if row.Queued > 0 {
-			if !row.Starts() {
+			// A start you asked for is the hub's to try (StartByHand).
+			if !row.Starts() || !row.Expires.IsZero() {
 				continue
 			}
 			msg, ok := d.startQueued(ctx, row)

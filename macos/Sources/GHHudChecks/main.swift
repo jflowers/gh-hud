@@ -1200,8 +1200,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--live"), i + 1 < CommandLine.a
         let url = "https://github.com/acme/widgets/pull/398"
         let menu = await conn.menuChoices(url: url)
         check((try? menu.get())?.choices.map(\.target) == ["chai:ws-3", "ws-1"], "live: menu choices \(menu)")
-        let rec = await conn.dispatch(task: "fix", url: url)
-        check((try? rec.get())?.workspace == "ws-3" && (try? rec.get())?.machine == "chai", "live: dispatch \(rec)")
+        let started = await conn.start(task: "fix", url: url)
+        check((try? started.get()) != nil, "live: start \(started)")
         let opts = await conn.queueChoices(url: url)
         check((try? opts.get()) == ["fix", "review"], "live: queue choices \(opts)")
         let pos = await conn.enqueue(task: "review", url: url)

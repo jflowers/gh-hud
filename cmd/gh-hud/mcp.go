@@ -57,7 +57,7 @@ type hubCaller interface {
 	Fetch(ctx context.Context) (hub.Snapshot, error)
 	Refresh(ctx context.Context) error
 	ItemChoices(ctx context.Context, ref string) (model.Item, []dispatch.MenuChoice, string, error)
-	Dispatch(ctx context.Context, task dispatch.Task, url string) (dispatch.Record, error)
+	Start(ctx context.Context, task dispatch.Task, url string) (time.Time, error)
 	Enqueue(ctx context.Context, task dispatch.Task, url string) (int, error)
 	Unqueue(ctx context.Context, task dispatch.Task, ref string) error
 	CancelRun(ctx context.Context, runID string) error
@@ -439,10 +439,10 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_dispatch", Annotations: acts(false),
-		Description: "Start an agent task on an item now, as pressing `a` on the dashboard does. The agent works in a checkout of the repo and may push to the PR. Check hud_choices first; task defaults to the suggested one."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in taskArgs) (*mcp.CallToolResult, dispatchedView, error) {
-			var out dispatchedView
-			err := call(ctx, 4*time.Minute, func(ctx context.Context, c hubCaller) error {
+		Description: "Start an agent task on an item, as pressing `a` on the dashboard does. The agent works in a checkout of the repo and may push to the PR. Check hud_choices first; task defaults to the suggested one. The hub answers once it has the request and does the starting: it tries at once, then every minute, until the task starts or an hour has passed. Meanwhile the task waits first in hud_status's queue with why it hasn't started (hud_queue_remove stops it); once started, the run shows in hud_runs."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in taskArgs) (*mcp.CallToolResult, startingView, error) {
+			var out startingView
+			err := call(ctx, 2*time.Minute, func(ctx context.Context, c hubCaller) error {
 				it, cs, why, err := c.ItemChoices(ctx, in.Ref)
 				if err != nil {
 					return err
@@ -451,8 +451,8 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 				if err != nil {
 					return err
 				}
-				rec, err := c.Dispatch(ctx, dispatch.Task(pick.Task), it.URL)
-				out = dispatchedOf(rec)
+				until, err := c.Start(ctx, dispatch.Task(pick.Task), it.URL)
+				out = startingOf(pick.Task, it.Ref(), until)
 				return err
 			})
 			return nil, out, err

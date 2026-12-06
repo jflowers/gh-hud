@@ -127,8 +127,10 @@ func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (rec
 	if err != nil {
 		return dispatch.Record{}, err
 	}
+	// The start goes on if the caller stops waiting: stopping partway
+	// can leave a checkout half prepared.
 	caller := ctx
-	ctx, trace := dispatch.WithTrace(ctx)
+	ctx, trace := dispatch.WithTrace(context.WithoutCancel(ctx))
 	h.opts.Logf("dispatch %s %s: asked", task, url)
 	defer func() { h.logDispatch(caller, task, url, trace, rec, err) }()
 	// An item you named with ItemChoices may not be in the refresh.
@@ -136,12 +138,8 @@ func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (rec
 	if err != nil {
 		return dispatch.Record{}, err
 	}
-	if !slices.Contains(dispatch.KindTasks(it.Kind), task) {
-		what := "an issue"
-		if it.Kind == model.KindPR {
-			what = "a pull request"
-		}
-		return dispatch.Record{}, fmt.Errorf("%s doesn't run on %s, %s", task, it.Ref(), what)
+	if err := taskFits(task, it); err != nil {
+		return dispatch.Record{}, err
 	}
 	trace.Mark("find")
 	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
@@ -151,9 +149,22 @@ func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (rec
 	return rec, err
 }
 
-// logDispatch logs how a start by hand ended and where its time went. When
-// the caller stopped waiting first (the phone's deadline, a dropped
-// connection), nobody saw the outcome, so it is also a notice.
+// taskFits refuses a task that doesn't run on the item's kind.
+func taskFits(task dispatch.Task, it model.Item) error {
+	if slices.Contains(dispatch.KindTasks(it.Kind), task) {
+		return nil
+	}
+	what := "an issue"
+	if it.Kind == model.KindPR {
+		what = "a pull request"
+	}
+	return fmt.Errorf("%s doesn't run on %s, %s", task, it.Ref(), what)
+}
+
+// logDispatch logs how a Dispatch (the answer-when-started call older apps
+// make) ended and where its time went. When the caller stopped waiting
+// first (the phone's deadline, a dropped connection), nobody saw the
+// outcome, so it is also a notice.
 func (h *Hub) logDispatch(caller context.Context, task dispatch.Task, url string, trace *dispatch.Trace, rec dispatch.Record, err error) {
 	took := trace.Took()
 	h.opts.Logf("dispatch %s %s: %s", task, url, trace)

@@ -76,6 +76,14 @@ public class HubServiceClient(
   )
 
 
+  /**
+   *  Dispatch starts a task and answers once it has started, or failed
+   *  to. Start answers as soon as the hub has the request: the hub tries
+   *  at once, then every minute, choosing a checkout each time, until the
+   *  task starts or an hour has passed. Meanwhile the start waits at the
+   *  front of the queue (QueueEntry.expires set, last_error saying why it
+   *  hasn't started); each start, new refusal and give-up is a notice.
+   */
   override suspend fun dispatch(request: DispatchRequest, headers: Headers): ResponseMessage<DispatchResponse> = client.unary(
     request,
     headers,
@@ -83,6 +91,18 @@ public class HubServiceClient(
     "ghhud.v1.HubService/Dispatch",
       io.github.jflowers.ghhud.api.v1.DispatchRequest::class,
       io.github.jflowers.ghhud.api.v1.DispatchResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun start(request: StartRequest, headers: Headers): ResponseMessage<StartResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/Start",
+      io.github.jflowers.ghhud.api.v1.StartRequest::class,
+      io.github.jflowers.ghhud.api.v1.StartResponse::class,
       StreamType.UNARY,
     ),
   )

@@ -37,6 +37,11 @@ type QueueEntry struct {
 	Title   string
 	Added   time.Time
 	LastErr string `json:",omitempty"` // why it didn't start on the last try
+	// Expires is set on a start you asked for (StartByHand): the hub
+	// keeps trying it until then, and then drops it. Auto passes leave
+	// such an entry to the hub. Zero on an entry you queued, which waits
+	// for as long as it takes.
+	Expires time.Time `json:",omitzero"`
 }
 
 // key identifies an entry: one per task per PR.
@@ -52,6 +57,21 @@ func (d *Dispatcher) Queue() []QueueEntry {
 
 // Enqueue adds a task on an item to the end of your queue.
 func (d *Dispatcher) Enqueue(task Task, it model.Item) error {
+	if err := d.canQueue(task, it); err != nil {
+		return err
+	}
+	e := QueueEntry{Ref: it.Ref(), Task: task, Title: it.Title, Added: time.Now()}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if slices.ContainsFunc(d.queue, func(q QueueEntry) bool { return q.key() == e.key() }) {
+		return fmt.Errorf("%s %s is already queued", task, e.Ref)
+	}
+	d.queue = append(d.queue, e)
+	d.saveQueueLocked()
+	return nil
+}
+
+func (d *Dispatcher) canQueue(task Task, it model.Item) error {
 	if !d.owns() {
 		return d.followerErr()
 	}
@@ -64,15 +84,41 @@ func (d *Dispatcher) Enqueue(task Task, it model.Item) error {
 	if _, _, ok := taskConfig(d.o().Tasks, task, it); !ok {
 		return fmt.Errorf("no command configured for task %q", task)
 	}
-	e := QueueEntry{Ref: it.Ref(), Task: task, Title: it.Title, Added: time.Now()}
+	return nil
+}
+
+// StartByHand puts a start you asked for at the front of your queue, to
+// be tried until expires (the hub tries it at once, then again until it
+// starts or expires). A task already queued moves to the front and takes
+// the expiry.
+func (d *Dispatcher) StartByHand(task Task, it model.Item, expires time.Time) error {
+	if err := d.canQueue(task, it); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if slices.ContainsFunc(d.queue, func(q QueueEntry) bool { return q.key() == e.key() }) {
-		return fmt.Errorf("%s %s is already queued", task, e.Ref)
+	e := QueueEntry{Ref: it.Ref(), Task: task, Title: it.Title, Added: time.Now()}
+	if i := d.queueIndexLocked(task, e.Ref); i >= 0 {
+		e = d.queue[i]
+		d.queue = slices.Delete(d.queue, i, i+1)
 	}
-	d.queue = append(d.queue, e)
+	e.Expires = expires
+	d.queue = slices.Insert(d.queue, 0, e)
 	d.saveQueueLocked()
 	return nil
+}
+
+// TryQueued makes one try at starting a queued task, as if by hand. A
+// start drops the entry; a refusal stays queued with its reason.
+func (d *Dispatcher) TryQueued(ctx context.Context, task Task, it model.Item) (Record, error) {
+	e := QueueEntry{Ref: it.Ref(), Task: task}
+	rec, err := d.Dispatch(ctx, task, it, false)
+	if err != nil {
+		d.queueRefused(e, err)
+		return rec, err
+	}
+	d.queueStarted(e)
+	return rec, nil
 }
 
 // QueueChoices are the tasks you can queue on an item: the agent menu's
@@ -206,6 +252,8 @@ type PlanRow struct {
 	Stage  Stage
 	Queued int    // position in your queue (1 first); 0 for auto rows
 	Note   string // for a queued row: why it isn't starting yet
+	// Expires is a queued start-by-hand's deadline (QueueEntry.Expires).
+	Expires time.Time
 	// Missing is set on a queued row whose PR wasn't in the latest refresh
 	// (merged, closed, or a section failed to load).
 	Missing bool
@@ -246,7 +294,7 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 	for i, e := range d.Queue() {
 		queued[e.Ref] = true
 		it, ok := byRef[e.Ref]
-		row := PlanRow{Task: e.Task, Queued: i + 1}
+		row := PlanRow{Task: e.Task, Queued: i + 1, Expires: e.Expires}
 		if !ok {
 			row.Item = model.Item{Title: e.Title}
 			row.Missing = true
@@ -263,8 +311,13 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 				row.Note = d.labelWhy(it)
 			case e.LastErr != "":
 				row.Note = e.LastErr
+			case !e.Expires.IsZero():
+				row.Note = "starting"
 			default:
 				row.Note = "next free slot"
+			}
+			if !e.Expires.IsZero() && row.Note != "starting" {
+				row.Note += " · trying until " + e.Expires.Local().Format("15:04")
 			}
 		}
 		if row.Missing {
