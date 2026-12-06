@@ -658,3 +658,39 @@ func TestCheckoutAction(t *testing.T) {
 		t.Errorf("calls = %q", got)
 	}
 }
+
+// A toolkit off for want of a manifest turns on once LateToolkit has one.
+func TestLateToolkitTurnsOn(t *testing.T) {
+	tk := &fakeToolkit{ran: make(chan struct{})}
+	var ready bool
+	h := New(Options{
+		Fetch: func(context.Context) *model.FetchResult { return nil },
+		LateToolkit: func(*config.Config) Toolkit {
+			if !ready {
+				return nil
+			}
+			return tk
+		},
+	})
+	ctx := t.Context()
+	if _, err := h.ToolkitRollout(ctx, "uf", "0.22.0"); !errors.Is(err, ErrNoToolkit) {
+		t.Fatalf("before the manifest: %v, want ErrNoToolkit", err)
+	}
+	h.lateToolkit(ctx)
+	if h.toolkit() != nil {
+		t.Fatal("toolkit on without a manifest")
+	}
+	ready = true
+	h.lateToolkit(ctx)
+	select {
+	case <-tk.ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the late toolkit never ran")
+	}
+	if _, err := h.ToolkitRollout(ctx, "uf", "0.22.0"); err != nil {
+		t.Errorf("after: %v", err)
+	}
+	if h.Snapshot().Toolkit == nil {
+		t.Error("snapshot has no toolkit")
+	}
+}

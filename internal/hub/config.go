@@ -43,7 +43,8 @@ func stampOf(path string) fileStamp {
 // checkConfig reloads ConfigPath when it changed since it was last read.
 // A file that doesn't load keeps the config in effect: a typo must never
 // stop dispatch.
-func (h *Hub) checkConfig(context.Context) {
+func (h *Hub) checkConfig(ctx context.Context) {
+	h.lateToolkit(ctx)
 	path := h.opts.ConfigPath
 	st := stampOf(path)
 	if st == h.cfgStamp {
