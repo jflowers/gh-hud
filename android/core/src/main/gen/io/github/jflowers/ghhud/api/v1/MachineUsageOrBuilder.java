@@ -29,6 +29,10 @@ public interface MachineUsageOrBuilder extends
   long getUsed();
 
   /**
+   * <pre>
+   * 0 for a services box
+   * </pre>
+   *
    * <code>int64 max = 3 [json_name = "max"];</code>
    * @return The max.
    */
@@ -36,7 +40,7 @@ public interface MachineUsageOrBuilder extends
 
   /**
    * <pre>
-   * reachable and enabled
+   * reachable and in dispatch
    * </pre>
    *
    * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -65,4 +69,38 @@ public interface MachineUsageOrBuilder extends
    */
   com.google.protobuf.ByteString
       getOpencodeBytes();
+
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @return The role.
+   */
+  java.lang.String getRole();
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @return The bytes for role.
+   */
+  com.google.protobuf.ByteString
+      getRoleBytes();
+
+  /**
+   * <pre>
+   * off: an agent machine taken out of dispatch (enabled = false).
+   * </pre>
+   *
+   * <code>bool off = 7 [json_name = "off"];</code>
+   * @return The off.
+   */
+  boolean getOff();
 }

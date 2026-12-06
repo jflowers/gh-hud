@@ -67,7 +67,9 @@ func fakeHub() *hubtest.Fake {
 	return &hubtest.Fake{
 		Snap: hub.Snapshot{
 			Dispatch: true,
-			Usage:    []dispatch.MachineUsage{{Name: "hub", Used: 1, Max: 3, OK: true}, {Name: "lap1", Max: 2}},
+			Usage: []dispatch.MachineUsage{{Name: "hub", Used: 1, Max: 3, OK: true, Role: dispatch.RoleAgents},
+				{Name: "lap1", Max: 2, Role: dispatch.RoleAgents}, {Name: "lap2", Max: 4, Role: dispatch.RoleAgents, Off: true},
+				{Name: "mini1", Role: dispatch.RoleServices}, {Name: "old", Max: 2}},
 			Sessions: []dispatch.Session{
 				{ID: "ses_1", Ref: "acme/app#7", Task: "issue", Machine: "lap2", Workspace: "app@oak", Running: true, State: "working"},
 				{ID: "ses_0", Ref: "acme/app#6", Task: "ci"}, // finished: not an agent
@@ -99,7 +101,7 @@ func TestStatusOverLAN(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, errOut)
 	}
-	for _, want := range []string{"machines: hub 1/3  lap1 —", "agents (1)", "acme/app#7", "lap2:app@oak", "plan (1)", "epic acme/app#100",
+	for _, want := range []string{"machines: hub 1/3  lap1 —  lap2 off  mini1 services  old —", "agents (1)", "acme/app#7", "lap2:app@oak", "plan (1)", "epic acme/app#100",
 		"1. rebase acme/app#9  queued  (no slot)", "acme/app#100  [approved]  3 pieces, 0 done, 1 ready, 1 running, 1 need you"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -112,6 +114,18 @@ func TestStatusOverLAN(t *testing.T) {
 	}
 	if len(v.Agents) != 1 || v.Agents[0].Machine != "lap2" || len(v.Plan) != 1 || !v.Plan[0].Starts || v.Epics[0].NeedYou != 1 {
 		t.Errorf("status -json = %+v", v)
+	}
+	// Each machine's role and dispatch state; an older hub sends no role.
+	want := []struct{ role, dispatch string }{
+		{"agents", "on"}, {"agents", "unreachable"}, {"agents", "off"}, {"services", ""}, {"agents", "unreachable"},
+	}
+	if len(v.Machines) != len(want) {
+		t.Fatalf("machines = %+v", v.Machines)
+	}
+	for i, w := range want {
+		if m := v.Machines[i]; m.Role != w.role || m.Dispatch != w.dispatch {
+			t.Errorf("%s: role %q dispatch %q, want %q %q", m.Name, m.Role, m.Dispatch, w.role, w.dispatch)
+		}
 	}
 }
 

@@ -122,12 +122,17 @@ func TestMachineUsageText(t *testing.T) {
 		{Name: "hub", Used: 1, Max: 2, OK: true},
 		{Name: "lap1", Used: 0, Max: 2, OK: true},
 		{Name: "lap2", Max: 2, OK: false},
+		{Name: "mini2", Max: 4, Off: true},
+		{Name: "mini1", Role: dispatch.RoleServices},
 	}
 	out := machineUsageText(p, usage)
 	plain := ansiRe.ReplaceAllString(out, "")
-	want := "hub 1/2 · lap1 0/2 · lap2 —"
+	want := "hub 1/2 · lap1 0/2 · lap2 — · mini2 off · mini1 services"
 	if plain != want {
 		t.Errorf("usage text = %q, want %q", plain, want)
+	}
+	if got := fleetSlotsText("mini1", usage); got != "services" {
+		t.Errorf("fleet slots for a services box = %q", got)
 	}
 }
 

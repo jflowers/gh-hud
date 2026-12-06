@@ -64,6 +64,10 @@ public object MachineUsageKt {
     }
 
     /**
+     * ```
+     * 0 for a services box
+     * ```
+     *
      * `int64 max = 3 [json_name = "max"];`
      */
     public var max: kotlin.Long
@@ -74,6 +78,10 @@ public object MachineUsageKt {
         _builder.max = value
       }
     /**
+     * ```
+     * 0 for a services box
+     * ```
+     *
      * `int64 max = 3 [json_name = "max"];`
      */
     public fun clearMax() {
@@ -82,7 +90,7 @@ public object MachineUsageKt {
 
     /**
      * ```
-     * reachable and enabled
+     * reachable and in dispatch
      * ```
      *
      * `bool ok = 4 [json_name = "ok"];`
@@ -96,7 +104,7 @@ public object MachineUsageKt {
       }
     /**
      * ```
-     * reachable and enabled
+     * reachable and in dispatch
      * ```
      *
      * `bool ok = 4 [json_name = "ok"];`
@@ -130,6 +138,60 @@ public object MachineUsageKt {
      */
     public fun clearOpencode() {
       _builder.clearOpencode()
+    }
+
+    /**
+     * ```
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * ```
+     *
+     * `string role = 6 [json_name = "role"];`
+     */
+    public var role: kotlin.String
+      @kotlin.jvm.JvmName("getRole")
+        get() = _builder.role
+      @kotlin.jvm.JvmName("setRole")
+        set(value) {
+        _builder.role = value
+      }
+    /**
+     * ```
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * ```
+     *
+     * `string role = 6 [json_name = "role"];`
+     */
+    public fun clearRole() {
+      _builder.clearRole()
+    }
+
+    /**
+     * ```
+     * off: an agent machine taken out of dispatch (enabled = false).
+     * ```
+     *
+     * `bool off = 7 [json_name = "off"];`
+     */
+    public var off: kotlin.Boolean
+      @kotlin.jvm.JvmName("getOff")
+        get() = _builder.off
+      @kotlin.jvm.JvmName("setOff")
+        set(value) {
+        _builder.off = value
+      }
+    /**
+     * ```
+     * off: an agent machine taken out of dispatch (enabled = false).
+     * ```
+     *
+     * `bool off = 7 [json_name = "off"];`
+     */
+    public fun clearOff() {
+      _builder.clearOff()
     }
   }
 }

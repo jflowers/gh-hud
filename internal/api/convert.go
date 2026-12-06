@@ -480,11 +480,11 @@ func findingFromPB(p *pb.Finding) *dispatch.Finding {
 }
 
 func usageToPB(u dispatch.MachineUsage) *pb.MachineUsage {
-	return &pb.MachineUsage{Name: u.Name, Used: int64(u.Used), Max: int64(u.Max), Ok: u.OK, Opencode: u.Opencode}
+	return &pb.MachineUsage{Name: u.Name, Used: int64(u.Used), Max: int64(u.Max), Ok: u.OK, Opencode: u.Opencode, Role: u.Role, Off: u.Off}
 }
 
 func usageFromPB(p *pb.MachineUsage) dispatch.MachineUsage {
-	return dispatch.MachineUsage{Name: p.GetName(), Used: int(p.GetUsed()), Max: int(p.GetMax()), OK: p.GetOk(), Opencode: p.GetOpencode()}
+	return dispatch.MachineUsage{Name: p.GetName(), Used: int(p.GetUsed()), Max: int(p.GetMax()), OK: p.GetOk(), Opencode: p.GetOpencode(), Role: p.GetRole(), Off: p.GetOff()}
 }
 
 // ---------------------------------------------------------------------------

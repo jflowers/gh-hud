@@ -370,8 +370,9 @@ func shortDur(d time.Duration) string {
 
 // machineUsageText renders the per-machine slot line, each machine's
 // opencode version after its slots when known:
-// "local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0 · lap2 —" (— = unreachable or
-// disabled).
+// "local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0 · lap2 — · mini1 services"
+// (— = unreachable; off = taken out of dispatch; services = a services
+// box, which runs no agents).
 func machineUsageText(p paint, usage []dispatch.MachineUsage) string {
 	parts := make([]string, 0, len(usage))
 	for _, u := range usage {
@@ -380,7 +381,7 @@ func machineUsageText(p paint, usage []dispatch.MachineUsage) string {
 			oc = p.text(cComment, " oc "+u.Opencode)
 		}
 		if !u.OK {
-			parts = append(parts, p.text(cDim, u.Name+" —")+oc)
+			parts = append(parts, p.text(cDim, u.Name+" "+machineOffText(u))+oc)
 			continue
 		}
 		parts = append(parts, p.text(cDim, u.Name+" ")+p.text(cSubtle, fmt.Sprintf("%d/%d", u.Used, u.Max))+oc)
@@ -771,11 +772,24 @@ func fleetSlotsText(name string, usage []dispatch.MachineUsage) string {
 			continue
 		}
 		if !u.OK {
-			return "—"
+			return machineOffText(u)
 		}
 		return fmt.Sprintf("%d/%d", u.Used, u.Max)
 	}
 	return ""
+}
+
+// machineOffText is what stands for the slots of a machine that takes no
+// dispatch: "services" for a services box, "off" for an agent machine
+// taken out of dispatch, "—" for one that didn't answer.
+func machineOffText(u dispatch.MachineUsage) string {
+	switch {
+	case u.Services():
+		return "services"
+	case u.Off:
+		return "off"
+	}
+	return "—"
 }
 
 // fleetAppliedText renders "applied → target" (just applied when current).
@@ -833,7 +847,7 @@ func (m *Model) fleetView() string {
 	lines = append(lines, "")
 
 	// Table: machine, reachable, slots, applied vs target, state, waited, error.
-	nameW, okW, slotsW, shaW, stateW, waitW := 10, 3, 5, 17, 16, 6
+	nameW, okW, slotsW, shaW, stateW, waitW := 10, 3, 8, 17, 16, 6
 	head := "   " + padPlain("machine", nameW, false) + " " + padPlain("ok", okW, false) + " " +
 		padPlain("slots", slotsW, false) + " " + padPlain("applied", shaW, false) + " " +
 		padPlain("state", stateW, false) + " " + padPlain("waited", waitW, true) + " last error"
