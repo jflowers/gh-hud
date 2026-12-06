@@ -3734,6 +3734,27 @@ public nonisolated struct Ghhud_V1_FleetMachine: @unchecked Sendable {
     set {_uniqueStorage()._pruneNote = newValue}
   }
 
+  /// The rollout's Dewey reindex is still running (state shows
+  /// "reindexing" meanwhile): it runs after the apply verifies.
+  public var reindexRunning: Bool {
+    get {_storage._reindexRunning}
+    set {_uniqueStorage()._reindexRunning = newValue}
+  }
+
+  /// The machine rolls out a commit range that only bumps mise pins, with
+  /// its agents running: no drain (gh-hud fleet, pinonly.go).
+  public var noDrain: Bool {
+    get {_storage._noDrain}
+    set {_uniqueStorage()._noDrain = newValue}
+  }
+
+  /// Why a draining machine drains ("changes dot_config/…", "herdr pin
+  /// changed (restarts its server)"); "" when it doesn't.
+  public var drainWhy: String {
+    get {_storage._drainWhy}
+    set {_uniqueStorage()._drainWhy = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9847,7 +9868,7 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FleetMachine"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0\u{3}reindex_running\0\u{3}no_drain\0\u{3}drain_why\0")
 
   fileprivate class _StorageClass {
     var _name: String = String()
@@ -9864,6 +9885,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
     var _deweyPass: Ghhud_V1_DeweyPass? = nil
     var _reindexCurrent: [String] = []
     var _pruneNote: String = String()
+    var _reindexRunning: Bool = false
+    var _noDrain: Bool = false
+    var _drainWhy: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9888,6 +9912,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       _deweyPass = source._deweyPass
       _reindexCurrent = source._reindexCurrent
       _pruneNote = source._pruneNote
+      _reindexRunning = source._reindexRunning
+      _noDrain = source._noDrain
+      _drainWhy = source._drainWhy
     }
   }
 
@@ -9920,6 +9947,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._deweyPass) }()
         case 13: try { try decoder.decodeRepeatedStringField(value: &_storage._reindexCurrent) }()
         case 14: try { try decoder.decodeSingularStringField(value: &_storage._pruneNote) }()
+        case 15: try { try decoder.decodeSingularBoolField(value: &_storage._reindexRunning) }()
+        case 16: try { try decoder.decodeSingularBoolField(value: &_storage._noDrain) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._drainWhy) }()
         default: break
         }
       }
@@ -9974,6 +10004,15 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._pruneNote.isEmpty {
         try visitor.visitSingularStringField(value: _storage._pruneNote, fieldNumber: 14)
       }
+      if _storage._reindexRunning != false {
+        try visitor.visitSingularBoolField(value: _storage._reindexRunning, fieldNumber: 15)
+      }
+      if _storage._noDrain != false {
+        try visitor.visitSingularBoolField(value: _storage._noDrain, fieldNumber: 16)
+      }
+      if !_storage._drainWhy.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._drainWhy, fieldNumber: 17)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9997,6 +10036,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         if _storage._deweyPass != rhs_storage._deweyPass {return false}
         if _storage._reindexCurrent != rhs_storage._reindexCurrent {return false}
         if _storage._pruneNote != rhs_storage._pruneNote {return false}
+        if _storage._reindexRunning != rhs_storage._reindexRunning {return false}
+        if _storage._noDrain != rhs_storage._noDrain {return false}
+        if _storage._drainWhy != rhs_storage._drainWhy {return false}
         return true
       }
       if !storagesAreEqual {return false}

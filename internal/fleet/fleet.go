@@ -24,11 +24,13 @@ import (
 type State string
 
 const (
-	StateCurrent     State = "current"     // applied sha == target
-	StatePending     State = "pending"     // waiting for its turn
-	StateDraining    State = "draining"    // marked draining, waiting for agents to exit
-	StateApplying    State = "applying"    // fleet-apply <sha> running
-	StateReindexing  State = "reindexing"  // reindexing Dewey vaults after a pin change (dewey.go)
+	StateCurrent  State = "current"  // applied sha == target
+	StatePending  State = "pending"  // waiting for its turn
+	StateDraining State = "draining" // marked draining, waiting for agents to exit
+	StateApplying State = "applying" // fleet-apply <sha> running
+	// StateReindexing is shown, never held: a current machine whose
+	// rollout Dewey reindex is still running (dewey.go).
+	StateReindexing  State = "reindexing"
 	StateVerifying   State = "verifying"   // --check/--status confirmation
 	StateFailed      State = "failed"      // apply or verify failed; rollout paused
 	StateUnreachable State = "unreachable" // last probe failed
@@ -110,6 +112,11 @@ type machineState struct {
 	LastErr      string
 	DrainStart   time.Time
 	WaitNotified bool // max_wait notification sent for this drain
+	// NoDrain is a rollout to a commit range that only bumps pins
+	// (pinonly.go): the machine applies with its agents running.
+	// DrainWhy is why it drains instead ("" when it doesn't).
+	NoDrain  bool
+	DrainWhy string
 	// DeweyBefore is the machine's Dewey binary before this rollout's
 	// apply ("" = not read); kept until the machine is current, so a retry
 	// or a resumed rollout still sees the change. deweyBeforeErr is why it
@@ -121,6 +128,10 @@ type machineState struct {
 	// (deweypass.go); passCancel stops it while it runs.
 	Pass       DeweyPass
 	passCancel context.CancelFunc
+	// ReindexRunning is the rollout's Dewey reindex still going (it runs
+	// after the apply verifies); reindexCancel stops it.
+	ReindexRunning bool
+	reindexCancel  context.CancelFunc
 	// Pruned is what pruning unused tool versions after the machine's
 	// last verified apply did (prune.go); "" before one ran.
 	Pruned string
@@ -324,7 +335,7 @@ func (c *Coordinator) planLocked() (string, op) {
 			return ms.Name, opProbe
 		case StateDraining:
 			return ms.Name, opDrain
-		case StateFailed, StateApplying, StateReindexing, StateVerifying:
+		case StateFailed, StateApplying, StateVerifying:
 			// Failed machines wait for Retry; applying/verifying only
 			// exist transiently inside doDrain.
 			return ms.Name, opNone
@@ -371,7 +382,10 @@ func (c *Coordinator) newTargetLocked(sha string) {
 		ms.State = StatePending
 		ms.LastErr = ""
 		ms.WaitNotified = false
-		ms.Reindex = ReindexProgress{}
+		ms.NoDrain, ms.DrainWhy = false, ""
+		if !ms.ReindexRunning {
+			ms.Reindex = ReindexProgress{}
+		}
 	}
 	c.syncDrainLocked()
 	c.persistLocked()
@@ -379,10 +393,18 @@ func (c *Coordinator) newTargetLocked(sha string) {
 
 // doProbe reads the machine's applied sha. A machine already at target is
 // current; an unreachable machine is marked and bypassed this round; the
-// rest start draining. Returns true when the rollout should wait.
+// rest start draining, or skip it when the range only bumps pins
+// (pinonly.go). Returns true when the rollout should wait.
 func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
+	c.mu.Lock()
+	target := c.target
+	c.mu.Unlock()
 	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
 	applied := parseStatus(out)
+	drainWhy := ""
+	if err == nil && applied != target {
+		drainWhy = c.drainReason(ctx, applied, target)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ms := c.machineLocked(name)
@@ -407,9 +429,13 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 		c.persistLocked()
 		return false
 	}
+	if target != c.target {
+		return false // a new target came in meanwhile: probe again
+	}
 	ms.State = StateDraining
 	ms.DrainStart = c.opts.Clock.Now()
 	ms.WaitNotified = false
+	ms.NoDrain, ms.DrainWhy = drainWhy == "", drainWhy
 	c.syncDrainLocked()
 	c.persistLocked()
 	return false
@@ -418,12 +444,18 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 // doDrain waits for the machine to have zero live agents (gh-hud records
 // plus working/blocked herdr agents), then applies. max_wait only
 // notifies — the gate keeps waiting; SkipWait (explicit user action) is
-// the only way past a busy machine. Returns true when the rollout should
-// wait.
+// the only way past a busy machine. A pin-only range (NoDrain) doesn't
+// wait. Returns true when the rollout should wait.
 func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
+	c.mu.Lock()
+	noDrain := false
+	if ms := c.machineLocked(name); ms != nil {
+		noDrain = ms.NoDrain
+	}
+	c.mu.Unlock()
 	var records, agents int
 	var ok bool
-	if c.opts.Scheduler != nil {
+	if c.opts.Scheduler != nil && !noDrain {
 		records, agents, ok = c.opts.Scheduler.LiveOn(ctx, name)
 	}
 	c.mu.Lock()
@@ -432,7 +464,7 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	if (!ok || records != 0 || agents != 0) && !c.skipWait {
+	if !noDrain && (!ok || records != 0 || agents != 0) && !c.skipWait {
 		if waited := c.opts.Clock.Now().Sub(ms.DrainStart); waited > c.maxWait && !ms.WaitNotified {
 			ms.WaitNotified = true
 			c.notifyLocked("fleet drain still waiting on "+name,
@@ -441,24 +473,30 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	c.skipWait = false
+	if !noDrain {
+		c.skipWait = false
+	}
 	target := c.target
 	ms.State = StateApplying
 	c.persistLocked()
 	c.mu.Unlock()
-	return c.doApply(ctx, name, target)
+	return c.doApply(ctx, name, target, noDrain)
 }
 
-// doApply runs `fleet-apply <sha>` (long timeout, cancellable via ctx),
-// reindexes the machine's Dewey vaults when the apply changed its Dewey
-// binary (dewey.go), and verifies the result. Failure pauses the rollout,
-// keeps the machine drained, and notifies once; a failed reindex doesn't.
-// Returns true when the rollout should wait.
-func (c *Coordinator) doApply(ctx context.Context, name, target string) bool {
+// doApply runs `fleet-apply <sha>` (long timeout, cancellable via ctx;
+// with FLEET_APPLY_UNDRAINED=1 when the machine wasn't drained) and
+// verifies the result. Failure pauses the rollout, keeps the machine out
+// of placement, and notifies once. Returns true when the rollout should
+// wait.
+func (c *Coordinator) doApply(ctx context.Context, name, target string, undrained bool) bool {
 	actx, cancel := context.WithTimeout(ctx, applyTimeout)
 	defer cancel()
 	c.deweyBefore(actx, name)
-	out, errOut, err := c.opts.Runner.Run(actx, name, "fleet-apply", target)
+	argv := []string{"fleet-apply", target}
+	if undrained {
+		argv = append([]string{"env", undrainedEnv + "=1"}, argv...)
+	}
+	out, errOut, err := c.opts.Runner.Run(actx, name, argv...)
 	c.mu.Lock()
 	ms := c.machineLocked(name)
 	if ms == nil {
@@ -475,14 +513,6 @@ func (c *Coordinator) doApply(ctx context.Context, name, target string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	c.mu.Unlock()
-	// Still drained: no agent can start in a checkout being reindexed.
-	c.deweyAfterApply(ctx, name)
-	c.mu.Lock()
-	if ms = c.machineLocked(name); ms == nil {
-		c.mu.Unlock()
-		return true
-	}
 	ms.State = StateVerifying
 	c.persistLocked()
 	c.mu.Unlock()
@@ -490,9 +520,9 @@ func (c *Coordinator) doApply(ctx context.Context, name, target string) bool {
 }
 
 // doVerify confirms `fleet-apply --check` passes and --status reports the
-// target sha. Success marks the machine current, undrains it, and moves
-// the rollout to the next machine. Returns true when the rollout should
-// wait.
+// target sha. Success marks the machine current, undrains it, starts its
+// Dewey reindex when the apply changed Dewey (dewey.go), and moves the
+// rollout to the next machine. Returns true when the rollout should wait.
 func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	vctx, cancel := context.WithTimeout(ctx, verifyTimeout)
 	defer cancel()
@@ -501,7 +531,8 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	verified := checkErr == nil && statusErr == nil && applyOKLine(checkOut, target) && parseStatus(statusOut) == target
 	pruned := ""
 	if verified {
-		// Still drained: no agent starts while versions are removed.
+		// No new agent is placed meanwhile; a running one keeps its
+		// versions (mise keeps what a live process was started from).
 		pruned = c.pruneTools(ctx, name)
 	}
 	c.mu.Lock()
@@ -524,9 +555,12 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	ms.State = StateCurrent
 	ms.Reachable = true
 	ms.LastErr = ""
-	ms.DeweyBefore = ""
+	c.startRolloutReindexLocked(name, ms.DeweyBefore, ms.deweyBeforeErr)
+	ms.DeweyBefore, ms.deweyBeforeErr = "", ""
 	ms.Pruned = pruned
-	c.skipWait = false
+	if !ms.NoDrain {
+		c.skipWait = false
+	}
 	if c.isLocal[name] {
 		// Only when the apply changed gh-hud itself: tools the agents run
 		// come fresh from mise each session and need no hub restart.
@@ -565,9 +599,9 @@ func (c *Coordinator) SetMachines(machines []dispatch.Machine) error {
 			continue
 		}
 		switch {
-		case ms.State == StateDraining || ms.State == StateApplying || ms.State == StateReindexing || ms.State == StateVerifying:
+		case ms.State == StateDraining || ms.State == StateApplying || ms.State == StateVerifying:
 			return fmt.Errorf("fleet: %s is %s; it leaves the rollout once that ends", ms.Name, ms.State)
-		case ms.passCancel != nil:
+		case ms.passCancel != nil || ms.reindexCancel != nil:
 			return fmt.Errorf("fleet: %s is running a Dewey reindex pass; it leaves the rollout once that ends", ms.Name)
 		}
 	}
@@ -596,7 +630,8 @@ func (c *Coordinator) SetMachines(machines []dispatch.Machine) error {
 }
 
 // Busy reports whether a machine is applying or verifying a rollout, or
-// running a Dewey reindex pass, which a hub restart would cut short.
+// running a Dewey reindex (a rollout's or a pass), which a hub restart
+// would cut short.
 func (c *Coordinator) Busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -604,7 +639,7 @@ func (c *Coordinator) Busy() bool {
 		return true
 	}
 	for _, ms := range c.machines {
-		if ms.State == StateApplying || ms.State == StateReindexing || ms.State == StateVerifying {
+		if ms.State == StateApplying || ms.State == StateVerifying || ms.ReindexRunning {
 			return true
 		}
 	}
@@ -631,7 +666,7 @@ func (c *Coordinator) syncDrainLocked() {
 	var names []string
 	for _, ms := range c.machines {
 		switch ms.State {
-		case StateDraining, StateApplying, StateReindexing, StateVerifying, StateFailed:
+		case StateDraining, StateApplying, StateVerifying, StateFailed:
 			names = append(names, ms.Name)
 		}
 	}
@@ -711,13 +746,23 @@ type MachineStatus struct {
 	Reindex      ReindexProgress // Dewey reindex after a pin change (dewey.go)
 	Pass         DeweyPass       // the latest Dewey reindex pass you asked for (deweypass.go)
 	Pruned       string          // unused tool versions pruned after the last verified apply (prune.go)
+	// ReindexRunning is the rollout's Dewey reindex still going.
+	ReindexRunning bool
+	// NoDrain is a machine rolling out a pin-only range with its agents
+	// running; DrainWhy is why a draining one drains (pinonly.go).
+	NoDrain  bool
+	DrainWhy string
 }
 
 // StateText is the state as the fleet view shows it: "reindexing 7/15"
-// while the machine reindexes its Dewey vaults.
+// while the machine reindexes its Dewey vaults, "applying (pins)" while
+// it applies a pin-only range undrained.
 func (ms MachineStatus) StateText() string {
 	if ms.State == StateReindexing && ms.Reindex.Total > 0 {
 		return fmt.Sprintf("%s %d/%d", ms.State, ms.Reindex.Done, ms.Reindex.Total)
+	}
+	if ms.NoDrain {
+		return string(ms.State) + " (pins)"
 	}
 	return string(ms.State)
 }
@@ -753,21 +798,27 @@ func (c *Coordinator) Snapshot() Snapshot {
 	}
 	for _, ms := range c.machines {
 		st := MachineStatus{
-			Name:         ms.Name,
-			State:        ms.State,
-			Reachable:    ms.Reachable,
-			Applied:      ms.Applied,
-			AppliedShort: shortSHA(ms.Applied),
-			LastErr:      ms.LastErr,
-			Reindex:      ms.Reindex.clone(),
-			Pass:         ms.Pass.clone(),
-			Pruned:       ms.Pruned,
+			Name:           ms.Name,
+			State:          ms.State,
+			Reachable:      ms.Reachable,
+			Applied:        ms.Applied,
+			AppliedShort:   shortSHA(ms.Applied),
+			LastErr:        ms.LastErr,
+			Reindex:        ms.Reindex.clone(),
+			Pass:           ms.Pass.clone(),
+			Pruned:         ms.Pruned,
+			ReindexRunning: ms.ReindexRunning,
+			NoDrain:        ms.NoDrain && ms.State != StateCurrent,
+			DrainWhy:       ms.DrainWhy,
 		}
 		if ms.State == StateDraining && !ms.DrainStart.IsZero() {
 			st.Waited = c.opts.Clock.Now().Sub(ms.DrainStart)
 		}
+		if ms.State == StateCurrent && ms.ReindexRunning {
+			st.State = StateReindexing
+		}
 		switch ms.State {
-		case StateDraining, StateApplying, StateReindexing, StateVerifying:
+		case StateDraining, StateApplying, StateVerifying:
 			snap.Active = true
 		case StatePending:
 			if !c.paused && !c.blocked && c.ci.Status == CIGreen {

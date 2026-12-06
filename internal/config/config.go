@@ -562,7 +562,17 @@ type FleetConfig struct {
 	Order     []string `toml:"order"`      // rollout order; default = machines then "hub"
 	MaxWait   string   `toml:"max_wait"`   // drain grace before notifying (duration string)
 	Notify    bool     `toml:"notify"`     // herdr push notifications
+	// Drain is when a machine drains before its apply: "auto" (the
+	// default) skips it for a commit range that only bumps mise pins;
+	// "always" drains for every apply.
+	Drain string `toml:"drain"`
 }
+
+// [fleet] drain values.
+const (
+	FleetDrainAuto   = "auto"
+	FleetDrainAlways = "always"
+)
 
 // ToolkitConfig places the toolkit rollout coordinator. It opens pin PRs
 // on [fleet]'s repo and branch.
@@ -616,6 +626,7 @@ func DefaultFleet() FleetConfig {
 		RequireCI: true,
 		MaxWait:   "4h",
 		Notify:    true,
+		Drain:     FleetDrainAuto,
 	}
 }
 
@@ -936,6 +947,13 @@ func fillFleet(f *FleetConfig, machines []Machine) error {
 	}
 	if f.MaxWait == "" {
 		f.MaxWait = def.MaxWait
+	}
+	switch f.Drain {
+	case "":
+		f.Drain = def.Drain
+	case FleetDrainAuto, FleetDrainAlways:
+	default:
+		return fmt.Errorf("fleet: drain = %q: want %q or %q", f.Drain, FleetDrainAuto, FleetDrainAlways)
 	}
 	for _, d := range []struct{ name, val string }{
 		{"poll", f.Poll},

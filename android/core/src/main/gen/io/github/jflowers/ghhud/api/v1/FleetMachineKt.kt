@@ -477,6 +477,87 @@ public object FleetMachineKt {
     public fun clearPruneNote() {
       _builder.clearPruneNote()
     }
+
+    /**
+     * ```
+     * The rollout's Dewey reindex is still running (state shows
+     * "reindexing" meanwhile): it runs after the apply verifies.
+     * ```
+     *
+     * `bool reindex_running = 15 [json_name = "reindexRunning"];`
+     */
+    public var reindexRunning: kotlin.Boolean
+      @kotlin.jvm.JvmName("getReindexRunning")
+        get() = _builder.reindexRunning
+      @kotlin.jvm.JvmName("setReindexRunning")
+        set(value) {
+        _builder.reindexRunning = value
+      }
+    /**
+     * ```
+     * The rollout's Dewey reindex is still running (state shows
+     * "reindexing" meanwhile): it runs after the apply verifies.
+     * ```
+     *
+     * `bool reindex_running = 15 [json_name = "reindexRunning"];`
+     */
+    public fun clearReindexRunning() {
+      _builder.clearReindexRunning()
+    }
+
+    /**
+     * ```
+     * The machine rolls out a commit range that only bumps mise pins, with
+     * its agents running: no drain (gh-hud fleet, pinonly.go).
+     * ```
+     *
+     * `bool no_drain = 16 [json_name = "noDrain"];`
+     */
+    public var noDrain: kotlin.Boolean
+      @kotlin.jvm.JvmName("getNoDrain")
+        get() = _builder.noDrain
+      @kotlin.jvm.JvmName("setNoDrain")
+        set(value) {
+        _builder.noDrain = value
+      }
+    /**
+     * ```
+     * The machine rolls out a commit range that only bumps mise pins, with
+     * its agents running: no drain (gh-hud fleet, pinonly.go).
+     * ```
+     *
+     * `bool no_drain = 16 [json_name = "noDrain"];`
+     */
+    public fun clearNoDrain() {
+      _builder.clearNoDrain()
+    }
+
+    /**
+     * ```
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * ```
+     *
+     * `string drain_why = 17 [json_name = "drainWhy"];`
+     */
+    public var drainWhy: kotlin.String
+      @kotlin.jvm.JvmName("getDrainWhy")
+        get() = _builder.drainWhy
+      @kotlin.jvm.JvmName("setDrainWhy")
+        set(value) {
+        _builder.drainWhy = value
+      }
+    /**
+     * ```
+     * Why a draining machine drains ("changes dot_config/…", "herdr pin
+     * changed (restarts its server)"); "" when it doesn't.
+     * ```
+     *
+     * `string drain_why = 17 [json_name = "drainWhy"];`
+     */
+    public fun clearDrainWhy() {
+      _builder.clearDrainWhy()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.FleetMachine.copy(block: `io.github.jflowers.ghhud.api.v1`.FleetMachineKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.FleetMachine =

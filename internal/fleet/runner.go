@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -53,10 +54,18 @@ func (r *machineRunner) Run(ctx context.Context, machine string, argv ...string)
 	if !ok {
 		return "", "", fmt.Errorf("unknown fleet machine %q", machine)
 	}
-	if m.Local && len(argv) > 0 && argv[0] == "fleet-apply" {
+	// The command, past an `env NAME=value ...` prefix.
+	i := 0
+	if len(argv) > 0 && argv[0] == "env" {
+		i = 1
+		for i < len(argv) && strings.Contains(argv[i], "=") {
+			i++
+		}
+	}
+	if m.Local && i < len(argv) && argv[i] == "fleet-apply" {
 		// fleet-apply lives in ~/.local/bin, which a login shell has on
 		// PATH but a GUI-launched gh-hud may not; resolve it explicitly.
-		argv = append([]string{fleetApplyBin()}, argv[1:]...)
+		argv = append(append(append([]string(nil), argv[:i]...), fleetApplyBin()), argv[i+1:]...)
 	}
 	return m.RunFull(ctx, "", argv...)
 }

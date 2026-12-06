@@ -26,6 +26,24 @@ type fakeGH struct {
 	runs     []CheckRun
 	headErr  error
 	checkErr error
+	// compare is base...head → comparison; a range missing here fails,
+	// so the machine drains.
+	compare map[string]Comparison
+	files   map[string]string // "ref:path" → contents
+}
+
+func (f *fakeGH) Compare(ctx context.Context, repo, base, head string) (Comparison, error) {
+	if c, ok := f.compare[base+"..."+head]; ok {
+		return c, nil
+	}
+	return Comparison{}, errors.New("compare: not found")
+}
+
+func (f *fakeGH) FileAt(ctx context.Context, repo, ref, path string) ([]byte, error) {
+	if s, ok := f.files[ref+":"+path]; ok {
+		return []byte(s), nil
+	}
+	return nil, errors.New("HTTP 404: Not Found")
 }
 
 func (f *fakeGH) HeadSHA(ctx context.Context, repo, branch string) (string, error) {
@@ -53,6 +71,7 @@ type fakeRunner struct {
 	pruneOut   map[string]string // machine → prune script report (default nothing to prune)
 	pruneErr   map[string]error  // machine → prune exec failure
 	pruneCalls []string          // machines pruned, in order
+	envCalls   []string          // "machine NAME=value" for each env-prefixed command
 }
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
@@ -75,6 +94,13 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 			return out, "", nil
 		}
 		return "MP 0 100 100\n", "", nil
+	}
+	if len(argv) > 0 && argv[0] == "env" {
+		i := 1
+		for ; i < len(argv) && strings.Contains(argv[i], "="); i++ {
+			f.envCalls = append(f.envCalls, machine+" "+argv[i])
+		}
+		argv = argv[i:]
 	}
 	if len(argv) != 2 || argv[0] != "fleet-apply" {
 		return "", "", fmt.Errorf("unexpected argv %v", argv)

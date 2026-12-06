@@ -1149,6 +1149,15 @@ message FleetMachine {
   // verified apply (gh-hud#86): "mise prune: removed 12 versions, freed
   // 2.7 GB"; "" when none ran since the hub started.
   string prune_note = 14;
+  // The rollout's Dewey reindex is still running (state shows
+  // "reindexing" meanwhile): it runs after the apply verifies.
+  bool reindex_running = 15;
+  // The machine rolls out a commit range that only bumps mise pins, with
+  // its agents running: no drain (gh-hud fleet, pinonly.go).
+  bool no_drain = 16;
+  // Why a draining machine drains ("changes dot_config/…", "herdr pin
+  // changed (restarts its server)"); "" when it doesn't.
+  string drain_why = 17;
 }
 
 // DeweyPass is a machine's latest "reindex the vaults now" pass (#139).

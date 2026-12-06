@@ -1,22 +1,29 @@
 package fleet
 
-// Dewey reindex during a rollout (#134). Some Dewey releases change what
-// an index stores, and only a reindex updates an existing one. A machine
-// mid-rollout is drained (no agents, every vault lock free), so when the
-// apply changes its Dewey binary the coordinator checks every vault on it
-// there, after fleet-apply and before verifying, and reindexes the ones
-// whose check says so, one at a time. The check is Dewey's own verdict
-// (#138): since Dewey 3.9.0 the index records the format that built it
-// and dewey status recommends a reindex when the new Dewey writes a newer
-// one, so a pin bump that doesn't change the format reindexes nothing.
+// Dewey reindex after a rollout (#134). Some Dewey releases change what
+// an index stores, and only a reindex updates an existing one. When an
+// apply changes a machine's Dewey binary, the coordinator checks every
+// vault on it once the apply has verified, and reindexes the ones whose
+// check says so, one at a time, in the background: the machine is back
+// in placement and the rollout has moved on. It needs no drain. Every
+// open of a vault takes dewey.lock, so a vault a live agent's dewey has
+// open is skipped (listed with why) rather than rewritten under it, and
+// the new Dewey serves an old-format index until it's reindexed; the
+// vault's teardown check flags it after that agent ends.
+//
+// The check is Dewey's own verdict (#138): since Dewey 3.9.0 the index
+// records the format that built it and dewey status recommends a reindex
+// when the new Dewey writes a newer one, so a pin bump that doesn't
+// change the format reindexes nothing.
 //
 // The change is detected by resolving the machine's Dewey binary (mise
 // which dewey, else command -v dewey) before and after the apply: mise
 // install paths carry the version, so a pin bump changes the path. When
 // either side can't be read, or there was no dewey before, the change is
 // unknown and nothing is reindexed; the fleet view says so. The before
-// value is kept across a hub restart (fleet.json), since a resumed
-// rollout re-runs the apply with the new binary already in place.
+// value is kept across a hub restart (fleet.json) until the apply
+// verifies, since a resumed rollout re-runs the apply with the new binary
+// already in place. The reindex itself, like a pass, ends with the hub.
 //
 // [dispatch] dewey_reindex gates it, as it gates every index change:
 //
@@ -28,9 +35,10 @@ package fleet
 //     go on reporting Dewey's reasons.
 //   - off: nothing, not even the binary lookups.
 //
-// A vault that fails, is skipped or can't be checked is listed with why,
-// and the rollout goes on. fleet.order is untouched: the hub is last, and its own
-// checkouts are reindexed after its own apply, like any machine's.
+// A vault that fails, is skipped or can't be checked is listed with why.
+// The hub is last, and its own checkouts are reindexed after its own
+// apply, like any machine's; it restarts into a new gh-hud only once
+// that reindex is done (Busy).
 
 import (
 	"context"
@@ -114,22 +122,42 @@ func (c *Coordinator) deweyBefore(ctx context.Context, name string) {
 	}
 }
 
+// startRolloutReindexLocked starts the machine's post-apply Dewey
+// reindex in the background (call with c.mu held, once its apply has
+// verified). before is its Dewey binary ahead of the apply ("" with
+// beforeErr when unread). A reindex already running there (a person's
+// pass, or a previous rollout's) is left to finish: this one is skipped,
+// and the machine's vaults' own checks flag what it leaves.
+func (c *Coordinator) startRolloutReindexLocked(name, before, beforeErr string) {
+	ms := c.machineLocked(name)
+	if ms == nil || c.opts.Dewey == nil || c.deweyMode() == config.DeweyReindexOff {
+		return
+	}
+	if ms.ReindexRunning || ms.Pass.Running {
+		ms.Reindex.Note = "a Dewey reindex was already running; this rollout's check skipped"
+		return
+	}
+	ms.Reindex, ms.ReindexRunning = ReindexProgress{}, true
+	ctx, cancel := context.WithTimeout(context.Background(), passTimeout)
+	ms.reindexCancel = cancel
+	c.passWork.Add(1)
+	go func() {
+		defer c.passWork.Done()
+		defer cancel()
+		c.deweyAfterApply(ctx, name, before, beforeErr)
+		c.mu.Lock()
+		if ms := c.machineLocked(name); ms != nil {
+			ms.ReindexRunning = false
+			ms.reindexCancel = nil
+		}
+		c.mu.Unlock()
+	}()
+}
+
 // deweyAfterApply reindexes (or reports) the machine's vaults when its
 // apply changed the Dewey binary. It never fails the rollout.
-func (c *Coordinator) deweyAfterApply(ctx context.Context, name string) {
+func (c *Coordinator) deweyAfterApply(ctx context.Context, name, before, beforeErr string) {
 	mode := c.deweyMode()
-	c.mu.Lock()
-	ms := c.machineLocked(name)
-	if ms == nil {
-		c.mu.Unlock()
-		return
-	}
-	before, beforeErr := ms.DeweyBefore, ms.deweyBeforeErr
-	ms.Reindex = ReindexProgress{}
-	c.mu.Unlock()
-	if mode == config.DeweyReindexOff {
-		return
-	}
 	setNote := func(note string) {
 		c.mu.Lock()
 		if ms := c.machineLocked(name); ms != nil {
@@ -172,11 +200,9 @@ func (c *Coordinator) deweyAfterApply(ctx context.Context, name string) {
 	if ms := c.machineLocked(name); ms != nil {
 		note := change + ": checking vaults"
 		if !report {
-			ms.State = StateReindexing
 			note = change + ": reindexing what needs it"
 		}
 		ms.Reindex = ReindexProgress{Total: len(vaults), Note: note}
-		c.persistLocked()
 	}
 	c.mu.Unlock()
 	ok, need, stuck := 0, 0, ""
@@ -233,7 +259,7 @@ func (c *Coordinator) deweyAfterApply(ctx context.Context, name string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ms = c.machineLocked(name)
+	ms := c.machineLocked(name)
 	if ms == nil {
 		return
 	}
@@ -246,19 +272,13 @@ func (c *Coordinator) deweyAfterApply(ctx context.Context, name string) {
 	if n := len(p.Current); n > 0 {
 		p.Note += fmt.Sprintf(", %d up to date", n)
 	}
+	// Vaults that failed or were skipped still need a reindex by Dewey's
+	// own record, so their teardown checks flag them.
 	switch {
 	case stuck != "":
 		p.Note += " (stopped: " + stuck + ")"
 	case p.Done < p.Total:
 		p.Note += " (interrupted)"
-	case !report:
-		// Done with this binary: a retry of the verify re-applies without
-		// reindexing again. Vaults that failed still need a reindex by
-		// Dewey's own record, so their teardown checks flag them.
-		ms.DeweyBefore = after
-	}
-	if !report {
-		c.persistLocked()
 	}
 	if n := len(p.Failed); n > 0 {
 		p.Note += fmt.Sprintf(", %d failed or skipped", n)
