@@ -136,6 +136,9 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	h.mu.Unlock()
 	h.publish()
 	poke(h.fetchReq) // orgs, repos and limits apply on the next fetch
+	if slices.ContainsFunc(changes, func(c string) bool { return strings.HasPrefix(c, "machines") }) {
+		poke(h.regReq) // a new worker gets saved in herdr
+	}
 	return changes, restart
 }
 

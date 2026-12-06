@@ -499,6 +499,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	// Leave nil pointers out: a nil *Dispatcher in an interface is not nil.
 	if disp != nil {
 		hopts.Dispatcher = disp
+		hopts.RegisterMachines = registerMachines
 	}
 	if fleetCoord != nil {
 		hopts.Fleet = fleetCoord
@@ -550,7 +551,21 @@ func fleetMachines(cfg *config.Config) []dispatch.Machine {
 	return out
 }
 
+// registerMachines saves in herdr the [[machines]] it lacks, for the
+// herdr runner (the only one that reaches remote machines).
+func registerMachines(ctx context.Context, cfg *config.Config) ([]string, map[string]error, error) {
+	if cfg.Runner != "herdr" {
+		return nil, nil, nil
+	}
+	return dispatch.RegisterMachines(ctx, dispatchMachines(cfg), dispatch.RunHerdr)
+}
+
 func dispatchOptions(cfg *config.Config, stateDir string, wsDirs []string, idx *ghws.Index) dispatch.Options {
+	return dispatchOptionsWith(cfg, stateDir, wsDirs, idx, dispatchMachines(cfg))
+}
+
+// dispatchMachines are the remote dispatch workers, from [[machines]].
+func dispatchMachines(cfg *config.Config) []dispatch.Machine {
 	machines := make([]dispatch.Machine, 0, len(cfg.Machines))
 	for _, mc := range cfg.Machines {
 		machines = append(machines, dispatch.Machine{
@@ -571,6 +586,10 @@ func dispatchOptions(cfg *config.Config, stateDir string, wsDirs []string, idx *
 			NoAgents:        !mc.RunsAgents(),
 		})
 	}
+	return machines
+}
+
+func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, idx *ghws.Index, machines []dispatch.Machine) dispatch.Options {
 	return dispatch.Options{
 		Root:                cfg.GhwsRoot,
 		Agent:               cfg.Agent,
