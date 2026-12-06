@@ -508,6 +508,7 @@ func planRowToPB(r dispatch.PlanRow) *pb.PlanRow {
 		Missing: r.Missing,
 		Epic:    r.Epic,
 		Rule:    r.Rule,
+		Expires: ts(r.Expires),
 	}
 }
 
@@ -519,6 +520,7 @@ func planRowFromPB(p *pb.PlanRow) dispatch.PlanRow {
 		Missing: p.GetMissing(),
 		Epic:    p.GetEpic(),
 		Rule:    p.GetRule(),
+		Expires: fromTS(p.GetExpires()),
 	}
 	if p.GetItem() != nil {
 		r.Item = ItemFromPB(p.GetItem())
@@ -657,13 +659,13 @@ func epicNodeFromPB(p *pb.EpicNode) epic.Node {
 }
 
 func queueEntryToPB(e dispatch.QueueEntry) *pb.QueueEntry {
-	return &pb.QueueEntry{Ref: e.Ref, Task: string(e.Task), Title: e.Title, Added: ts(e.Added), LastError: e.LastErr}
+	return &pb.QueueEntry{Ref: e.Ref, Task: string(e.Task), Title: e.Title, Added: ts(e.Added), LastError: e.LastErr, Expires: ts(e.Expires)}
 }
 
 func queueEntryFromPB(p *pb.QueueEntry) dispatch.QueueEntry {
 	return dispatch.QueueEntry{
 		Ref: p.GetRef(), Task: dispatch.Task(p.GetTask()), Title: p.GetTitle(),
-		Added: fromTS(p.GetAdded()), LastErr: p.GetLastError(),
+		Added: fromTS(p.GetAdded()), LastErr: p.GetLastError(), Expires: fromTS(p.GetExpires()),
 	}
 }
 

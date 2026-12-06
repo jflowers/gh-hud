@@ -152,6 +152,14 @@ func (s *Server) Dispatch(ctx context.Context, req *connect.Request[pb.DispatchR
 	return connect.NewResponse(recordToPB(rec)), nil
 }
 
+func (s *Server) Start(ctx context.Context, req *connect.Request[pb.StartRequest]) (*connect.Response[pb.StartResponse], error) {
+	expires, err := s.b.Start(ctx, dispatch.Task(req.Msg.GetTask()), req.Msg.GetUrl())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.StartResponse{Expires: ts(expires)}), nil
+}
+
 func (s *Server) ItemChoices(ctx context.Context, req *connect.Request[pb.ItemChoicesRequest]) (*connect.Response[pb.ItemChoicesResponse], error) {
 	it, cs, why, err := s.b.ItemChoices(ctx, req.Msg.GetRef())
 	if err != nil {

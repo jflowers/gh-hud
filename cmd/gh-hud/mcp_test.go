@@ -182,11 +182,12 @@ func TestMCPAttentionRanksAndFilters(t *testing.T) {
 func TestMCPDispatchAndQueue(t *testing.T) {
 	f := fakeHub()
 	cs := mcpOverLAN(t, f, false)
-	var d dispatchedView
+	f.Expires = time.Date(2026, 12, 6, 15, 4, 0, 0, time.UTC)
+	var d startingView
 	if msg := callTool(t, cs, "hud_dispatch", map[string]any{"ref": "acme/app#8"}, &d); msg != "" {
 		t.Fatal(msg)
 	}
-	if d.Where != "lap2:app@oak" || f.Called("Dispatch issue https://github.com/acme/app/issues/8") != 1 {
+	if d.Ref != "acme/app#8" || d.Task != "issue" || !d.TryingUntil.Equal(f.Expires) || f.Called("Start issue https://github.com/acme/app/issues/8") != 1 {
 		t.Errorf("dispatch = %+v, calls %v", d, f.Calls)
 	}
 	if msg := callTool(t, cs, "hud_dispatch", map[string]any{"ref": "acme/app#8", "task": "review"}, nil); !strings.Contains(msg, "review can't run on acme/app#8") {

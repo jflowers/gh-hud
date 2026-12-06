@@ -35,7 +35,14 @@ service HubService {
   // Dispatch. These fail with FAILED_PRECONDITION when dispatch is off,
   // and the hub refuses changes while another gh-hud owns dispatch.
   rpc MenuChoices(MenuChoicesRequest) returns (MenuChoicesResponse);
+  // Dispatch starts a task and answers once it has started, or failed
+  // to. Start answers as soon as the hub has the request: the hub tries
+  // at once, then every minute, choosing a checkout each time, until the
+  // task starts or an hour has passed. Meanwhile the start waits at the
+  // front of the queue (QueueEntry.expires set, last_error saying why it
+  // hasn't started); each start, new refusal and give-up is a notice.
   rpc Dispatch(DispatchRequest) returns (DispatchResponse);
+  rpc Start(StartRequest) returns (StartResponse);
   // ItemChoices looks up an issue or PR you name, in the latest refresh
   // or else on GitHub, and lists every task that fits it (MenuChoices
   // lists only those its state calls for, and only for refreshed items).
@@ -218,6 +225,16 @@ message DispatchResponse {
   string machine = 4; // "" is the hub's machine
   string runner = 5; // "herdr" or "local"
   string dir = 6;
+}
+
+message StartRequest {
+  string task = 1;
+  string url = 2;
+}
+
+message StartResponse {
+  // Until when the hub keeps trying.
+  google.protobuf.Timestamp expires = 1;
 }
 
 message ReinspectRequest {
@@ -782,6 +799,8 @@ message PlanRow {
   bool missing = 6; // queued, but not in the latest refresh
   string epic = 7;   // the epic a piece's row comes from (owner/repo#N)
   string rule = 8;   // the by_label rule (its label) that picks the command
+  // A queued start by hand's deadline (QueueEntry.expires).
+  google.protobuf.Timestamp expires = 9;
 }
 
 message QueueEntry {
@@ -790,6 +809,9 @@ message QueueEntry {
   string title = 3;
   google.protobuf.Timestamp added = 4;
   string last_error = 5;
+  // A start by hand (Start): the hub keeps trying it until then, and then
+  // drops it. Unset on an entry you queued.
+  google.protobuf.Timestamp expires = 6;
 }
 
 // Case is something the rules can't settle (dispatch.Case).

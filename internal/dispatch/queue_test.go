@@ -299,3 +299,53 @@ func TestRearmWhenMainFixed(t *testing.T) {
 		t.Errorf("shared PRs not rearmed: %v", r)
 	}
 }
+
+func TestStartByHandGoesFirstAndIsTheHubs(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.LocalIndex = ix
+	a, b := trainPR(1), trainPR(2)
+	for _, it := range []model.Item{a, b} {
+		if err := d.Enqueue(TaskReview, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expires := time.Now().Add(time.Hour).Round(time.Second)
+	// Already queued: it moves to the front and takes the expiry.
+	if err := d.StartByHand(TaskReview, b, expires); err != nil {
+		t.Fatal(err)
+	}
+	q := d.Queue()
+	if got := queueKeys(q); got != "review|acme/r#2 review|acme/r#1" {
+		t.Fatalf("queue = %s", got)
+	}
+	if !q[0].Expires.Equal(expires) || !q[1].Expires.IsZero() {
+		t.Errorf("expiries = %v, %v", q[0].Expires, q[1].Expires)
+	}
+	if err := d.StartByHand(TaskIssue, a, expires); err == nil {
+		t.Error("started a task that doesn't apply to a PR")
+	}
+
+	// An auto pass leaves the start by hand to the hub.
+	for _, m := range d.AutoDispatch(context.Background(), []model.Item{a, b}) {
+		if strings.Contains(m, "acme/r#2") {
+			t.Errorf("auto pass tried the start by hand: %s", m)
+		}
+	}
+	// The hub's try: no checkout, so it stays queued with the reason.
+	if _, err := d.TryQueued(context.Background(), TaskReview, b); err == nil {
+		t.Fatal("started with no checkout")
+	}
+	q = d.Queue()
+	if q[0].Ref != "acme/r#2" || q[0].LastErr == "" {
+		t.Errorf("after a refused try: %+v", q[0])
+	}
+	row := d.Plan([]model.Item{a, b}, nil)[0]
+	if want := q[0].LastErr + " · trying until " + expires.Local().Format("15:04"); row.Note != want || !row.Expires.Equal(expires) {
+		t.Errorf("plan row note = %q, expires %v; want %q", row.Note, row.Expires, want)
+	}
+}

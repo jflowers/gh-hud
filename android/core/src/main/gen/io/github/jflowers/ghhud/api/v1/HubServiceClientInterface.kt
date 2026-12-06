@@ -32,7 +32,17 @@ public interface HubServiceClientInterface {
    */
   public suspend fun menuChoices(request: MenuChoicesRequest, headers: Headers = emptyMap()): ResponseMessage<MenuChoicesResponse>
 
+  /**
+   *  Dispatch starts a task and answers once it has started, or failed
+   *  to. Start answers as soon as the hub has the request: the hub tries
+   *  at once, then every minute, choosing a checkout each time, until the
+   *  task starts or an hour has passed. Meanwhile the start waits at the
+   *  front of the queue (QueueEntry.expires set, last_error saying why it
+   *  hasn't started); each start, new refusal and give-up is a notice.
+   */
   public suspend fun dispatch(request: DispatchRequest, headers: Headers = emptyMap()): ResponseMessage<DispatchResponse>
+
+  public suspend fun start(request: StartRequest, headers: Headers = emptyMap()): ResponseMessage<StartResponse>
 
   /**
    *  ItemChoices looks up an issue or PR you name, in the latest refresh

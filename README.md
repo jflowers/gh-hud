@@ -113,12 +113,12 @@ can open it).
   alerts to stderr. It refuses to start while another hub serves the
   socket. Run it under launchd to keep a hub up without a terminal.
 - Every start by hand (the dashboard's `a`, the apps, the phone, MCP) is
-  in that log: when it was asked, how long each step took (finding the
-  item, reading the machines, then per checkout tried: bot token, agents,
-  dirty check, session scan, preflight, overlays, PR checkout, toolchain,
-  launch), and how it ended. If the caller stopped waiting first, as the
-  phone does after 150s, the outcome is also a notice, so the apps show
-  it.
+  in that log, as `start <task> <ref>: …` lines: when it was asked, each
+  try with how long each step took (finding the item, reading the
+  machines, then per checkout tried: bot token, agents, dirty check,
+  session scan, preflight, overlays, PR checkout, toolchain, launch), how
+  each try ended, and a give-up or a removal from the queue (see
+  [Starting by hand](#starting-by-hand)).
 - Apps that can't open a unix socket (the Mac app) reach the hub on
   loopback TCP instead: the hub picks a free port, makes a new random
   token each time it starts, and writes both to `hub.json` in the state
@@ -1073,6 +1073,20 @@ Each row shows its stage after the run tag:
 | `▸merge updating` | next to merge in a repo that requires up-to-date branches; gh-hud updated it |
 | `▸merge after #12` | behind main; it's updated once #12 has merged |
 
+### Starting by hand
+
+A start by hand (`a`, the Mac app, the phone, `gh-hud dispatch`,
+`hud_dispatch`) answers as soon as the hub has the request, and the hub
+does the starting from there, whether or not the app that asked is still
+connected. It tries at once, then every minute, choosing a checkout each
+time, until the task starts or an hour has passed. Meanwhile the task
+waits first in [your queue](#plan-and-your-queue), its note saying why it
+hasn't started and until when the hub keeps trying; removing it there
+stops the hub trying. The start, each new reason it hasn't started, and a
+give-up after the hour are notices, which every app shows. A request the
+hub can refuse at once (an unknown item, a task that doesn't fit it) is
+refused then.
+
 ### Plan and your queue
 
 `p` opens the Plan: what agents start next, in the order they start, and
@@ -1105,7 +1119,9 @@ the selected task instead of starting it now). Queue as many as you like:
   (out of rounds, held for a merge, a shared failure). One agent per PR and
   the machines' slots still apply: a queued task on a PR with an agent
   working waits for it. If it can't start (no idle checkout, a dirty one),
-  it stays queued with the reason, flashed once.
+  it stays queued with the reason, flashed once. (A start by hand also
+  waits here, first, while the hub keeps trying it: see
+  [Starting by hand](#starting-by-hand).)
 - **Precedence:** a PR with a task in your queue gets nothing else
   automatically, and auto-merge doesn't arm or merge it, until that task has
   started.

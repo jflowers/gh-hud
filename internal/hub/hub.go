@@ -57,6 +57,8 @@ type Dispatcher interface {
 	CheckoutHistory() []dispatch.CheckoutEvent
 	QueueChoices(it model.Item) []dispatch.Task
 	Enqueue(task dispatch.Task, it model.Item) error
+	StartByHand(task dispatch.Task, it model.Item, expires time.Time) error
+	TryQueued(ctx context.Context, task dispatch.Task, it model.Item) (dispatch.Record, error)
 	Unqueue(task dispatch.Task, ref string) error
 	MoveQueued(task dispatch.Task, ref string, delta int) (int, error)
 	Watch(s dispatch.Session) error
@@ -139,6 +141,13 @@ type Backend interface {
 	// none can, why says so in one line.
 	MenuChoices(ctx context.Context, url string) (choices []dispatch.MenuChoice, why string, err error)
 	Dispatch(ctx context.Context, task dispatch.Task, url string) (dispatch.Record, error)
+	// Start asks the hub to start a task and returns once it has the
+	// request: the hub tries at once, in the background, then keeps
+	// trying until it starts or an hour has passed. The entry waits at the
+	// front of your queue meanwhile (with why it hasn't started); each
+	// start, new refusal and give-up is a notice.
+	// It returns until when the hub keeps trying.
+	Start(ctx context.Context, task dispatch.Task, url string) (expires time.Time, err error)
 	// ItemChoices looks up an issue or PR you name (a GitHub URL or
 	// owner/repo#N), in the latest refresh or else on GitHub, and lists
 	// every task that fits it, or why none can start. Dispatch takes the
@@ -380,12 +389,16 @@ type Hub struct {
 	subs   map[*subscriber]struct{}
 
 	fetchReq, agentsReq, wsReq, cfgReq, regReq chan struct{}
+	startReq                                   chan struct{} // try the starts by hand now
 	// tk is the toolkit (a toolkitBox): Options.Toolkit, or one
 	// Options.LateToolkit turned on after start.
 	tk atomic.Value
 	// regSaid is the last word on each machine's herdr registration
 	// (register.go), so a failure is said once, not every pass.
 	regSaid map[string]string
+
+	startMu sync.Mutex
+	starts  map[string]*startTry // starts by hand, by task|ref (start.go)
 
 	cfg atomic.Pointer[config.Config] // the config in effect
 	// Only the config loop uses these: ConfigPath when last read, and
@@ -443,6 +456,8 @@ func New(opts Options) *Hub {
 		cfgReq:    make(chan struct{}, 1),
 		regReq:    make(chan struct{}, 1),
 		regSaid:   map[string]string{},
+		startReq:  make(chan struct{}, 1),
+		starts:    map[string]*startTry{},
 	}
 	h.cfg.Store(opts.Config)
 	if opts.ConfigPath != "" {
@@ -484,6 +499,7 @@ func (h *Hub) Run(ctx context.Context) {
 	if h.opts.Dispatcher != nil {
 		go loop(ctx, every(h.opts.AgentsEvery), h.agentsReq, h.refreshAgents)
 		go loop(ctx, every(h.opts.WorkspacesEvery), h.wsReq, h.refreshWorkspaces)
+		go loop(ctx, every(startRetryEvery), h.startReq, h.startPass)
 	}
 	if h.opts.ConfigPath != "" {
 		go loop(ctx, every(h.opts.ConfigEvery), h.cfgReq, h.checkConfig)

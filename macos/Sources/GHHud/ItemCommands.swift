@@ -254,10 +254,10 @@ final class AgentSheetModel: ObservableObject {
                 return nil
             }
         }
-        switch await conn.dispatch(task: c.task, url: url) {
-        case .success(let rec):
-            let at = rec.workspace.isEmpty ? "" : " in \(rec.machine.isEmpty ? "hub" : rec.machine):\(rec.workspace)"
-            return "Started \(rec.task.isEmpty ? c.task : rec.task) on \(ref)\(at)"
+        switch await conn.start(task: c.task, url: url) {
+        case .success(let until):
+            return "Starting \(c.task) on \(ref). The hub keeps trying until "
+                + "\(until.formatted(date: .omitted, time: .shortened)); Agents shows it once it starts."
         case .failure(let why):
             error = "\(why)"
             return nil
