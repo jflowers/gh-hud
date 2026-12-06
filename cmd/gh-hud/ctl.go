@@ -187,15 +187,13 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		dctx, dcancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer dcancel()
-		rec, err := c.Dispatch(dctx, dispatch.Task(pick.Task), it.URL)
+		until, err := c.Start(ctx, dispatch.Task(pick.Task), it.URL)
 		if err != nil {
 			return fail(err)
 		}
-		dv := dispatchedOf(rec)
-		return out(dv, func() {
-			fmt.Fprintf(stdout, "%s on %s started on %s\n", dv.Task, dv.Ref, dv.Where)
+		sv := startingOf(pick.Task, it.Ref(), until)
+		return out(sv, func() {
+			fmt.Fprintf(stdout, "starting %s on %s; the hub keeps trying until %s\n", sv.Task, sv.Ref, sv.TryingUntil.Local().Format("15:04"))
 		})
 
 	case "queue":
@@ -600,20 +598,18 @@ func pickTask(v choicesView, task string) (choiceView, error) {
 	return choiceView{}, errors.New("no task is suggested for " + v.Ref + ": name one with -task")
 }
 
-type dispatchedView struct {
-	Task      string    `json:"task"`
-	Ref       string    `json:"ref"`
-	Machine   string    `json:"machine"`
-	Workspace string    `json:"workspace"`
-	Where     string    `json:"where"`
-	Pane      string    `json:"pane,omitempty"`
-	Started   time.Time `json:"started"`
+// startingView is the hub's answer to a start: it has the request and
+// keeps trying until TryingUntil.
+type startingView struct {
+	Task        string    `json:"task"`
+	Ref         string    `json:"ref"`
+	TryingUntil time.Time `json:"trying_until"`
+	Next        string    `json:"next"`
 }
 
-func dispatchedOf(r dispatch.Record) dispatchedView {
-	m := machineName(r.Machine)
-	return dispatchedView{Task: string(r.Task), Ref: r.Ref, Machine: m, Workspace: r.Workspace,
-		Where: m + ":" + r.Workspace, Pane: r.PaneID, Started: r.StartedAt}
+func startingOf(task, ref string, until time.Time) startingView {
+	return startingView{Task: task, Ref: ref, TryingUntil: until,
+		Next: "the hub is starting it: the run shows in runs once it starts; until then it waits first in the queue, with why it hasn't started"}
 }
 
 func printTranscript(w io.Writer, run dispatch.Run, tr hub.Transcript) {

@@ -32,13 +32,14 @@ type eventMsg struct {
 	ok bool
 }
 
+// dispatchDoneMsg is the hub's answer to a start: it has the request
+// (until is how long it keeps trying), or refused it. How the start goes
+// comes later as notices.
 type dispatchDoneMsg struct {
-	task    string
-	ref     string
-	ws      string
-	machine string
-	runner  string
-	err     error
+	task  string
+	ref   string
+	until time.Time
+	err   error
 }
 
 // actionChoice is one dispatchable task for the row under the cursor.
@@ -296,18 +297,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case dispatchDoneMsg:
 		if msg.err != nil {
-			m.flash(fmt.Sprintf("dispatch %s %s failed: %s", msg.task, msg.ref, msg.err))
+			m.flash(fmt.Sprintf("%s %s can't start: %s", msg.task, msg.ref, msg.err))
 		} else {
-			flash := fmt.Sprintf("dispatched %s %s in %s", msg.task, msg.ref, msg.ws)
-			if msg.machine != "" {
-				flash += " on " + msg.machine
-			}
-			if msg.runner != "" {
-				flash += " via " + msg.runner
-			}
-			m.flash(flash)
+			m.flash(fmt.Sprintf("starting %s %s (the hub keeps trying until %s)", msg.task, msg.ref, msg.until.Local().Format("15:04")))
 		}
-		return m, nil // the hub refreshes agents after a dispatch
+		return m, nil // the hub's notices say how the start goes
 
 	case reinspectMsg:
 		if msg.err != nil {
@@ -1078,7 +1072,7 @@ func (m *Model) dispatchCmd(c actionChoice) tea.Cmd {
 	b := m.backend
 	it := m.actionItem
 	return func() tea.Msg {
-		rec, err := b.Dispatch(ctx(), c.task, it.URL)
-		return dispatchDoneMsg{task: string(c.task), ref: it.Ref(), ws: rec.Workspace, machine: rec.Machine, runner: rec.Runner, err: err}
+		until, err := b.Start(ctx(), c.task, it.URL)
+		return dispatchDoneMsg{task: string(c.task), ref: it.Ref(), until: until, err: err}
 	}
 }

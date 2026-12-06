@@ -256,6 +256,78 @@ public  final class QueueEntry extends
 
   }
 
+  public static final int EXPIRES_FIELD_NUMBER = 6;
+  private com.google.protobuf.Timestamp expires_;
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   */
+  @java.lang.Override
+  public boolean hasExpires() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getExpires() {
+    return expires_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : expires_;
+  }
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   */
+  private void setExpires(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    expires_ = value;
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeExpires(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (expires_ != null &&
+        expires_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      expires_ =
+        com.google.protobuf.Timestamp.newBuilder(expires_).mergeFrom(value).buildPartial();
+    } else {
+      expires_ = value;
+    }
+    bitField0_ |= 0x00000002;
+  }
+  /**
+   * <pre>
+   * A start by hand (Start): the hub keeps trying it until then, and then
+   * drops it. Unset on an entry you queued.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+   */
+  private void clearExpires() {
+    expires_ = null;
+    bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.QueueEntry parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -596,6 +668,83 @@ public  final class QueueEntry extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    @java.lang.Override
+    public boolean hasExpires() {
+      return instance.hasExpires();
+    }
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getExpires() {
+      return instance.getExpires();
+    }
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    public Builder setExpires(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setExpires(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    public Builder setExpires(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setExpires(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    public Builder mergeExpires(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeExpires(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A start by hand (Start): the hub keeps trying it until then, and then
+     * drops it. Unset on an entry you queued.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp expires = 6 [json_name = "expires"];</code>
+     */
+    public Builder clearExpires() {  copyOnWrite();
+      instance.clearExpires();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.QueueEntry)
   }
   @java.lang.Override
@@ -618,10 +767,11 @@ public  final class QueueEntry extends
             "title_",
             "added_",
             "lastError_",
+            "expires_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u1009\u0000\u0005\u0208";
+              "\u0000\u0006\u0000\u0001\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u1009\u0000\u0005\u0208\u0006\u1009\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

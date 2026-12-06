@@ -115,4 +115,23 @@ public interface PlanRowOrBuilder extends
    */
   com.google.protobuf.ByteString
       getRuleBytes();
+
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   * @return Whether the expires field is set.
+   */
+  boolean hasExpires();
+  /**
+   * <pre>
+   * A queued start by hand's deadline (QueueEntry.expires).
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp expires = 9 [json_name = "expires"];</code>
+   * @return The expires.
+   */
+  com.google.protobuf.Timestamp getExpires();
 }

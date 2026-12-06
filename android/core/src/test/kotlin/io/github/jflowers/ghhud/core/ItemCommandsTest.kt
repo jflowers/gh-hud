@@ -1,11 +1,11 @@
 package io.github.jflowers.ghhud.core
 
 import com.google.protobuf.MessageLite
-import io.github.jflowers.ghhud.api.v1.DispatchRequest
+import io.github.jflowers.ghhud.api.v1.StartRequest
 import io.github.jflowers.ghhud.api.v1.ItemChoicesRequest
 import io.github.jflowers.ghhud.api.v1.ItemKind
 import io.github.jflowers.ghhud.api.v1.itemChoicesResponse
-import io.github.jflowers.ghhud.api.v1.dispatchResponse
+import io.github.jflowers.ghhud.api.v1.startResponse
 import io.github.jflowers.ghhud.api.v1.enqueueResponse
 import io.github.jflowers.ghhud.api.v1.item
 import io.github.jflowers.ghhud.api.v1.menuChoice
@@ -13,10 +13,8 @@ import io.github.jflowers.ghhud.api.v1.menuChoicesResponse
 import io.github.jflowers.ghhud.api.v1.queueChoicesResponse
 import io.github.jflowers.ghhud.api.v1.reinspectResponse
 import io.github.jflowers.ghhud.api.v1.run as hubRun
-import io.github.jflowers.ghhud.api.v1.snapshot
 import com.google.protobuf.timestamp
-import java.time.Instant
-import kotlin.time.Duration.Companion.milliseconds
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +25,6 @@ import mockwebserver3.MockWebServer
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -75,10 +72,15 @@ class ItemCommandsTest {
         assertEquals(Answer.Ok(listOf(AgentChoice("fix", "chai:r-2", "opencode run fix"))), choices)
         assertEquals("/ghhud.v1.HubService/MenuChoices", server.takeRequest().url.encodedPath)
 
-        ok(dispatchResponse { task = "fix"; workspace = "r-2"; machine = "chai" })
-        val said = ItemCommands.run(hub, row, AgentChoice("fix", "chai:r-2"), queue = false)
-        assertEquals(Answer.Ok("Started fix on acme/r#7 in chai:r-2"), said)
-        val req = DispatchRequest.parseFrom(server.takeRequest().body!!.toByteArray())
+        ok(startResponse { expires = timestamp { seconds = 1_765_033_440 } }) // 15:04 UTC
+        val said = ItemCommands.run(hub, row, AgentChoice("fix", "chai:r-2"), queue = false, zone = ZoneOffset.UTC)
+        assertEquals(
+            Answer.Ok("Starting fix on acme/r#7. The hub keeps trying until 15:04; Agents shows it once it starts."),
+            said,
+        )
+        val sent = server.takeRequest()
+        assertEquals("/ghhud.v1.HubService/Start", sent.url.encodedPath)
+        val req = StartRequest.parseFrom(sent.body!!.toByteArray())
         assertEquals("fix" to "https://github.com/acme/r/pull/7", req.task to req.url)
 
         ok(menuChoicesResponse { why = "an agent is already running on it (fix, lap2:r@hoopoe)" })
@@ -101,42 +103,17 @@ class ItemCommandsTest {
     )
 
     @Test
-    fun aCutOffStartMayStillBeStarting() = runBlocking {
-        // The hub never answered: no run shows up, so it may still be
-        // starting, and it says not to try again blind.
+    fun aCutOffStartSaysAskingAgainIsSafe() = runBlocking {
+        // The hub never answered: it may not have the request.
         cutOff("deadline_exceeded")
-        val said = ItemCommands.run(hub, row, AgentChoice("review", "zero-dot-force@zinnia"), queue = false, confirm = 200.milliseconds)
+        val said = ItemCommands.run(hub, row, AgentChoice("review", "zero-dot-force@zinnia"), queue = false)
         assertEquals(
-            Answer.No(
-                "The hub didn't answer in time, so review may still be starting on zero-dot-force@zinnia. " +
-                    "Check Agents before you try again.",
-                unsure = true,
-            ),
+            Answer.No("The hub didn't answer in time, so it may not have the request. Starting again is safe.", unsure = true),
             said,
         )
         // A refusal is sure: said as the hub said it.
         refused("dispatch is off")
         assertEquals(Answer.No("dispatch is off"), ItemCommands.run(hub, row, AgentChoice("fix", "x"), queue = false))
-    }
-
-    @Test
-    fun findsTheRunACutOffStartMade() {
-        val since = Instant.ofEpochSecond(1_000)
-        fun run(ref: String, task: String, at: Long) = hubRun {
-            this.ref = ref
-            this.task = task
-            machine = "zinnia"
-            workspace = "vc-2"
-            startedAt = timestamp { seconds = at }
-        }
-        val s = snapshot {
-            runs += run("acme/r#7", "review", 500) // an earlier run
-            runs += run("acme/r#8", "review", 1_005) // another PR
-            runs += run("acme/r#7", "fix", 1_005) // another task
-        }
-        assertNull(ItemCommands.startedRun(s, "acme/r#7", "review", since))
-        val now = s.toBuilder().addRuns(run("acme/r#7", "review", 990)).build() // the hub's clock a little behind
-        assertEquals("vc-2", ItemCommands.startedRun(now, "acme/r#7", "review", since)?.workspace)
     }
 
     @Test
@@ -188,9 +165,12 @@ class ItemCommandsTest {
         assertEquals("https://github.com/acme/r/pull/9/files", req.ref)
         assertEquals("PR acme/r#9 · nine", named.line)
 
-        ok(dispatchResponse { task = "rebase"; workspace = "oak" })
-        assertEquals(Answer.Ok("Started rebase on acme/r#9 in local:oak"), ItemCommands.run(hub, named, AgentChoice("rebase", "oak")))
-        val d = DispatchRequest.parseFrom(server.takeRequest().body!!.toByteArray())
+        ok(startResponse { expires = timestamp { seconds = 1_765_033_440 } })
+        assertEquals(
+            Answer.Ok("Starting rebase on acme/r#9. The hub keeps trying until 15:04; Agents shows it once it starts."),
+            ItemCommands.run(hub, named, AgentChoice("rebase", "oak"), zone = ZoneOffset.UTC),
+        )
+        val d = StartRequest.parseFrom(server.takeRequest().body!!.toByteArray())
         assertEquals("rebase" to "https://github.com/acme/r/pull/9", d.task to d.url)
 
         ok(

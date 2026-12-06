@@ -106,6 +106,10 @@ func TestCommandsOverSocket(t *testing.T) {
 	if rec.Workspace != "r@oak" || rec.Machine != "lap1" || rec.Runner != "herdr" {
 		t.Errorf("record = %+v", rec)
 	}
+	fake.Expires = time.Date(2026, 12, 6, 15, 4, 0, 0, time.UTC)
+	if exp, err := c.Start(ctx, dispatch.TaskReview, "u1"); err != nil || !exp.Equal(fake.Expires) {
+		t.Errorf("Start = %v, %v", exp, err)
+	}
 	run, err := c.Reinspect(ctx, "run1")
 	must(err)
 	if run.ID != "run1" || run.Status != dispatch.RunOK {
@@ -156,7 +160,7 @@ func TestCommandsOverSocket(t *testing.T) {
 
 	want := []string{
 		"Refresh", "RefreshAgents", "RefreshWorkspaces",
-		"MenuChoices u1", "Dispatch ci u1", "Reinspect run1", "PruneBranches false", "QueueChoices u1",
+		"MenuChoices u1", "Dispatch ci u1", "Start review u1", "Reinspect run1", "PruneBranches false", "QueueChoices u1",
 		"Enqueue review u1", "Unqueue review a/r#1", "MoveQueued review a/r#1 -1",
 		"Watch lap1/s1", "WatchRun run1", "OpenTranscript run1",
 		"FleetPause true", "FleetPause false", "FleetApplyNow", "FleetSkipWait", "FleetRetry",
