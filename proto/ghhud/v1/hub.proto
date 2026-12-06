@@ -1050,6 +1050,7 @@ message UpkeepResult {
   repeated string left = 7; // what keeps it from current, left alone
   string skipped = 8; // why it didn't run
   string error = 9; // why it failed
+  int64 backlog = 10; // still due after it ran: the next run comes sooner
 }
 
 // ReindexResult is the outcome of an automatic Dewey reindex of a checkout.

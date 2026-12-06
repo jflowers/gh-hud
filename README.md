@@ -1656,7 +1656,9 @@ grows: lap1's reached 5.9 GB, and commands that read it, like the
 `opencode session list` a dispatch runs, stalled for minutes while it was
 busy. So each machine's upkeep (the hub's and every worker's), once a
 day, deletes the sessions last updated more than `keep_sessions` days ago,
-oldest first, at most 200 a day. It deletes through `opencode session
+oldest first, at most 200 at a time. When more than 200 are due (a
+machine's first trim), the next batch is due 15 minutes later instead of a
+day, so a backlog of thousands clears within a day. It deletes through `opencode session
 delete`, which also removes each session's sub-agent sessions, messages
 and events. It leaves alone the sessions of a checkout with a live agent
 (or a dispatch in preflight) and a live run's own session. A transcript of

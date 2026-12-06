@@ -180,4 +180,14 @@ public interface UpkeepResultOrBuilder extends
    */
   com.google.protobuf.ByteString
       getErrorBytes();
+
+  /**
+   * <pre>
+   * still due after it ran: the next run comes sooner
+   * </pre>
+   *
+   * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+   * @return The backlog.
+   */
+  long getBacklog();
 }
