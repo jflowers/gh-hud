@@ -244,6 +244,10 @@ type Options struct {
 	// Machines are remote dispatch workers (herdr-managed). Empty keeps
 	// the historic hub-only behavior.
 	Machines []Machine
+	// First names machines ("local" for the hub) that come first in line
+	// for new dispatches, in this order, when the running-agent counts
+	// tie. Others follow in the default order: the hub, then Machines.
+	First []string
 	// LocalLabels and LocalExcludeLabels are the hub machine's placement
 	// rules by item label (top-level labels and exclude_labels; see
 	// Machine.Labels).
@@ -1454,6 +1458,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		liveDirs:        map[string]map[string]bool{},
 		draining:        d.drainSnapshot(),
 		index:           map[string]*ghws.Index{"": d.o().LocalIndex},
+		first:           d.o().First,
 	}
 	if d.o().Runner != "herdr" {
 		v.remotes = nil // remote dispatch requires the herdr runner

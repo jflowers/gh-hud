@@ -403,6 +403,8 @@ func TestLoadMachinesValidation(t *testing.T) {
 		{"reserved local", "[[machines]]\nname = \"local\"\n", "reserved"},
 		{"duplicate", "[[machines]]\nname = \"a\"\n\n[[machines]]\nname = \"a\"\n", "duplicate"},
 		{"agents off but enabled", "[[machines]]\nname = \"a\"\nagents = false\n", "agents = false needs enabled = false"},
+		{"dispatch_first unknown", "dispatch_first = [\"ghost\"]\n", "not a configured machine"},
+		{"dispatch_first twice", "dispatch_first = [\"a\", \"a\"]\n[[machines]]\nname = \"a\"\n", "twice"},
 	}
 	for _, tc := range cases {
 		path := filepath.Join(t.TempDir(), "config.toml")

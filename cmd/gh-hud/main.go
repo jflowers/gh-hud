@@ -532,6 +532,7 @@ func dispatchOptions(cfg *config.Config, stateDir string, wsDirs []string, idx *
 		HerdrWatchCmd:       cfg.HerdrWatchCmd,
 		Dirs:                wsDirs,
 		Machines:            machines,
+		First:               cfg.DispatchFirst,
 		LocalLabels:         cfg.Labels,
 		LocalExcludeLabels:  cfg.ExcludeLabels,
 		LocalIndex:          idx,
