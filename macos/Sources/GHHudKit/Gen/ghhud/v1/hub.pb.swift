@@ -2465,14 +2465,23 @@ public nonisolated struct Ghhud_V1_MachineUsage: Sendable {
 
   public var used: Int64 = 0
 
+  /// 0 for a services box
   public var max: Int64 = 0
 
-  /// reachable and enabled
+  /// reachable and in dispatch
   public var ok: Bool = false
 
   /// opencode: the machine's opencode version as last polled (at most every
   /// few minutes), e.g. "1.14.2"; empty when not known.
   public var opencode: String = String()
+
+  /// role: "agents" (the machine runs agents) or "services" (a fleet member
+  /// that runs none: rollouts reach it, dispatch never does). Empty from an
+  /// older hub: "agents".
+  public var role: String = String()
+
+  /// off: an agent machine taken out of dispatch (enabled = false).
+  public var off: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8000,7 +8009,7 @@ nonisolated extension Ghhud_V1_Finding: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_MachineUsage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MachineUsage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}used\0\u{1}max\0\u{1}ok\0\u{1}opencode\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}used\0\u{1}max\0\u{1}ok\0\u{1}opencode\0\u{1}role\0\u{1}off\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8013,6 +8022,8 @@ nonisolated extension Ghhud_V1_MachineUsage: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularInt64Field(value: &self.max) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.opencode) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.role) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.off) }()
       default: break
       }
     }
@@ -8034,6 +8045,12 @@ nonisolated extension Ghhud_V1_MachineUsage: SwiftProtobuf.Message, SwiftProtobu
     if !self.opencode.isEmpty {
       try visitor.visitSingularStringField(value: self.opencode, fieldNumber: 5)
     }
+    if !self.role.isEmpty {
+      try visitor.visitSingularStringField(value: self.role, fieldNumber: 6)
+    }
+    if self.off != false {
+      try visitor.visitSingularBoolField(value: self.off, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8043,6 +8060,8 @@ nonisolated extension Ghhud_V1_MachineUsage: SwiftProtobuf.Message, SwiftProtobu
     if lhs.max != rhs.max {return false}
     if lhs.ok != rhs.ok {return false}
     if lhs.opencode != rhs.opencode {return false}
+    if lhs.role != rhs.role {return false}
+    if lhs.off != rhs.off {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

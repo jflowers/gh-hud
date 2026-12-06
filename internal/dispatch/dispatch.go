@@ -1344,12 +1344,29 @@ func (d *Dispatcher) choices(it model.Item, tasks []Task) (out []MenuChoice, why
 type MachineUsage struct {
 	Name string
 	Used int
-	Max  int
-	OK   bool // reachable and enabled; false renders as "—"
+	Max  int  // 0 for a services box
+	OK   bool // reachable and in dispatch; false renders as "—"
+	// Role is RoleAgents (the machine runs agents) or RoleServices (a
+	// fleet member that runs none: rollouts reach it, dispatch never
+	// does). "" from an older hub means RoleAgents.
+	Role string
+	// Off: an agent machine taken out of dispatch ([[machines]]
+	// enabled = false). Never set for a services box, which is never in it.
+	Off bool
 	// Opencode is the machine's opencode version as last polled (e.g.
 	// "1.14.2"); "" when not known yet or opencode didn't answer.
 	Opencode string
 }
+
+// The machine roles MachineUsage reports.
+const (
+	RoleAgents   = "agents"
+	RoleServices = "services"
+)
+
+// Services reports whether u is a services box: in the fleet, never in
+// dispatch.
+func (u MachineUsage) Services() bool { return u.Role == RoleServices }
 
 // MachineUsage reports live dispatch counts per machine (local first,
 // then config order).
@@ -1361,16 +1378,22 @@ func (d *Dispatcher) MachineUsage(ctx context.Context) []MachineUsage {
 			live[r.Machine]++
 		}
 	}
-	out := []MachineUsage{{Name: config.HubMachine, Used: live[""], Max: d.o().MaxConcurrent, OK: true,
+	out := []MachineUsage{{Name: config.HubMachine, Used: live[""], Max: d.o().MaxConcurrent, OK: true, Role: RoleAgents,
 		Opencode: d.opencodeVersion(d.localMachine())}}
 	for _, m := range d.o().Machines {
-		out = append(out, MachineUsage{
+		u := MachineUsage{
 			Name:     m.Name,
 			Used:     live[m.Name],
 			Max:      m.Max,
 			OK:       m.Enabled && snaps[m.Name].ok,
+			Role:     RoleAgents,
+			Off:      !m.Enabled,
 			Opencode: d.opencodeVersion(m),
-		})
+		}
+		if m.NoAgents {
+			u.Role, u.Off, u.Max = RoleServices, false, 0
+		}
+		out = append(out, u)
 	}
 	return out
 }

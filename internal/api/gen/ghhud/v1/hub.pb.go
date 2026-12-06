@@ -5597,11 +5597,17 @@ type MachineUsage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Used  int64                  `protobuf:"varint,2,opt,name=used,proto3" json:"used,omitempty"`
-	Max   int64                  `protobuf:"varint,3,opt,name=max,proto3" json:"max,omitempty"`
-	Ok    bool                   `protobuf:"varint,4,opt,name=ok,proto3" json:"ok,omitempty"` // reachable and enabled
+	Max   int64                  `protobuf:"varint,3,opt,name=max,proto3" json:"max,omitempty"` // 0 for a services box
+	Ok    bool                   `protobuf:"varint,4,opt,name=ok,proto3" json:"ok,omitempty"`   // reachable and in dispatch
 	// opencode: the machine's opencode version as last polled (at most every
 	// few minutes), e.g. "1.14.2"; empty when not known.
-	Opencode      string `protobuf:"bytes,5,opt,name=opencode,proto3" json:"opencode,omitempty"`
+	Opencode string `protobuf:"bytes,5,opt,name=opencode,proto3" json:"opencode,omitempty"`
+	// role: "agents" (the machine runs agents) or "services" (a fleet member
+	// that runs none: rollouts reach it, dispatch never does). Empty from an
+	// older hub: "agents".
+	Role string `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
+	// off: an agent machine taken out of dispatch (enabled = false).
+	Off           bool `protobuf:"varint,7,opt,name=off,proto3" json:"off,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5669,6 +5675,20 @@ func (x *MachineUsage) GetOpencode() string {
 		return x.Opencode
 	}
 	return ""
+}
+
+func (x *MachineUsage) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *MachineUsage) GetOff() bool {
+	if x != nil {
+		return x.Off
+	}
+	return false
 }
 
 // Stage is a PR's position in the auto pipeline.
@@ -9779,13 +9799,15 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x02by\x18\x05 \x01(\tR\x02by\x12\x12\n" +
 	"\x04head\x18\x06 \x01(\tR\x04head\x12\x12\n" +
 	"\x04base\x18\a \x01(\tR\x04base\x12\x16\n" +
-	"\x06checks\x18\b \x03(\tR\x06checks\"t\n" +
+	"\x06checks\x18\b \x03(\tR\x06checks\"\x9a\x01\n" +
 	"\fMachineUsage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04used\x18\x02 \x01(\x03R\x04used\x12\x10\n" +
 	"\x03max\x18\x03 \x01(\x03R\x03max\x12\x0e\n" +
 	"\x02ok\x18\x04 \x01(\bR\x02ok\x12\x1a\n" +
-	"\bopencode\x18\x05 \x01(\tR\bopencode\"G\n" +
+	"\bopencode\x18\x05 \x01(\tR\bopencode\x12\x12\n" +
+	"\x04role\x18\x06 \x01(\tR\x04role\x12\x10\n" +
+	"\x03off\x18\a \x01(\bR\x03off\"G\n" +
 	"\x05Stage\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x16\n" +

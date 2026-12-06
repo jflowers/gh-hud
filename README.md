@@ -935,8 +935,12 @@ once (not once per checkout) and reuses a listing for two minutes. A row
 in the dashboard shows its own run in the attention slot: `●` teal =
 running, `◆` orange = blocked on a question or approval. The header shows
 per-machine slot usage and each machine's opencode version
-(`local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0 · lap2 —`, `—` = unreachable
-or disabled), and the Agents tab lists the versions on its own line
+(`local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0 · lap2 — · mini1 services`:
+`—` = unreachable, `off` = an agent machine taken out of dispatch
+(`enabled = false`), `services` = a services box (`agents = false`), in
+the fleet for rollouts but never dispatched to; `hud_status` and
+`gh-hud status -json` give each machine's `role` and `dispatch` state the
+same way), and the Agents tab lists the versions on its own line
 (`local opencode 1.14.2 · lap1 opencode 2.0.0 · lap2 opencode ?`, `?` =
 not known yet or opencode didn't answer). A worker's version is asked in
 the same ssh round trip as its checkout scan, the hub's with a local

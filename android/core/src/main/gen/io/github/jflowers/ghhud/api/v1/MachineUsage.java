@@ -17,6 +17,7 @@ public  final class MachineUsage extends
   private MachineUsage() {
     name_ = "";
     opencode_ = "";
+    role_ = "";
   }
   public static final int NAME_FIELD_NUMBER = 1;
   private java.lang.String name_;
@@ -94,6 +95,10 @@ public  final class MachineUsage extends
   public static final int MAX_FIELD_NUMBER = 3;
   private long max_;
   /**
+   * <pre>
+   * 0 for a services box
+   * </pre>
+   *
    * <code>int64 max = 3 [json_name = "max"];</code>
    * @return The max.
    */
@@ -102,6 +107,10 @@ public  final class MachineUsage extends
     return max_;
   }
   /**
+   * <pre>
+   * 0 for a services box
+   * </pre>
+   *
    * <code>int64 max = 3 [json_name = "max"];</code>
    * @param value The max to set.
    */
@@ -110,6 +119,10 @@ public  final class MachineUsage extends
     max_ = value;
   }
   /**
+   * <pre>
+   * 0 for a services box
+   * </pre>
+   *
    * <code>int64 max = 3 [json_name = "max"];</code>
    */
   private void clearMax() {
@@ -121,7 +134,7 @@ public  final class MachineUsage extends
   private boolean ok_;
   /**
    * <pre>
-   * reachable and enabled
+   * reachable and in dispatch
    * </pre>
    *
    * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -133,7 +146,7 @@ public  final class MachineUsage extends
   }
   /**
    * <pre>
-   * reachable and enabled
+   * reachable and in dispatch
    * </pre>
    *
    * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -145,7 +158,7 @@ public  final class MachineUsage extends
   }
   /**
    * <pre>
-   * reachable and enabled
+   * reachable and in dispatch
    * </pre>
    *
    * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -225,6 +238,121 @@ public  final class MachineUsage extends
     checkByteStringIsUtf8(value);
     opencode_ = value.toStringUtf8();
 
+  }
+
+  public static final int ROLE_FIELD_NUMBER = 6;
+  private java.lang.String role_;
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @return The role.
+   */
+  @java.lang.Override
+  public java.lang.String getRole() {
+    return role_;
+  }
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @return The bytes for role.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRoleBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(role_);
+  }
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @param value The role to set.
+   */
+  private void setRole(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    role_ = value;
+  }
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   */
+  private void clearRole() {
+
+    role_ = getDefaultInstance().getRole();
+  }
+  /**
+   * <pre>
+   * role: "agents" (the machine runs agents) or "services" (a fleet member
+   * that runs none: rollouts reach it, dispatch never does). Empty from an
+   * older hub: "agents".
+   * </pre>
+   *
+   * <code>string role = 6 [json_name = "role"];</code>
+   * @param value The bytes for role to set.
+   */
+  private void setRoleBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    role_ = value.toStringUtf8();
+
+  }
+
+  public static final int OFF_FIELD_NUMBER = 7;
+  private boolean off_;
+  /**
+   * <pre>
+   * off: an agent machine taken out of dispatch (enabled = false).
+   * </pre>
+   *
+   * <code>bool off = 7 [json_name = "off"];</code>
+   * @return The off.
+   */
+  @java.lang.Override
+  public boolean getOff() {
+    return off_;
+  }
+  /**
+   * <pre>
+   * off: an agent machine taken out of dispatch (enabled = false).
+   * </pre>
+   *
+   * <code>bool off = 7 [json_name = "off"];</code>
+   * @param value The off to set.
+   */
+  private void setOff(boolean value) {
+    
+    off_ = value;
+  }
+  /**
+   * <pre>
+   * off: an agent machine taken out of dispatch (enabled = false).
+   * </pre>
+   *
+   * <code>bool off = 7 [json_name = "off"];</code>
+   */
+  private void clearOff() {
+
+    off_ = false;
   }
 
   public static io.github.jflowers.ghhud.api.v1.MachineUsage parseFrom(
@@ -402,6 +530,10 @@ public  final class MachineUsage extends
     }
 
     /**
+     * <pre>
+     * 0 for a services box
+     * </pre>
+     *
      * <code>int64 max = 3 [json_name = "max"];</code>
      * @return The max.
      */
@@ -410,6 +542,10 @@ public  final class MachineUsage extends
       return instance.getMax();
     }
     /**
+     * <pre>
+     * 0 for a services box
+     * </pre>
+     *
      * <code>int64 max = 3 [json_name = "max"];</code>
      * @param value The max to set.
      * @return This builder for chaining.
@@ -420,6 +556,10 @@ public  final class MachineUsage extends
       return this;
     }
     /**
+     * <pre>
+     * 0 for a services box
+     * </pre>
+     *
      * <code>int64 max = 3 [json_name = "max"];</code>
      * @return This builder for chaining.
      */
@@ -431,7 +571,7 @@ public  final class MachineUsage extends
 
     /**
      * <pre>
-     * reachable and enabled
+     * reachable and in dispatch
      * </pre>
      *
      * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -443,7 +583,7 @@ public  final class MachineUsage extends
     }
     /**
      * <pre>
-     * reachable and enabled
+     * reachable and in dispatch
      * </pre>
      *
      * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -457,7 +597,7 @@ public  final class MachineUsage extends
     }
     /**
      * <pre>
-     * reachable and enabled
+     * reachable and in dispatch
      * </pre>
      *
      * <code>bool ok = 4 [json_name = "ok"];</code>
@@ -543,6 +683,125 @@ public  final class MachineUsage extends
       return this;
     }
 
+    /**
+     * <pre>
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * </pre>
+     *
+     * <code>string role = 6 [json_name = "role"];</code>
+     * @return The role.
+     */
+    @java.lang.Override
+    public java.lang.String getRole() {
+      return instance.getRole();
+    }
+    /**
+     * <pre>
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * </pre>
+     *
+     * <code>string role = 6 [json_name = "role"];</code>
+     * @return The bytes for role.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRoleBytes() {
+      return instance.getRoleBytes();
+    }
+    /**
+     * <pre>
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * </pre>
+     *
+     * <code>string role = 6 [json_name = "role"];</code>
+     * @param value The role to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRole(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRole(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * </pre>
+     *
+     * <code>string role = 6 [json_name = "role"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRole() {
+      copyOnWrite();
+      instance.clearRole();
+      return this;
+    }
+    /**
+     * <pre>
+     * role: "agents" (the machine runs agents) or "services" (a fleet member
+     * that runs none: rollouts reach it, dispatch never does). Empty from an
+     * older hub: "agents".
+     * </pre>
+     *
+     * <code>string role = 6 [json_name = "role"];</code>
+     * @param value The bytes for role to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRoleBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRoleBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * off: an agent machine taken out of dispatch (enabled = false).
+     * </pre>
+     *
+     * <code>bool off = 7 [json_name = "off"];</code>
+     * @return The off.
+     */
+    @java.lang.Override
+    public boolean getOff() {
+      return instance.getOff();
+    }
+    /**
+     * <pre>
+     * off: an agent machine taken out of dispatch (enabled = false).
+     * </pre>
+     *
+     * <code>bool off = 7 [json_name = "off"];</code>
+     * @param value The off to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOff(boolean value) {
+      copyOnWrite();
+      instance.setOff(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * off: an agent machine taken out of dispatch (enabled = false).
+     * </pre>
+     *
+     * <code>bool off = 7 [json_name = "off"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOff() {
+      copyOnWrite();
+      instance.clearOff();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.MachineUsage)
   }
   @java.lang.Override
@@ -564,10 +823,12 @@ public  final class MachineUsage extends
             "max_",
             "ok_",
             "opencode_",
+            "role_",
+            "off_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
-              "\u0003\u0002\u0004\u0007\u0005\u0208";
+              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0003\u0002\u0004\u0007\u0005\u0208\u0006\u0208\u0007\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

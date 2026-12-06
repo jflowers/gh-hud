@@ -317,11 +317,34 @@ func findRun(runs []dispatch.Run, arg string) (dispatch.Run, error) {
 // --- views: what the commands print, with stable JSON names ---
 
 type machineView struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Role: "agents" (in the dispatch pool, or out of it with dispatch
+	// "off") or "services" (a fleet member that runs no agents: rollouts
+	// reach it, dispatch never does).
+	Role string `json:"role"`
+	// Dispatch: "on", "off" (an agent machine taken out of dispatch),
+	// "unreachable", or "" for a services box.
+	Dispatch string `json:"dispatch,omitempty"`
 	Used     int    `json:"used"`
 	Max      int    `json:"max"`
 	OK       bool   `json:"ok"`
 	Opencode string `json:"opencode,omitempty"`
+}
+
+// machineViewOf is u as hud_status and `gh-hud status` show it.
+func machineViewOf(u dispatch.MachineUsage) machineView {
+	v := machineView{Name: u.Name, Role: dispatch.RoleAgents, Used: u.Used, Max: u.Max, OK: u.OK, Opencode: u.Opencode}
+	switch {
+	case u.Services():
+		v.Role = dispatch.RoleServices
+	case u.Off:
+		v.Dispatch = "off"
+	case !u.OK:
+		v.Dispatch = "unreachable"
+	default:
+		v.Dispatch = "on"
+	}
+	return v
 }
 
 type agentView struct {
@@ -390,7 +413,7 @@ func statusOf(s hub.Snapshot) statusView {
 	v := statusView{FetchedAt: s.FetchedAt, Dispatch: s.Dispatch, Follower: s.Follower, Warnings: s.ConfigWarnings,
 		Machines: []machineView{}, Agents: []agentView{}, Plan: []planView{}, Queue: queueOf(s.Queue), Epics: []epicSummary{}}
 	for _, m := range s.Usage {
-		v.Machines = append(v.Machines, machineView{Name: m.Name, Used: m.Used, Max: m.Max, OK: m.OK, Opencode: m.Opencode})
+		v.Machines = append(v.Machines, machineViewOf(m))
 	}
 	for _, se := range s.Sessions {
 		if !se.Running && !se.Blocked {
@@ -437,9 +460,14 @@ func printStatus(w io.Writer, v statusView) {
 		if m.Opencode != "" {
 			oc = " (opencode " + m.Opencode + ")"
 		}
-		if m.OK {
+		switch {
+		case m.Role == dispatch.RoleServices:
+			ms = append(ms, m.Name+" services"+oc)
+		case m.Dispatch == "off":
+			ms = append(ms, m.Name+" off"+oc)
+		case m.OK:
 			ms = append(ms, fmt.Sprintf("%s %d/%d%s", m.Name, m.Used, m.Max, oc))
-		} else {
+		default:
 			ms = append(ms, m.Name+" —"+oc)
 		}
 	}

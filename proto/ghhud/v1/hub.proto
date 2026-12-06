@@ -775,11 +775,17 @@ message Finding {
 message MachineUsage {
   string name = 1;
   int64 used = 2;
-  int64 max = 3;
-  bool ok = 4; // reachable and enabled
+  int64 max = 3; // 0 for a services box
+  bool ok = 4; // reachable and in dispatch
   // opencode: the machine's opencode version as last polled (at most every
   // few minutes), e.g. "1.14.2"; empty when not known.
   string opencode = 5;
+  // role: "agents" (the machine runs agents) or "services" (a fleet member
+  // that runs none: rollouts reach it, dispatch never does). Empty from an
+  // older hub: "agents".
+  string role = 6;
+  // off: an agent machine taken out of dispatch (enabled = false).
+  bool off = 7;
 }
 
 // Stage is a PR's position in the auto pipeline.
