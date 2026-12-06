@@ -116,7 +116,7 @@ public struct Attention: Equatable, Sendable {
                 AttentionRow(
                     id: "session:" + se.id,
                     title: se.title.isEmpty ? se.id : se.title,
-                    detail: [se.task, se.ref, se.machine.isEmpty ? "local" : se.machine]
+                    detail: [se.task, se.ref, se.machine.isEmpty ? "hub" : se.machine]
                         .filter { !$0.isEmpty }.joined(separator: " · "),
                     url: Links.forRef(se.ref),
                     updated: se.hasBlockedSince ? se.blockedSince.date : nil)

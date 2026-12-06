@@ -10,7 +10,7 @@ package dispatch
 // live-agent / leftovers / dewey.lock checks and the last-reindex record
 // are the same as for the automatic reindex (#133).
 //
-// These are the fleet's entry points, by fleet machine name ("local" is
+// These are the fleet's entry points, by fleet machine name ("hub" is
 // the hub); the fleet's "reindex every vault now" pass (#139) uses them
 // too, through RequestedReindex. Gating on [dispatch] dewey_reindex is
 // the coordinator's: it reads DeweyReindexMode.
@@ -34,7 +34,7 @@ var rolloutSlotWait = 5 * time.Second
 // DeweyReindexMode is [dispatch] dewey_reindex: "off", "report" or "auto".
 func (d *Dispatcher) DeweyReindexMode() string { return d.o().DeweyReindex }
 
-// rolloutMachine resolves a fleet machine name ("local" or "" = hub) to a
+// rolloutMachine resolves a fleet machine name ("hub", "local" or "" = hub) to a
 // configured machine, enabled or not.
 func (d *Dispatcher) rolloutMachine(name string) (Machine, bool) {
 	key := drainKey(name)

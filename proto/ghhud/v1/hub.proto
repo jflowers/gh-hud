@@ -443,7 +443,7 @@ enum FleetAction {
 message FleetControlResponse {}
 
 message DeweyReindexRequest {
-  string machine = 1; // a fleet machine ("local" is the hub); "" with all
+  string machine = 1; // a fleet machine ("hub" is the hub); "" with all
   bool all = 2; // every fleet machine
   bool cancel = 3; // cancel the running pass instead of starting one
   // force reindexes every vault, not just the ones whose index check

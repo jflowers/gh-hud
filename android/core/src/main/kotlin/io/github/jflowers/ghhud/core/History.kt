@@ -28,7 +28,7 @@ public data class HistoryRow(
     val what: String,
     /** The run's ref ("acme/r#12"), or the checkout ("acme@oak/r"). */
     val target: String,
-    val machine: String, // "local" for the hub's machine
+    val machine: String, // "hub" for the hub's machine
     /** "you" (a dispatch or action you asked for) or "auto". */
     val by: String,
     val at: Instant?,
@@ -71,7 +71,7 @@ public data class HistoryRow(
                 kind = "dispatch",
                 what = r.task,
                 target = r.ref,
-                machine = r.machine.ifEmpty { "local" },
+                machine = r.machine.ifEmpty { "hub" },
                 by = if (r.auto) "auto" else "you",
                 at = if (r.hasStartedAt()) r.startedAt.instant else null,
                 took = if (r.hasStartedAt()) maxOf(0.0, secondsBetween(r.startedAt.instant, end)) else null,
@@ -95,7 +95,7 @@ public data class HistoryRow(
                 kind = e.kind,
                 what = if (e.kind == "action") HistoryList.actionName(e.action) else e.kind,
                 target = HistoryList.checkout(e),
-                machine = e.machine.ifEmpty { "local" },
+                machine = e.machine.ifEmpty { "hub" },
                 by = if (e.kind == "action") "you" else "auto",
                 at = start,
                 took = if (e.hasStarted() && e.hasEnded()) maxOf(0.0, secondsBetween(e.started.instant, e.ended.instant)) else null,

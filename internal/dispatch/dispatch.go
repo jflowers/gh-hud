@@ -244,7 +244,7 @@ type Options struct {
 	// Machines are remote dispatch workers (herdr-managed). Empty keeps
 	// the historic hub-only behavior.
 	Machines []Machine
-	// First names machines ("local" for the hub) that come first in line
+	// First names machines ("hub" for the hub) that come first in line
 	// for new dispatches, in this order, when the running-agent counts
 	// tie. Others follow in the default order: the hub, then Machines.
 	First []string
@@ -1360,7 +1360,7 @@ func (d *Dispatcher) MachineUsage(ctx context.Context) []MachineUsage {
 			live[r.Machine]++
 		}
 	}
-	out := []MachineUsage{{Name: "local", Used: live[""], Max: d.o().MaxConcurrent, OK: true,
+	out := []MachineUsage{{Name: config.HubMachine, Used: live[""], Max: d.o().MaxConcurrent, OK: true,
 		Opencode: d.opencodeVersion(d.localMachine())}}
 	for _, m := range d.o().Machines {
 		out = append(out, MachineUsage{
@@ -1378,7 +1378,7 @@ func (d *Dispatcher) MachineUsage(ctx context.Context) []MachineUsage {
 // max_concurrent.
 func (d *Dispatcher) localMachine() Machine {
 	o := d.o()
-	return Machine{Name: "local", Max: o.MaxConcurrent, GhwsRoot: o.Root, Enabled: true, Local: true,
+	return Machine{Name: config.HubMachine, Max: o.MaxConcurrent, GhwsRoot: o.Root, Enabled: true, Local: true,
 		Labels: o.LocalLabels, ExcludeLabels: o.LocalExcludeLabels}
 }
 
@@ -1509,15 +1509,15 @@ func recordTarget(rec Record) string {
 // machineLabel names a machine for error messages.
 func machineLabel(m Machine) string {
 	if m.Local {
-		return "local"
+		return config.HubMachine
 	}
 	return m.Name
 }
 
-// recordMachineLabel names the machine a record runs on ("" = local).
+// recordMachineLabel names the machine a record runs on ("" = the hub).
 func recordMachineLabel(r Record) string {
 	if r.Machine == "" {
-		return "local"
+		return config.HubMachine
 	}
 	return r.Machine
 }

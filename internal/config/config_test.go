@@ -400,6 +400,7 @@ agents = false
 func TestLoadMachinesValidation(t *testing.T) {
 	cases := []struct{ name, toml, wantErr string }{
 		{"missing name", "[[machines]]\nssh = \"x\"\n", "name is required"},
+		{"reserved hub", "[[machines]]\nname = \"hub\"\n", "reserved"},
 		{"reserved local", "[[machines]]\nname = \"local\"\n", "reserved"},
 		{"duplicate", "[[machines]]\nname = \"a\"\n\n[[machines]]\nname = \"a\"\n", "duplicate"},
 		{"agents off but enabled", "[[machines]]\nname = \"a\"\nagents = false\n", "agents = false needs enabled = false"},
@@ -438,8 +439,8 @@ func TestFleetDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(c.Fleet.Order) != 1 || c.Fleet.Order[0] != "local" {
-		t.Errorf("Fleet order with no machines: got %v want [local]", c.Fleet.Order)
+	if len(c.Fleet.Order) != 1 || c.Fleet.Order[0] != "hub" {
+		t.Errorf("Fleet order with no machines: got %v want [hub]", c.Fleet.Order)
 	}
 }
 
@@ -462,13 +463,13 @@ name = "lap2"
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	want := []string{"lap1", "lap2", "local"}
+	want := []string{"lap1", "lap2", "hub"}
 	if len(c.Fleet.Order) != len(want) {
 		t.Fatalf("order = %v want %v", c.Fleet.Order, want)
 	}
 	for i := range want {
 		if c.Fleet.Order[i] != want[i] {
-			t.Errorf("order[%d] = %q want %q (machines in config order, local last)", i, c.Fleet.Order[i], want[i])
+			t.Errorf("order[%d] = %q want %q (machines in config order, hub last)", i, c.Fleet.Order[i], want[i])
 		}
 	}
 }
@@ -495,8 +496,8 @@ max_wait = "1h"
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if c.Fleet.Order[0] != "lap2" || c.Fleet.Order[1] != "local" || c.Fleet.Order[2] != "lap1" {
-		t.Errorf("order = %v want explicit order kept", c.Fleet.Order)
+	if c.Fleet.Order[0] != "lap2" || c.Fleet.Order[1] != "hub" || c.Fleet.Order[2] != "lap1" {
+		t.Errorf("order = %v want explicit order kept, legacy local read as hub", c.Fleet.Order)
 	}
 	if c.Fleet.Poll != "30s" || c.Fleet.MaxWait != "1h" {
 		t.Errorf("poll/max_wait = %q/%q want explicit values kept", c.Fleet.Poll, c.Fleet.MaxWait)
@@ -748,5 +749,20 @@ func TestToolkitDriftInterval(t *testing.T) {
 		if _, err := (ToolkitConfig{DriftEvery: bad}).DriftInterval(); err == nil {
 			t.Errorf("%q read", bad)
 		}
+	}
+}
+
+// dispatch_first reads the legacy "local" as the hub.
+func TestDispatchFirstLegacyLocal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("dispatch_first = [\"local\", \"a\"]\n\n[[machines]]\nname = \"a\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(c.DispatchFirst) != 2 || c.DispatchFirst[0] != HubMachine || c.DispatchFirst[1] != "a" {
+		t.Errorf("dispatch_first = %v, want [hub a]", c.DispatchFirst)
 	}
 }

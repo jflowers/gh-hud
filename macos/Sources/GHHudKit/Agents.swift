@@ -16,7 +16,7 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     /// The ref and the item's title for a dispatch; the session title
     /// otherwise.
     public let name: String
-    public let machine: String // "local" for the hub's machine
+    public let machine: String // "hub" for the hub's machine
     public let workspace: String
     /// "running", "blocked", "failed", "left work"…; "" when idle.
     public let status: String
@@ -39,7 +39,7 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
         } else {
             name = s.ref
         }
-        machine = s.machine.isEmpty ? "local" : s.machine
+        machine = s.machine.isEmpty ? "hub" : s.machine
         workspace = s.workspace
         updated = s.hasUpdatedAt ? s.updatedAt.date : nil
         if let r = run {
@@ -151,7 +151,7 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
     public let health: Ghhud_V1_CheckoutHealth
     /// "chai:widgets-2", or the workspace alone on the hub's machine.
     public let place: String
-    public let machine: String // "local" for the hub's machine
+    public let machine: String // "hub" for the hub's machine
     public let repo: String // the name, without the owner
     /// The default branch against upstream: "↓3 ↑1", "=", or "—" unknown.
     public let sync: String
@@ -170,7 +170,7 @@ public struct WorkspaceRow: Identifiable, Equatable, Sendable {
         id = h.machine + "\u{0}" + h.dir
         health = h
         place = h.machine.isEmpty ? h.workspace : "\(h.machine):\(h.workspace)"
-        machine = h.machine.isEmpty ? "local" : h.machine
+        machine = h.machine.isEmpty ? "hub" : h.machine
         if h.unmanaged {
             // A machine-wide upkeep pass, not a checkout (WorkspacePass).
             repo = WorkspacePass.repo(h)

@@ -15,7 +15,7 @@ import (
 
 func versionUsage() []dispatch.MachineUsage {
 	return []dispatch.MachineUsage{
-		{Name: "local", Used: 1, Max: 2, OK: true, Opencode: "1.14.2"},
+		{Name: "hub", Used: 1, Max: 2, OK: true, Opencode: "1.14.2"},
 		{Name: "lap1", Used: 0, Max: 2, OK: true, Opencode: "2.0.0-beta.3"},
 		{Name: "lap2", Max: 2, OK: false},
 	}
@@ -23,7 +23,7 @@ func versionUsage() []dispatch.MachineUsage {
 
 func TestMachineUsageTextVersions(t *testing.T) {
 	plain := ansiRe.ReplaceAllString(machineUsageText(paint{}, versionUsage()), "")
-	want := "local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0-beta.3 · lap2 —"
+	want := "hub 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0-beta.3 · lap2 —"
 	if plain != want {
 		t.Errorf("usage text = %q, want %q", plain, want)
 	}
@@ -36,7 +36,7 @@ func TestAgentsViewShowsVersions(t *testing.T) {
 	}
 	m.agentsSel = 59
 	plain := ansiRe.ReplaceAllString(m.View(), "")
-	if !strings.Contains(plain, "local opencode 1.14.2 · lap1 opencode 2.0.0-beta.3 · lap2 opencode ?") {
+	if !strings.Contains(plain, "hub opencode 1.14.2 · lap1 opencode 2.0.0-beta.3 · lap2 opencode ?") {
 		t.Errorf("agents view missing the versions line:\n%s", plain)
 	}
 	if n := strings.Count(plain, "\n") + 1; n != m.height {

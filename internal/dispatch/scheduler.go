@@ -4,7 +4,7 @@ package dispatch
 // enabled, reachable, allow the task, accept the item's labels, have a free
 // slot, are not draining (fleet rollout), and don't conflict with a live
 // record for the same ref on another machine — ranked by fewest running
-// agents, ties keeping dispatch_first's machines first, then local, then
+// agents, ties keeping dispatch_first's machines first, then the hub, then
 // config order. The order is
 // deterministic: with every machine idle the hub takes the first agent,
 // then each remote in config order; once each runs one, a second goes the
@@ -44,7 +44,7 @@ type placement struct {
 // first: enabled and reachable, task allowed, its label rules accepting the
 // item, a free slot, not draining, and no other machine already running the
 // ref (cross-machine ref dedupe). Ranking is by fewest running agents;
-// ties go to dispatch_first's machines in its order, then local, then
+// ties go to dispatch_first's machines in its order, then the hub, then
 // config order.
 func pickMachines(v machineView, task Task, it model.Item) []Machine {
 	qualified := []Machine{v.local}

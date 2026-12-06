@@ -8,7 +8,7 @@ import (
 )
 
 func localM(slots int) Machine {
-	return Machine{Name: "local", Max: slots, Enabled: true, Local: true}
+	return Machine{Name: "hub", Max: slots, Enabled: true, Local: true}
 }
 
 func remoteM(name string, slots int) Machine {
@@ -53,29 +53,29 @@ func equalNames(got []string, want ...string) bool {
 func TestPickMachinesRanking(t *testing.T) {
 	// All free: local wins the tie by coming first.
 	v := testView()
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1", "lap2") {
-		t.Errorf("all free = %v, want local lap1 lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap1", "lap2") {
+		t.Errorf("all free = %v, want hub lap1 lap2", got)
 	}
 
 	// Fewest running first: lap2 runs none, the others one each.
 	// (The local machine's live count is keyed by "" like Record.Machine.)
 	v.live[""], v.live["lap1"] = 1, 1
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap2", "local", "lap1") {
-		t.Errorf("fewest running = %v, want lap2 local lap1", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap2", "hub", "lap1") {
+		t.Errorf("fewest running = %v, want lap2 hub lap1", got)
 	}
 
 	// Equal counts keep config order after local, whatever the slot
 	// counts (lap2 has 4 slots and would win on free fraction).
 	v.live[""], v.live["lap1"], v.live["lap2"] = 1, 1, 1
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1", "lap2") {
-		t.Errorf("tie = %v, want local lap1 lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap1", "lap2") {
+		t.Errorf("tie = %v, want hub lap1 lap2", got)
 	}
 
 	// A machine that finishes one is next in line, even with fewer free
 	// slots than another (lap1 1/2 free vs lap2 2/4).
 	v.live[""], v.live["lap1"], v.live["lap2"] = 2, 1, 2
 	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap1", "lap2") {
-		t.Errorf("one finished = %v, want lap1 lap2 (local full)", got)
+		t.Errorf("one finished = %v, want lap1 lap2 (hub full)", got)
 	}
 }
 
@@ -86,19 +86,19 @@ func TestPickMachinesDispatchFirst(t *testing.T) {
 	v := testView()
 	v.first = []string{"lap2"}
 	it := model.Item{Repo: "acme/r", Num: 1}
-	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap2", "local", "lap1") {
-		t.Errorf("all free = %v, want lap2 local lap1", got)
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap2", "hub", "lap1") {
+		t.Errorf("all free = %v, want lap2 hub lap1", got)
 	}
 	// Fewest running still decides first: lap2 busy, the others idle.
 	v.live = map[string]int{"lap2": 1}
-	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "local", "lap1", "lap2") {
-		t.Errorf("lap2 busy = %v, want local lap1 lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "hub", "lap1", "lap2") {
+		t.Errorf("lap2 busy = %v, want hub lap1 lap2", got)
 	}
 	// Several, in the order given.
 	v.live = map[string]int{}
 	v.first = []string{"lap1", "lap2"}
-	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap1", "lap2", "local") {
-		t.Errorf("lap1, lap2 first = %v, want lap1 lap2 local", got)
+	if got := machineNames(pickMachines(v, TaskReview, it)); !equalNames(got, "lap1", "lap2", "hub") {
+		t.Errorf("lap1, lap2 first = %v, want lap1 lap2 hub", got)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestPickMachinesFillOrder(t *testing.T) {
 		got = append(got, machineLabel(ms[0]))
 		v.live[ms[0].key()]++
 	}
-	want := []string{"local", "lap2", "lap1", "local", "lap2", "lap1", "local", "lap2", "lap2"}
+	want := []string{"hub", "lap2", "lap1", "hub", "lap2", "lap1", "hub", "lap2", "lap2"}
 	if !equalNames(got, want...) {
 		t.Errorf("fill order = %v, want %v", got, want)
 	}
@@ -124,8 +124,8 @@ func TestPickMachinesFillOrder(t *testing.T) {
 func TestPickMachinesFull(t *testing.T) {
 	v := testView()
 	v.live["lap1"] = 2 // full
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap2") {
-		t.Errorf("full lap1 = %v, want local lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap2") {
+		t.Errorf("full lap1 = %v, want hub lap2", got)
 	}
 	v.live[""] = 2
 	v.live["lap2"] = 4
@@ -137,19 +137,19 @@ func TestPickMachinesFull(t *testing.T) {
 func TestPickMachinesUnreachableAndDisabled(t *testing.T) {
 	v := testView()
 	v.reach["lap1"] = false
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap2") {
-		t.Errorf("unreachable lap1 = %v, want local lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap2") {
+		t.Errorf("unreachable lap1 = %v, want hub lap2", got)
 	}
 	// A machine missing from herdr's status list is unreachable too.
 	v.reach = map[string]bool{"lap1": true}
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1") {
-		t.Errorf("unknown lap2 = %v, want local lap1", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap1") {
+		t.Errorf("unknown lap2 = %v, want hub lap1", got)
 	}
 	remotes := []Machine{remoteM("lap1", 2), remoteM("lap2", 4)}
 	remotes[1].Enabled = false
 	v.remotes = remotes
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1") {
-		t.Errorf("disabled lap2 = %v, want local lap1", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap1") {
+		t.Errorf("disabled lap2 = %v, want hub lap1", got)
 	}
 }
 
@@ -158,11 +158,11 @@ func TestPickMachinesTaskAllowlist(t *testing.T) {
 	remotes := []Machine{remoteM("lap1", 2), remoteM("lap2", 4)}
 	remotes[0].Tasks = []string{"review"}
 	v.remotes = remotes
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap1", "lap2") {
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap1", "lap2") {
 		t.Errorf("review = %v, want all three", got)
 	}
-	if got := machineNames(pickMachines(v, TaskRebase, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap2") {
-		t.Errorf("rebase = %v, want local lap2 (lap1 allowlist)", got)
+	if got := machineNames(pickMachines(v, TaskRebase, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap2") {
+		t.Errorf("rebase = %v, want hub lap2 (lap1 allowlist)", got)
 	}
 }
 
@@ -174,13 +174,13 @@ func TestPickMachinesRefDedupe(t *testing.T) {
 		t.Errorf("ref live on lap1 = %v, want lap1 only", got)
 	}
 	// A different ref is unaffected.
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 8})); !equalNames(got, "local", "lap1", "lap2") {
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 8})); !equalNames(got, "hub", "lap1", "lap2") {
 		t.Errorf("other ref = %v, want all three", got)
 	}
 	// Live locally: remotes are blocked, local stays eligible.
 	v.liveRefMachines["acme/r#7"] = map[string]bool{"": true}
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 7})); !equalNames(got, "local") {
-		t.Errorf("ref live locally = %v, want local only", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 7})); !equalNames(got, "hub") {
+		t.Errorf("ref live locally = %v, want hub only", got)
 	}
 }
 
@@ -189,12 +189,12 @@ func TestPickMachinesDraining(t *testing.T) {
 	// The fleet rollout drains lap1 and the hub: neither gets placements.
 	v.draining = map[string]bool{"lap1": true, "": true}
 	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "lap2") {
-		t.Errorf("draining lap1+local = %v, want lap2 only", got)
+		t.Errorf("draining lap1+hub = %v, want lap2 only", got)
 	}
 	// Draining only a remote keeps local eligible.
 	v.draining = map[string]bool{"lap1": true}
-	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "local", "lap2") {
-		t.Errorf("draining lap1 = %v, want local lap2", got)
+	if got := machineNames(pickMachines(v, TaskReview, model.Item{Repo: "acme/r", Num: 1})); !equalNames(got, "hub", "lap2") {
+		t.Errorf("draining lap1 = %v, want hub lap2", got)
 	}
 }
 
@@ -225,7 +225,7 @@ func TestCandidatesInstancesOnly(t *testing.T) {
 		}
 	}
 	if cands[0].checkout.Dir != "/hub/acme@dev/r" || !cands[0].machine.Local {
-		t.Errorf("first candidate = %+v, want local branch-matching instance", cands[0])
+		t.Errorf("first candidate = %+v, want hub branch-matching instance", cands[0])
 	}
 	if cands[1].machine.Name != "lap1" || cands[1].checkout.Dir != "/home/me/gh/acme@dev/r" {
 		t.Errorf("second candidate = %+v, want lap1 instance", cands[1])
@@ -249,7 +249,7 @@ func TestCandidatesSkipBusyDir(t *testing.T) {
 	v.liveDirs[""] = map[string]bool{"/hub/acme@dev/r": true}
 	cands := candidates(v, TaskReview, model.Item{Repo: "acme/r", Num: 1, HeadBranch: "feat/x"}, true)
 	if len(cands) != 0 {
-		t.Errorf("busy local instance still offered: %+v", cands)
+		t.Errorf("busy hub instance still offered: %+v", cands)
 	}
 }
 
@@ -259,14 +259,14 @@ func TestCandidatesMachineWithoutIndex(t *testing.T) {
 	v.index["lap1"] = nil // scan failed / in flight
 	cands := candidates(v, TaskReview, model.Item{Repo: "acme/r", Num: 1, HeadBranch: "feat/x"}, true)
 	if len(cands) != 1 || !cands[0].machine.Local {
-		t.Errorf("candidates = %+v, want local only", cands)
+		t.Errorf("candidates = %+v, want hub only", cands)
 	}
 }
 
 func TestPlacementLabel(t *testing.T) {
 	p := placement{machine: localM(2), checkout: ghws.Checkout{Workspace: "acme@dev"}}
 	if placementLabel(p) != "acme@dev" {
-		t.Errorf("local label = %q", placementLabel(p))
+		t.Errorf("hub label = %q", placementLabel(p))
 	}
 	p.machine = remoteM("lap1", 2)
 	if placementLabel(p) != "lap1:acme@dev" {

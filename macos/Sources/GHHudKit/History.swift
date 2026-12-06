@@ -33,7 +33,7 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
     public let what: String
     /// The run's ref ("acme/r#12"), or the checkout ("acme@oak/r").
     public let target: String
-    public let machine: String // "local" for the hub's machine
+    public let machine: String // "hub" for the hub's machine
     /// "you" (a dispatch or action you asked for) or "auto".
     public let by: String
     public let at: Date?
@@ -56,7 +56,7 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         kind = "dispatch"
         what = r.task
         target = r.ref
-        machine = r.machine.isEmpty ? "local" : r.machine
+        machine = r.machine.isEmpty ? "hub" : r.machine
         by = r.auto ? "auto" : "you"
         at = r.hasStartedAt ? r.startedAt.date : nil
         let end = r.hasFinishedAt ? r.finishedAt.date : now
@@ -74,7 +74,7 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         kind = e.kind
         what = e.kind == "action" ? HistoryList.actionName(e.action) : e.kind
         target = HistoryList.checkout(e)
-        machine = e.machine.isEmpty ? "local" : e.machine
+        machine = e.machine.isEmpty ? "hub" : e.machine
         by = e.kind == "action" ? "you" : "auto"
         at = start
         took = e.hasStarted && e.hasEnded ? max(0, e.ended.date.timeIntervalSince(e.started.date)) : nil

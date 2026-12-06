@@ -23,7 +23,7 @@ class DetailsTest {
         assertEquals(
             listOf(
                 Fact("run", "fix acme/api#70"),
-                Fact("where", "local:  "),
+                Fact("where", "hub:  "),
                 Fact("started", "Nov 13, 08:00  (2d ago)"),
                 Fact("took", "1h15"),
                 Fact("session", "ses-70"),

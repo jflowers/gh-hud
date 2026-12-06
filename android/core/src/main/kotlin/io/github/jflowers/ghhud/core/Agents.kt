@@ -25,7 +25,7 @@ public data class AgentRow(
     val task: String,
     /** The ref and the item's title for a dispatch; the session title otherwise. */
     val name: String,
-    val machine: String, // "local" for the hub's machine
+    val machine: String, // "hub" for the hub's machine
     val workspace: String,
     /** "running", "blocked", "failed", "left work"…; "" when idle. */
     val status: String,
@@ -86,7 +86,7 @@ public data class AgentRow(
                 run = run,
                 task = s.task,
                 name = name,
-                machine = s.machine.ifEmpty { "local" },
+                machine = s.machine.ifEmpty { "hub" },
                 workspace = s.workspace,
                 status = status,
                 tone = tone,
@@ -142,7 +142,7 @@ public data class WorkspaceRow(
     val health: CheckoutHealth,
     /** "chai:widgets-2", or the workspace alone on the hub's machine. */
     val place: String,
-    val machine: String, // "local" for the hub's machine
+    val machine: String, // "hub" for the hub's machine
     val repo: String, // the name, without the owner
     /** The default branch against upstream: "↓3 ↑1", "=", or "—" unknown. */
     val sync: String,
@@ -230,7 +230,7 @@ public data class WorkspaceRow(
                 id = h.machine + "\u0000" + h.dir,
                 health = h,
                 place = if (h.machine.isEmpty()) h.workspace else "${h.machine}:${h.workspace}",
-                machine = h.machine.ifEmpty { "local" },
+                machine = h.machine.ifEmpty { "hub" },
                 repo = if (h.overlay) h.repo else h.repo.split("/", limit = 2).last(),
                 sync = sync,
                 state = state,
@@ -296,7 +296,7 @@ public object WorkspacePass {
             id = h.machine + "\u0000" + h.dir,
             health = h,
             place = if (h.machine.isEmpty()) h.workspace else "${h.machine}:${h.workspace}",
-            machine = h.machine.ifEmpty { "local" },
+            machine = h.machine.ifEmpty { "hub" },
             repo = if (isOverlays(h)) "every overlay" else "what isn't the fleet's",
             sync = "—",
             state = state,

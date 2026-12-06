@@ -12,7 +12,7 @@ import (
 
 // TestFleetSmoke runs read-only fleet-apply probes against a real machine
 // over ssh. It is skipped unless GHHUD_FLEET_SMOKE names a machine (e.g.
-// GHHUD_FLEET_SMOKE=lap2); "local" probes the hub itself. Nothing is
+// GHHUD_FLEET_SMOKE=lap2); "hub" probes the hub itself. Nothing is
 // applied — only --status and --check run.
 func TestFleetSmoke(t *testing.T) {
 	name := os.Getenv("GHHUD_FLEET_SMOKE")
@@ -20,8 +20,8 @@ func TestFleetSmoke(t *testing.T) {
 		t.Skip("set GHHUD_FLEET_SMOKE=<machine> to run the read-only fleet-apply smoke test")
 	}
 	m := dispatch.Machine{Name: name, SSH: name, Enabled: true}
-	if name == "local" {
-		m = dispatch.Machine{Name: "local", Enabled: true, Local: true}
+	if name == "hub" {
+		m = dispatch.Machine{Name: "hub", Enabled: true, Local: true}
 	}
 	r := newMachineRunner([]dispatch.Machine{m})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

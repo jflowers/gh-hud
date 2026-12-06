@@ -66,7 +66,7 @@ type Config struct {
 	// with `herdr machine add`, reached over ssh. Empty keeps the historic
 	// hub-only behavior.
 	Machines []Machine `toml:"machines"`
-	// DispatchFirst puts these machines (by [[machines]] name, "local" for
+	// DispatchFirst puts these machines (by [[machines]] name, "hub" for
 	// the hub) first in line for new dispatches, in this order. Placement
 	// still prefers the machine running the fewest agents; this decides
 	// the ties, ahead of the default (the hub, then [[machines]] order).
@@ -474,11 +474,28 @@ func (tc TaskConfig) Covers(repo string) bool {
 	return false
 }
 
+// HubMachine names the hub itself as a fleet and dispatch machine. It was
+// "local" until agents on other machines read that as their own machine;
+// LegacyHubMachine is still accepted wherever a machine name is read.
+const (
+	HubMachine       = "hub"
+	LegacyHubMachine = "local"
+)
+
+// HubName maps the legacy hub name to HubMachine and returns any other
+// name unchanged.
+func HubName(name string) string {
+	if name == LegacyHubMachine {
+		return HubMachine
+	}
+	return name
+}
+
 // Machine is a remote dispatch worker: a herdr-managed machine (saved via
 // `herdr machine add`, same label) reached over ssh. The hub itself is the
-// implicit machine named "local" and cannot be configured.
+// implicit machine named "hub" and cannot be configured.
 type Machine struct {
-	Name          string   `toml:"name"`           // herdr machine label; required, "local" reserved
+	Name          string   `toml:"name"`           // herdr machine label; required, "hub" and "local" reserved
 	SSH           string   `toml:"ssh"`            // ssh target; defaults to name
 	MaxConcurrent int      `toml:"max_concurrent"` // live gh-hud dispatches allowed; defaults to 2
 	GhwsRoot      string   `toml:"ghws_root"`      // remote ghws root; defaults to ~/Projects/github
@@ -524,7 +541,7 @@ type FleetConfig struct {
 	Branch    string   `toml:"branch"`     // branch whose head is the target
 	Poll      string   `toml:"poll"`       // target poll interval (duration string)
 	RequireCI bool     `toml:"require_ci"` // only roll out green commits
-	Order     []string `toml:"order"`      // rollout order; default = machines then "local"
+	Order     []string `toml:"order"`      // rollout order; default = machines then "hub"
 	MaxWait   string   `toml:"max_wait"`   // drain grace before notifying (duration string)
 	Notify    bool     `toml:"notify"`     // herdr push notifications
 }
@@ -882,7 +899,7 @@ func Load(path string) (*Config, error) {
 
 // fillFleet applies fleet defaults and validates the [fleet] table against
 // the configured machines: durations must parse, order names must exist
-// ("local" or a [[machines]] name), and no name may repeat.
+// ("hub" or a [[machines]] name; "local" still names the hub), and no name may repeat.
 func fillFleet(f *FleetConfig, machines []Machine) error {
 	def := DefaultFleet()
 	if f.Repo == "" {
@@ -910,14 +927,16 @@ func fillFleet(f *FleetConfig, machines []Machine) error {
 		f.Order = defaultFleetOrder(machines)
 		return nil
 	}
-	names := map[string]bool{"local": true}
+	names := map[string]bool{HubMachine: true}
 	for _, m := range machines {
 		names[m.Name] = true
 	}
 	seen := map[string]bool{}
-	for _, name := range f.Order {
+	for i, name := range f.Order {
+		name = HubName(name)
+		f.Order[i] = name
 		if !names[name] {
-			return fmt.Errorf("fleet: order entry %q is not a configured machine (or \"local\")", name)
+			return fmt.Errorf("fleet: order entry %q is not a configured machine (or %q)", name, HubMachine)
 		}
 		if seen[name] {
 			return fmt.Errorf("fleet: order entry %q appears twice", name)
@@ -933,20 +952,22 @@ func defaultFleetOrder(machines []Machine) []string {
 	for _, m := range machines {
 		out = append(out, m.Name)
 	}
-	return append(out, "local")
+	return append(out, HubMachine)
 }
 
 // validateDispatchFirst checks dispatch_first names machines that exist,
-// each once.
+// each once, and reads the legacy "local" as the hub.
 func validateDispatchFirst(first []string, machines []Machine) error {
-	names := map[string]bool{"local": true}
+	names := map[string]bool{HubMachine: true}
 	for _, m := range machines {
 		names[m.Name] = true
 	}
 	seen := map[string]bool{}
-	for _, name := range first {
+	for i, name := range first {
+		name = HubName(name)
+		first[i] = name
 		if !names[name] {
-			return fmt.Errorf("dispatch_first: %q is not a configured machine (or \"local\")", name)
+			return fmt.Errorf("dispatch_first: %q is not a configured machine (or %q)", name, HubMachine)
 		}
 		if seen[name] {
 			return fmt.Errorf("dispatch_first: %q appears twice", name)
@@ -964,7 +985,7 @@ func validateMachines(ms []Machine) error {
 		if m.Name == "" {
 			return fmt.Errorf("machines[%d]: name is required", i)
 		}
-		if m.Name == "local" {
+		if m.Name == HubMachine || m.Name == LegacyHubMachine {
 			return fmt.Errorf("machines[%d]: name %q is reserved for the hub", i, m.Name)
 		}
 		if seen[m.Name] {

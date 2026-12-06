@@ -13,7 +13,7 @@ import (
 // machine: a bot pane is uf-divisor and blocks a merge, a plain pane isn't.
 // It only reads (GET /user; the merge is refused before gh runs) and starts
 // no agent. Skipped unless GHHUD_BOT_SMOKE holds the machine's herdr label,
-// or "local" for the hub:
+// or "hub" for the hub:
 //
 //	GHHUD_BOT_SMOKE=lap1 go test ./internal/dispatch -run BotPaneSmoke -v
 func TestBotPaneSmoke(t *testing.T) {
@@ -22,7 +22,7 @@ func TestBotPaneSmoke(t *testing.T) {
 		t.Skip("set GHHUD_BOT_SMOKE=<machine label> to run the bot pane smoke test")
 	}
 	m := Machine{Name: label, SSH: label, Max: 2, GhwsRoot: "~/Projects/github", Enabled: true}
-	if label == "local" {
+	if label == "hub" {
 		m = testLocalMachine
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

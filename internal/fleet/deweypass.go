@@ -96,7 +96,7 @@ type PassStart struct {
 	Refused []string
 }
 
-// StartDeweyReindex starts a pass on the named fleet machine ("local" is
+// StartDeweyReindex starts a pass on the named fleet machine ("hub" is
 // the hub), or on every fleet machine for "". force reindexes every
 // vault, not just the ones whose check says so. One machine that can't
 // start is an error; for every machine, only none starting is, and the
@@ -167,10 +167,11 @@ func (c *Coordinator) passMachines(machine string) ([]string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if machine != "" {
-		if c.machineLocked(machine) == nil {
+		ms := c.machineLocked(machine)
+		if ms == nil {
 			return nil, fmt.Errorf("unknown machine %q (the fleet's: %s)", machine, strings.Join(c.namesLocked(), ", "))
 		}
-		return []string{machine}, nil
+		return []string{ms.Name}, nil
 	}
 	return c.namesLocked(), nil
 }

@@ -3553,7 +3553,7 @@ func (*FleetControlResponse) Descriptor() ([]byte, []int) {
 
 type DeweyReindexRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
-	Machine string                 `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"` // a fleet machine ("local" is the hub); "" with all
+	Machine string                 `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"` // a fleet machine ("hub" is the hub); "" with all
 	All     bool                   `protobuf:"varint,2,opt,name=all,proto3" json:"all,omitempty"`        // every fleet machine
 	Cancel  bool                   `protobuf:"varint,3,opt,name=cancel,proto3" json:"cancel,omitempty"`  // cancel the running pass instead of starting one
 	// force reindexes every vault, not just the ones whose index check

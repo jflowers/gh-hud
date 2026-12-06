@@ -190,17 +190,17 @@ func newDeweyHarness(t *testing.T, mode string) (*harness, *fakeDewey) {
 	t.Helper()
 	fd := &fakeDewey{
 		mode:   mode,
-		bins:   map[string]string{"lap1": deweyV1, "lap2": deweyV1, "local": deweyV1},
+		bins:   map[string]string{"lap1": deweyV1, "lap2": deweyV1, "hub": deweyV1},
 		binErr: map[string]error{},
-		next:   map[string]string{"lap1": deweyV2, "lap2": deweyV2, "local": deweyV2},
+		next:   map[string]string{"lap1": deweyV2, "lap2": deweyV2, "hub": deweyV2},
 		vaults: map[string][]string{
-			"lap1":  {"/w/acme@a/r", "/w/acme@b/r", "/w/acme/r"},
-			"lap2":  {"/w/acme@a/r"},
-			"local": {"/h/acme@a/r", "/h/acme@b/r"},
+			"lap1": {"/w/acme@a/r", "/w/acme@b/r", "/w/acme/r"},
+			"lap2": {"/w/acme@a/r"},
+			"hub":  {"/h/acme@a/r", "/h/acme@b/r"},
 		},
 		fail: map[string]bool{},
 	}
-	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA},
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
 		func(h *harness, o *Options) {
 			o.Runner = deweyRunner{h.run, fd}
 			o.Dewey = fd
@@ -248,7 +248,7 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 	want := []string{
 		"apply lap1", "reindex lap1 /w/acme@a/r", "reindex lap1 /w/acme@b/r", "reindex lap1 /w/acme/r", "check lap1",
 		"apply lap2", "reindex lap2 /w/acme@a/r", "check lap2",
-		"apply local", "reindex local /h/acme@a/r", "reindex local /h/acme@b/r", "check local",
+		"apply hub", "reindex hub /h/acme@a/r", "reindex hub /h/acme@b/r", "check hub",
 	}
 	if got := filterEvents(fd.eventLog(), "apply", "reindex", "check"); !slices.Equal(got, want) {
 		t.Errorf("order:\n got %v\nwant %v", got, want)
@@ -258,7 +258,7 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 	}
 	wantProgress := []string{
 		"lap1 reindexing 0/3", "lap1 reindexing 1/3", "lap1 reindexing 2/3",
-		"lap2 reindexing 0/1", "local reindexing 0/2", "local reindexing 1/2",
+		"lap2 reindexing 0/1", "hub reindexing 0/2", "hub reindexing 1/2",
 	}
 	if !slices.Equal(progress, wantProgress) {
 		t.Errorf("progress = %v, want %v", progress, wantProgress)
@@ -400,7 +400,7 @@ func TestRolloutDeweyBeforePersists(t *testing.T) {
 	h.coord.mu.Unlock()
 
 	fd.bins["lap1"] = deweyV2 // the apply had run when the hub stopped
-	h2 := newHarnessWith(t, dir, map[string]string{"lap1": oldSHA, "lap2": targetSHA, "local": targetSHA},
+	h2 := newHarnessWith(t, dir, map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA},
 		func(h *harness, o *Options) {
 			o.Runner = deweyRunner{h.run, fd}
 			o.Dewey = fd
@@ -443,7 +443,7 @@ func TestRolloutReindexesOnlyWhatDeweyFlags(t *testing.T) {
 			fd.checkErr = map[string]string{"/h/acme@b/r": "another agent is active in the checkout"}
 			h.coord.poll(context.Background())
 
-			wantRx := []string{"reindex lap1 /w/acme@b/r", "reindex local /h/acme@a/r"} // lap2 has only /w/acme@a/r: up to date
+			wantRx := []string{"reindex lap1 /w/acme@b/r", "reindex hub /h/acme@a/r"} // lap2 has only /w/acme@a/r: up to date
 			if mode == config.DeweyReindexReport {
 				wantRx = nil
 			}
@@ -462,9 +462,9 @@ func TestRolloutReindexesOnlyWhatDeweyFlags(t *testing.T) {
 				!slices.Equal(lap1.Failed, []string{"/w/acme/r: machine problem: no embeddings, and the m embedding model isn't available"}) {
 				t.Errorf("lap1 reindex = %+v", lap1)
 			}
-			local := stateOf(t, h.coord.Snapshot(), "local").Reindex
+			local := stateOf(t, h.coord.Snapshot(), "hub").Reindex
 			if !slices.Equal(local.Failed, []string{"/h/acme@b/r: another agent is active in the checkout"}) {
-				t.Errorf("local reindex = %+v", local)
+				t.Errorf("hub reindex = %+v", local)
 			}
 		})
 	}

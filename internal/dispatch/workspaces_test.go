@@ -62,7 +62,7 @@ func TestWorkspacesReportsWhatBlocksAndWhatCleanupLoses(t *testing.T) {
 	gitRun(t, work, "switch", "-q", "main")
 	writeFile(t, filepath.Join(work, "c.txt"), "c\n")
 	gitRun(t, work, "add", ".")
-	gitRun(t, work, "commit", "-q", "-m", "local")
+	gitRun(t, work, "commit", "-q", "-m", "hub")
 	writeFile(t, filepath.Join(upstream, "a.txt"), "two\n")
 	gitRun(t, upstream, "commit", "-q", "-am", "c2")
 	gitRun(t, work, "fetch", "-q", "upstream")

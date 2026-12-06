@@ -113,11 +113,11 @@ func TestRunsTextVariants(t *testing.T) {
 		want string
 	}{
 		{dispatch.Run{Task: dispatch.TaskCI, Ref: "a/b#1", Workspace: "b", Status: dispatch.RunOK},
-			"✓ ci a/b#1 succeeded on local:b"},
+			"✓ ci a/b#1 succeeded on hub:b"},
 		{dispatch.Run{Task: dispatch.TaskCI, Ref: "a/b#1", Workspace: "b", Status: dispatch.RunLeftWork, Left: []string{"dirty a.go", "unpushed 0ff46d8"}},
-			"! ci a/b#1 left work behind on local:b: 2 item(s) — press i on the row"},
+			"! ci a/b#1 left work behind on hub:b: 2 item(s) — press i on the row"},
 		{dispatch.Run{Task: dispatch.TaskCI, Ref: "a/b#1", Workspace: "b", Status: dispatch.RunUnknown, Reason: long},
-			"? ci a/b#1 outcome unknown on local:b: " + strings.Repeat("x", 79) + "…"},
+			"? ci a/b#1 outcome unknown on hub:b: " + strings.Repeat("x", 79) + "…"},
 	}
 	for _, c := range cases {
 		if got := finishedText(c.run); got != c.want {

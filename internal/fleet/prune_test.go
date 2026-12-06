@@ -29,20 +29,20 @@ func TestPruneNote(t *testing.T) {
 // fleet view shows what that did; a prune that fails is only a note.
 func TestRolloutPrunesAfterVerify(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.run.pruneOut = map[string]string{"lap1": "MP 12 3984588 1153433\n"}
 	h.run.pruneErr = map[string]error{"lap2": errors.New("exit status 255")}
 	h.coord.poll(context.Background())
 
-	if want := []string{"lap1", "lap2", "local"}; !slices.Equal(h.run.pruneCalls, want) {
+	if want := []string{"lap1", "lap2", "hub"}; !slices.Equal(h.run.pruneCalls, want) {
 		t.Fatalf("pruneCalls = %v, want %v", h.run.pruneCalls, want)
 	}
 	snap := h.coord.Snapshot()
 	for name, want := range map[string]string{
-		"lap1":  "mise prune: removed 12 versions, freed 2.7 GB",
-		"lap2":  "mise prune failed: ssh: connection reset",
-		"local": "mise prune: nothing to prune",
+		"lap1": "mise prune: removed 12 versions, freed 2.7 GB",
+		"lap2": "mise prune failed: ssh: connection reset",
+		"hub":  "mise prune: nothing to prune",
 	} {
 		ms := stateOf(t, snap, name)
 		if ms.State != StateCurrent {
@@ -60,7 +60,7 @@ func TestRolloutPrunesAfterVerify(t *testing.T) {
 // A machine whose apply fails is not pruned.
 func TestRolloutNoPruneOnFailedApply(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{
-		"lap1": oldSHA, "lap2": oldSHA, "local": oldSHA,
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
 	})
 	h.run.applyFail["lap1"] = "fleet-apply: FAIL dirty source\n"
 	h.coord.poll(context.Background())

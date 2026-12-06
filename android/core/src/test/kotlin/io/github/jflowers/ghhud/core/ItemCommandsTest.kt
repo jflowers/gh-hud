@@ -189,7 +189,7 @@ class ItemCommandsTest {
         assertEquals("PR acme/r#9 · nine", named.line)
 
         ok(dispatchResponse { task = "rebase"; workspace = "oak" })
-        assertEquals(Answer.Ok("Started rebase on acme/r#9 in local:oak"), ItemCommands.run(hub, named, AgentChoice("rebase", "oak")))
+        assertEquals(Answer.Ok("Started rebase on acme/r#9 in hub:oak"), ItemCommands.run(hub, named, AgentChoice("rebase", "oak")))
         val d = DispatchRequest.parseFrom(server.takeRequest().body!!.toByteArray())
         assertEquals("rebase" to "https://github.com/acme/r/pull/9", d.task to d.url)
 

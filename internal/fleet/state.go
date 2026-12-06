@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
 
 // fleet.json persists the minimum needed to resume sanely after a gh-hud
@@ -47,6 +49,9 @@ func (c *Coordinator) loadPersisted() {
 	c.paused = p.Paused
 	for _, ms := range c.machines {
 		pm, ok := p.Machines[ms.Name]
+		if !ok && ms.Name == config.HubMachine {
+			pm, ok = p.Machines[config.LegacyHubMachine]
+		}
 		if !ok {
 			continue
 		}

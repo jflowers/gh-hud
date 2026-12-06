@@ -135,7 +135,7 @@ func vaultCheckout(t *testing.T) string {
 func TestReindexVault(t *testing.T) {
 	f := fakeReindexDewey(t)
 	work := vaultCheckout(t)
-	m := Machine{Name: "local", Local: true}
+	m := Machine{Name: "hub", Local: true}
 	res, err := reindexVault(context.Background(), m, work, time.Minute)
 	if err != nil {
 		t.Fatalf("reindexVault: %v (%+v)", err, res)
@@ -174,7 +174,7 @@ func TestReindexVault(t *testing.T) {
 func TestReindexVaultFailureReason(t *testing.T) {
 	fakeReindexDewey(t)
 	work := vaultCheckout(t)
-	m := Machine{Name: "local", Local: true}
+	m := Machine{Name: "hub", Local: true}
 	const warn = "HTML event handler attribute detected"
 	for _, tc := range []struct {
 		name string
@@ -228,7 +228,7 @@ func TestReindexVaultLockHeld(t *testing.T) {
 	if err := syscall.Flock(int(lk.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	res, err := reindexVault(context.Background(), Machine{Name: "local", Local: true}, work, time.Minute)
+	res, err := reindexVault(context.Background(), Machine{Name: "hub", Local: true}, work, time.Minute)
 	if !errors.Is(err, errReindexSkipped) || res.Skipped != "dewey.lock held" || res.Failed() {
 		t.Errorf("held lock = %+v, %v; want skipped", res, err)
 	}
@@ -239,7 +239,7 @@ func TestReindexVaultLockHeld(t *testing.T) {
 	if err := syscall.Flock(int(lk.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reindexVault(context.Background(), Machine{Name: "local", Local: true}, work, time.Minute); err != nil {
+	if _, err := reindexVault(context.Background(), Machine{Name: "hub", Local: true}, work, time.Minute); err != nil {
 		t.Errorf("released lock: %v", err)
 	}
 }

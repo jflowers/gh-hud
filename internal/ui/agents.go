@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
+
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
@@ -173,7 +175,7 @@ func (m *Model) agentsView() string {
 		}
 		mach := s.Machine
 		if mach == "" {
-			mach = "local"
+			mach = config.HubMachine
 		}
 		ws := s.Workspace
 		if ws == "" {

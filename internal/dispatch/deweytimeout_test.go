@@ -183,7 +183,7 @@ func TestReindexCancelEndsDewey(t *testing.T) {
 }
 
 // d0 is the hub as a machine.
-func d0() Machine { return Machine{Name: "local", Local: true} }
+func d0() Machine { return Machine{Name: "hub", Local: true} }
 
 // The status read after the reindex is ended the same way when gh-hud's
 // context ends.
@@ -246,7 +246,7 @@ func TestForeignReindexBlocksAutomatic(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 
 	_, err := d.reindexCheckout(context.Background(), d.localMachine(), Record{Dir: work}, nil)
-	want := "another dewey reindex is already running on local (pid " + strconv.Itoa(foreign.Process.Pid) + ", vault " + other + ")"
+	want := "another dewey reindex is already running on hub (pid " + strconv.Itoa(foreign.Process.Pid) + ", vault " + other + ")"
 	if !IsReindexSkip(err) || !errors.Is(err, errMachineReindexing) || !strings.Contains(err.Error(), want) {
 		t.Errorf("reindexCheckout = %v; want a skip saying %q", err, want)
 	}
@@ -284,7 +284,7 @@ func TestForeignReindexHoldsRequestedPass(t *testing.T) {
 	tries := f.count(t, "mise-which")
 	done := make(chan error, 1)
 	go func() {
-		_, err := d.RequestedReindex(context.Background(), "local", work, []string{ReasonForced})
+		_, err := d.RequestedReindex(context.Background(), "hub", work, []string{ReasonForced})
 		done <- err
 	}()
 	// Wait for a few attempts (each resolves the binary, then finds the
@@ -325,8 +325,8 @@ func TestForeignReindexHoldsRequestedPass(t *testing.T) {
 	t.Cleanup(func() { machineBusyWait = oldBusy })
 	_ = startForeign(t, f, other)
 	before := f.count(t, "reindex")
-	_, err := d.RequestedReindex(context.Background(), "local", work, []string{ReasonForced})
-	if !IsMachineStuck(err) || !strings.Contains(err.Error(), "another dewey reindex is already running on local") {
+	_, err := d.RequestedReindex(context.Background(), "hub", work, []string{ReasonForced})
+	if !IsMachineStuck(err) || !strings.Contains(err.Error(), "another dewey reindex is already running on hub") {
 		t.Errorf("outlasted wait: %v", err)
 	}
 	if f.count(t, "reindex") != before {
@@ -351,7 +351,7 @@ func TestRequestedPassTimeoutNeverOverlaps(t *testing.T) {
 	hangVault(t, slow, true) // and ignores SIGTERM
 
 	ctx := context.Background()
-	res, err := d.RequestedReindex(ctx, "local", slow, []string{ReasonForced})
+	res, err := d.RequestedReindex(ctx, "hub", slow, []string{ReasonForced})
 	if err == nil || IsMachineStuck(err) || !strings.Contains(res.Err, "timed out after 2s") {
 		t.Fatalf("slow vault = %+v, %v", res, err)
 	}
@@ -359,7 +359,7 @@ func TestRequestedPassTimeoutNeverOverlaps(t *testing.T) {
 	assertNoPidFile(t, slow)
 	d.opts.DeweyReindexTimeout = time.Minute // room for the healthy ones under -race
 	for _, dir := range []string{ok1, ok2} {
-		if _, err := d.RequestedReindex(ctx, "local", dir, []string{ReasonForced}); err != nil {
+		if _, err := d.RequestedReindex(ctx, "hub", dir, []string{ReasonForced}); err != nil {
 			t.Errorf("%s: %v", dir, err)
 		}
 	}

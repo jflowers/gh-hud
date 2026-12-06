@@ -16,7 +16,7 @@ import (
 // commands go through one ssh round trip wrapped in a login shell
 // (bash -lc) so the worker's PATH setup (mise shims, etc.) applies.
 type Machine struct {
-	Name     string   // herdr machine label ("local" names the hub)
+	Name     string   // herdr machine label ("hub" names the hub)
 	SSH      string   // ssh target (unused locally)
 	Max      int      // live dispatch records allowed on the machine
 	GhwsRoot string   // ghws workspace root as seen on the machine

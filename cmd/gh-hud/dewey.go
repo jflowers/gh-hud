@@ -17,7 +17,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub"
 )
 
-const deweyUsage = `usage: gh-hud dewey reindex [-force] <machine>|-all   reindex the Dewey vaults that need it on a fleet machine (local is the hub), or on all
+const deweyUsage = `usage: gh-hud dewey reindex [-force] <machine>|-all   reindex the Dewey vaults that need it on a fleet machine (hub is the hub), or on all
        gh-hud dewey cancel <machine>|-all             cancel the pass running there
        gh-hud dewey status [<machine>]                each machine's latest pass
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -179,7 +181,7 @@ func (m *Model) workspacesView() string {
 		glyph, color, state := wsCells(h)
 		mach := h.Machine
 		if mach == "" {
-			mach = "local"
+			mach = config.HubMachine
 		}
 		branch := h.Branch
 		if h.Default != "" && branch != h.Default {

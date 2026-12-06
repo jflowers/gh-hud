@@ -1400,7 +1400,7 @@ public nonisolated struct Ghhud_V1_DeweyReindexRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// a fleet machine ("local" is the hub); "" with all
+  /// a fleet machine ("hub" is the hub); "" with all
   public var machine: String = String()
 
   /// every fleet machine

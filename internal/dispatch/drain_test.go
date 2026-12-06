@@ -12,11 +12,11 @@ func TestSetDraining(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Draining("lap1") || d.Draining("local") {
+	if d.Draining("lap1") || d.Draining("hub") {
 		t.Fatal("nothing drains by default")
 	}
-	d.SetDraining("lap1", "local")
-	if !d.Draining("lap1") || !d.Draining("local") || !d.Draining("") {
+	d.SetDraining("lap1", "hub")
+	if !d.Draining("lap1") || !d.Draining("hub") || !d.Draining("") {
 		t.Error("drain set should contain lap1 and the hub (local and \"\" both name it)")
 	}
 	if d.Draining("lap2") {
@@ -92,7 +92,7 @@ func TestLiveOnDisabledMachine(t *testing.T) {
 
 	// The hub comes from the snapshot; herdr is not asked again.
 	asked = nil
-	if _, _, ok := d.LiveOn(context.Background(), "local"); !ok || len(asked) != 0 {
+	if _, _, ok := d.LiveOn(context.Background(), "hub"); !ok || len(asked) != 0 {
 		t.Errorf("hub: ok = %v, direct herdr calls = %v, want true and none", ok, asked)
 	}
 }

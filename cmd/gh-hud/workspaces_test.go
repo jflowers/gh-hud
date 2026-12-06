@@ -60,7 +60,7 @@ func TestWorkspacesList(t *testing.T) {
 	}
 	// Each row is named by its directory's last two elements, and a long
 	// outcome is cut short.
-	for _, want := range []string{"MACHINE", "LOCAL-ONLY", "local    acme@main/app", "local    acme@main/lib", "ready", "fast-forwarded main by 3",
+	for _, want := range []string{"MACHINE", "LOCAL-ONLY", "hub      acme@main/app", "hub      acme@main/lib", "ready", "fast-forwarded main by 3",
 		"lap1     acme@oak/app", "lap1     acme/app", "lap1     acme/lib", "2 uncommitted", "failed after 20s: dewey crashed",
 		"left: fast-forward refused: error: Your local c…"} {
 		if !strings.Contains(out, want) {
@@ -115,7 +115,7 @@ func TestCheckoutAction(t *testing.T) {
 	flags := lanHub(t, f)
 
 	// By the name the list shows; the hub is machine "".
-	code, out, errOut := checkoutCmd(t, append([]string{"pull", "local", "acme@main/app"}, flags...)...)
+	code, out, errOut := checkoutCmd(t, append([]string{"pull", "hub", "acme@main/app"}, flags...)...)
 	if code != 0 || !strings.Contains(out, "pull /h/acme@main/app") {
 		t.Errorf("pull local: %d %q %q", code, out, errOut)
 	}
@@ -144,7 +144,7 @@ func TestCheckoutAction(t *testing.T) {
 	// A name two checkouts share, and one no checkout has, are refused
 	// before the hub is asked.
 	for _, arg := range []string{"app", "acme", "acme@main"} {
-		machine := map[string]string{"acme@main": "local"}[arg]
+		machine := map[string]string{"acme@main": "hub"}[arg]
 		if machine == "" {
 			machine = "lap1"
 		}

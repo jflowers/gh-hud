@@ -143,7 +143,7 @@ func (a *Alerter) Sessions(sessions []dispatch.Session, now time.Time) []Alert {
 			continue
 		}
 		still[s.ID] = true
-		where := "local"
+		where := config.HubMachine
 		if s.Machine != "" {
 			where = s.Machine
 		}

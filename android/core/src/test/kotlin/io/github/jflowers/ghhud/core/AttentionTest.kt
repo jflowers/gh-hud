@@ -134,7 +134,7 @@ class AttentionTest {
         assertEquals(false, g.approval!!.rejectable)
 
         val b = rows.getValue("session:s1")
-        assertEquals("fix-ci · o/r#2 · local", b.detail)
+        assertEquals("fix-ci · o/r#2 · hub", b.detail)
         assertEquals("https://github.com/o/r/issues/2", b.url)
     }
 

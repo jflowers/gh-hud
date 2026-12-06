@@ -42,7 +42,7 @@ public object AgentDetail {
 
     internal fun runFacts(run: Run, took: Double?, now: Instant, zone: ZoneId): List<Fact> = listOfNotNull(
         Fact("run", "${run.task} ${run.ref}"),
-        Fact("where", "${run.machine.ifEmpty { "local" }}:${run.workspace}  ${run.dir}"),
+        Fact("where", "${run.machine.ifEmpty { "hub" }}:${run.workspace}  ${run.dir}"),
         Fact("started", whenText(run.startedAt.instant, now, zone)),
         took?.let { Fact("took", AgentList.duration(it)) },
         if (run.auto) Fact("trigger", "auto-dispatch") else null,

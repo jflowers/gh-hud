@@ -190,7 +190,7 @@ func TestFleetOrderReloadsLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	next.Machines = append(next.Machines, config.Machine{Name: "mini2"})
-	next.Fleet.Order = []string{"mini2", "mini1", "local"}
+	next.Fleet.Order = []string{"mini2", "mini1", "hub"}
 	changes, restart := h.ApplyConfig(next)
 	if len(restart) != 0 {
 		t.Errorf("restart %q, want none", restart)
@@ -198,10 +198,10 @@ func TestFleetOrderReloadsLive(t *testing.T) {
 	if !slices.Contains(changes, "fleet.order changed") {
 		t.Errorf("changes %q, want fleet.order", changes)
 	}
-	if len(f.got) != 1 || !slices.Equal(f.got[0], []string{"mini2", "mini1", "local"}) {
+	if len(f.got) != 1 || !slices.Equal(f.got[0], []string{"mini2", "mini1", "hub"}) {
 		t.Errorf("fleet got %q", f.got)
 	}
-	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini2", "mini1", "local"}) {
+	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini2", "mini1", "hub"}) {
 		t.Errorf("order in effect %q", got)
 	}
 }
@@ -217,12 +217,12 @@ func TestFleetOrderRefusedNeedsRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next.Fleet.Order = []string{"local"}
+	next.Fleet.Order = []string{"hub"}
 	_, restart := h.ApplyConfig(next)
 	if len(restart) != 1 || !strings.Contains(restart[0], "fleet.order") || !strings.Contains(restart[0], "mini1 is applying") {
 		t.Errorf("restart %q, want fleet.order with the reason", restart)
 	}
-	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini1", "local"}) {
+	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini1", "hub"}) {
 		t.Errorf("order in effect %q, want the old one", got)
 	}
 }

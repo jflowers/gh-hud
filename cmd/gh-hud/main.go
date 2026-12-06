@@ -558,9 +558,9 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 func fleetMachines(cfg *config.Config) []dispatch.Machine {
 	out := make([]dispatch.Machine, 0, len(cfg.Fleet.Order))
 	for _, name := range cfg.Fleet.Order {
-		if name == "local" {
+		if name == config.HubMachine {
 			out = append(out, dispatch.Machine{
-				Name: "local", Max: cfg.MaxConcurrent, GhwsRoot: cfg.GhwsRoot, Enabled: true, Local: true,
+				Name: config.HubMachine, Max: cfg.MaxConcurrent, GhwsRoot: cfg.GhwsRoot, Enabled: true, Local: true,
 			})
 			continue
 		}
