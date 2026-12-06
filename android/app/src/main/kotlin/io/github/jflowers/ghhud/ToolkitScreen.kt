@@ -355,12 +355,20 @@ private fun RolloutLine(
         }
         if (!expanded) return@Column
         r.pinPr?.let { pr ->
-            Text("Pin PR", color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onOpen(pr) }.padding(start = 52.dp, bottom = 4.dp))
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpen(pr) }
+                    .padding(start = 52.dp, end = 16.dp, top = 4.dp, bottom = 4.dp).testTag("pin-pr:" + r.id),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Pin PR", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f))
+                Text("#" + pr.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
         }
         for (t in r.targets) TargetLine(t, onOpen)
         FlowRow(
-            Modifier.padding(start = 52.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+            Modifier.padding(start = 52.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (r.canCancel) {
