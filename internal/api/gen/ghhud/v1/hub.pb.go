@@ -7448,10 +7448,11 @@ type UpkeepResult struct {
 	DefaultBranch string                 `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
 	Behind        int64                  `protobuf:"varint,4,opt,name=behind,proto3" json:"behind,omitempty"` // the default branch vs the remote's, after the fetch
 	Ahead         int64                  `protobuf:"varint,5,opt,name=ahead,proto3" json:"ahead,omitempty"`
-	Did           []string               `protobuf:"bytes,6,rep,name=did,proto3" json:"did,omitempty"`         // what it changed (or would change)
-	Left          []string               `protobuf:"bytes,7,rep,name=left,proto3" json:"left,omitempty"`       // what keeps it from current, left alone
-	Skipped       string                 `protobuf:"bytes,8,opt,name=skipped,proto3" json:"skipped,omitempty"` // why it didn't run
-	Error         string                 `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`     // why it failed
+	Did           []string               `protobuf:"bytes,6,rep,name=did,proto3" json:"did,omitempty"`           // what it changed (or would change)
+	Left          []string               `protobuf:"bytes,7,rep,name=left,proto3" json:"left,omitempty"`         // what keeps it from current, left alone
+	Skipped       string                 `protobuf:"bytes,8,opt,name=skipped,proto3" json:"skipped,omitempty"`   // why it didn't run
+	Error         string                 `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`       // why it failed
+	Backlog       int64                  `protobuf:"varint,10,opt,name=backlog,proto3" json:"backlog,omitempty"` // still due after it ran: the next run comes sooner
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7547,6 +7548,13 @@ func (x *UpkeepResult) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *UpkeepResult) GetBacklog() int64 {
+	if x != nil {
+		return x.Backlog
+	}
+	return 0
 }
 
 // ReindexResult is the outcome of an automatic Dewey reindex of a checkout.
@@ -9769,7 +9777,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x03did\x18\n" +
 	" \x03(\tR\x03did\x12\x12\n" +
 	"\x04left\x18\v \x03(\tR\x04left\x12\x14\n" +
-	"\x05error\x18\f \x01(\tR\x05error\"\xfd\x01\n" +
+	"\x05error\x18\f \x01(\tR\x05error\"\x97\x02\n" +
 	"\fUpkeepResult\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x16\n" +
 	"\x06report\x18\x02 \x01(\bR\x06report\x12%\n" +
@@ -9779,7 +9787,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x03did\x18\x06 \x03(\tR\x03did\x12\x12\n" +
 	"\x04left\x18\a \x03(\tR\x04left\x12\x18\n" +
 	"\askipped\x18\b \x01(\tR\askipped\x12\x14\n" +
-	"\x05error\x18\t \x01(\tR\x05error\"\x9c\x02\n" +
+	"\x05error\x18\t \x01(\tR\x05error\x12\x18\n" +
+	"\abacklog\x18\n" +
+	" \x01(\x03R\abacklog\"\x9c\x02\n" +
 	"\rReindexResult\x12*\n" +
 	"\x02at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x125\n" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x16\n" +

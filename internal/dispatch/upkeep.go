@@ -80,6 +80,9 @@ type UpkeepResult struct {
 	// Skipped is why it didn't run; Err why it failed.
 	Skipped string `json:"skipped,omitempty"`
 	Err     string `json:"err,omitempty"`
+	// Backlog is how many were still due after it ran (the opencode
+	// trim's sessions past its cap): the next run comes sooner.
+	Backlog int `json:"backlog,omitempty"`
 }
 
 // Failed reports whether the upkeep ran and failed.
@@ -105,6 +108,9 @@ func (u UpkeepResult) String() string {
 	}
 	if len(u.Left) > 0 {
 		parts = append(parts, "left: "+strings.Join(u.Left, "; "))
+	}
+	if u.Backlog > 0 {
+		parts = append(parts, fmt.Sprintf("%d more due", u.Backlog))
 	}
 	if len(parts) == 0 {
 		return "up to date"

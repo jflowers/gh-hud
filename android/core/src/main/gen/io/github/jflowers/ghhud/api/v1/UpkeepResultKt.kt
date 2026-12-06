@@ -390,6 +390,31 @@ public object UpkeepResultKt {
     public fun clearError() {
       _builder.clearError()
     }
+
+    /**
+     * ```
+     * still due after it ran: the next run comes sooner
+     * ```
+     *
+     * `int64 backlog = 10 [json_name = "backlog"];`
+     */
+    public var backlog: kotlin.Long
+      @kotlin.jvm.JvmName("getBacklog")
+        get() = _builder.backlog
+      @kotlin.jvm.JvmName("setBacklog")
+        set(value) {
+        _builder.backlog = value
+      }
+    /**
+     * ```
+     * still due after it ran: the next run comes sooner
+     * ```
+     *
+     * `int64 backlog = 10 [json_name = "backlog"];`
+     */
+    public fun clearBacklog() {
+      _builder.clearBacklog()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.UpkeepResult.copy(block: `io.github.jflowers.ghhud.api.v1`.UpkeepResultKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.UpkeepResult =

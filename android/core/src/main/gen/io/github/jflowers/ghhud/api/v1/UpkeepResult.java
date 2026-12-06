@@ -615,6 +615,44 @@ public  final class UpkeepResult extends
 
   }
 
+  public static final int BACKLOG_FIELD_NUMBER = 10;
+  private long backlog_;
+  /**
+   * <pre>
+   * still due after it ran: the next run comes sooner
+   * </pre>
+   *
+   * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+   * @return The backlog.
+   */
+  @java.lang.Override
+  public long getBacklog() {
+    return backlog_;
+  }
+  /**
+   * <pre>
+   * still due after it ran: the next run comes sooner
+   * </pre>
+   *
+   * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+   * @param value The backlog to set.
+   */
+  private void setBacklog(long value) {
+    
+    backlog_ = value;
+  }
+  /**
+   * <pre>
+   * still due after it ran: the next run comes sooner
+   * </pre>
+   *
+   * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+   */
+  private void clearBacklog() {
+
+    backlog_ = 0L;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.UpkeepResult parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1315,6 +1353,46 @@ public  final class UpkeepResult extends
       return this;
     }
 
+    /**
+     * <pre>
+     * still due after it ran: the next run comes sooner
+     * </pre>
+     *
+     * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+     * @return The backlog.
+     */
+    @java.lang.Override
+    public long getBacklog() {
+      return instance.getBacklog();
+    }
+    /**
+     * <pre>
+     * still due after it ran: the next run comes sooner
+     * </pre>
+     *
+     * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+     * @param value The backlog to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBacklog(long value) {
+      copyOnWrite();
+      instance.setBacklog(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * still due after it ran: the next run comes sooner
+     * </pre>
+     *
+     * <code>int64 backlog = 10 [json_name = "backlog"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBacklog() {
+      copyOnWrite();
+      instance.clearBacklog();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.UpkeepResult)
   }
   @java.lang.Override
@@ -1341,10 +1419,11 @@ public  final class UpkeepResult extends
             "left_",
             "skipped_",
             "error_",
+            "backlog_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0002\u0000\u0001\u1009\u0000\u0002\u0007\u0003" +
-              "\u0208\u0004\u0002\u0005\u0002\u0006\u021a\u0007\u021a\b\u0208\t\u0208";
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0002\u0000\u0001\u1009\u0000\u0002\u0007\u0003" +
+              "\u0208\u0004\u0002\u0005\u0002\u0006\u021a\u0007\u021a\b\u0208\t\u0208\n\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

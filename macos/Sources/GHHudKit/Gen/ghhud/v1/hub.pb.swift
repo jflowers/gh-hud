@@ -3453,6 +3453,9 @@ public nonisolated struct Ghhud_V1_UpkeepResult: Sendable {
   /// why it failed
   public var error: String = String()
 
+  /// still due after it ran: the next run comes sooner
+  public var backlog: Int64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9373,7 +9376,7 @@ nonisolated extension Ghhud_V1_CheckoutEvent: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ghhud_V1_UpkeepResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpkeepResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}at\0\u{1}report\0\u{3}default_branch\0\u{1}behind\0\u{1}ahead\0\u{1}did\0\u{1}left\0\u{1}skipped\0\u{1}error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}at\0\u{1}report\0\u{3}default_branch\0\u{1}behind\0\u{1}ahead\0\u{1}did\0\u{1}left\0\u{1}skipped\0\u{1}error\0\u{1}backlog\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9390,6 +9393,7 @@ nonisolated extension Ghhud_V1_UpkeepResult: SwiftProtobuf.Message, SwiftProtobu
       case 7: try { try decoder.decodeRepeatedStringField(value: &self.left) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.skipped) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self.backlog) }()
       default: break
       }
     }
@@ -9427,6 +9431,9 @@ nonisolated extension Ghhud_V1_UpkeepResult: SwiftProtobuf.Message, SwiftProtobu
     if !self.error.isEmpty {
       try visitor.visitSingularStringField(value: self.error, fieldNumber: 9)
     }
+    if self.backlog != 0 {
+      try visitor.visitSingularInt64Field(value: self.backlog, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9440,6 +9447,7 @@ nonisolated extension Ghhud_V1_UpkeepResult: SwiftProtobuf.Message, SwiftProtobu
     if lhs.left != rhs.left {return false}
     if lhs.skipped != rhs.skipped {return false}
     if lhs.error != rhs.error {return false}
+    if lhs.backlog != rhs.backlog {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

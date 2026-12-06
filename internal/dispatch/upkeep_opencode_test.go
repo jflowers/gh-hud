@@ -148,12 +148,45 @@ func TestTrimOpencodeReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("trimOpencode: %v", err)
 	}
-	if !u.Report || len(u.Did) != 1 || u.Did[0] != "delete 200 session(s)" {
+	if !u.Report || len(u.Did) != 1 || u.Did[0] != "delete 200 session(s)" || u.Backlog != 0 {
 		t.Errorf("result = %+v, want a report of 200 (the cap)", u)
 	}
 	got := readCalls(t, calls)
 	if len(got) != 1 || !strings.Contains(got[0], "SELECT count(*)") {
 		t.Errorf("calls = %q, want only the count", got)
+	}
+}
+
+// A trim that leaves sessions due past its cap records the backlog, and
+// the next one is due after opencodeTrimBacklogEvery instead of a day.
+func TestTrimOpencodeBacklog(t *testing.T) {
+	fakeOpencode(t, "350", []string{"ses_a", "ses_b"}, "", "")
+	d := opencodeTrimTest(t, config.UpkeepAuto, 14*24*time.Hour)
+	u, err := d.trimOpencode(context.Background(), d.localMachine())
+	if err != nil {
+		t.Fatalf("trimOpencode: %v", err)
+	}
+	if u.Backlog != 150 {
+		t.Errorf("backlog = %d, want 150 (350 due, 200 a run)", u.Backlog)
+	}
+	if got := u.String(); !strings.Contains(got, "150 more due") {
+		t.Errorf("String = %q, want the backlog", got)
+	}
+	m := d.localMachine()
+	if d.opencodeTrimDue(m, time.Now()) {
+		t.Error("due again right after a trim")
+	}
+	if !d.opencodeTrimDue(m, time.Now().Add(opencodeTrimBacklogEvery)) {
+		t.Error("not due opencodeTrimBacklogEvery after a trim that left a backlog")
+	}
+
+	// The last batch leaves none: back to once a day.
+	fakeOpencode(t, "150", []string{"ses_c"}, "", "")
+	if u, err = d.trimOpencode(context.Background(), m); err != nil || u.Backlog != 0 {
+		t.Fatalf("last batch = %+v, %v; want no backlog", u, err)
+	}
+	if d.opencodeTrimDue(m, time.Now().Add(opencodeTrimBacklogEvery)) {
+		t.Error("due soon after a trim that cleared the backlog")
 	}
 }
 

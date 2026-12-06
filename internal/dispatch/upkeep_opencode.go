@@ -12,7 +12,10 @@ package dispatch
 // Now each machine's upkeep sweep (the hub's and every worker's), at most
 // once per opencodeTrimEvery and with [upkeep] keep_sessions > 0, deletes
 // the sessions last updated more than keep_sessions days ago, oldest
-// first, at most opencodeTrimMax per run. It deletes through
+// first, at most opencodeTrimMax per run. A run that leaves more due
+// (a backlog: the hub's held 11,000 on 2026-12-06, 55 days at one run a
+// day) makes the next one due after opencodeTrimBacklogEvery instead, so
+// the backlog clears within a day, a batch at a time. It deletes through
 // `opencode session delete`, which also removes the session's children,
 // messages, parts and events, rather than through SQL, so opencode's own
 // rules for what a session owns hold. It leaves alone the sessions in a
@@ -44,9 +47,13 @@ const (
 	opencodeTrimEvery = 24 * time.Hour
 	// opencodeTrimMax caps the sessions one trim deletes: each delete
 	// starts opencode (about 1.5 s), so a machine's first trim works
-	// through its backlog over several days instead of holding the
-	// machine's upkeep slot for an hour.
+	// through its backlog in batches instead of holding the machine's
+	// upkeep slot for an hour.
 	opencodeTrimMax = 200
+	// opencodeTrimBacklogEvery is how soon the next trim is due when the
+	// last one left sessions due: 200 every 15 minutes or so, plus the
+	// sweep's own wait, clears 10,000 in about a day.
+	opencodeTrimBacklogEvery = 15 * time.Minute
 	// opencodeTrimTimeout bounds one machine's trim.
 	opencodeTrimTimeout = 15 * time.Minute
 	// opencodeDBKey is the upkeep key (the "dir") a machine's trim is
@@ -159,10 +166,13 @@ func (d *Dispatcher) trimOpencode(ctx context.Context, m Machine) (UpkeepResult,
 	now := time.Now()
 	cutoff := now.Add(-o.KeepSessions).UnixMilli()
 	out, err := m.shell(ctx, opencodeTrimScript(cutoff, opencodeTrimMax, d.busyDirs(ctx, m, opencodeDBKey), d.liveSessions(key), report))
-	u, _ := parseOpencodeTrim(out, report)
+	u, old := parseOpencodeTrim(out, report)
 	u.At = now
 	if err != nil && u.Err == "" {
 		u.Err = err.Error()
+	}
+	if !report && u.Err == "" && old > opencodeTrimMax {
+		u.Backlog = old - opencodeTrimMax
 	}
 	d.recordUpkeep(key, opencodeDBKey, u)
 	if u.Err != "" {
@@ -184,11 +194,19 @@ func (d *Dispatcher) liveSessions(machine string) []string {
 }
 
 // opencodeTrimDue reports whether m's opencode database is due a trim:
-// keep_sessions is on and the last trim is older than opencodeTrimEvery.
+// keep_sessions is on and the last trim is older than opencodeTrimEvery,
+// or than opencodeTrimBacklogEvery when it left a backlog.
 func (d *Dispatcher) opencodeTrimDue(m Machine, now time.Time) bool {
 	if d.o().KeepSessions <= 0 {
 		return false
 	}
 	u, ok := d.lastUpkeeps()[deweyBaseKey(m.key(), opencodeDBKey)]
-	return !ok || now.Sub(u.At) >= opencodeTrimEvery
+	if !ok {
+		return true
+	}
+	every := opencodeTrimEvery
+	if u.Backlog > 0 {
+		every = opencodeTrimBacklogEvery
+	}
+	return now.Sub(u.At) >= every
 }
