@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,5 +133,96 @@ func TestCheckConfigReloads(t *testing.T) {
 	}
 	if got := h.Config().MaxConcurrent; got != 4 {
 		t.Errorf("a missing file changed the config: max_concurrent %d", got)
+	}
+}
+
+// settableFleet is a fakeFleet that takes a reloaded machine list.
+type settableFleet struct {
+	fakeFleet
+	got [][]string
+	err error
+}
+
+func (f *settableFleet) SetMachines(ms []dispatch.Machine) error {
+	if f.err != nil {
+		return f.err
+	}
+	names := make([]string, 0, len(ms))
+	for _, m := range ms {
+		names = append(names, m.Name)
+	}
+	f.got = append(f.got, names)
+	return nil
+}
+
+func fleetHub(t *testing.T, path string, f Fleet) *Hub {
+	t.Helper()
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(Options{
+		Config:     cfg,
+		ConfigPath: path,
+		Fetch:      func(context.Context) *model.FetchResult { return nil },
+		Fleet:      f,
+		FleetMachines: func(c *config.Config) []dispatch.Machine {
+			out := make([]dispatch.Machine, 0, len(c.Fleet.Order))
+			for _, name := range c.Fleet.Order {
+				out = append(out, dispatch.Machine{Name: name})
+			}
+			return out
+		},
+	})
+}
+
+const twoMachines = "[[machines]]\nname = \"mini1\"\n\n[fleet]\nenabled = true\norder = [\"mini1\", \"local\"]\n"
+
+// A machine added to [fleet] order joins the rollout with no restart.
+func TestFleetOrderReloadsLive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	writeConfig(t, path, twoMachines)
+	f := &settableFleet{}
+	h := fleetHub(t, path, f)
+
+	next, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Machines = append(next.Machines, config.Machine{Name: "mini2"})
+	next.Fleet.Order = []string{"mini2", "mini1", "local"}
+	changes, restart := h.ApplyConfig(next)
+	if len(restart) != 0 {
+		t.Errorf("restart %q, want none", restart)
+	}
+	if !slices.Contains(changes, "fleet.order changed") {
+		t.Errorf("changes %q, want fleet.order", changes)
+	}
+	if len(f.got) != 1 || !slices.Equal(f.got[0], []string{"mini2", "mini1", "local"}) {
+		t.Errorf("fleet got %q", f.got)
+	}
+	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini2", "mini1", "local"}) {
+		t.Errorf("order in effect %q", got)
+	}
+}
+
+// A fleet that can't take the order now keeps the old one, and says why.
+func TestFleetOrderRefusedNeedsRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	writeConfig(t, path, twoMachines)
+	f := &settableFleet{err: errors.New("fleet: mini1 is applying")}
+	h := fleetHub(t, path, f)
+
+	next, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Fleet.Order = []string{"local"}
+	_, restart := h.ApplyConfig(next)
+	if len(restart) != 1 || !strings.Contains(restart[0], "fleet.order") || !strings.Contains(restart[0], "mini1 is applying") {
+		t.Errorf("restart %q, want fleet.order with the reason", restart)
+	}
+	if got := h.Config().Fleet.Order; !slices.Equal(got, []string{"mini1", "local"}) {
+		t.Errorf("order in effect %q, want the old one", got)
 	}
 }

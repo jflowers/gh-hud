@@ -24,20 +24,32 @@ type Runner interface {
 // machineRunner runs commands through dispatch machines (local exec on the
 // hub, one ssh round trip wrapped in a login shell on workers).
 type machineRunner struct {
+	mu       sync.RWMutex
 	machines map[string]dispatch.Machine
 }
 
 // newMachineRunner indexes the rollout's machines by name.
 func newMachineRunner(machines []dispatch.Machine) *machineRunner {
-	mr := &machineRunner{machines: make(map[string]dispatch.Machine, len(machines))}
-	for _, m := range machines {
-		mr.machines[m.Name] = m
-	}
+	mr := &machineRunner{}
+	mr.set(machines)
 	return mr
 }
 
+// set replaces the machines it knows, on a config reload.
+func (r *machineRunner) set(machines []dispatch.Machine) {
+	byName := make(map[string]dispatch.Machine, len(machines))
+	for _, m := range machines {
+		byName[m.Name] = m
+	}
+	r.mu.Lock()
+	r.machines = byName
+	r.mu.Unlock()
+}
+
 func (r *machineRunner) Run(ctx context.Context, machine string, argv ...string) (string, string, error) {
+	r.mu.RLock()
 	m, ok := r.machines[machine]
+	r.mu.RUnlock()
 	if !ok {
 		return "", "", fmt.Errorf("unknown fleet machine %q", machine)
 	}

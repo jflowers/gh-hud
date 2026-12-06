@@ -230,6 +230,9 @@ type Options struct {
 	// DispatchOptions builds the dispatcher's options from a reloaded
 	// config; nil leaves the dispatcher as it started.
 	DispatchOptions func(*config.Config) dispatch.Options
+	// FleetMachines builds the rollout's machines, in [fleet] order, from
+	// a reloaded config; nil leaves the fleet's machines as they started.
+	FleetMachines func(*config.Config) []dispatch.Machine
 	// Fetch reads GitHub (model.FetchAll in production).
 	Fetch func(ctx context.Context) *model.FetchResult
 	// Lookup reads one issue or PR outside the latest refresh
