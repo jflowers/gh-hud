@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -106,7 +107,7 @@ func run() int {
 		inProcess  = flag.Bool("no-attach", false, "run a hub in this process even when one is serving (it then only follows)")
 	)
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: gh-hud [flags]        the dashboard\n       gh-hud serve [flags]  the hub alone, on its socket\n       gh-hud epic …         enroll and manage epics (gh-hud epic for help)\n       gh-hud branches [-apply]  prune branches whose PR is done\n       gh-hud toolkit …      re-scaffold repos with the fleet's tools (gh-hud toolkit for help)\n       gh-hud dewey reindex <machine>|-all  reindex every Dewey vault there now (gh-hud dewey for help)\n       gh-hud workspaces     every fleet checkout's problem and leftovers (gh-hud workspaces -h)\n       gh-hud checkout pull|learnings|save|upkeep|reindex <machine> <checkout>\n                             act on one checkout now (gh-hud checkout for help)\n       gh-hud status|runs|choices|dispatch|queue|transcript|pane …\n                             read and drive the hub, here or on another machine (gh-hud status -h)\n       gh-hud mcp [-read-only]  the hub as an MCP server on stdio, for agents (gh-hud mcp -h)\n\nflags:\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: gh-hud [flags]        the dashboard\n       gh-hud serve [flags]  the hub alone, on its socket\n       gh-hud epic …         enroll and manage epics (gh-hud epic for help)\n       gh-hud branches [-apply]  prune branches whose PR is done\n       gh-hud toolkit …      re-scaffold repos with the fleet's tools (gh-hud toolkit for help)\n       gh-hud dewey reindex <machine>|-all  reindex every Dewey vault there now (gh-hud dewey for help)\n       gh-hud workspaces     every fleet checkout's problem and leftovers (gh-hud workspaces -h)\n       gh-hud checkout pull|learnings|save|upkeep|reindex <machine> <checkout>\n                             act on one checkout now (gh-hud checkout for help)\n       gh-hud status|runs|choices|dispatch|queue|transcript|pane|restart …\n                             read and drive the hub, here or on another machine (gh-hud status -h)\n       gh-hud mcp [-read-only]  the hub as an MCP server on stdio, for agents (gh-hud mcp -h)\n\nflags:\n")
 		flag.PrintDefaults()
 	}
 	if err := flag.CommandLine.Parse(args); err != nil {
@@ -160,7 +161,7 @@ func run() int {
 			return runTUI(cfg, c)
 		}
 	}
-	h, cleanup, _ := buildHub(cfg, *configPath, client, dir, false)
+	h, cleanup, _ := buildHub(cfg, *configPath, client, dir, false, nil)
 	defer cleanup()
 	ctx, stop := context.WithCancel(context.Background())
 	served := make(chan struct{})
@@ -283,7 +284,21 @@ func runServe(cfg *config.Config, cfgPath string, client *gh.Client, dir, sock s
 		return 1
 	}
 	selfRestart := cfg.Hub.Restarts()
-	h, cleanup, quiet := buildHub(cfg, cfgPath, client, dir, selfRestart)
+	// A restart you ask for (gh-hud ctl restart): true skips the wait for
+	// rollout steps. One at a time; a second ask while one waits says so.
+	asked := make(chan bool, 1)
+	askRestart := func(now bool) (string, error) {
+		select {
+		case asked <- now:
+		default:
+			return "", errors.New("a hub restart is already scheduled")
+		}
+		if now {
+			return "hub: restarting now, as asked", nil
+		}
+		return "hub: restarting once no rollout step runs, as asked", nil
+	}
+	h, cleanup, quiet := buildHub(cfg, cfgPath, client, dir, selfRestart, askRestart)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go h.Run(ctx)
@@ -294,6 +309,42 @@ func runServe(cfg *config.Config, cfgPath string, client *gh.Client, dir, sock s
 	}
 	restart := make(chan string, 1) // the binary to exec, once the hub has stopped
 	watch := selfrestart.New()
+	// restartInto hands the binary to exec over and stops the hub; false
+	// when another restart got there first.
+	restartInto := func(path string) bool {
+		select {
+		case restart <- path:
+			stop()
+			return true
+		default:
+			return false
+		}
+	}
+	go func() {
+		for {
+			var now bool
+			select {
+			case <-ctx.Done():
+				return
+			case now = <-asked:
+			}
+			if !now {
+				quiet(ctx) // held until exec: no rollout step starts meanwhile
+				if ctx.Err() != nil {
+					return
+				}
+			}
+			path, err := watch.Target(ctx, nil)
+			if err != nil {
+				// Nothing to restart into: keep serving rather than stop.
+				log.Printf("restart as asked: no gh-hud runs, keeping this one: %v", err)
+				continue
+			}
+			log.Printf("restarting into %s, as asked", path)
+			restartInto(path)
+			return
+		}
+	}()
 	if selfRestart {
 		go func() {
 			o := selfrestart.Options{Watch: watch, Logf: log.Printf}
@@ -315,8 +366,7 @@ func runServe(cfg *config.Config, cfgPath string, client *gh.Client, dir, sock s
 					continue
 				}
 				log.Printf("restarting into %s", path)
-				restart <- path
-				stop()
+				restartInto(path)
 				return
 			}
 		}()
@@ -387,7 +437,9 @@ func logEvents(ctx context.Context, h *hub.Hub) {
 // quiet blocks until no fleet machine is applying and no toolkit step is
 // running, then keeps the next toolkit step from starting: a hub about to
 // restart itself calls it last.
-func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir string, selfRestart bool) (h *hub.Hub, cleanup func(), quiet func(context.Context)) {
+//
+// restart, when set, schedules gh-hud serve's in-place restart (hub.Options.Restart).
+func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir string, selfRestart bool, restart func(now bool) (string, error)) (h *hub.Hub, cleanup func(), quiet func(context.Context)) {
 	cleanup = func() {}
 	idx, idxErr := ghws.Discover(cfg.GhwsRoot)
 	if idxErr != nil {
@@ -459,6 +511,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			return model.FetchItem(ctx, client, h.Config(), ref)
 		},
 		Notifier: notify.OSAScript{},
+		Restart:  restart,
 	}
 	// Leave nil pointers out: a nil *Dispatcher in an interface is not nil.
 	if disp != nil {

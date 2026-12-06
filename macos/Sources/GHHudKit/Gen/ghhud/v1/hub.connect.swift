@@ -167,6 +167,15 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     /// fix is open; the agent token can't call it.
     @available(iOS 13, *)
     func `toolkitFixDrift`(request: Ghhud_V1_ToolkitFixDriftRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ToolkitFixDriftResponse>
+
+    /// RestartHub restarts gh-hud serve in place (the same pid), into the
+    /// gh-hud a fresh start would run, to apply settings a config reload
+    /// can't. It waits, as a self restart does, until no fleet or toolkit
+    /// rollout step runs; with now it doesn't wait. It returns once the
+    /// restart is scheduled. FAILED_PRECONDITION when the hub isn't
+    /// gh-hud serve; the agent token can't call it.
+    @available(iOS 13, *)
+    func `restartHub`(request: Ghhud_V1_RestartHubRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_RestartHubResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -342,6 +351,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/ToolkitFixDrift", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `restartHub`(request: Ghhud_V1_RestartHubRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_RestartHubResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/RestartHub", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -377,6 +391,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let toolkitRollout = Connect.MethodSpec(name: "ToolkitRollout", service: "ghhud.v1.HubService", type: .unary)
             public static let toolkitControl = Connect.MethodSpec(name: "ToolkitControl", service: "ghhud.v1.HubService", type: .unary)
             public static let toolkitFixDrift = Connect.MethodSpec(name: "ToolkitFixDrift", service: "ghhud.v1.HubService", type: .unary)
+            public static let restartHub = Connect.MethodSpec(name: "RestartHub", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

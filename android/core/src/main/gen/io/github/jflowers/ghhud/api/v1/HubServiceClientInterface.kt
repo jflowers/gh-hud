@@ -172,4 +172,14 @@ public interface HubServiceClientInterface {
    *  fix is open; the agent token can't call it.
    */
   public suspend fun toolkitFixDrift(request: ToolkitFixDriftRequest, headers: Headers = emptyMap()): ResponseMessage<ToolkitFixDriftResponse>
+
+  /**
+   *  RestartHub restarts gh-hud serve in place (the same pid), into the
+   *  gh-hud a fresh start would run, to apply settings a config reload
+   *  can't. It waits, as a self restart does, until no fleet or toolkit
+   *  rollout step runs; with now it doesn't wait. It returns once the
+   *  restart is scheduled. FAILED_PRECONDITION when the hub isn't
+   *  gh-hud serve; the agent token can't call it.
+   */
+  public suspend fun restartHub(request: RestartHubRequest, headers: Headers = emptyMap()): ResponseMessage<RestartHubResponse>
 }

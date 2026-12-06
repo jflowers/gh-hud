@@ -153,6 +153,9 @@ func TestCommandsOverSocket(t *testing.T) {
 		must(c.ToolkitControl(ctx, a, "uf@0.22.0"))
 	}
 	must(c.ToolkitFixDrift(ctx, "acme/app"))
+	if msg, err := c.RestartHub(ctx, true); err != nil || msg != "restarting" {
+		t.Errorf("RestartHub = %q, %v", msg, err)
+	}
 
 	want := []string{
 		"Refresh", "RefreshAgents", "RefreshWorkspaces",
@@ -163,7 +166,7 @@ func TestCommandsOverSocket(t *testing.T) {
 		"DeweyReindex", "DeweyReindex lap1", "DeweyReindex -force lap1", "DeweyReindexCancel lap1",
 		"ToolkitRollout uf 0.22.0", "ToolkitControl cancel uf@0.22.0", "ToolkitControl retry uf@0.22.0",
 		"ToolkitControl dismiss uf@0.22.0", "ToolkitControl check uf@0.22.0", "ToolkitControl drift uf@0.22.0",
-		"ToolkitFixDrift acme/app",
+		"ToolkitFixDrift acme/app", "RestartHub true",
 	}
 	if !slices.Equal(fake.Calls, want) {
 		t.Errorf("calls =\n%q\nwant\n%q", fake.Calls, want)

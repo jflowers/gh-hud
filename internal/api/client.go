@@ -528,3 +528,15 @@ func (c *Client) ToolkitFixDrift(ctx context.Context, target string) error {
 	_, err := c.rpc.ToolkitFixDrift(ctx, connect.NewRequest(&pb.ToolkitFixDriftRequest{Target: target}))
 	return fromConnect(err)
 }
+
+// RestartHub asks the hub to restart in place; now skips the wait for
+// rollout steps.
+func (c *Client) RestartHub(ctx context.Context, now bool) (string, error) {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.rpc.RestartHub(ctx, connect.NewRequest(&pb.RestartHubRequest{Now: now}))
+	if err != nil {
+		return "", fromConnect(err)
+	}
+	return resp.Msg.GetMessage(), nil
+}

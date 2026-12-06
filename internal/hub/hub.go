@@ -212,6 +212,12 @@ type Backend interface {
 	// ToolkitFixDrift opens the scaffold PR that brings a drifted target
 	// back to the pins (issue #77).
 	ToolkitFixDrift(ctx context.Context, target string) error
+
+	// RestartHub restarts gh-hud serve in place, to apply settings a
+	// config reload can't: once no rollout step runs, or at once with now.
+	// It returns what the hub will do; it fails when the hub isn't
+	// gh-hud serve.
+	RestartHub(ctx context.Context, now bool) (string, error)
 }
 
 // Options configures a Hub.
@@ -234,6 +240,10 @@ type Options struct {
 	Fleet      Fleet
 	Toolkit    Toolkit  // nil when the toolkit is off
 	Releases   Releases // nil when the Releases view is off
+	// Restart schedules gh-hud serve's in-place restart (now: without
+	// waiting for rollout steps) and says what it will do; nil when the
+	// hub can't restart itself (it isn't gh-hud serve).
+	Restart func(now bool) (string, error)
 	// Notifier delivers alerts (nil drops them).
 	Notifier notify.Notifier
 	// Now is the clock (time.Now when nil).

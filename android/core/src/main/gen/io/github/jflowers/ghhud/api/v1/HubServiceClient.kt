@@ -506,4 +506,24 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  RestartHub restarts gh-hud serve in place (the same pid), into the
+   *  gh-hud a fresh start would run, to apply settings a config reload
+   *  can't. It waits, as a self restart does, until no fleet or toolkit
+   *  rollout step runs; with now it doesn't wait. It returns once the
+   *  restart is scheduled. FAILED_PRECONDITION when the hub isn't
+   *  gh-hud serve; the agent token can't call it.
+   */
+  override suspend fun restartHub(request: RestartHubRequest, headers: Headers): ResponseMessage<RestartHubResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/RestartHub",
+      io.github.jflowers.ghhud.api.v1.RestartHubRequest::class,
+      io.github.jflowers.ghhud.api.v1.RestartHubResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

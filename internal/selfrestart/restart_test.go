@@ -266,3 +266,16 @@ func TestFallbacks(t *testing.T) {
 		t.Errorf("Fallbacks = %q, want none", got)
 	}
 }
+
+func TestTargetIsTheRunningBinaryUnlessReplaced(t *testing.T) {
+	bin, w := fixture(t)
+	ok := func(context.Context, string) error { return nil }
+	if got, err := w.Target(t.Context(), ok); err != nil || got != bin {
+		t.Errorf("Target = %q, %v; want %s", got, err, bin)
+	}
+	// None runs: an error, so the hub keeps serving.
+	bad := func(context.Context, string) error { return errors.New("exit 1") }
+	if got, err := w.Target(t.Context(), bad); err == nil || got != "" {
+		t.Errorf("Target with nothing running = %q, %v; want an error", got, err)
+	}
+}

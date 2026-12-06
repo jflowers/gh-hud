@@ -203,10 +203,37 @@ func TestWrongTokenFailsClearly(t *testing.T) {
 	}
 }
 
+func TestRestartOverLAN(t *testing.T) {
+	f := fakeHub()
+	flags := lanHub(t, f)
+	if code, out, errOut := ctl(t, "restart", flags...); code != 0 || out != "restarting\n" {
+		t.Errorf("restart: %d %q %s", code, out, errOut)
+	}
+	if code, _, errOut := ctl(t, "restart", append([]string{"-now"}, flags...)...); code != 0 {
+		t.Errorf("restart -now: %d %s", code, errOut)
+	}
+	if f.Called("RestartHub false") != 1 || f.Called("RestartHub true") != 1 {
+		t.Errorf("calls %v", f.Calls)
+	}
+}
+
+// The agent token can't restart the hub.
+func TestRestartRefusesTheAgentToken(t *testing.T) {
+	f := fakeHub()
+	flags, info := lanHubInfo(t, f, api.WithAgentToken(nil))
+	flags[len(flags)-1] = info.AgentTokenFile
+	if code, _, errOut := ctl(t, "restart", flags...); code != 1 || !strings.Contains(errOut, "can't call RestartHub") {
+		t.Errorf("restart with the agent token: %d %s", code, errOut)
+	}
+	if f.Called("RestartHub false") != 0 {
+		t.Errorf("calls %v", f.Calls)
+	}
+}
+
 func TestArgumentsAreCheckedBeforeDialing(t *testing.T) {
 	// No hub anywhere: a usage error must come first.
 	for cmd, args := range map[string][]string{
-		"status": {"extra"}, "dispatch": nil, "transcript": {"a", "b"}, "queue": {"frob"},
+		"status": {"extra"}, "restart": {"now"}, "dispatch": nil, "transcript": {"a", "b"}, "queue": {"frob"},
 	} {
 		if code, _, _ := ctl(t, cmd, args...); code != 2 {
 			t.Errorf("%s %v: code %d, want 2", cmd, args, code)

@@ -1,6 +1,6 @@
 package main
 
-// gh-hud status|runs|choices|dispatch|queue|transcript|pane: read and
+// gh-hud status|runs|choices|dispatch|queue|transcript|pane|restart: read and
 // drive the hub from a shell or a script, on this machine or another (see
 // hubconn.go). Each takes -json for output a program reads.
 
@@ -30,6 +30,9 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
        gh-hud queue rm <ref> -task T       take it off
        gh-hud transcript <run|ref> [-last N]  a run's conversation (a ref means its newest run)
        gh-hud pane <run|ref> [-lines N]    the screen of a run's live pane
+       gh-hud restart [-now]               restart gh-hud serve in place once no rollout
+                                           step runs (-now: at once), to apply what
+                                           a config reload can't
 
 <ref> is owner/repo#N or an issue or PR URL. Every command takes
 -json, and -hub/-token-file to reach a hub on another machine.
@@ -38,7 +41,7 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
 // ctlCommands are the subcommands this file runs.
 var ctlCommands = map[string]bool{
 	"status": true, "runs": true, "choices": true, "dispatch": true,
-	"queue": true, "transcript": true, "pane": true,
+	"queue": true, "transcript": true, "pane": true, "restart": true,
 }
 
 // shortContext bounds a quick call to the hub.
@@ -74,6 +77,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	refFilter := fs.String("ref", "", "runs: only this item's")
 	last := fs.Int("last", 0, "transcript: only the last N messages (0: the hub's default)")
 	lines := fs.Int("lines", 60, "pane: how many lines")
+	now := fs.Bool("now", false, "restart: don't wait for rollout steps to finish")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, ctlUsage)
 		fmt.Fprintln(stderr, "\nflags:")
@@ -93,7 +97,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	}
 	// Check the arguments before dialing, so a typo fails fast.
 	switch cmd {
-	case "status":
+	case "status", "restart":
 		if len(pos) != 0 {
 			return usage("takes no arguments")
 		}
@@ -242,6 +246,16 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		}
 		v := map[string]any{"ref": ref, "task": *task, "removed": true}
 		return out(v, func() { fmt.Fprintf(stdout, "%s on %s taken off your queue\n", *task, ref) })
+
+	case "restart":
+		ctx, cancel := shortContext()
+		defer cancel()
+		msg, err := c.RestartHub(ctx, *now)
+		if err != nil {
+			return fail(err)
+		}
+		v := map[string]any{"now": *now, "message": msg}
+		return out(v, func() { fmt.Fprintln(stdout, msg) })
 
 	case "transcript", "pane":
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
