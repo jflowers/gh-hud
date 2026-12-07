@@ -177,7 +177,7 @@ gh-hud dispatch acme/app#8 [-task issue]   # start one now (default: the suggest
 gh-hud queue [add|rm] …           # your queue
 gh-hud transcript <run|ref>       # a run's conversation (a ref: its newest run)
 gh-hud pane <run|ref>             # the screen of a run's live pane
-gh-hud rollout                    # how far the fleet and toolkit rollouts have got
+gh-hud rollout [-all]             # how far the fleet and toolkit rollouts have got (-all: every finished one too)
 gh-hud rollout pause|resume|apply-now|skip-wait|retry   # steer the fleet rollout (the F pane)
 gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
 gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
@@ -220,7 +220,7 @@ says `no hub is running here` until one answers.
 | `hud_choices` | the tasks that can run on an item, and where |
 | `hud_cases` | open supervisor cases, their decisions and proposals waiting for you |
 | `hud_workspaces` | checkouts with a problem or leftovers (`all` for every one) |
-| `hud_rollout` | the fleet rollout (state, machines on the target, each machine's step) and the toolkit rollouts (stage, what waits on you) |
+| `hud_rollout` | the fleet rollout (state, machines on the target, each machine's step) and the toolkit rollouts worth a look plus the newest finished (`all` for every one) |
 | `hud_refresh` | refresh from GitHub now |
 | `hud_dispatch` | start a task on an item now (default: the suggested one) |
 | `hud_queue_add` / `hud_queue_remove` | edit your queue |

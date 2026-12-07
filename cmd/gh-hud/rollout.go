@@ -87,6 +87,9 @@ type rolloutView struct {
 	FetchedAt time.Time            `json:"fetched_at"`
 	Fleet     *fleetRolloutView    `json:"fleet,omitempty"`   // absent when the fleet is off
 	Toolkit   []toolkitRolloutView `json:"toolkit,omitempty"` // newest first
+	// Older is how many finished toolkit rollouts were left out (all
+	// shows them).
+	Older int `json:"older_finished,omitempty"`
 	// Off says what's off on this hub ("fleet", "toolkit").
 	Off []string `json:"off,omitempty"`
 }
@@ -142,7 +145,14 @@ type toolkitRolloutView struct {
 	Updated  time.Time `json:"updated"`
 }
 
-func rolloutOf(s hub.Snapshot) rolloutView {
+// recentFinished is how many finished toolkit rollouts the view keeps
+// besides those still worth a look.
+const recentFinished = 3
+
+// rolloutOf is the rollouts' view. Without all, it keeps of the toolkit
+// rollouts only those worth a look (toolkitLive) and the newest few
+// finished ones: the hub keeps every release it ever rolled out.
+func rolloutOf(s hub.Snapshot, all bool) rolloutView {
 	v := rolloutView{FetchedAt: s.FetchedAt}
 	if s.Fleet == nil {
 		v.Off = append(v.Off, "fleet")
@@ -152,7 +162,14 @@ func rolloutOf(s hub.Snapshot) rolloutView {
 	if s.Toolkit == nil {
 		v.Off = append(v.Off, "toolkit")
 	} else {
+		finished := 0
 		for _, r := range s.Toolkit.Rollouts {
+			if !all && !toolkitLive(r) {
+				if finished++; finished > recentFinished {
+					v.Older++
+					continue
+				}
+			}
 			v.Toolkit = append(v.Toolkit, toolkitRolloutOf(r))
 		}
 	}
@@ -195,6 +212,20 @@ func fleetRolloutOf(f fleet.Snapshot) *fleetRolloutView {
 		v.State = "done"
 	}
 	return v
+}
+
+// toolkitLive reports whether a toolkit rollout is worth a look: running,
+// proposed, failed, or ended with a target still open or waiting on you.
+func toolkitLive(r toolkit.Rollout) bool {
+	if r.Stage != toolkit.StageDone && r.Stage != toolkit.StageCancelled {
+		return true
+	}
+	for _, t := range r.Targets {
+		if !t.Settled() || t.NeedsYou() != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func toolkitRolloutOf(r toolkit.Rollout) toolkitRolloutView {
@@ -264,7 +295,11 @@ func printRollout(w io.Writer, v rolloutView) {
 				fmt.Fprintf(w, "      %s\n", t)
 			}
 		}
-	} else if !slices.Contains(v.Off, "toolkit") {
+	}
+	if v.Older > 0 {
+		fmt.Fprintf(w, "  … %d older finished (-all shows them)\n", v.Older)
+	}
+	if len(v.Toolkit) == 0 && v.Older == 0 && !slices.Contains(v.Off, "toolkit") {
 		fmt.Fprintln(w, "\nno toolkit rollouts")
 	}
 	for _, off := range v.Off {
