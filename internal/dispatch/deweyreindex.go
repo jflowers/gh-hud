@@ -218,7 +218,7 @@ func (d *Dispatcher) reindexHeld(ctx context.Context, m Machine, r Record, reaso
 	if d.busyElsewhere(ctx, r) {
 		return ReindexResult{}, fmt.Errorf("%w: another agent is active in the checkout", errReindexSkipped)
 	}
-	out, err := m.shell(ctx, inspectScript(r.Dir, ""))
+	out, err := m.shell(ctx, inspectScript(r.Dir, "", time.Time{}))
 	if err != nil {
 		return ReindexResult{}, fmt.Errorf("%w: read the checkout: %w", errReindexSkipped, err)
 	}
