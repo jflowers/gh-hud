@@ -338,6 +338,16 @@ func (d *Dispatcher) upkeepHeld(ctx context.Context, m Machine, dir string, repo
 			u.Left = append(u.Left, "submodule "+l)
 		}
 	}
+	if u.Err == "" {
+		// After the fast-forward, which may have changed package.json.
+		out, err := m.shell(ctx, pluginsScript(dir, report))
+		p, _ := parseUpkeep(out)
+		u.Did = append(u.Did, p.Did...)
+		u.Left = append(u.Left, p.Left...)
+		if err != nil {
+			u.Left = append(u.Left, "opencode plugins: "+err.Error())
+		}
+	}
 	if u.Err == "" && full {
 		d.upkeepLearnings(ctx, m, dir, &u, f)
 	}

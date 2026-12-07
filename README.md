@@ -906,9 +906,10 @@ free slot (`max_concurrent`), and has a matching idle
 checkout under its `ghws_root`. Machines are ranked by fewest running
 agents (ties: `dispatch_first`'s machines in its order, then the hub, then
 config order, so list workers in the order you want them filled) and busy or unreachable candidates
-are skipped in favor of the next one. Each candidate but the last gets
-at most a minute, so one stalled machine can't use up the dispatch's
-time and leave the rest untried. A PR/issue is never live on two
+are skipped in favor of the next one. Checkouts are tried in rounds:
+every machine's best checkout, then every machine's second, and so on.
+Each candidate but the last gets at most a minute, so one stalled
+machine can't use up the dispatch's time and leave the rest untried. A PR/issue is never live on two
 machines at once. Workers are herdr-managed machines reached over ssh
 (key auth). The hub that owns dispatch saves each enabled agent machine
 herdr lacks (`herdr machine add <ssh> --label <name>`): at start, when
@@ -1593,11 +1594,16 @@ Each upkeep:
 4. on the default branch, fast-forwards it and brings submodules along
    (the same rule as preflight); on a branch with work, moves only the
    local default-branch ref;
-5. with `learnings_pr` on and the checkout clean on its default branch,
+5. installs the checkout's opencode plugin dependencies
+   (`.opencode/package.json`) when they're missing or older than it.
+   opencode would otherwise install them the first time it starts there,
+   before its server answers, and on a cold package cache that outlasts
+   the minute a dispatch gives one placement;
+6. with `learnings_pr` on and the checkout clean on its default branch,
    opens the learnings PRs a clean run would (the checkout's and its
    overlays'), so learnings in a checkout no run uses again still go
    upstream; the day's-branch rules are the same, and an open PR waits;
-6. records what it did and what it left as the checkout's last upkeep,
+7. records what it did and what it left as the checkout's last upkeep,
    shown in the Workspaces tab's detail pane (`upkeep failed` in the row
    when it failed).
 

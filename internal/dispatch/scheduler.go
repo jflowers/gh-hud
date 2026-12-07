@@ -174,16 +174,23 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 }
 
 // candidates returns ranked placements for the item: load-ranked
-// machines × their matching checkouts of its repo (branch match first, per
-// ghws.Resolve). instancesOnly restricts targets to @ instance workspaces;
-// checkouts with a live record on the machine are skipped.
+// machines' matching checkouts of its repo (branch match first, per
+// ghws.Resolve), taken in rounds: every machine's best checkout, then
+// every machine's second, and so on. A machine whose checkouts all fail
+// the same way (an opencode that can't start there) then costs one
+// candidate's time before the next machine is tried, not the whole
+// dispatch's: with two checkouts on the first machine, its second used to
+// run out the dispatch's time and leave every other machine untried.
+// instancesOnly restricts targets to @ instance workspaces; checkouts with
+// a live record on the machine are skipped.
 func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []placement {
-	var out []placement
+	var each [][]placement
 	for _, m := range pickMachines(v, task, it) {
 		ix := v.index[m.key()]
 		if ix == nil {
 			continue
 		}
+		var mine []placement
 		for _, co := range ix.Resolve(it.Repo, it.HeadBranch) {
 			if instancesOnly && !co.Instance {
 				continue
@@ -191,10 +198,25 @@ func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []p
 			if v.liveDirs[m.key()][co.Dir] {
 				continue
 			}
-			out = append(out, placement{machine: m, checkout: co})
+			mine = append(mine, placement{machine: m, checkout: co})
+		}
+		if len(mine) > 0 {
+			each = append(each, mine)
 		}
 	}
-	return out
+	var out []placement
+	for round := 0; ; round++ {
+		took := false
+		for _, mine := range each {
+			if round < len(mine) {
+				out = append(out, mine[round])
+				took = true
+			}
+		}
+		if !took {
+			return out
+		}
+	}
 }
 
 // placementLabel renders a placement for messages: "workspace" locally,
