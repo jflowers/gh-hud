@@ -197,6 +197,11 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 			case budget > 0 && used >= budget:
 				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: fmt.Sprintf("epic: run budget spent (%d/%d runs)", used, budget)}
 				d.noteBudgetSpent(e, budget)
+			case d.pieceFailed(it) != nil:
+				// Its last start failed (no checkout of its repo, or the repo
+				// lacks the uf command): it waits out the pause, or needs you,
+				// rather than sit at next and hold the epic's slot.
+				row.Stage = *d.pieceFailed(it)
 			case other != "":
 				repo, _, _ := epic.ParseRef(e.Ref)
 				row.Stage = Stage{Kind: StageWait, Task: TaskIssue, Reason: fmt.Sprintf("epic: same area as %s (%s)", epic.Short(repo, other), shared)}
@@ -219,6 +224,21 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 		}
 	}
 	return rows
+}
+
+// pieceFailed is the stage of a ready piece whose last auto start failed
+// and is still paused (autoPaused): waiting for its retry, or needing you
+// when no retry helps. nil when it may start.
+func (d *Dispatcher) pieceFailed(it model.Item) *Stage {
+	why, hard, ok := d.autoPaused(it.Ref(), fingerprint(TaskIssue, it), time.Now())
+	if !ok {
+		return nil
+	}
+	kind := StageWait
+	if hard {
+		kind = StageNeedsYou
+	}
+	return &Stage{Kind: kind, Task: TaskIssue, Reason: why}
 }
 
 // areaClaim is a piece working in an area: running, or with an open PR.
