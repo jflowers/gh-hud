@@ -463,11 +463,15 @@ func TestRolloutReindexesOnlyWhatDeweyFlags(t *testing.T) {
 			fd.checkErr = map[string]string{"/h/acme@b/r": "another agent is active in the checkout"}
 			settle(h.coord)
 
-			wantRx := []string{"reindex lap1 /w/acme@b/r", "reindex hub /h/acme@a/r"} // lap2 has only /w/acme@a/r: up to date
+			// lap2 has only /w/acme@a/r: up to date. Machines reindex at
+			// the same time, so their order is any.
+			wantRx := []string{"reindex hub /h/acme@a/r", "reindex lap1 /w/acme@b/r"}
 			if mode == config.DeweyReindexReport {
 				wantRx = nil
 			}
-			if got := filterEvents(fd.eventLog(), "reindex"); !slices.Equal(got, wantRx) {
+			got := filterEvents(fd.eventLog(), "reindex")
+			slices.Sort(got)
+			if !slices.Equal(got, wantRx) {
 				t.Errorf("reindexes = %v, want %v", got, wantRx)
 			}
 			if mode == config.DeweyReindexAuto && !slices.Equal(fd.reasons["/w/acme@b/r"], []string{formatReason}) {
