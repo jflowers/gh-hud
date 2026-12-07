@@ -1991,6 +1991,18 @@ public nonisolated struct Ghhud_V1_Item: @unchecked Sendable {
     set {_uniqueStorage()._threadsMore = newValue}
   }
 
+  /// the bot ones on current code whose last comment isn't mine
+  public var botThreadsOpen: Int64 {
+    get {_storage._botThreadsOpen}
+    set {_uniqueStorage()._botThreadsOpen = newValue}
+  }
+
+  /// a bot's latest verdict asks for changes on the head, unanswered
+  public var botChanges: Bool {
+    get {_storage._botChanges}
+    set {_uniqueStorage()._botChanges = newValue}
+  }
+
   public var lastActor: String {
     get {_storage._lastActor}
     set {_uniqueStorage()._lastActor = newValue}
@@ -7317,7 +7329,7 @@ nonisolated extension Ghhud_V1_SectionError: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0")
 
   fileprivate class _StorageClass {
     var _kind: Ghhud_V1_ItemKind = .unspecified
@@ -7339,6 +7351,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _botThreads: Int64 = 0
     var _threadsOpen: Int64 = 0
     var _threadsMore: Bool = false
+    var _botThreadsOpen: Int64 = 0
+    var _botChanges: Bool = false
     var _lastActor: String = String()
     var _waitingOn: String = String()
     var _tagged: Bool = false
@@ -7401,6 +7415,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _botThreads = source._botThreads
       _threadsOpen = source._threadsOpen
       _threadsMore = source._threadsMore
+      _botThreadsOpen = source._botThreadsOpen
+      _botChanges = source._botChanges
       _lastActor = source._lastActor
       _waitingOn = source._waitingOn
       _tagged = source._tagged
@@ -7504,6 +7520,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 50: try { try decoder.decodeSingularBoolField(value: &_storage._inMergeQueue) }()
         case 51: try { try decoder.decodeSingularInt64Field(value: &_storage._queuePosition) }()
         case 52: try { try decoder.decodeSingularStringField(value: &_storage._queueLeft) }()
+        case 53: try { try decoder.decodeSingularInt64Field(value: &_storage._botThreadsOpen) }()
+        case 54: try { try decoder.decodeSingularBoolField(value: &_storage._botChanges) }()
         default: break
         }
       }
@@ -7672,6 +7690,12 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._queueLeft.isEmpty {
         try visitor.visitSingularStringField(value: _storage._queueLeft, fieldNumber: 52)
       }
+      if _storage._botThreadsOpen != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._botThreadsOpen, fieldNumber: 53)
+      }
+      if _storage._botChanges != false {
+        try visitor.visitSingularBoolField(value: _storage._botChanges, fieldNumber: 54)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -7700,6 +7724,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._botThreads != rhs_storage._botThreads {return false}
         if _storage._threadsOpen != rhs_storage._threadsOpen {return false}
         if _storage._threadsMore != rhs_storage._threadsMore {return false}
+        if _storage._botThreadsOpen != rhs_storage._botThreadsOpen {return false}
+        if _storage._botChanges != rhs_storage._botChanges {return false}
         if _storage._lastActor != rhs_storage._lastActor {return false}
         if _storage._waitingOn != rhs_storage._waitingOn {return false}
         if _storage._tagged != rhs_storage._tagged {return false}

@@ -43,3 +43,53 @@ func TestThreadsMore(t *testing.T) {
 		t.Errorf("all threads read: ThreadsMore %v, ThreadsClear %v", it.ThreadsMore, it.ThreadsClear())
 	}
 }
+
+// A bot's thread is still to answer unless it's outdated or my reply is
+// its last word.
+func TestBotThreadsOpen(t *testing.T) {
+	n := prNodeFromJSON(t, `{
+		"number": 207, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+		"reviewThreads": {"nodes": [
+			{"isResolved": false, "comments": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]}},
+			{"isResolved": false, "isOutdated": true, "comments": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]}},
+			{"isResolved": false, "comments": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "me"}}]}},
+			{"isResolved": true, "comments": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "qodo-merge[bot]"}}]}}
+		]}
+	}`)
+	it := BuildPRItem(n, "me", NewBotFilter([]string{"qodo"}))
+	if it.BotThread != 3 || it.BotThreadOpen != 1 || it.Thread != 0 {
+		t.Errorf("BotThread %d, BotThreadOpen %d, Thread %d; want 3, 1, 0", it.BotThread, it.BotThreadOpen, it.Thread)
+	}
+}
+
+// A bot's changes-requested on the head is open until I answer it; one on
+// an older commit is left to the bot's re-review.
+func TestBotChanges(t *testing.T) {
+	build := func(reviewOID, extra string) Item {
+		n := prNodeFromJSON(t, `{
+			"number": 208, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+			"headRefOid": "head",
+			"reviews": {"nodes": [
+				{"state": "CHANGES_REQUESTED", "author": {"login": "qodo-merge[bot]"}, "submittedAt": "2026-12-07T10:00:00Z", "commit": {"oid": "`+reviewOID+`"}}
+				`+extra+`
+			]}
+		}`)
+		return BuildPRItem(n, "me", NewBotFilter([]string{"qodo"}))
+	}
+	if !build("head", "").BotChanges {
+		t.Error("changes requested on the head: want BotChanges")
+	}
+	if build("older", "").BotChanges {
+		t.Error("changes requested on an older commit: want no BotChanges")
+	}
+	if build("head", `,{"state": "COMMENTED", "author": {"login": "me"}, "submittedAt": "2026-12-07T11:00:00Z"}`).BotChanges {
+		t.Error("answered since: want no BotChanges")
+	}
+	if build("head", `,{"state": "APPROVED", "author": {"login": "qodo-merge[bot]"}, "submittedAt": "2026-12-07T11:00:00Z", "commit": {"oid": "head"}}`).BotChanges {
+		t.Error("bot approved since: want no BotChanges")
+	}
+}

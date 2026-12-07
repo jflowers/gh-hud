@@ -146,6 +146,12 @@ type Item struct {
 	// the ones still to answer.
 	ThreadOpen int
 	BotThread  int // unresolved review threads opened by bots
+	// BotThreadOpen counts the BotThread ones still to answer: not
+	// outdated, and their last comment isn't mine.
+	BotThreadOpen int
+	// BotChanges is true while a review bot's latest verdict asks for
+	// changes on the head commit and I haven't answered it.
+	BotChanges bool
 	// ThreadsMore means the PR has more review threads than the dashboard
 	// reads, so Thread may undercount; merge gates treat it as unresolved.
 	ThreadsMore bool

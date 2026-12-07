@@ -89,6 +89,9 @@ func stageTag(st dispatch.Stage) (titleTag, bool) {
 	case dispatch.StageNext:
 		return titleTag{"▸" + string(st.Task), cComment}, true
 	case dispatch.StageWait:
+		if st.Task == "" {
+			return titleTag{"▸" + st.Reason, cDim}, true
+		}
 		if st.Reason != "" && st.Reason != "cooldown" {
 			return titleTag{"▸" + string(st.Task) + " " + st.Reason, cDim}, true
 		}

@@ -4678,10 +4678,12 @@ type Item struct {
 	Review           string   `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
 	BotReview        string   `protobuf:"bytes,14,opt,name=bot_review,json=botReview,proto3" json:"bot_review,omitempty"`
 	Merge            string   `protobuf:"bytes,15,opt,name=merge,proto3" json:"merge,omitempty"`
-	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                            // unresolved review threads opened by humans
-	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`    // ... and by bots
-	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"` // the human ones whose last comment isn't mine
-	ThreadsMore      bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"` // more threads than the dashboard reads; threads may undercount
+	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                       // unresolved review threads opened by humans
+	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`               // ... and by bots
+	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`            // the human ones whose last comment isn't mine
+	ThreadsMore      bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"`            // more threads than the dashboard reads; threads may undercount
+	BotThreadsOpen   int64    `protobuf:"varint,53,opt,name=bot_threads_open,json=botThreadsOpen,proto3" json:"bot_threads_open,omitempty"` // the bot ones on current code whose last comment isn't mine
+	BotChanges       bool     `protobuf:"varint,54,opt,name=bot_changes,json=botChanges,proto3" json:"bot_changes,omitempty"`               // a bot's latest verdict asks for changes on the head, unanswered
 	LastActor        string   `protobuf:"bytes,18,opt,name=last_actor,json=lastActor,proto3" json:"last_actor,omitempty"`
 	WaitingOn        string   `protobuf:"bytes,19,opt,name=waiting_on,json=waitingOn,proto3" json:"waiting_on,omitempty"`              // "me", "them" or ""
 	Tagged           bool     `protobuf:"varint,20,opt,name=tagged,proto3" json:"tagged,omitempty"`                                    // you are a requested reviewer or assignee
@@ -4886,6 +4888,20 @@ func (x *Item) GetThreadsOpen() int64 {
 func (x *Item) GetThreadsMore() bool {
 	if x != nil {
 		return x.ThreadsMore
+	}
+	return false
+}
+
+func (x *Item) GetBotThreadsOpen() int64 {
+	if x != nil {
+		return x.BotThreadsOpen
+	}
+	return 0
+}
+
+func (x *Item) GetBotChanges() bool {
+	if x != nil {
+		return x.BotChanges
 	}
 	return false
 }
@@ -10011,7 +10027,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xad\r\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xf8\r\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -10038,7 +10054,10 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\vbot_threads\x18\x11 \x01(\x03R\n" +
 	"botThreads\x12!\n" +
 	"\fthreads_open\x18, \x01(\x03R\vthreadsOpen\x12!\n" +
-	"\fthreads_more\x18- \x01(\bR\vthreadsMore\x12\x1d\n" +
+	"\fthreads_more\x18- \x01(\bR\vthreadsMore\x12(\n" +
+	"\x10bot_threads_open\x185 \x01(\x03R\x0ebotThreadsOpen\x12\x1f\n" +
+	"\vbot_changes\x186 \x01(\bR\n" +
+	"botChanges\x12\x1d\n" +
 	"\n" +
 	"last_actor\x18\x12 \x01(\tR\tlastActor\x12\x1d\n" +
 	"\n" +

@@ -187,6 +187,30 @@ func TestStageOf(t *testing.T) {
 			pr(func(i *model.Item) { i.Review, i.WaitingOn, i.Cats = "❌", "me", model.CatMy|model.CatQueue }), nil,
 			Stage{Kind: StageNext, Task: TaskFeedback}},
 		{"auto-merge armed", pr(func(i *model.Item) { i.AutoMergeOn = true }), nil, Stage{Kind: StageMerge}},
+		{"armed, waiting on required checks", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.MergeState, i.CI = true, "BLOCKED", model.CIPending
+		}), nil, Stage{Kind: StageMerge}},
+		{"armed but needs approval: waits", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.MergeState, i.ReviewDecision = true, "BLOCKED", "REVIEW_REQUIRED"
+		}), nil, Stage{Kind: StageWait, Reason: "needs approval"}},
+		{"armed, changes requested and answered: waits", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.MergeState, i.ReviewDecision, i.Review = true, "BLOCKED", "CHANGES_REQUESTED", "❌"
+		}), nil, Stage{Kind: StageWait, Reason: "changes requested"}},
+		{"armed, blocked otherwise: waits", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.MergeState, i.CI = true, "BLOCKED", model.CIOK
+		}), nil, Stage{Kind: StageWait, Reason: "blocked by the branch rules"}},
+		{"open bot threads: feedback", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.BotThread, i.BotThreadOpen = true, 3, 2
+		}), nil, Stage{Kind: StageNext, Task: TaskFeedback}},
+		{"bot threads all answered: merging", pr(func(i *model.Item) {
+			i.AutoMergeOn, i.BotThread = true, 3
+		}), nil, Stage{Kind: StageMerge}},
+		{"bot asked for changes: feedback", pr(func(i *model.Item) {
+			i.BotChanges = true
+		}), nil, Stage{Kind: StageNext, Task: TaskFeedback}},
+		{"chore with bot threads: no step", pr(func(i *model.Item) {
+			i.Title, i.BotThreadOpen = "chore: tidy", 2
+		}), nil, Stage{}},
 		{"in the merge queue: nothing else starts", pr(func(i *model.Item) {
 			i.InMergeQueue, i.QueuePosition, i.MergeQueue, i.Merge = true, 2, true, "⚠️"
 		}), nil, Stage{Kind: StageMerge, Reason: "queued (position 2)"}},
