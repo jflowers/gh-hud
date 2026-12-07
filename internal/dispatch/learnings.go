@@ -142,7 +142,8 @@ func (d *Dispatcher) learningsPR(ctx context.Context, m Machine, r Record, def s
 	}
 	title := "chore(dewey): store learnings from " + r.Workspace
 	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s`, collected by gh-hud after a run.", where)
-	out, err := m.shell(ctx, learningsPRScript(r.Dir, r.Repo, def, learningsBranch(r, time.Now()), title, body))
+	repo := placeRepo(d.o().Overlays, r.Task, r.Repo) // the checkout's repo
+	out, err := m.shell(ctx, learningsPRScript(r.Dir, repo, def, learningsBranch(r, time.Now()), title, body))
 	if err != nil {
 		return "", err
 	}

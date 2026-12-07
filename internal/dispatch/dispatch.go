@@ -268,6 +268,10 @@ type Options struct {
 	// (base workspaces are human-only). The fleet scope (Orgs) already
 	// holds only instances, so it no longer changes anything.
 	InstancesOnly bool
+	// Overlays maps a stealth overlay's repo, lowercased, to the repo its
+	// checkouts are linked into ([[overlays]]): an issue in the overlay's
+	// repo runs in a checkout of that repo (placeRepo).
+	Overlays map[string]string
 	// LearningsPR opens a chore PR with a checkout's untracked dewey
 	// learnings after a clean run, and one per stealth overlay with the
 	// overlay's (learnings.go).
@@ -1500,6 +1504,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		draining:        d.drainSnapshot(),
 		index:           map[string]*ghws.Index{"": d.o().LocalIndex},
 		first:           d.o().First,
+		overlays:        d.o().Overlays,
 	}
 	if d.o().Runner != "herdr" {
 		v.remotes = nil // remote dispatch requires the herdr runner
