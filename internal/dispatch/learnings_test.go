@@ -24,15 +24,21 @@ func setupLearnings(t *testing.T, work string) (origin, argv string) {
 }
 
 // fakeGH puts a gh on PATH that records its argv in the returned file and
-// prints a PR URL. `gh pr list` prints the state setPRState gave it
-// (OPEN until then), for every branch.
+// prints a PR URL. `gh pr list --head B` prints MERGED for a B that
+// setGonePR named, else, when origin has B, the state setPRState gave it
+// (OPEN until then), else nothing: no PR.
 func fakeGH(t *testing.T) (argv string) {
 	t.Helper()
 	bin := t.TempDir()
 	argv = filepath.Join(bin, "argv")
 	state := filepath.Join(bin, "state")
+	gone := filepath.Join(bin, "gone")
 	writeFile(t, filepath.Join(bin, "gh"), "#!/bin/sh\necho \"$@\" >>"+argv+"\n"+
-		"if [ \"$1 $2\" = 'pr list' ]; then cat "+state+" 2>/dev/null || echo OPEN; exit 0; fi\n"+
+		"if [ \"$1 $2\" = 'pr list' ]; then\n"+
+		"  h=; while [ $# -gt 0 ]; do [ \"$1\" = --head ] && h=$2; shift; done\n"+
+		"  if grep -qxF \"$h\" "+gone+" 2>/dev/null; then echo MERGED\n"+
+		"  elif git ls-remote --exit-code --heads origin \"$h\" >/dev/null 2>&1; then cat "+state+" 2>/dev/null || echo OPEN; fi\n"+
+		"  exit 0\nfi\n"+
 		"echo https://github.com/acme/r/pull/7\n")
 	if err := os.Chmod(filepath.Join(bin, "gh"), 0o755); err != nil {
 		t.Fatal(err)
@@ -46,6 +52,20 @@ func fakeGH(t *testing.T) (argv string) {
 func setPRState(t *testing.T, argv, state string) {
 	t.Helper()
 	writeFile(t, filepath.Join(filepath.Dir(argv), "state"), state+"\n")
+}
+
+// setGonePR records that branch had a PR that merged and origin then
+// deleted the branch (a repo with delete-branch-on-merge).
+func setGonePR(t *testing.T, argv, branch string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(filepath.Dir(argv), "gone"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(branch + "\n"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // writeLearning writes an untracked learning (its directory is untracked
@@ -222,8 +242,8 @@ func TestOverlayLearningsPRPushFailureKeepsFiles(t *testing.T) {
 	if got := strings.TrimSpace(gitRun(t, overlayUp, "branch", "--list", "chore/*")); got != "" {
 		t.Errorf("chore branch reached the overlay's origin: %q", got)
 	}
-	if _, err := os.Stat(argv); err == nil {
-		t.Errorf("gh ran after a failed push")
+	if data, _ := os.ReadFile(argv); strings.Contains(string(data), "pr create") {
+		t.Errorf("gh pr create ran after a failed push")
 	}
 }
 
@@ -351,5 +371,56 @@ func TestOverlayLearningsAfterDonePRGoOnNextBranch(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gitRun(t, overlay, "status", "--porcelain", "--untracked-files=all")); got != "" {
 		t.Errorf("overlay not clean:\n%s", got)
+	}
+}
+
+// A repo that deletes head branches on merge drops the day's branch from
+// origin once its PR merges. The next learnings go on -2, not on the
+// merged PR's name again, and no local branch is left to block a name.
+func TestLearningsAfterMergedBranchDeletedGoOnNextBranch(t *testing.T) {
+	_, work := setupClone(t)
+	origin, argv := setupLearnings(t, work)
+	d := newTestDispatcher(t, "refuse")
+	d.opts.LearningsPR = true
+	r := Record{Dir: work, Repo: "acme/r", Workspace: "r@chai"}
+	ctx := context.Background()
+	branch := learningsBranch(r, time.Now())
+
+	if in := d.inspect(ctx, d.localMachine(), r); len(in.pushed) != 1 {
+		t.Fatalf("first inspection = %+v", in)
+	}
+	if got := strings.TrimSpace(gitRun(t, work, "branch", "--list", "chore/*")); got != "" {
+		t.Errorf("local chore branch left after the PR: %q", got)
+	}
+	gitRun(t, origin, "branch", "-D", branch)
+	setGonePR(t, argv, branch)
+
+	writeLearning(t, work, "git-3.md")
+	in := d.inspect(ctx, d.localMachine(), r)
+	if in.err != "" || len(in.pushed) != 1 || !strings.Contains(in.pushed[0], "(1 file(s))") {
+		t.Fatalf("after the merged branch went: %+v, want a new PR of 1 file", in)
+	}
+	if data := string(mustRead(t, argv)); !strings.Contains(data, ":"+branch+"-2 ") {
+		t.Errorf("gh argv = %q, want a PR from %s-2", data, branch)
+	}
+}
+
+// A local branch with the day's name that origin doesn't have (left by an
+// older gh-hud) is skipped rather than failing `git switch -c`.
+func TestLearningsSkipStaleLocalBranch(t *testing.T) {
+	_, work := setupClone(t)
+	_, argv := setupLearnings(t, work)
+	d := newTestDispatcher(t, "refuse")
+	d.opts.LearningsPR = true
+	r := Record{Dir: work, Repo: "acme/r", Workspace: "r@chai"}
+	branch := learningsBranch(r, time.Now())
+	gitRun(t, work, "branch", branch)
+
+	in := d.inspect(context.Background(), d.localMachine(), r)
+	if in.err != "" || len(in.pushed) != 1 {
+		t.Fatalf("inspection = %+v, want a PR", in)
+	}
+	if data := string(mustRead(t, argv)); !strings.Contains(data, ":"+branch+"-2 ") {
+		t.Errorf("gh argv = %q, want a PR from %s-2", data, branch)
 	}
 }

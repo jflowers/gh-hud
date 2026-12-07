@@ -77,17 +77,24 @@ func learningsBranch(r Record, now time.Time) string {
 }
 
 // learningsBranchPick defines pick_branch DIR BASE REPO, which prints the
-// branch the day's next learnings PR goes on: BASE when origin doesn't
-// have it, else BASE-2, BASE-3, ... past every one whose PR on REPO
-// merged or closed (#15). It fails, so the run waits, when the newest one
-// still has an open PR or none at all (a PR still to open from an
-// earlier failure), or when gh can't say. The day's base name comes
-// first, so the usual one PR a day keeps its name.
+// branch the day's next learnings PR goes on: BASE when it's unused, else
+// BASE-2, BASE-3, ... past every one whose PR on REPO merged or closed
+// (#15). A name on origin is used; so is one origin dropped (a repo that
+// deletes head branches on merge) that ever had a PR on REPO, or that a
+// local branch still holds: reusing either would put a second PR on a
+// merged one's name, or fail `git switch -c`. It fails, so the run waits,
+// when the newest one on origin still has an open PR or none at all (a PR
+// still to open from an earlier failure), or when gh can't say. The day's
+// base name comes first, so the usual one PR a day keeps its name.
 const learningsBranchPick = `pick_branch() {
   for s in "" -2 -3 -4 -5 -6 -7 -8 -9; do
-    git -C "$1" ls-remote --exit-code --heads origin "$2$s" >/dev/null 2>&1 || { printf '%s' "$2$s"; return 0; }
-    st=$(cd -- "$1" && gh pr list --repo "$3" --head "$2$s" --state all --json state --jq '.[0].state' 2>/dev/null) || return 1
-    case $st in MERGED|CLOSED) ;; *) return 1 ;; esac
+    st=$(cd -- "$1" && gh pr list --repo "$3" --head "$2$s" --state all --json state --jq '.[].state' 2>/dev/null) || return 1
+    if ! git -C "$1" ls-remote --exit-code --heads origin "$2$s" >/dev/null 2>&1; then
+      [ -z "$st" ] && ! git -C "$1" rev-parse -q --verify "refs/heads/$2$s" >/dev/null && { printf '%s' "$2$s"; return 0; }
+      continue
+    fi
+    [ -n "$st" ] || return 1
+    for x in $st; do case $x in MERGED|CLOSED) ;; *) return 1 ;; esac; done
   done
   return 1
 }
@@ -98,7 +105,8 @@ const learningsBranchPick = `pick_branch() {
 // to origin, and opens a PR on repo. It prints "none" or "exists" when
 // there is nothing to do, or "pr<TAB>count<TAB>url". It ends on def either
 // way; a failed push undoes the commit so the files stay in the working
-// tree.
+// tree. The local branch goes once it's on origin: left behind, it would
+// block the name when origin drops the branch on merge.
 func learningsPRScript(dir, repo, def, branch, title, body string) string {
 	q := shellQuote
 	back := "git switch -q " + q(def)
@@ -117,8 +125,8 @@ func learningsPRScript(dir, repo, def, branch, title, body string) string {
 		"fi\n" +
 		"owner=$(git remote get-url origin | sed -E 's#\\.git$##; s#^.*[:/]([^/]+)/[^/]+$#\\1#')\n" +
 		"url=$(gh pr create --repo " + q(repo) + " --base " + q(def) + " --head \"$owner:$br\"" +
-		" --title " + q(title) + " --body " + q(body) + ") || { " + back + "; echo \"gh pr create failed; learnings are on origin/$br\" >&2; exit 1; }\n" +
-		back + "\n" +
+		" --title " + q(title) + " --body " + q(body) + ") || { " + back + "; git branch -q -D \"$br\"; echo \"gh pr create failed; learnings are on origin/$br\" >&2; exit 1; }\n" +
+		back + "; git branch -q -D \"$br\"\n" +
 		"printf 'pr\\t%s\\t%s\\n' \"$n\" \"$url\"\n"
 }
 
