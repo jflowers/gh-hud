@@ -615,3 +615,38 @@ func TestAutoNoCommandStops(t *testing.T) {
 		t.Error("item changed: want a retry")
 	}
 }
+
+// A pass that is out of time stops: the rows it never tried are neither
+// reported nor held back, so the next pass takes them.
+func TestAutoDispatchOutOfTimeHoldsNothing(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = map[string]config.TaskConfig{
+		"rebase": {Command: "/uf.rebase-pr {num}", Auto: true},
+	}
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.LocalIndex = ix
+	items := []model.Item{
+		{Kind: model.KindPR, Merge: "⚠️", Repo: "acme/r", Num: 7, UpdatedAt: time.Now()},
+		{Kind: model.KindPR, Merge: "⚠️", Repo: "acme/r", Num: 8, UpdatedAt: time.Now()},
+	}
+
+	// With time left, each dispatch fails (no checkout) and is held back.
+	if got := d.AutoDispatch(context.Background(), items[:1]); len(got) == 0 {
+		t.Fatal("a failed dispatch is reported")
+	}
+	if !d.autoBackoff("acme/r#7", fingerprint(TaskRebase, items[0]), time.Now()) {
+		t.Fatal("a failed dispatch is held back")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := d.AutoDispatch(ctx, items[1:]); len(got) != 0 {
+		t.Errorf("out of time: got %v, want nothing", got)
+	}
+	if d.autoBackoff("acme/r#8", fingerprint(TaskRebase, items[1]), time.Now()) {
+		t.Error("an untried row is held back")
+	}
+}

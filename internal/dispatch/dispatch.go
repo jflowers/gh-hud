@@ -1173,7 +1173,8 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 // (out of rounds, or its last run changed nothing) holds the item
 // rather than letting a later step run on a PR that isn't ready for it.
 // Only one pass runs at a time, and only in the gh-hud that owns
-// dispatch; a pass that would overlap returns nothing. Returns
+// dispatch; a pass that would overlap returns nothing. A pass that runs
+// out of time (ctx done) stops, leaving the rest to the next. Returns
 // human-readable messages, one per dispatch or notice.
 func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []string {
 	d.updateTrain(items)
@@ -1195,6 +1196,12 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 	}
 	started := map[string]bool{}
 	for _, row := range d.Plan(items, runs) {
+		if ctx.Err() != nil {
+			// The pass is out of time. The rows left were never tried, so
+			// they wait for the next pass rather than fail: a failure here
+			// would hold each one for autoRetryFirst.
+			break
+		}
 		ref := row.Item.Ref()
 		if ref == "" || started[ref] || d.reserved(ref) {
 			continue
