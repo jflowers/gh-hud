@@ -143,3 +143,40 @@ func TestRolloutCLI(t *testing.T) {
 		t.Errorf("rollout frob: code %d, want 2", code)
 	}
 }
+
+// The hub keeps every toolkit rollout it ever ran; the view keeps those
+// worth a look and the newest few finished, unless all is set.
+func TestRolloutTrimsFinishedToolkitRollouts(t *testing.T) {
+	done := func(id string) toolkit.Rollout {
+		return toolkit.Rollout{ID: id, Stage: toolkit.StageDone, Applied: true,
+			Targets: []toolkit.TargetRun{{Target: "acme/app", Status: toolkit.StatusCurrent}}}
+	}
+	rs := []toolkit.Rollout{
+		{ID: "gh-hud@0.4.0", Stage: toolkit.StageTrack},
+		done("gh-hud@0.3.9"),
+		{ID: "dewey@2.0.0", Stage: toolkit.StageCancelled, // a repo still open: worth a look
+			Targets: []toolkit.TargetRun{{Target: "acme/web", Status: toolkit.StatusOpened, PRState: toolkit.PROpen}}},
+		done("gh-hud@0.3.8"), done("gh-hud@0.3.7"), done("gh-hud@0.3.6"), done("gh-hud@0.3.5"),
+		{ID: "gaze@1.0.0", Stage: toolkit.StageFailed, Error: "boom"},
+		{ID: "uf@1.0.0", Stage: toolkit.StageProposed},
+	}
+	snap := hub.Snapshot{Toolkit: &toolkit.Snapshot{Rollouts: rs}}
+
+	v := rolloutOf(snap, false)
+	var ids []string
+	for _, r := range v.Toolkit {
+		ids = append(ids, r.ID)
+	}
+	want := []string{"gh-hud@0.4.0", "gh-hud@0.3.9", "dewey@2.0.0", "gh-hud@0.3.8", "gh-hud@0.3.7", "gaze@1.0.0", "uf@1.0.0"}
+	if !slices.Equal(ids, want) || v.Older != 2 {
+		t.Errorf("toolkit = %v, older %d; want %v, older 2", ids, v.Older, want)
+	}
+	var b strings.Builder
+	printRollout(&b, v)
+	if !strings.Contains(b.String(), "… 2 older finished (-all shows them)") {
+		t.Errorf("printed:\n%s", b.String())
+	}
+	if all := rolloutOf(snap, true); len(all.Toolkit) != len(rs) || all.Older != 0 {
+		t.Errorf("all: %d rollouts, older %d", len(all.Toolkit), all.Older)
+	}
+}

@@ -33,7 +33,8 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
        gh-hud queue rm <ref> -task T       take it off
        gh-hud transcript <run|ref> [-last N]  a run's conversation (a ref means its newest run)
        gh-hud pane <run|ref> [-lines N]    the screen of a run's live pane
-       gh-hud rollout                      how far the fleet and toolkit rollouts have got
+       gh-hud rollout [-all]               how far the fleet and toolkit rollouts have got
+                                           (-all: every finished toolkit rollout too)
        gh-hud rollout pause|resume|apply-now|skip-wait|retry
                                            steer the fleet rollout
        gh-hud rollout retry|cancel <tool@version>  steer a toolkit rollout
@@ -86,6 +87,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	last := fs.Int("last", 0, "transcript: only the last N messages (0: the hub's default)")
 	lines := fs.Int("lines", 60, "pane: how many lines")
 	now := fs.Bool("now", false, "restart: don't wait for rollout steps to finish")
+	all := fs.Bool("all", false, "rollout: every toolkit rollout, not only those worth a look and the newest finished")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, ctlUsage)
 		fmt.Fprintln(stderr, "\nflags:")
@@ -280,7 +282,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		rv := rolloutOf(snap)
+		rv := rolloutOf(snap, *all)
 		return out(rv, func() { printRollout(stdout, rv) })
 
 	case "restart":
