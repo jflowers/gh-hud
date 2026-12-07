@@ -15,8 +15,8 @@ import (
 func fakeSSH(t *testing.T) {
 	t.Helper()
 	bin := t.TempDir()
-	// ssh -o BatchMode=yes <host> <command>
-	writeFile(t, filepath.Join(bin, "ssh"), "#!/bin/sh\nshift 3\nexec /bin/sh -c \"$1\"\n")
+	// ssh [-o option]... <host> <command> (see sshArgs)
+	writeFile(t, filepath.Join(bin, "ssh"), "#!/bin/sh\nwhile [ \"$1\" = -o ]; do shift 2; done\nshift\nexec /bin/sh -c \"$1\"\n")
 	if err := os.Chmod(filepath.Join(bin, "ssh"), 0o755); err != nil {
 		t.Fatal(err)
 	}

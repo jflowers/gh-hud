@@ -19,6 +19,7 @@ package dispatch
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -51,11 +52,32 @@ func remoteCommand(script string) string {
 	return "bash -c " + shellQuote(remoteWrapper) + " gh-hud " + shellQuote(script)
 }
 
+// Keepalives for every ssh the hub runs: ssh asks the machine every
+// sshAliveEvery and gives up after sshAliveMisses unanswered, so a
+// machine that loses power or drops off the network fails the command
+// within about a minute. Without them the connection looks open until
+// TCP gives up, hours later, and whatever waits on it (a Dewey reindex,
+// which holds the hub's restart) waits that long.
+const (
+	sshAliveEvery  = 15 * time.Second
+	sshAliveMisses = 4
+)
+
+// sshArgs is the ssh command line that runs script on m.
+func sshArgs(m Machine, script string) []string {
+	return []string{
+		"-o", "BatchMode=yes",
+		"-o", fmt.Sprintf("ServerAliveInterval=%d", int(sshAliveEvery/time.Second)),
+		"-o", fmt.Sprintf("ServerAliveCountMax=%d", sshAliveMisses),
+		m.SSH, remoteCommand(script),
+	}
+}
+
 // sshCommand runs script on m under remoteWrapper, writing its output to
 // stdout and stderr. Its stdin is a pipe gh-hud keeps open until ssh
 // exits, so the wrapper sees EOF only when the connection drops.
 func sshCommand(ctx context.Context, m Machine, script string, stdout, stderr io.Writer) error {
-	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", m.SSH, remoteCommand(script)) //nolint:gosec // G204: the script travels quoted (remoteCommand)
+	cmd := exec.CommandContext(ctx, "ssh", sshArgs(m, script)...) //nolint:gosec // G204: the script travels quoted (remoteCommand)
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
