@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,16 +117,33 @@ func TestStatusOverLAN(t *testing.T) {
 		t.Errorf("status -json = %+v", v)
 	}
 	// Each machine's role and dispatch state; an older hub sends no role.
-	want := []struct{ role, dispatch string }{
-		{"agents", "on"}, {"agents", "unreachable"}, {"agents", "off"}, {"services", ""}, {"agents", "unreachable"},
+	// A services box carries no ok: it runs no herdr, so it isn't down.
+	want := []struct {
+		role, dispatch, ok string
+	}{
+		{"agents", "on", "true"}, {"agents", "unreachable", "false"}, {"agents", "off", "false"}, {"services", "", ""}, {"agents", "unreachable", "false"},
 	}
 	if len(v.Machines) != len(want) {
 		t.Fatalf("machines = %+v", v.Machines)
 	}
 	for i, w := range want {
-		if m := v.Machines[i]; m.Role != w.role || m.Dispatch != w.dispatch {
-			t.Errorf("%s: role %q dispatch %q, want %q %q", m.Name, m.Role, m.Dispatch, w.role, w.dispatch)
+		m := v.Machines[i]
+		ok := ""
+		if m.OK != nil {
+			ok = fmt.Sprint(*m.OK)
 		}
+		if m.Role != w.role || m.Dispatch != w.dispatch || ok != w.ok {
+			t.Errorf("%s: role %q dispatch %q ok %q, want %q %q %q", m.Name, m.Role, m.Dispatch, ok, w.role, w.dispatch, w.ok)
+		}
+	}
+	var raw struct {
+		Machines []map[string]any `json:"machines"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := raw.Machines[3]["ok"]; has {
+		t.Errorf("services box mini1 still has an ok field: %v", raw.Machines[3])
 	}
 }
 
