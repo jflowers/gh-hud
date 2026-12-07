@@ -948,7 +948,8 @@ per-machine slot usage and each machine's opencode version
 (`enabled = false`), `services` = a services box (`role = "services"`), in
 the fleet for rollouts but never dispatched to; `hud_status` and
 `gh-hud status -json` give each machine's `role` and `dispatch` state the
-same way), and the Agents tab lists the versions on its own line
+same way, and leave out a services box's `ok`, which only says whether a
+machine's herdr answered), and the Agents tab lists the versions on its own line
 (`local opencode 1.14.2 · lap1 opencode 2.0.0 · lap2 opencode ?`, `?` =
 not known yet or opencode didn't answer). A worker's version is asked in
 the same ssh round trip as its checkout scan, the hub's with a local

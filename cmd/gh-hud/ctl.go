@@ -327,16 +327,22 @@ type machineView struct {
 	Dispatch string `json:"dispatch,omitempty"`
 	Used     int    `json:"used"`
 	Max      int    `json:"max"`
-	OK       bool   `json:"ok"`
+	// OK: whether the machine's herdr answered. Absent for a services
+	// box, which runs no herdr, so it never reads as down.
+	OK       *bool  `json:"ok,omitempty"`
 	Opencode string `json:"opencode,omitempty"`
 }
 
 // machineViewOf is u as hud_status and `gh-hud status` show it.
 func machineViewOf(u dispatch.MachineUsage) machineView {
-	v := machineView{Name: u.Name, Role: dispatch.RoleAgents, Used: u.Used, Max: u.Max, OK: u.OK, Opencode: u.Opencode}
-	switch {
-	case u.Services():
+	v := machineView{Name: u.Name, Role: dispatch.RoleAgents, Used: u.Used, Max: u.Max, Opencode: u.Opencode}
+	if u.Services() {
 		v.Role = dispatch.RoleServices
+		return v
+	}
+	ok := u.OK
+	v.OK = &ok
+	switch {
 	case u.Off:
 		v.Dispatch = "off"
 	case !u.OK:
@@ -465,7 +471,7 @@ func printStatus(w io.Writer, v statusView) {
 			ms = append(ms, m.Name+" services"+oc)
 		case m.Dispatch == "off":
 			ms = append(ms, m.Name+" off"+oc)
-		case m.OK:
+		case m.OK != nil && *m.OK:
 			ms = append(ms, fmt.Sprintf("%s %d/%d%s", m.Name, m.Used, m.Max, oc))
 		default:
 			ms = append(ms, m.Name+" —"+oc)
