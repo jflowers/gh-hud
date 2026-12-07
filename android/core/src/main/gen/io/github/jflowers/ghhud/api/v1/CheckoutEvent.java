@@ -36,7 +36,9 @@ public  final class CheckoutEvent extends
    * <pre>
    * kind is an open set: "action" (asked for by hand: action says which),
    * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-   * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+   * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+   * "launch" (a dispatch that got the checkout ready, then failed before
+   * its agent launched; it has no run, so this is its only trace).
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -50,7 +52,9 @@ public  final class CheckoutEvent extends
    * <pre>
    * kind is an open set: "action" (asked for by hand: action says which),
    * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-   * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+   * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+   * "launch" (a dispatch that got the checkout ready, then failed before
+   * its agent launched; it has no run, so this is its only trace).
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -65,7 +69,9 @@ public  final class CheckoutEvent extends
    * <pre>
    * kind is an open set: "action" (asked for by hand: action says which),
    * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-   * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+   * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+   * "launch" (a dispatch that got the checkout ready, then failed before
+   * its agent launched; it has no run, so this is its only trace).
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -81,7 +87,9 @@ public  final class CheckoutEvent extends
    * <pre>
    * kind is an open set: "action" (asked for by hand: action says which),
    * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-   * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+   * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+   * "launch" (a dispatch that got the checkout ready, then failed before
+   * its agent launched; it has no run, so this is its only trace).
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -94,7 +102,9 @@ public  final class CheckoutEvent extends
    * <pre>
    * kind is an open set: "action" (asked for by hand: action says which),
    * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-   * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+   * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+   * "launch" (a dispatch that got the checkout ready, then failed before
+   * its agent launched; it has no run, so this is its only trace).
    * </pre>
    *
    * <code>string kind = 1 [json_name = "kind"];</code>
@@ -882,7 +892,9 @@ public  final class CheckoutEvent extends
      * <pre>
      * kind is an open set: "action" (asked for by hand: action says which),
      * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-     * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+     * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+     * "launch" (a dispatch that got the checkout ready, then failed before
+     * its agent launched; it has no run, so this is its only trace).
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -896,7 +908,9 @@ public  final class CheckoutEvent extends
      * <pre>
      * kind is an open set: "action" (asked for by hand: action says which),
      * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-     * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+     * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+     * "launch" (a dispatch that got the checkout ready, then failed before
+     * its agent launched; it has no run, so this is its only trace).
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -911,7 +925,9 @@ public  final class CheckoutEvent extends
      * <pre>
      * kind is an open set: "action" (asked for by hand: action says which),
      * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-     * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+     * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+     * "launch" (a dispatch that got the checkout ready, then failed before
+     * its agent launched; it has no run, so this is its only trace).
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -928,7 +944,9 @@ public  final class CheckoutEvent extends
      * <pre>
      * kind is an open set: "action" (asked for by hand: action says which),
      * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-     * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+     * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+     * "launch" (a dispatch that got the checkout ready, then failed before
+     * its agent launched; it has no run, so this is its only trace).
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>
@@ -943,7 +961,9 @@ public  final class CheckoutEvent extends
      * <pre>
      * kind is an open set: "action" (asked for by hand: action says which),
      * "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-     * from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+     * from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+     * "launch" (a dispatch that got the checkout ready, then failed before
+     * its agent launched; it has no run, so this is its only trace).
      * </pre>
      *
      * <code>string kind = 1 [json_name = "kind"];</code>

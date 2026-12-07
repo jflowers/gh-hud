@@ -491,7 +491,10 @@ It starts again when the phone restarts or the app is updated.
 **Agents → History** is the Mac's History pane: dispatches and checkout
 actions, newest first, with chips for dispatches, checkouts or both. A row
 opens its screen: a dispatch's outcome, its item and transcript, or what
-an action or sweep did to a checkout, with a button to that checkout.
+an action or sweep did to a checkout, with a button to that checkout. A
+dispatch that got a checkout ready but whose agent never launched (a
+`launch` row) has no run of its own: its row says which step failed and
+why, and that the checkout went back to its default branch.
 
 To start an agent on any open issue or PR, tap **+** on Items and paste
 its link, or share the link to gh-hud from your browser or the GitHub

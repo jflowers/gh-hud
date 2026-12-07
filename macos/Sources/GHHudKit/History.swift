@@ -26,7 +26,8 @@ public enum HistoryScope: String, CaseIterable, Identifiable, Sendable {
 public struct HistoryRow: Identifiable, Equatable, Sendable {
     public let id: String
     /// "dispatch" for a run; else the checkout event's kind: "action"
-    /// (asked for by hand), "upkeep" or "reindex".
+    /// (asked for by hand), "upkeep", "reindex" or "launch" (a dispatch
+    /// that never launched its agent).
     public let kind: String
     /// The run's task ("ci"), the action ("pull", "discard"), or the
     /// sweep ("upkeep", "reindex").

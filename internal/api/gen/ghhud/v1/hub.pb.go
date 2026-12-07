@@ -7530,7 +7530,9 @@ type CheckoutEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// kind is an open set: "action" (asked for by hand: action says which),
 	// "upkeep" (a sweep's upkeep, or its removal of what isn't the fleet's
-	// from a worker's ghws root) and "reindex" (an automatic Dewey reindex).
+	// from a worker's ghws root), "reindex" (an automatic Dewey reindex) and
+	// "launch" (a dispatch that got the checkout ready, then failed before
+	// its agent launched; it has no run, so this is its only trace).
 	Kind      string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Action    CheckoutActionKind     `protobuf:"varint,2,opt,name=action,proto3,enum=ghhud.v1.CheckoutActionKind" json:"action,omitempty"` // kind "action"
 	Machine   string                 `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`                                 // "" is the hub
