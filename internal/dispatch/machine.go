@@ -33,7 +33,7 @@ type Machine struct {
 	RemoveUnmanaged bool
 	Keep            []string
 	// NoAgents: the machine runs no agents and has no herdr ([[machines]]
-	// agents = false), so a drain counts it idle without asking herdr.
+	// role = "services"), so a drain counts it idle without asking herdr.
 	NoAgents bool
 }
 

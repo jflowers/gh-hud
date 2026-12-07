@@ -97,7 +97,7 @@ func TestLiveOnDisabledMachine(t *testing.T) {
 	}
 }
 
-// A machine with agents = false (NoAgents) has no herdr: its drain is idle
+// A services box (role = "services", NoAgents) has no herdr: its drain is idle
 // at once, and herdr is never asked (it isn't there to answer, which would
 // hold the drain forever).
 func TestLiveOnNoAgentsMachine(t *testing.T) {

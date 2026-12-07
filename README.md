@@ -937,7 +937,7 @@ running, `◆` orange = blocked on a question or approval. The header shows
 per-machine slot usage and each machine's opencode version
 (`local 1/2 oc 1.14.2 · lap1 0/2 oc 2.0.0 · lap2 — · mini1 services`:
 `—` = unreachable, `off` = an agent machine taken out of dispatch
-(`enabled = false`), `services` = a services box (`agents = false`), in
+(`enabled = false`), `services` = a services box (`role = "services"`), in
 the fleet for rollouts but never dispatched to; `hud_status` and
 `gh-hud status -json` give each machine's `role` and `dispatch` state the
 same way), and the Agents tab lists the versions on its own line
@@ -1823,7 +1823,7 @@ adds a worker reached over ssh:
 | `labels` | any | the machine only takes PRs and issues with at least one of these labels |
 | `exclude_labels` | none | the machine never takes a PR or issue with any of these labels |
 | `enabled` | true | `false` takes the machine out of placement and polling; fleet rollouts still reach it (a drain asks its herdr directly) |
-| `agents` | true | `false` says the machine runs no agents and has no herdr (a services box); a fleet drain counts it idle without asking herdr. Needs `enabled = false` |
+| `role` | `agents` | what the machine is in the fleet: `agents` runs agents and is in the dispatch pool (unless `enabled = false`); `services` is a services box, which runs no agents and has no herdr: fleet rollouts reach it, dispatch never does, and a fleet drain counts it idle without asking herdr. The old `agents = false` still reads as `services`, with a warning |
 | `dispatch_mode` | top-level | `run` (headless) or `tui` for agents on this machine |
 
 Placement ranks the machines that qualify for a dispatch (enabled,
@@ -2020,6 +2020,16 @@ running agents finish first):
 [[machines]]
 name = "lap2"
 enabled = false
+```
+
+**A services box.** A machine in the fleet that runs no agents (say, one
+hosting long-running daemons): fleet rollouts reach it, dispatch never
+does, and its drain doesn't wait on a herdr it doesn't have:
+
+```toml
+[[machines]]
+name = "mini1"
+role = "services"
 ```
 
 **Agents that can ask questions.** Run every agent in the opencode TUI so

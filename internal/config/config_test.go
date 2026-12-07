@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -395,6 +396,54 @@ agents = false
 	if len(w2.Tasks) != 2 || w2.Tasks[0] != "review" || w2.Tasks[1] != "ci" {
 		t.Errorf("worker-2 tasks: %v", w2.Tasks)
 	}
+	// The old agents = false still reads as a services box, with a warning.
+	if !w2.Services() || !slices.ContainsFunc(c.Warnings, func(w string) bool { return strings.Contains(w, `"worker-2": agents is replaced by role`) }) {
+		t.Errorf("worker-2: services %v, warnings %q; want a services box and a warning", w2.Services(), c.Warnings)
+	}
+}
+
+func TestLoadMachineRole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	toml := `
+[[machines]]
+name = "mini1"
+role = "services"
+
+[[machines]]
+name = "lap2"
+role = "agents"
+enabled = false
+
+[[machines]]
+name = "lap1"
+`
+	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, tc := range []struct {
+		name                      string
+		services, agents, enabled bool
+	}{
+		// role = "services" alone takes it out of dispatch.
+		{"mini1", true, false, false},
+		// An agent machine taken out of dispatch.
+		{"lap2", false, true, false},
+		{"lap1", false, true, true},
+	} {
+		i := slices.IndexFunc(c.Machines, func(m Machine) bool { return m.Name == tc.name })
+		m := c.Machines[i]
+		if m.Services() != tc.services || m.RunsAgents() != tc.agents || m.IsEnabled() != tc.enabled {
+			t.Errorf("%s: services %v agents %v enabled %v, want %v %v %v", tc.name,
+				m.Services(), m.RunsAgents(), m.IsEnabled(), tc.services, tc.agents, tc.enabled)
+		}
+	}
+	if len(c.Warnings) != 0 {
+		t.Errorf("warnings = %q, want none", c.Warnings)
+	}
 }
 
 func TestLoadMachinesValidation(t *testing.T) {
@@ -403,7 +452,10 @@ func TestLoadMachinesValidation(t *testing.T) {
 		{"reserved hub", "[[machines]]\nname = \"hub\"\n", "reserved"},
 		{"reserved local", "[[machines]]\nname = \"local\"\n", "reserved"},
 		{"duplicate", "[[machines]]\nname = \"a\"\n\n[[machines]]\nname = \"a\"\n", "duplicate"},
-		{"agents off but enabled", "[[machines]]\nname = \"a\"\nagents = false\n", "agents = false needs enabled = false"},
+		{"services box enabled", "[[machines]]\nname = \"a\"\nrole = \"services\"\nenabled = true\n", "enabled = true on a services box"},
+		{"old agents off but enabled", "[[machines]]\nname = \"a\"\nagents = false\nenabled = true\n", "enabled = true on a services box"},
+		{"unknown role", "[[machines]]\nname = \"a\"\nrole = \"worker\"\n", "role \"worker\""},
+		{"role and agents disagree", "[[machines]]\nname = \"a\"\nrole = \"agents\"\nagents = false\n", "disagree"},
 		{"dispatch_first unknown", "dispatch_first = [\"ghost\"]\n", "not a configured machine"},
 		{"dispatch_first twice", "dispatch_first = [\"a\", \"a\"]\n[[machines]]\nname = \"a\"\n", "twice"},
 	}
