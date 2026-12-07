@@ -76,6 +76,54 @@ public object SubscribeResponseKt {
     public fun hasEvent(): kotlin.Boolean {
       return _builder.hasEvent()
     }
+
+    /**
+     * ```
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * ```
+     *
+     * `.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];`
+     */
+    public var heartbeat: io.github.jflowers.ghhud.api.v1.Heartbeat
+      @kotlin.jvm.JvmName("getHeartbeat")
+        get() = _builder.heartbeat
+      @kotlin.jvm.JvmName("setHeartbeat")
+        set(value) {
+        _builder.heartbeat = value
+      }
+    /**
+     * ```
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * ```
+     *
+     * `.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];`
+     */
+    public fun clearHeartbeat() {
+      _builder.clearHeartbeat()
+    }
+    /**
+     * ```
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * ```
+     *
+     * `.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];`
+     * @return Whether the heartbeat field is set.
+     */
+    public fun hasHeartbeat(): kotlin.Boolean {
+      return _builder.hasHeartbeat()
+    }
     public val msgCase: io.github.jflowers.ghhud.api.v1.SubscribeResponse.MsgCase
     @kotlin.jvm.JvmName("getMsgCase")
       get() = _builder.msgCase
@@ -93,4 +141,7 @@ public val io.github.jflowers.ghhud.api.v1.SubscribeResponseOrBuilder.snapshotOr
 
 public val io.github.jflowers.ghhud.api.v1.SubscribeResponseOrBuilder.eventOrNull: io.github.jflowers.ghhud.api.v1.Event?
   get() = if (hasEvent()) getEvent() else null
+
+public val io.github.jflowers.ghhud.api.v1.SubscribeResponseOrBuilder.heartbeatOrNull: io.github.jflowers.ghhud.api.v1.Heartbeat?
+  get() = if (hasHeartbeat()) getHeartbeat() else null
 

@@ -34,6 +34,10 @@ const (
 	retryLongest = 5 * time.Second
 )
 
+// quietHeartbeats is how many of the hub's heartbeat intervals a
+// subscription may stay silent before it is taken for dead.
+const quietHeartbeats = 3
+
 // Client is a hub.Backend for a hub in another process.
 //
 // Snapshot sequence numbers are the client's own: they follow the hub's
@@ -174,8 +178,21 @@ func (c *Client) stream(ctx context.Context, snaps chan hub.Snapshot, events cha
 		return false
 	}
 	defer func() { _ = st.Close() }()
+	// Once the hub has sent a heartbeat (older hubs send none), hearing
+	// nothing for quietHeartbeats of its intervals means the connection
+	// died without closing: drop it and subscribe again.
+	watchdog := time.AfterFunc(time.Hour, cancel)
+	watchdog.Stop()
+	defer watchdog.Stop()
+	var quiet time.Duration
 	first := true
 	for st.Receive() {
+		if hb := st.Msg().GetHeartbeat(); hb != nil && hb.GetIntervalMs() > 0 {
+			quiet = quietHeartbeats * time.Duration(hb.GetIntervalMs()) * time.Millisecond
+		}
+		if quiet > 0 {
+			watchdog.Reset(quiet)
+		}
 		switch m := st.Msg().GetMsg().(type) {
 		case *pb.SubscribeResponse_Snapshot:
 			s := c.local(m.Snapshot, first)

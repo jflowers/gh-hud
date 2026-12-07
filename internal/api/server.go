@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -68,9 +70,16 @@ func (s *Server) GetSnapshot(context.Context, *connect.Request[pb.GetSnapshotReq
 	return connect.NewResponse(&pb.GetSnapshotResponse{Snapshot: SnapshotToPB(s.b.Snapshot())}), nil
 }
 
+// heartbeatEvery is how long a subscription may go without a message
+// before the hub sends a heartbeat (a variable for tests).
+var heartbeatEvery = 15 * time.Second
+
 // Subscribe streams snapshots and events until the client goes away. The
 // hub publishes every second; a snapshot that differs from the last one
-// sent only in Seq is skipped, so an idle hub sends nothing.
+// sent only in Seq is skipped, so an idle hub sends only a heartbeat
+// every heartbeatEvery. Without it a client can't tell an idle hub from
+// a connection that died without closing (a router that lost power),
+// and showed the last snapshot as current for as long as that lasted.
 func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.SubscribeRequest], stream *connect.ServerStream[pb.SubscribeResponse]) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -78,6 +87,13 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 		defer m.MuteNotifier()()
 	}
 	snaps, events := s.b.Subscribe(ctx)
+	every := heartbeatEvery
+	quiet := time.NewTimer(every)
+	defer quiet.Stop()
+	send := func(m *pb.SubscribeResponse) error {
+		quiet.Reset(every)
+		return stream.Send(m)
+	}
 	// The first snapshot always goes out, even an empty one: over
 	// HTTP/1.1 it is also what delivers the response headers.
 	var last []byte
@@ -86,6 +102,17 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-quiet.C:
+			if !sent {
+				// Nothing has gone out yet, so the headers haven't
+				// either; the first snapshot comes first.
+				quiet.Reset(every)
+				continue
+			}
+			hb := &pb.Heartbeat{IntervalMs: intervalMs(every)}
+			if err := send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Heartbeat{Heartbeat: hb}}); err != nil {
+				return err
+			}
 		case snap, ok := <-snaps:
 			if !ok {
 				return nil
@@ -99,18 +126,27 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 				continue
 			}
 			last, sent = key, true
-			if err := stream.Send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Snapshot{Snapshot: p}}); err != nil {
+			if err := send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Snapshot{Snapshot: p}}); err != nil {
 				return err
 			}
 		case ev, ok := <-events:
 			if !ok {
 				return nil
 			}
-			if err := stream.Send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Event{Event: EventToPB(ev)}}); err != nil {
+			if err := send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Event{Event: EventToPB(ev)}}); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// intervalMs is d in whole milliseconds, as a Heartbeat says it.
+func intervalMs(d time.Duration) int32 {
+	ms := d.Milliseconds()
+	if ms < 0 || ms > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(ms)
 }
 
 // contentKey is a snapshot's bytes without its Seq.
