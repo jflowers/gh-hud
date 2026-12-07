@@ -11,7 +11,8 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
     public let tone: Tone
     /// "yes", "no" or "unknown": whether the last probe reached it.
     public let reach: String
-    /// Agent slots in use, "1/2", or "—".
+    /// Agent slots in use, "1/2"; "services", "off" or "—" for a
+    /// machine that takes no dispatch (see FleetList.slots).
     public let slots: String
     /// Slots in use, for sorting; -1 when unknown.
     public let slotsUsed: Int
@@ -41,7 +42,7 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
         default: reach = m.reachable ? "yes" : "unknown"
         }
         if let u = usage.first(where: { $0.name == m.name }) {
-            slots = u.ok ? "\(u.used)/\(u.max)" : "—"
+            slots = FleetList.slots(u)
             slotsUsed = u.ok ? Int(u.used) : -1
         } else {
             slots = "—"
@@ -60,6 +61,16 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
 }
 
 public enum FleetList {
+    /// A machine's slots as the TUI shows them: "1/2" while it answers,
+    /// else "services" for a services box (it runs no agents), "off" for
+    /// an agent machine taken out of dispatch, "—" for one that didn't
+    /// answer. A hub older than machine roles sends neither, so "—".
+    public static func slots(_ u: Ghhud_V1_MachineUsage) -> String {
+        if u.ok { return "\(u.used)/\(u.max)" }
+        if u.role == "services" { return "services" }
+        return u.off ? "off" : "—"
+    }
+
     public static func rows(_ s: Ghhud_V1_Snapshot) -> [FleetRow] {
         guard s.hasFleet else { return [] }
         return s.fleet.machines.map { FleetRow($0, target: s.fleet.targetShort, usage: s.usage) }

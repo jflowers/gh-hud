@@ -18,7 +18,7 @@ public data class FleetRow(
     val tone: Tone,
     /** "yes", "no" or "unknown": whether the last probe reached it. */
     val reach: String,
-    /** Agent slots in use, "1/2", or "—". */
+    /** Agent slots in use, "1/2"; "services", "off" or "—" for a machine that takes no dispatch (see FleetList.slots). */
     val slots: String,
     /** Slots in use, for sorting; -1 when unknown. */
     val slotsUsed: Int,
@@ -63,7 +63,7 @@ public data class FleetRow(
                 stateText = DeweyFleet.stateText(m),
                 tone = FleetList.tone(m.state),
                 reach = reach,
-                slots = if (u != null && u.ok) "${u.used}/${u.max}" else "—",
+                slots = if (u != null) FleetList.slots(u) else "—",
                 slotsUsed = if (u != null && u.ok) u.used.toInt() else -1,
                 applied = if (m.state == "current" || target.isEmpty() || m.appliedShort == target) have else "$have → $target",
                 waited = if (m.state == "draining" && secs > 0) secs else null,
@@ -76,6 +76,19 @@ public data class FleetRow(
 }
 
 public object FleetList {
+    /**
+     * A machine's slots as the TUI shows them: "1/2" while it answers,
+     * else "services" for a services box (it runs no agents), "off" for
+     * an agent machine taken out of dispatch, "—" for one that didn't
+     * answer. A hub older than machine roles sends neither, so "—".
+     */
+    public fun slots(u: MachineUsage): String = when {
+        u.ok -> "${u.used}/${u.max}"
+        u.role == "services" -> "services"
+        u.off -> "off"
+        else -> "—"
+    }
+
     public fun rows(s: Snapshot): List<FleetRow> =
         if (!s.hasFleet()) emptyList() else s.fleet.machinesList.map { FleetRow.of(it, s.fleet.targetShort, s.usageList) }
 
