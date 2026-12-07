@@ -67,9 +67,10 @@ final class HubSettingsForm: ObservableObject {
     @Published var saved = false
 }
 
-/// Settings (⌘,): which hub to use.
+/// Settings (⌘,): which hub to use, and updates.
 struct HubSettingsView: View {
     let conn: HubConnection
+    let updater: AppUpdater
     @StateObject private var form = HubSettingsForm()
 
     var body: some View {
@@ -111,6 +112,8 @@ struct HubSettingsView: View {
                 Text(conn.isRemote ? "Connected to the hub on the other Mac" : "Connected to this Mac's hub")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Divider().padding(.vertical, 6)
+            UpdateSettings(updater: updater)
         }
         .padding(20)
         .frame(width: 460)

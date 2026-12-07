@@ -449,6 +449,14 @@ System Settings → General → Login Items to start it with your Mac.
   you allow them it shows the hub's alerts itself (clicking one opens
   the PR) and the hub stops posting its own while the app is connected.
   If you don't, the hub keeps notifying as before.
+- **Updates.** It checks the tap's cask for a newer release when it
+  starts and every hour after. When there is one, **Update to X** shows at
+  the foot of the dashboard's sidebar; clicking it runs `brew update` and
+  `brew upgrade --cask jflowers/tools/gh-hud`, then quits and opens the new
+  app. brew's output goes to `~/Library/Logs/gh-hud-update.log`. Settings…
+  (⌘,) turns the hourly check off and has Check Now. A copy brew didn't
+  install opens the release's page instead, and a build of your own
+  (`make mac` past a tag) isn't checked.
 - **Finding the hub.** It reads `hub.json` from the hub's state directory
   (`~/.local/state/gh-hud`, or `GH_HUD_STATE_DIR`), and reads it again
   whenever it loses the hub, so it follows the hub across restarts.

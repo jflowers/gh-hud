@@ -89,16 +89,19 @@ struct DashboardView: View {
     }
 
     let conn: HubConnection
+    let updater: AppUpdater
     @StateObject private var ui: DashboardState
 
-    init(conn: HubConnection, state: DashboardState? = nil) {
+    init(conn: HubConnection, updater: AppUpdater, state: DashboardState? = nil) {
         self.conn = conn
+        self.updater = updater
         _ui = StateObject(wrappedValue: state ?? DashboardState(pane: .items(.all), query: ""))
     }
 
     var body: some View {
         NavigationSplitView {
             Sidebar(conn: conn, ui: ui)
+                .safeAreaInset(edge: .bottom, spacing: 0) { UpdateButton(updater: updater) }
                 .navigationSplitViewColumnWidth(min: 180, ideal: 210)
         } detail: {
             detail

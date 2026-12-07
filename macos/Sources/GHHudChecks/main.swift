@@ -1147,6 +1147,34 @@ do {
     check(ReleaseList.state(s, now: now) == s.releases.error, "releases: the manifest's error")
 }
 
+// MARK: app update
+
+do {
+    check(AppUpdate.version("0.3.49") == [0, 3, 49], "release version")
+    check(AppUpdate.version("v1.2.3") == [1, 2, 3], "v-prefixed version")
+    check(AppUpdate.version("0.3.49-4-gabc1234-dirty") == nil, "build after a release isn't a release")
+    check(AppUpdate.version("dev") == nil && AppUpdate.version("1.2") == nil && AppUpdate.version("1..2") == nil, "non-versions")
+    check(AppUpdate.isNewer("0.3.50", than: "0.3.49"), "patch newer")
+    check(AppUpdate.isNewer("0.10.0", than: "0.9.9"), "numeric, not text, order")
+    check(AppUpdate.isNewer("1.0.0", than: "0.99.99"), "major newer")
+    check(!AppUpdate.isNewer("0.3.49", than: "0.3.49"), "same isn't newer")
+    check(!AppUpdate.isNewer("0.3.48", than: "0.3.49"), "older isn't newer")
+    check(!AppUpdate.isNewer("0.3.50", than: "0.3.49-2-gabc"), "a dev build is never behind")
+    let rb = """
+        cask "gh-hud" do
+          version "0.3.49"
+          sha256 "ea9c"
+          url "https://github.com/jflowers/gh-hud/releases/download/v#{version}/gh-hud-app_#{version}.zip"
+        end
+        """
+    check(AppUpdate.caskVersion(rb) == "0.3.49", "cask version: \(AppUpdate.caskVersion(rb) ?? "nil")")
+    check(AppUpdate.caskVersion("cask \"x\" do\nend") == nil, "cask without a version")
+    check(AppUpdate.caskVersion("  version :latest") == nil, "cask with version :latest")
+    check(AppUpdate.failure("==> Upgrading\nError: It seems there is already an App\nmore\n") == "Error: It seems there is already an App", "brew error line")
+    check(AppUpdate.failure("a\nlast line\n\n") == "last line", "brew last line")
+    check(AppUpdate.releaseURL("0.3.50").absoluteString == "https://github.com/jflowers/gh-hud/releases/tag/v0.3.50", "release url")
+}
+
 // MARK: shared fixtures (testdata/clients)
 
 checkFixtures()
