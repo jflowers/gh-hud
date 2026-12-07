@@ -26,12 +26,12 @@ struct GHHudApp: App {
         .menuBarExtraStyle(.window)
 
         Window("gh-hud", id: DashboardView.windowID) {
-            DashboardView(conn: model.conn)
+            DashboardView(conn: model.conn, updater: model.updater)
         }
         .defaultSize(width: 1100, height: 640)
 
         Settings {
-            HubSettingsView(conn: model.conn)
+            HubSettingsView(conn: model.conn, updater: model.updater)
         }
     }
 }
@@ -98,7 +98,9 @@ extension SnapshotMode {
     /// its column terms as filter chips, as Return does. --live-only turns
     /// on the Agents pane's Live Only. --release TOOL opens the Toolkit pane's
     /// release notes for TOOL. --url REF opens Start Agent on URL
-    /// with REF looked up ("" for the empty sheet).
+    /// with REF looked up ("" for the empty sheet). --update VERSION shows
+    /// the sidebar's Update button for VERSION; --update check reads the
+    /// tap's cask, as the app does every hour.
     @MainActor
     static func windowIfAsked() {
         let args = CommandLine.arguments
@@ -144,7 +146,9 @@ extension SnapshotMode {
             }
         }
         if args.contains("--oldest-first") { ui.itemSort = [KeyPathComparator(\.ageKey, order: .reverse)] }
-        let host = NSHostingController(rootView: DashboardView(conn: conn, state: ui))
+        let updater = AppUpdater(start: false)
+        if let v = arg("--update"), v != "check" { updater.pretend(v) }
+        let host = NSHostingController(rootView: DashboardView(conn: conn, updater: updater, state: ui))
         host.sceneBridgingOptions = [.toolbars, .title]
         let win = NSWindow(contentViewController: host)
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
@@ -154,6 +158,7 @@ extension SnapshotMode {
             for _ in 0..<150 where conn.status != .connected {
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            if arg("--update") == "check" { await updater.check() }
             if args.contains("--enroll") { ui.enrolling = true }
             if args.contains("--live-only") { ui.liveOnly = true }
             if let tool = arg("--release") { ui.release = tool }
@@ -222,6 +227,7 @@ extension SnapshotMode {
 @MainActor
 final class AppModel {
     let conn = HubConnection(source: HubSettings.source)
+    let updater = AppUpdater()
     private let notifier = Notifier()
 
     init() {
