@@ -339,7 +339,7 @@ public object PlanList {
     public fun summary(s: Snapshot): String {
         val parts = mutableListOf("${starting(s)} start next")
         if (s.usageCount > 0) {
-            parts += "slots " + s.usageList.joinToString(", ") { if (it.ok) "${it.name} ${it.used}/${it.max}" else "${it.name} —" }
+            parts += "slots " + s.usageList.joinToString(", ") { "${it.name} ${FleetList.slots(it)}" }
         }
         if (s.follower.isNotEmpty()) parts += "read-only"
         return parts.joinToString(" · ")

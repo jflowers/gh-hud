@@ -317,7 +317,11 @@ private fun MachineRow(
                     overflow = TextOverflow.Ellipsis)
                 val facts = listOfNotNull(
                     "reached " + r.reach,
-                    if (r.slots == "—") null else "slots " + r.slots,
+                    when (r.slots) {
+                        "—" -> null
+                        "services", "off" -> r.slots // takes no dispatch: no slots to count
+                        else -> "slots " + r.slots
+                    },
                     r.waited?.let { "drained " + AgentList.duration(it) },
                 ).joinToString(" · ")
                 Text(facts, style = MaterialTheme.typography.bodySmall, color = if (r.reach == "no") Tone.WARN.color() else Tone.MUTED.color())

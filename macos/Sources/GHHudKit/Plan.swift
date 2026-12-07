@@ -341,7 +341,7 @@ public enum PlanList {
     public static func summary(_ s: Ghhud_V1_Snapshot) -> String {
         var parts = ["\(starting(s)) start next"]
         if !s.usage.isEmpty {
-            parts.append("slots " + s.usage.map { $0.ok ? "\($0.name) \($0.used)/\($0.max)" : "\($0.name) —" }
+            parts.append("slots " + s.usage.map { "\($0.name) \(FleetList.slots($0))" }
                 .joined(separator: ", "))
         }
         if !s.follower.isEmpty { parts.append("read-only") }

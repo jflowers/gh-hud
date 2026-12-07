@@ -651,8 +651,14 @@ do {
     u1.ok = true
     var u2 = Ghhud_V1_MachineUsage()
     u2.name = "oak"
-    s.usage = [u1, u2]
-    check(PlanList.summary(s) == "4 start next · slots hub 1/2, oak —", "summary \(PlanList.summary(s))")
+    var u3 = Ghhud_V1_MachineUsage()
+    u3.name = "elm"
+    u3.off = true
+    var u4 = Ghhud_V1_MachineUsage()
+    u4.name = "ash"
+    u4.role = "services"
+    s.usage = [u1, u2, u3, u4]
+    check(PlanList.summary(s) == "4 start next · slots hub 1/2, oak —, elm off, ash services", "summary \(PlanList.summary(s))")
     s.follower = "9"
     check(PlanList.summary(s).hasSuffix(" · read-only"), "a follower says read-only")
 
@@ -789,12 +795,19 @@ do {
     u.used = 1
     u.max = 2
     u.ok = true
-    s.usage = [u]
+    var off = Ghhud_V1_MachineUsage()
+    off.name = "oak"
+    off.role = "agents"
+    off.off = true
+    var svc = Ghhud_V1_MachineUsage()
+    svc.name = "elm"
+    svc.role = "services"
+    s.usage = [u, off, svc]
     let rows = FleetList.rows(s)
     check(rows.map(\.applied) == ["bbb", "aaa → bbb", "aaa → bbb", "— → bbb"], "applied \(rows.map(\.applied))")
     check(rows.map(\.reach) == ["yes", "yes", "no", "unknown"], "reach \(rows.map(\.reach))")
     check(rows.map(\.tone) == [.good, .pending, .warn, .muted], "fleet tones")
-    check(rows[1].slots == "1/2" && rows[0].slots == "—", "slots")
+    check(rows.map(\.slots) == ["—", "1/2", "off", "services"], "slots \(rows.map(\.slots))")
     check(rows[1].waited == 200 && rows[0].waited == nil, "waited only while draining")
     check(rows[2].error == "ssh: no route", "errors on one line: \(rows[2].error)")
     check(FleetList.progress(s) == "1/4", "progress")
