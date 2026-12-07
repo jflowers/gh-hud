@@ -20,7 +20,9 @@ package dispatch
 //     the train (the next PR to merge) is brought up to date, with GitHub's
 //     update-branch. The rest wait their turn, since the head's merge would
 //     put them behind again. The head stays the head through the update,
-//     even while a dismissed approval is re-earned.
+//     even while a dismissed approval is re-earned. A base branch with a
+//     merge queue needs none of this: the queue tests each PR on top of
+//     the ones ahead of it.
 
 import (
 	"context"
@@ -178,7 +180,7 @@ func (tp *trainPlan) hold(it model.Item, task Task) (string, bool) {
 		return "", false
 	}
 	for _, p := range tp.order[it.Repo] {
-		if p.Ref() == it.Ref() || !p.AutoMergeOn || !mergeReady(p) || !overlaps(p, it) {
+		if p.Ref() == it.Ref() || !setToMerge(p) || !overlaps(p, it) {
 			continue
 		}
 		return fmt.Sprintf("after #%d", p.Num), true
@@ -186,10 +188,16 @@ func (tp *trainPlan) hold(it model.Item, task Task) (string, bool) {
 	return "", false
 }
 
+// setToMerge reports whether a PR will merge without anything more from
+// gh-hud: it's in the merge queue, or auto-merge is on and it's ready.
+func setToMerge(p model.Item) bool {
+	return p.InMergeQueue || (p.AutoMergeOn && mergeReady(p))
+}
+
 // mergeReason says where a PR set to merge stands in a repo that requires
 // up-to-date branches: the head is being updated, the rest wait for it.
 func (tp *trainPlan) mergeReason(it model.Item) string {
-	if tp == nil || it.MergeState != "BEHIND" {
+	if tp == nil || it.MergeState != "BEHIND" || it.MergeQueue {
 		return ""
 	}
 	head := tp.head[it.Repo]
@@ -342,7 +350,7 @@ func (d *Dispatcher) updateHeads(ctx context.Context, runs func() []Run) []strin
 			continue
 		}
 		it := tp.order[repo][i]
-		if it.MergeState != "BEHIND" || !it.AutoMergeOn || it.NodeID == "" || it.HeadOID == "" {
+		if it.MergeState != "BEHIND" || !it.AutoMergeOn || it.MergeQueue || it.NodeID == "" || it.HeadOID == "" {
 			continue
 		}
 		if d.reserved(ref) || d.Stage(it, runs()).Kind == StageRunning {

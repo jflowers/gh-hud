@@ -278,6 +278,7 @@ func TestBotGuard(t *testing.T) {
 		{"merges API", []string{"api", "repos/o/r/merges", "-f", "base=main"}, false},
 		{"graphql merge", []string{"api", "graphql", "-f", "query=mutation { mergePullRequest(input:{}) { clientMutationId } }"}, false},
 		{"graphql auto-merge", []string{"api", "graphql", "-f", "query=mutation { enablePullRequestAutoMerge(input:{}) { clientMutationId } }"}, false},
+		{"graphql enqueue", []string{"api", "graphql", "-f", "query=mutation { enqueuePullRequest(input:{}) { clientMutationId } }"}, false},
 		{"graphql merge from input", []string{"api", "graphql", "--input", mergeQuery}, false},
 		{"graphql from file", []string{"api", "graphql", "-F", "query=@q.graphql"}, false},
 	}

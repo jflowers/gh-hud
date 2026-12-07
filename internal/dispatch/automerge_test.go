@@ -79,6 +79,21 @@ func TestAutoMergeAction(t *testing.T) {
 		{"approved, unstable, open thread", func(i *model.Item) { unstable(i); i.Thread = 1 }, mergeEnable},
 		{"unstable, not approved", func(i *model.Item) { unstable(i); i.ReviewDecision = "REVIEW_REQUIRED" }, mergeEnable},
 		{"unstable and held", func(i *model.Item) { unstable(i); i.Labels = []string{"hold"} }, mergeNone},
+		// fullsend-ai's main: a merge queue is required, so nothing merges directly.
+		{"queue: approved and clean", func(i *model.Item) { approved(i); i.MergeQueue = true }, mergeEnqueue},
+		{"queue: approved, unstable", func(i *model.Item) { unstable(i); i.MergeQueue = true }, mergeEnqueue},
+		{"queue: waiting on rules", func(i *model.Item) { i.MergeQueue = true }, mergeEnable},
+		{"queue: queued", func(i *model.Item) { approved(i); i.MergeQueue, i.InMergeQueue = true, true }, mergeNone},
+		{"queue: queued and armed", func(i *model.Item) { i.MergeQueue, i.InMergeQueue, i.AutoMergeOn = true, true, true }, mergeNone},
+		{"queue: queued and held", func(i *model.Item) {
+			i.MergeQueue, i.InMergeQueue, i.Labels = true, true, []string{"hold"}
+		}, mergeDequeue},
+		{"queue: queued and drafted", func(i *model.Item) { i.MergeQueue, i.InMergeQueue, i.Draft = true, true, true }, mergeDequeue},
+		{"queue: left on this head", func(i *model.Item) {
+			approved(i)
+			i.MergeQueue, i.QueueLeft = true, "failed_checks"
+		}, mergeNone},
+		{"queue: left on this head, not ready", func(i *model.Item) { i.MergeQueue, i.QueueLeft = true, "manual" }, mergeNone},
 	}
 	for _, tc := range cases {
 		it := mergeablePR()
@@ -154,6 +169,78 @@ func TestAutoMergeCalls(t *testing.T) {
 	}
 }
 
+// On a merge-queue branch gh-hud enqueues instead of merging, arms
+// auto-merge with the queue's method (or none), never calls
+// mergePullRequest, and reports a PR that left the queue once.
+func TestAutoMergeQueueCalls(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.AutoMerge = testMergeConfig
+	type call struct {
+		query string
+		vars  map[string]any
+	}
+	var calls []call
+	d.graphql = func(_ context.Context, query string, vars map[string]any) error {
+		if query == mergeNowMutation {
+			t.Errorf("merged directly on a merge-queue branch: %v", vars)
+		}
+		calls = append(calls, call{query, vars})
+		return nil
+	}
+	ctx := context.Background()
+	last := func() call { return calls[len(calls)-1] }
+
+	it := mergeablePR()
+	it.MergeQueue = true
+	if got := d.AutoMerge(ctx, []model.Item{it}); len(got) != 1 || got[0] != "auto-merge on for unbound-force/dewey#7" {
+		t.Fatalf("msgs = %v", got)
+	}
+	if c := last(); c.query != enableQueueAutoMergeMutation || c.vars["head"] != "abc" || c.vars["method"] != nil {
+		t.Errorf("arm with no known queue method: %+v", c)
+	}
+
+	it.Num, it.QueueMethod = 8, "MERGE" // the queue merges with MERGE, [auto_merge] says squash
+	d.AutoMerge(ctx, []model.Item{it})
+	if c := last(); c.query != enableAutoMergeMutation || c.vars["method"] != "MERGE" {
+		t.Errorf("arm with the queue's method: %+v", c)
+	}
+
+	it.Num = 9
+	it.ReviewDecision, it.MergeState, it.CI = "APPROVED", "CLEAN", model.CIOK
+	if got := d.AutoMerge(ctx, []model.Item{it}); len(got) != 1 || got[0] != "added unbound-force/dewey#9 to the merge queue" {
+		t.Fatalf("msgs = %v", got)
+	}
+	if c := last(); c.query != enqueueMutation || c.vars["head"] != "abc" || c.vars["id"] != "PR_1" {
+		t.Errorf("enqueue: %+v", c)
+	}
+
+	it.Num, it.InMergeQueue, it.Labels = 10, true, []string{"hold"}
+	if got := d.AutoMerge(ctx, []model.Item{it}); len(got) != 1 || got[0] != "took unbound-force/dewey#10 out of the merge queue" {
+		t.Fatalf("msgs = %v", got)
+	}
+	if c := last(); c.query != dequeueMutation {
+		t.Errorf("dequeue: %+v", c)
+	}
+
+	// Left the queue: reported once per head, and not put back.
+	n := len(calls)
+	it.Num, it.InMergeQueue, it.Labels, it.QueueLeft = 11, false, nil, "failed_checks"
+	if got := d.AutoMerge(ctx, []model.Item{it}); len(got) != 1 || got[0] != "unbound-force/dewey#11 left the merge queue: failed checks" {
+		t.Fatalf("msgs = %v", got)
+	}
+	if got := d.AutoMerge(ctx, []model.Item{it}); len(got) != 0 {
+		t.Errorf("reported again: %v", got)
+	}
+	if len(calls) != n {
+		t.Errorf("put back in the queue: %+v", calls[n:])
+	}
+
+	// Whatever asks for a direct merge, the queue isn't bypassed.
+	if err := d.applyMerge(ctx, mergeNow, it, testMergeConfig); err == nil {
+		t.Error("direct merge allowed on a merge-queue branch")
+	}
+}
+
 func TestAutoMergeOffByDefault(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.graphql = func(context.Context, string, map[string]any) error {
@@ -213,6 +300,14 @@ func TestHoldForRun(t *testing.T) {
 	if got := holdForRun(mergeNone, it, testMergeConfig, why); got != mergeDisable {
 		t.Errorf("on and held = %q, want disable", got)
 	}
+	if got := holdForRun(mergeEnqueue, it, testMergeConfig, why); got != mergeNone {
+		t.Errorf("enqueue held = %q, want none", got)
+	}
+	it.InMergeQueue = true
+	if got := holdForRun(mergeNone, it, testMergeConfig, why); got != mergeDequeue {
+		t.Errorf("queued and held = %q, want dequeue", got)
+	}
+	it.InMergeQueue = false
 	it.Cats = model.CatQueue // someone else's PR: not ours to turn off
 	if got := holdForRun(mergeNone, it, testMergeConfig, why); got != mergeNone {
 		t.Errorf("someone else's PR = %q, want none", got)

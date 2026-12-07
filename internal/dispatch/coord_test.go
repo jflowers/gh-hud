@@ -187,6 +187,15 @@ func TestStageOf(t *testing.T) {
 			pr(func(i *model.Item) { i.Review, i.WaitingOn, i.Cats = "❌", "me", model.CatMy|model.CatQueue }), nil,
 			Stage{Kind: StageNext, Task: TaskFeedback}},
 		{"auto-merge armed", pr(func(i *model.Item) { i.AutoMergeOn = true }), nil, Stage{Kind: StageMerge}},
+		{"in the merge queue: nothing else starts", pr(func(i *model.Item) {
+			i.InMergeQueue, i.QueuePosition, i.MergeQueue, i.Merge = true, 2, true, "⚠️"
+		}), nil, Stage{Kind: StageMerge, Reason: "queued (position 2)"}},
+		{"left the merge queue, nothing to fix: you", pr(func(i *model.Item) {
+			i.MergeQueue, i.QueueLeft = true, "failed_checks"
+		}), nil, Stage{Kind: StageNeedsYou, Reason: "left the merge queue: failed checks"}},
+		{"left the merge queue with a conflict: rebase", pr(func(i *model.Item) {
+			i.MergeQueue, i.QueueLeft, i.Merge = true, "merge_conflict", "⚠️"
+		}), nil, Stage{Kind: StageNext, Task: TaskRebase}},
 		{"chore: not automated", pr(func(i *model.Item) { i.Merge, i.Title = "⚠️", "chore: bump" }), nil, Stage{}},
 	}
 	for _, c := range cases {

@@ -53,11 +53,17 @@ const prFields = `
               parameters {
                 ... on PullRequestParameters { requiredApprovingReviewCount }
                 ... on RequiredStatusChecksParameters { requiredStatusChecks { context } }
+                ... on MergeQueueParameters { mergeMethod }
               }
             }
           }
         }
         repository { name nameWithOwner autoMergeAllowed }
+        isMergeQueueEnabled
+        mergeQueueEntry { position }
+        queueEvents: timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+          nodes { ... on RemovedFromMergeQueueEvent { reason createdAt beforeCommit { oid } } }
+        }
         commits(last: 1) {
           nodes {
             commit {
@@ -155,6 +161,7 @@ type prNode struct {
 					Checks []struct {
 						Context string `json:"context"`
 					} `json:"requiredStatusChecks"`
+					MergeMethod string `json:"mergeMethod"`
 				} `json:"parameters"`
 			} `json:"nodes"`
 		} `json:"rules"`
@@ -164,6 +171,22 @@ type prNode struct {
 		NameWithOwner string `json:"nameWithOwner"`
 		AutoMergeOK   bool   `json:"autoMergeAllowed"`
 	} `json:"repository"`
+	QueueEnabled bool `json:"isMergeQueueEnabled"`
+	QueueEntry   *struct {
+		Position int `json:"position"`
+	} `json:"mergeQueueEntry"`
+	// QueueEvents is the PR's latest merge-queue event: an add reads as an
+	// empty node, a removal carries its reason ("merged", "failed_checks",
+	// "merge_conflict", "manual", ...) and the head it was removed at.
+	QueueEvents struct {
+		Nodes []struct {
+			Reason       string    `json:"reason"`
+			CreatedAt    time.Time `json:"createdAt"`
+			BeforeCommit *struct {
+				Oid string `json:"oid"`
+			} `json:"beforeCommit"`
+		} `json:"nodes"`
+	} `json:"queueEvents"`
 	Commits struct {
 		Nodes []struct {
 			Commit struct {
@@ -344,6 +367,57 @@ func requiredChecks(n prNode) map[string]bool {
 	return out
 }
 
+// queueMethod is how the base branch's merge queue merges (MERGE, REBASE
+// or SQUASH), from its ruleset; "" when no ruleset says (a queue set up
+// by classic branch protection).
+func queueMethod(n prNode) string {
+	if n.BaseRef == nil {
+		return ""
+	}
+	for _, r := range n.BaseRef.Rules.Nodes {
+		if r.Type == "MERGE_QUEUE" && r.Parameters != nil && r.Parameters.MergeMethod != "" {
+			return r.Parameters.MergeMethod
+		}
+	}
+	return ""
+}
+
+// queuePosition is the PR's place in the merge queue (1 is next), or 0
+// when it isn't queued.
+func queuePosition(n prNode) int {
+	if n.QueueEntry == nil {
+		return 0
+	}
+	return n.QueueEntry.Position
+}
+
+// queueLeft is why the PR's head commit left the merge queue without
+// merging ("failed_checks", "merge_conflict", "manual", ...), or "" when
+// it didn't: it's in the queue, never left it, merged, or a newer push
+// came after. GitHub sometimes leaves out the commit a removal happened
+// at (seen on a manual one); then it counts when it came after the head
+// commit.
+func queueLeft(n prNode) string {
+	if n.QueueEntry != nil || len(n.QueueEvents.Nodes) == 0 {
+		return ""
+	}
+	ev := n.QueueEvents.Nodes[len(n.QueueEvents.Nodes)-1]
+	if ev.Reason == "" || strings.EqualFold(ev.Reason, "merged") {
+		return ""
+	}
+	if ev.BeforeCommit != nil {
+		if ev.BeforeCommit.Oid != n.HeadRefOid {
+			return ""
+		}
+		return ev.Reason
+	}
+	commits := n.RecentCommits.Nodes
+	if len(commits) == 0 || ev.CreatedAt.Before(commits[len(commits)-1].Commit.CommittedDate) {
+		return ""
+	}
+	return ev.Reason
+}
+
 // BuildPRItem converts a search node into an Item, applying the enrichment
 // rules ported from pr-list.sh.
 func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
@@ -368,6 +442,11 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		AutoMergeOn:      n.AutoMerge != nil,
 		AutoMergeBy:      autoMergeBy(n),
 		AutoMergeAllowed: n.Repo.AutoMergeOK,
+		MergeQueue:       n.QueueEnabled,
+		QueueMethod:      queueMethod(n),
+		InMergeQueue:     n.QueueEntry != nil,
+		QueueLeft:        queueLeft(n),
+		QueuePosition:    queuePosition(n),
 		Size:             n.Additions + n.Deletions,
 	}
 	// The file list is only complete when every changed file fits in the

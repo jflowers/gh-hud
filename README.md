@@ -1093,6 +1093,7 @@ Each row shows its stage after the run tag:
 | `▸ci fix in #1031` | a supervisor linked the shared failure to the PR that fixes it |
 | `▸ci update: main fixed Lint` | main fixed the failing check; gh-hud updates the PR so its checks rerun |
 | `▸merge` | auto-merge is on; GitHub merges when the rules pass |
+| `▸merge queued (position 2)` | in the base branch's merge queue; no agent step starts while it's there |
 | `▸merge updating` | next to merge in a repo that requires up-to-date branches; gh-hud updated it |
 | `▸merge after #12` | behind main; it's updated once #12 has merged |
 
@@ -2105,7 +2106,7 @@ default, and covers nothing until you list orgs or repos:
 [auto_merge]
 enabled = true
 repos = ["unbound-force/dewey"]  # single repos; orgs = [...] covers whole orgs
-method = "squash"                # squash (default), merge or rebase
+method = "squash"                # squash (default), merge or rebase; ignored where a merge queue is required
 hold_label = "hold"              # default
 update_method = "merge"          # how the merge train updates the next PR: merge (default) or rebase
 ```
@@ -2192,9 +2193,25 @@ left to wait for, so GitHub refuses auto-merge and gh-hud merges it directly.
 Every call names the head commit it checked, so a newer push makes GitHub
 refuse it.
 
+**Merge queues.** Where the base branch requires a merge queue (as
+fullsend-ai's `main` does), a PR merges only through the queue, and gh-hud
+never bypasses it: a ready PR is added to the queue (`enqueuePullRequest`,
+naming the head commit) instead of merged, and auto-merge is armed with the
+queue's own merge method, so GitHub queues the PR once it's ready. `method`
+is ignored there: the queue's `merge_method` decides how the PR lands. A
+queued PR shows as `▸merge queued (position N)`, and no agent step starts
+on it, since a push would take it out of the queue. A PR that leaves the
+queue without merging (a grouped build failed, a conflict, someone removed
+it) is reported once with GitHub's reason and isn't put back on the same
+commit: a conflict or failing checks send it to the rebase or ci step,
+whose push lets it in again; otherwise it shows as `needs you: left the
+merge queue: <reason>`. The merge train doesn't update PRs there either,
+since the queue tests each PR on top of the ones ahead of it.
+
 To stop a PR, add the hold label or convert it to a draft: gh-hud turns
-auto-merge off at the next refresh, so a merge can still land before then.
-A run that fails or leaves work turns it off the same way.
+auto-merge off at the next refresh, or takes a queued PR out of the merge
+queue, so a merge can still land before then. A run that fails or leaves
+work does the same.
 
 A PR or issue a person must handle (a Dewey curation PR, say) gets the
 `human-gate` label (`human_gate_label` at the top level of the config to

@@ -252,11 +252,16 @@ func (d *Dispatcher) approveChores(ctx context.Context, items []model.Item) []st
 			continue
 		}
 		if direct {
-			if err := d.applyMerge(ctx, mergeNow, it, cfg.AutoMerge); err != nil {
+			// A merge queue, should the repo gain one, is never bypassed.
+			action, did := mergeNow, "merged"
+			if it.MergeQueue {
+				action, did = mergeEnqueue, "queued"
+			}
+			if err := d.applyMerge(ctx, action, it, cfg.AutoMerge); err != nil {
 				msgs = append(msgs, fmt.Sprintf("%s %s not merged: %v", k.name, ref, err))
 				continue
 			}
-			msgs = append(msgs, fmt.Sprintf("merged %s %s", k.name, ref))
+			msgs = append(msgs, fmt.Sprintf("%s %s %s", did, k.name, ref))
 			continue
 		}
 		if err := d.approve(ctx, k, it); err != nil {

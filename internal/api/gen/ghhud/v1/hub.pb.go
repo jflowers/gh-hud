@@ -4713,7 +4713,16 @@ type Item struct {
 	CancelledChecks []string `protobuf:"bytes,46,rep,name=cancelled_checks,json=cancelledChecks,proto3" json:"cancelled_checks,omitempty"`
 	// Who turned auto-merge on: "github-actions" when ship's deps-automerge
 	// workflow armed a Dependabot PR, which is what lets the bot review it.
-	AutoMergeBy   string `protobuf:"bytes,47,opt,name=auto_merge_by,json=autoMergeBy,proto3" json:"auto_merge_by,omitempty"`
+	AutoMergeBy string `protobuf:"bytes,47,opt,name=auto_merge_by,json=autoMergeBy,proto3" json:"auto_merge_by,omitempty"`
+	// The base branch's merge queue: whether the base requires one, how it
+	// merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+	// and where (1 is next), and why its head commit left it unmerged
+	// ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+	MergeQueue    bool   `protobuf:"varint,48,opt,name=merge_queue,json=mergeQueue,proto3" json:"merge_queue,omitempty"`
+	QueueMethod   string `protobuf:"bytes,49,opt,name=queue_method,json=queueMethod,proto3" json:"queue_method,omitempty"`
+	InMergeQueue  bool   `protobuf:"varint,50,opt,name=in_merge_queue,json=inMergeQueue,proto3" json:"in_merge_queue,omitempty"`
+	QueuePosition int64  `protobuf:"varint,51,opt,name=queue_position,json=queuePosition,proto3" json:"queue_position,omitempty"`
+	QueueLeft     string `protobuf:"bytes,52,opt,name=queue_left,json=queueLeft,proto3" json:"queue_left,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5073,6 +5082,41 @@ func (x *Item) GetCancelledChecks() []string {
 func (x *Item) GetAutoMergeBy() string {
 	if x != nil {
 		return x.AutoMergeBy
+	}
+	return ""
+}
+
+func (x *Item) GetMergeQueue() bool {
+	if x != nil {
+		return x.MergeQueue
+	}
+	return false
+}
+
+func (x *Item) GetQueueMethod() string {
+	if x != nil {
+		return x.QueueMethod
+	}
+	return ""
+}
+
+func (x *Item) GetInMergeQueue() bool {
+	if x != nil {
+		return x.InMergeQueue
+	}
+	return false
+}
+
+func (x *Item) GetQueuePosition() int64 {
+	if x != nil {
+		return x.QueuePosition
+	}
+	return 0
+}
+
+func (x *Item) GetQueueLeft() string {
+	if x != nil {
+		return x.QueueLeft
 	}
 	return ""
 }
@@ -9775,7 +9819,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xfd\v\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xad\r\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -9836,7 +9880,14 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"run_branch\x18* \x01(\tR\trunBranch\x12\x1b\n" +
 	"\trun_event\x18+ \x01(\tR\brunEvent\x12)\n" +
 	"\x10cancelled_checks\x18. \x03(\tR\x0fcancelledChecks\x12\"\n" +
-	"\rauto_merge_by\x18/ \x01(\tR\vautoMergeBy\"\x8e\x04\n" +
+	"\rauto_merge_by\x18/ \x01(\tR\vautoMergeBy\x12\x1f\n" +
+	"\vmerge_queue\x180 \x01(\bR\n" +
+	"mergeQueue\x12!\n" +
+	"\fqueue_method\x181 \x01(\tR\vqueueMethod\x12$\n" +
+	"\x0ein_merge_queue\x182 \x01(\bR\finMergeQueue\x12%\n" +
+	"\x0equeue_position\x183 \x01(\x03R\rqueuePosition\x12\x1d\n" +
+	"\n" +
+	"queue_left\x184 \x01(\tR\tqueueLeft\"\x8e\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1c\n" +

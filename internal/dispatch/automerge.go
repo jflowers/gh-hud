@@ -9,6 +9,14 @@ package dispatch
 // would merge every PR. Each call names the head commit checked here, so a
 // newer push makes GitHub refuse it. It runs as the operator's gh login;
 // the bot only approves.
+//
+// A base branch that requires a merge queue takes PRs only through the
+// queue: there gh-hud enqueues a ready PR instead of merging it (an
+// admin's direct merge would skip the queue), and arms auto-merge with the
+// queue's own merge method, since the queue decides how the PR lands. A PR
+// that leaves the queue unmerged isn't put back on the same commit: a push
+// (from a ci or rebase run, or a person) or a person's own enqueue does
+// that.
 
 import (
 	"context"
@@ -29,6 +37,21 @@ mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) {
 mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId }
 }`
+	// enableQueueAutoMergeMutation arms auto-merge on a merge-queue branch
+	// whose queue method isn't known: GitHub enqueues the PR when it's
+	// ready, and the queue decides how it merges.
+	enableQueueAutoMergeMutation = `
+mutation($id: ID!, $head: GitObjectID!) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $head}) { clientMutationId }
+}`
+	enqueueMutation = `
+mutation($id: ID!, $head: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { clientMutationId }
+}`
+	dequeueMutation = `
+mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { clientMutationId }
+}`
 	mergeNowMutation = `
 mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) {
   mergePullRequest(input: {pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head}) { clientMutationId }
@@ -42,7 +65,13 @@ const (
 	mergeEnable  mergeAction = "enable"
 	mergeDisable mergeAction = "disable"
 	mergeNow     mergeAction = "merge"
+	mergeEnqueue mergeAction = "enqueue" // a ready PR on a merge-queue branch
+	mergeDequeue mergeAction = "dequeue" // a queued PR that must not merge yet
 )
+
+// stopping reports whether an action takes a PR off its way to merging,
+// which is never held.
+func (a mergeAction) stopping() bool { return a == mergeDisable || a == mergeDequeue }
 
 // mergeOwned reports whether auto-merge may act on a PR: one I opened, or
 // one Dependabot opened (issue #19). gh-hud never arms a Dependabot PR:
@@ -64,6 +93,12 @@ func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
 	held := it.Draft || slices.ContainsFunc(it.Labels, func(l string) bool {
 		return strings.EqualFold(l, cfg.HoldLabel)
 	})
+	if it.InMergeQueue {
+		if held {
+			return mergeDequeue
+		}
+		return mergeNone
+	}
 	if it.AutoMergeOn {
 		if held {
 			return mergeDisable
@@ -76,9 +111,18 @@ func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
 	if held || !it.AutoMergeAllowed || it.RequiredReviews < 1 || it.Merge == "⚠️" || it.HeadOID == "" {
 		return mergeNone
 	}
+	// The head commit already left the merge queue unmerged: putting it
+	// back would fail the same way. A new push or a person moves it on.
+	if it.MergeQueue && it.QueueLeft != "" {
+		return mergeNone
+	}
 	// GitHub refuses auto-merge when nothing is pending. An admin's direct
-	// merge can bypass rules, so this path checks everything itself.
+	// merge can bypass rules, so this path checks everything itself. On a
+	// merge-queue branch the PR goes into the queue instead.
 	if it.ReviewDecision == "APPROVED" && it.ThreadsClear() && (cleanReady(it) || unstableReady(it)) {
+		if it.MergeQueue {
+			return mergeEnqueue
+		}
 		return mergeNow
 	}
 	return mergeEnable
@@ -126,16 +170,17 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 		why := ""
 		if humanGated(it, d.o().HumanGate) {
 			why = "it has the " + d.o().HumanGate + " label"
-		} else if action != mergeNone || it.AutoMergeOn {
+		} else if action != mergeNone || it.AutoMergeOn || it.InMergeQueue {
 			why = runHold(ref, allRuns())
 		}
 		action = holdForRun(action, it, cfg, why)
+		msgs = append(msgs, d.noteQueueLeft(it, cfg)...)
 		if action == mergeNone {
 			continue
 		}
 		// Merge is the pipeline's last step: while an agent is on the PR or
-		// another step is due, don't arm or merge it. Disabling is never held.
-		if action != mergeDisable {
+		// another step is due, don't arm or merge it. Stopping is never held.
+		if !action.stopping() {
 			if d.reserved(ref) || d.queuedRef(ref) || d.Stage(it, allRuns()).Holds() {
 				continue
 			}
@@ -163,8 +208,16 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 			} else {
 				msgs = append(msgs, "auto-merge off for "+ref)
 			}
+		case mergeDequeue:
+			if why != "" {
+				msgs = append(msgs, "took "+ref+" out of the merge queue: "+why)
+			} else {
+				msgs = append(msgs, "took "+ref+" out of the merge queue")
+			}
 		case mergeNow:
 			msgs = append(msgs, "merged "+ref)
+		case mergeEnqueue:
+			msgs = append(msgs, "added "+ref+" to the merge queue")
 		}
 	}
 	msgs = append(msgs, d.updateHeads(ctx, allRuns)...)
@@ -211,34 +264,77 @@ func runHold(ref string, runs []Run) string {
 	return ""
 }
 
-// holdForRun applies runHold's reason to an action: nothing is armed or
-// merged, and auto-merge already on is turned off.
+// holdForRun applies runHold's reason to an action: nothing is armed,
+// queued or merged, a queued PR leaves the queue, and auto-merge already
+// on is turned off.
 func holdForRun(action mergeAction, it model.Item, cfg config.AutoMergeConfig, why string) mergeAction {
 	if why == "" {
 		return action
 	}
 	switch action {
-	case mergeEnable, mergeNow:
+	case mergeEnable, mergeNow, mergeEnqueue:
 		return mergeNone
 	case mergeNone:
-		if it.AutoMergeOn && it.Kind == model.KindPR && mergeOwned(it) && cfg.Covers(it.Repo) && it.NodeID != "" {
+		if it.Kind != model.KindPR || !mergeOwned(it) || !cfg.Covers(it.Repo) || it.NodeID == "" {
+			return action
+		}
+		if it.InMergeQueue {
+			return mergeDequeue
+		}
+		if it.AutoMergeOn {
 			return mergeDisable
 		}
 	}
 	return action
 }
 
+// noteQueueLeft reports, once per head commit, a PR of mine that left the
+// merge queue without merging, and why. gh-hud doesn't put it back on the
+// same commit (autoMergeAction); a ci or rebase run, or a person, moves it
+// on (stageOf).
+func (d *Dispatcher) noteQueueLeft(it model.Item, cfg config.AutoMergeConfig) []string {
+	if it.Kind != model.KindPR || it.QueueLeft == "" || !mergeOwned(it) || !cfg.Covers(it.Repo) {
+		return nil
+	}
+	key := "queue-left|" + it.Ref()
+	d.mu.Lock()
+	seen := d.mergeTried[key] == it.HeadOID
+	d.mergeTried[key] = it.HeadOID
+	d.mu.Unlock()
+	if seen {
+		return nil
+	}
+	return []string{it.Ref() + " left the merge queue: " + it.QueueLeftReason()}
+}
+
 func (d *Dispatcher) applyMerge(ctx context.Context, action mergeAction, it model.Item, cfg config.AutoMergeConfig) error {
-	if action == mergeDisable {
+	switch action {
+	case mergeDisable:
 		return d.graphql(ctx, disableAutoMergeMutation, map[string]any{"id": it.NodeID})
+	case mergeDequeue:
+		return d.graphql(ctx, dequeueMutation, map[string]any{"id": it.NodeID})
+	case mergeEnqueue:
+		return d.graphql(ctx, enqueueMutation, map[string]any{"id": it.NodeID, "head": it.HeadOID})
+	case mergeNow:
+		if it.MergeQueue {
+			// Never bypass the queue, whatever decided to merge.
+			return fmt.Errorf("the base branch requires the merge queue")
+		}
+		return d.graphql(ctx, mergeNowMutation, map[string]any{
+			"id": it.NodeID, "method": strings.ToUpper(cfg.Method), "head": it.HeadOID,
+		})
 	}
-	query := enableAutoMergeMutation
-	if action == mergeNow {
-		query = mergeNowMutation
+	// Arming. On a merge-queue branch the queue's method decides how the
+	// PR lands, so [auto_merge] method doesn't apply there.
+	if it.MergeQueue {
+		if it.QueueMethod == "" {
+			return d.graphql(ctx, enableQueueAutoMergeMutation, map[string]any{"id": it.NodeID, "head": it.HeadOID})
+		}
+		return d.graphql(ctx, enableAutoMergeMutation, map[string]any{
+			"id": it.NodeID, "method": strings.ToUpper(it.QueueMethod), "head": it.HeadOID,
+		})
 	}
-	return d.graphql(ctx, query, map[string]any{
-		"id":     it.NodeID,
-		"method": strings.ToUpper(cfg.Method),
-		"head":   it.HeadOID,
+	return d.graphql(ctx, enableAutoMergeMutation, map[string]any{
+		"id": it.NodeID, "method": strings.ToUpper(cfg.Method), "head": it.HeadOID,
 	})
 }

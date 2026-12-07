@@ -114,7 +114,7 @@ check_api() {
 			text=$(cat "$input")
 		fi
 		case $text in
-		*mergePullRequest* | *PullRequestAutoMerge* | *mergeBranch*)
+		*mergePullRequest* | *PullRequestAutoMerge* | *mergeBranch* | *enqueuePullRequest*)
 			refuse "graphql merge mutations are blocked"
 			;;
 		esac
