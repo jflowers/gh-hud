@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/ghws"
@@ -240,6 +241,34 @@ func TestCandidatesInstancesOnly(t *testing.T) {
 	// No checkout for the repo on any machine: no candidates.
 	if cands := candidates(v, TaskReview, model.Item{Repo: "acme/missing", Num: 1, HeadBranch: ""}, true); len(cands) != 0 {
 		t.Errorf("unknown repo candidates = %+v, want none", cands)
+	}
+}
+
+// A machine's second checkout waits until every machine's first has had
+// its turn: mini2's two fullsend checkouts once took the whole dispatch's
+// time (an opencode that couldn't start there) and left hub, lap2 and
+// lap1 untried for hours.
+func TestCandidatesRoundRobinAcrossMachines(t *testing.T) {
+	v := testView()
+	two := func(root string) *ghws.Index {
+		return ghws.NewIndex([]ghws.Checkout{
+			{Workspace: "acme@a", Repo: "acme/r", Dir: root + "/acme@a/r", Instance: true},
+			{Workspace: "acme@b", Repo: "acme/r", Dir: root + "/acme@b/r", Instance: true},
+		})
+	}
+	v.index[""] = two("/hub")
+	v.index["lap1"] = two("/l1")
+	v.index["lap2"] = ghws.NewIndex([]ghws.Checkout{
+		{Workspace: "acme@c", Repo: "acme/r", Dir: "/l2/acme@c/r", Instance: true},
+	})
+	cands := candidates(v, TaskReview, model.Item{Repo: "acme/r", Num: 1}, true)
+	var got []string
+	for _, c := range cands {
+		got = append(got, placementLabel(c))
+	}
+	want := []string{"acme@a", "lap1:acme@a", "lap2:acme@c", "acme@b", "lap1:acme@b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 
