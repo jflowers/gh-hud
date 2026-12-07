@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +172,13 @@ func TestAutoDispatchStartsEpicPiece(t *testing.T) {
 	if msgs := d.AutoDispatch(context.Background(), nil); len(msgs) != 0 {
 		t.Errorf("failure announced twice: %v", msgs)
 	}
+	if !strings.Contains(msgs[0], "(retrying in 10m0s unless it changes)") {
+		t.Errorf("note doesn't say when it retries: %v", msgs)
+	}
+	// It waits out the pause instead of staying next.
+	if r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]; r.Stage.Kind != StageWait || !strings.HasPrefix(r.Stage.Reason, "failed, retry in 10m: no dispatch target") {
+		t.Errorf("after a failed start: %+v", r.Stage)
+	}
 	if _, err := d.startEpicPiece(context.Background(), PlanRow{Item: epicItem(node(9, epic.NodeReady)), Epic: "acme/app#100"}); err == nil ||
 		!strings.Contains(err.Error(), "isn't a piece of an approved epic") {
 		t.Errorf("unknown piece: %v", err)
@@ -295,5 +303,27 @@ func TestEpicLiveRunsFromBeforeApproval(t *testing.T) {
 	runs = []Run{{Ref: "acme/app#3", Task: TaskIssue, Status: RunFailed, StartedAt: before, FinishedAt: &done}}
 	if r := rowsByRef(d.Plan(nil, runs))["acme/app#3"]; r.Stage.Kind != StageNext {
 		t.Errorf("an old run counted: %+v", r.Stage)
+	}
+}
+
+// A piece that can't start (its repo has no checkout, or no uf command)
+// leaves Auto, next and gives its epic's slot to the next ready piece.
+func TestEpicRowsFailedPieceFreesSlot(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Epics = config.EpicsConfig{MaxActive: 1, MaxRuns: 2}
+	withEpic(d, time.Now().Add(-time.Hour), node(2, epic.NodeReady), node(3, epic.NodeReady))
+	rows := rowsByRef(d.Plan(nil, nil))
+	if rows["acme/app#2"].Stage.Kind != StageNext || rows["acme/app#3"].Stage.Kind != StageWait {
+		t.Fatalf("before: #2 %+v, #3 %+v", rows["acme/app#2"].Stage, rows["acme/app#3"].Stage)
+	}
+	it := epicItem(node(2, epic.NodeReady))
+	err := fmt.Errorf("tui: %w", &noCommandError{command: "uf.run-pipeline-plan", repo: "dotfiles"})
+	d.autoFailed(it.Ref(), fingerprint(TaskIssue, it), time.Now(), err)
+	rows = rowsByRef(d.Plan(nil, nil))
+	if r := rows["acme/app#2"]; r.Stage != (Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "no /uf.run-pipeline-plan in dotfiles"}) {
+		t.Errorf("no uf command: %+v", r.Stage)
+	}
+	if r := rows["acme/app#3"]; r.Stage.Kind != StageNext {
+		t.Errorf("the next piece didn't get the slot: %+v", r.Stage)
 	}
 }

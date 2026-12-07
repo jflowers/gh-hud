@@ -1223,7 +1223,7 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			continue
 		}
 		fp := fingerprint(st.Task, row.Item)
-		if row.Epic == "" && d.autoBackoff(ref, fp, time.Now()) {
+		if d.autoBackoff(ref, fp, time.Now()) {
 			continue
 		}
 		var rec Record
@@ -1234,7 +1234,14 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			rec, err = d.Dispatch(ctx, st.Task, row.Item, true)
 		}
 		if row.Epic != "" {
+			// A piece that didn't start pauses like any auto step, so one
+			// that can't be placed (its repo has no checkout, or no uf
+			// command) stops being next and stops holding its epic's slot.
+			retry := d.autoFailed(ref, fp, time.Now(), err)
 			if note := d.epicFailNote(row.Epic, ref, err); note != "" {
+				if retry > 0 {
+					note += fmt.Sprintf(" (retrying in %s unless it changes)", retry)
+				}
 				msgs = append(msgs, note)
 			}
 		} else {
