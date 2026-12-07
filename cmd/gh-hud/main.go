@@ -637,6 +637,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		Dirs:                wsDirs,
 		Machines:            machines,
 		First:               cfg.DispatchFirst,
+		OverlayRepos:        cfg.OverlayRepos,
 		LocalLabels:         cfg.Labels,
 		LocalExcludeLabels:  cfg.ExcludeLabels,
 		LocalIndex:          idx,

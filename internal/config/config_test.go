@@ -818,3 +818,28 @@ func TestDispatchFirstLegacyLocal(t *testing.T) {
 		t.Errorf("dispatch_first = %v, want [hub a]", c.DispatchFirst)
 	}
 }
+
+func TestLoadOverlayRepos(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, wantErr string
+	}{
+		{"ok", "[overlay_repos]\n\"jflowers/fullsend-ai-uf-agents\" = \"fullsend-ai/agents\"\n", ""},
+		{"not owner/name", "[overlay_repos]\n\"fullsend-ai-uf-agents\" = \"fullsend-ai/agents\"\n", "owner/name"},
+		{"host not owner/name", "[overlay_repos]\n\"jflowers/x\" = \"agents\"\n", "owner/name"},
+		{"self", "[overlay_repos]\n\"jflowers/x\" = \"JFlowers/X\"\n", "maps to itself"},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tc.data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path)
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.wantErr == "" && c.OverlayRepos["jflowers/fullsend-ai-uf-agents"] != "fullsend-ai/agents":
+			t.Errorf("%s: overlay_repos = %v", tc.name, c.OverlayRepos)
+		case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.wantErr)
+		}
+	}
+}

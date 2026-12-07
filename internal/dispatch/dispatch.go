@@ -248,6 +248,10 @@ type Options struct {
 	// for new dispatches, in this order, when the running-agent counts
 	// tie. Others follow in the default order: the hub, then Machines.
 	First []string
+	// OverlayRepos maps an overlay's own repo to the repo whose checkouts
+	// link it in (config overlay_repos): an issue task for the overlay
+	// repo is placed in a checkout of that repo.
+	OverlayRepos map[string]string
 	// LocalLabels and LocalExcludeLabels are the hub machine's placement
 	// rules by item label (top-level labels and exclude_labels; see
 	// Machine.Labels).
@@ -1500,6 +1504,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		draining:        d.drainSnapshot(),
 		index:           map[string]*ghws.Index{"": d.o().LocalIndex},
 		first:           d.o().First,
+		overlayHosts:    overlayHosts(d.o().OverlayRepos),
 	}
 	if d.o().Runner != "herdr" {
 		v.remotes = nil // remote dispatch requires the herdr runner

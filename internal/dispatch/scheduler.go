@@ -32,6 +32,29 @@ type machineView struct {
 	draining        map[string]bool            // machine key → drained for fleet rollout
 	index           map[string]*ghws.Index     // machine key → checkout index
 	first           []string                   // dispatch_first: names first in line
+	overlayHosts    map[string]string          // lowercased overlay repo → repo it links into
+}
+
+// overlayHosts is overlay_repos keyed by the lowercased overlay repo.
+func overlayHosts(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for overlay, host := range m {
+		out[strings.ToLower(overlay)] = host
+	}
+	return out
+}
+
+// placeRepo is the repo whose checkouts can take task for the item: its
+// own, or for an issue in a stealth overlay's repo (overlay_repos), the
+// repo the overlay links into. PR tasks always use the PR's own repo,
+// since they check its head out.
+func placeRepo(v machineView, task Task, it model.Item) string {
+	if task == TaskIssue {
+		if host := v.overlayHosts[strings.ToLower(it.Repo)]; host != "" {
+			return host
+		}
+	}
+	return it.Repo
 }
 
 // placement is one dispatch target: a machine and one of its checkouts.
@@ -156,7 +179,7 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 	total := 0
 	for _, m := range ms {
 		if ix := v.index[m.key()]; ix != nil {
-			for _, co := range ix.Resolve(it.Repo, it.HeadBranch) {
+			for _, co := range ix.Resolve(placeRepo(v, task, it), it.HeadBranch) {
 				if !instancesOnly || co.Instance {
 					total++
 				}
@@ -168,9 +191,9 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 		names[i] = machineLabel(m)
 	}
 	if total == 0 {
-		return fmt.Sprintf("no %s of %s on %s", kind, it.Repo, strings.Join(names, ", "))
+		return fmt.Sprintf("no %s of %s on %s", kind, placeRepo(v, task, it), strings.Join(names, ", "))
 	}
-	return fmt.Sprintf("every %s of %s is busy (%d on %s)", kind, it.Repo, total, strings.Join(names, ", "))
+	return fmt.Sprintf("every %s of %s is busy (%d on %s)", kind, placeRepo(v, task, it), total, strings.Join(names, ", "))
 }
 
 // candidates returns ranked placements for the item: load-ranked
@@ -191,7 +214,7 @@ func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []p
 			continue
 		}
 		var mine []placement
-		for _, co := range ix.Resolve(it.Repo, it.HeadBranch) {
+		for _, co := range ix.Resolve(placeRepo(v, task, it), it.HeadBranch) {
 			if instancesOnly && !co.Instance {
 				continue
 			}

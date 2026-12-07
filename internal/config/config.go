@@ -71,6 +71,14 @@ type Config struct {
 	// still prefers the machine running the fewest agents; this decides
 	// the ties, ahead of the default (the hub, then [[machines]] order).
 	DispatchFirst []string `toml:"dispatch_first"`
+	// OverlayRepos maps a stealth overlay's own GitHub repo to the repo
+	// whose checkouts link it in ("jflowers/fullsend-ai-uf-agents" =
+	// "fullsend-ai/agents"). There are no checkouts of the overlay repo
+	// itself, so an issue filed there (the weekly dewey-distill issue) is
+	// dispatched into a checkout of the repo it maps to. Only the issue
+	// task is placed this way: PR tasks check the PR's head out, which
+	// only a checkout of the PR's own repo can do.
+	OverlayRepos map[string]string `toml:"overlay_repos"`
 
 	// Agent dispatch launches autonomous opencode/uf sessions from the
 	// dashboard against ghws checkouts.
@@ -808,6 +816,9 @@ func Load(path string) (*Config, error) {
 	if err := validateDispatchFirst(cfg.DispatchFirst, cfg.Machines); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := validateOverlayRepos(cfg.OverlayRepos); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if err := normalizeLabelRules("", &cfg.Labels, &cfg.ExcludeLabels); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -994,6 +1005,25 @@ func defaultFleetOrder(machines []Machine) []string {
 		out = append(out, m.Name)
 	}
 	return append(out, HubMachine)
+}
+
+// validateOverlayRepos checks each overlay_repos entry maps one
+// "owner/name" repo to a different one.
+func validateOverlayRepos(m map[string]string) error {
+	for overlay, host := range m {
+		if !isOwnerName(overlay) || !isOwnerName(host) {
+			return fmt.Errorf("overlay_repos: %q = %q: both must be owner/name", overlay, host)
+		}
+		if strings.EqualFold(overlay, host) {
+			return fmt.Errorf("overlay_repos: %q maps to itself", overlay)
+		}
+	}
+	return nil
+}
+
+func isOwnerName(s string) bool {
+	owner, name, ok := strings.Cut(s, "/")
+	return ok && owner != "" && name != "" && !strings.ContainsAny(name, "/ ") && !strings.Contains(owner, " ")
 }
 
 // validateDispatchFirst checks dispatch_first names machines that exist,

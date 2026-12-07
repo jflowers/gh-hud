@@ -1985,6 +1985,25 @@ you. With no `orgs` it doesn't: that search would cover all of GitHub, and
 anyone could label an issue into your agents. Leave `mine` off
 `[dispatch.issue]` for an unassigned labelled issue to start itself.
 
+**Issues in a stealth overlay's own repo.** An overlay (`<workspace>/.uf/<name>`,
+linked into a checkout's `.uf`) is its own git repo, and its GitHub repo can
+hold issues too: a Dewey vault kept in an overlay gets its weekly
+`dewey-distill` issue there. No ghws checkout is a clone of the overlay repo,
+so nothing would take the issue. `overlay_repos` (top level) maps each
+overlay repo to the repo whose checkouts link it in, and an issue task for
+the overlay repo is placed in a checkout of that repo instead:
+
+```toml
+[overlay_repos]
+"jflowers/fullsend-ai-uf-agents" = "fullsend-ai/agents"
+"jflowers/fullsend-ai-uf-fullsend" = "fullsend-ai/fullsend"
+```
+
+Only the issue task is placed this way. A PR task checks the PR's head
+out, which only a checkout of the PR's own repo can do, so a PR in an
+overlay repo still says there is no checkout for it. Both sides must be
+`owner/name` and differ, or the config doesn't load.
+
 **A hub that stays light, with workers doing the work.** The hub keeps
 one slot for what you start by hand; the workers take most of the load:
 
