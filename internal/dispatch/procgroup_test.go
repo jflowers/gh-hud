@@ -137,3 +137,22 @@ func TestRemoteWrapperEndsTheGroupWhenStdinCloses(t *testing.T) {
 		t.Errorf("exit = %v, want status 7", err)
 	}
 }
+
+// TestSSHArgsKeepAlive: every remote command asks ssh for keepalives, so a
+// machine that loses power fails the command within about a minute
+// instead of leaving it (and a hub restart waiting on it) hung.
+func TestSSHArgsKeepAlive(t *testing.T) {
+	got := sshArgs(Machine{SSH: "mini2"}, "echo hi")
+	want := []string{
+		"-o", "BatchMode=yes",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=4",
+		"mini2", remoteCommand("echo hi"),
+	}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("sshArgs =\n%q\nwant\n%q", got, want)
+	}
+	if d := sshAliveEvery * sshAliveMisses; d > 2*time.Minute {
+		t.Errorf("a dead machine is noticed after %v; keep it near a minute", d)
+	}
+}
