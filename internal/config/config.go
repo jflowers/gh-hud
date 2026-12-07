@@ -516,20 +516,38 @@ type Machine struct {
 	// ("jflowers") or one repo in it ("jflowers/opencode-session-notes"),
 	// e.g. the opencode plugins the machine loads from there.
 	Keep []string `toml:"keep"`
-	// Agents: false says the machine runs no agents and has no herdr (a
-	// services box). A fleet drain counts it idle without asking herdr,
-	// which isn't there to answer. Needs enabled = false. Defaults to true.
+	// Role is what the machine is in the fleet: RoleAgents (the default)
+	// runs agents and is in the dispatch pool unless enabled = false;
+	// RoleServices is a services box, which runs no agents and has no
+	// herdr: fleet rollouts reach it, dispatch never does, and a fleet
+	// drain counts it idle without asking herdr.
+	Role string `toml:"role"`
+	// Agents: false is the old way to say role = "services" (still read,
+	// with a warning).
 	Agents *bool `toml:"agents"`
+}
+
+// The machine roles ([[machines]] role).
+const (
+	RoleAgents   = "agents"
+	RoleServices = "services"
+)
+
+// Services reports whether the machine is a services box: role =
+// "services", or the old agents = false.
+func (m Machine) Services() bool {
+	return m.Role == RoleServices || (m.Agents != nil && !*m.Agents)
 }
 
 // RunsAgents reports whether the machine runs agents (and herdr).
 func (m Machine) RunsAgents() bool {
-	return m.Agents == nil || *m.Agents
+	return !m.Services()
 }
 
-// IsEnabled reports whether the machine participates in dispatch.
+// IsEnabled reports whether the machine participates in dispatch: never
+// for a services box; for an agent machine unless enabled = false.
 func (m Machine) IsEnabled() bool {
-	return m.Enabled == nil || *m.Enabled
+	return !m.Services() && (m.Enabled == nil || *m.Enabled)
 }
 
 // FleetConfig is the [fleet] GitOps rollout coordinator: it watches a
@@ -729,6 +747,11 @@ func Load(path string) (*Config, error) {
 	}
 	if w := unknownKeys(append(undecoded, dispUndecoded...)); w != "" {
 		cfg.Warnings = append(cfg.Warnings, w)
+	}
+	for _, m := range cfg.Machines {
+		if m.Agents != nil {
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: machine %q: agents is replaced by role (agents = false is role = %q)", m.Name, RoleServices))
+		}
 	}
 	if !cfg.DispatchInstancesOnly {
 		cfg.Warnings = append(cfg.Warnings, "config: dispatch_instances_only = false does nothing: gh-hud only uses the fleet's org@label instances (#157)")
@@ -995,8 +1018,16 @@ func validateMachines(ms []Machine) error {
 		if m.RemoveUnmanaged && isLoopback(m.SSH) {
 			return fmt.Errorf("machines[%d]: remove_unmanaged: ssh %q is this machine, and the hub keeps what it has", i, m.SSH)
 		}
-		if !m.RunsAgents() && m.IsEnabled() {
-			return fmt.Errorf("machines[%d]: agents = false needs enabled = false: a machine without agents can't take dispatches", i)
+		switch m.Role {
+		case "", RoleAgents, RoleServices:
+		default:
+			return fmt.Errorf("machines[%d]: role %q: want %q or %q", i, m.Role, RoleAgents, RoleServices)
+		}
+		if m.Role == RoleAgents && m.Agents != nil && !*m.Agents {
+			return fmt.Errorf("machines[%d]: role = %q and agents = false disagree", i, m.Role)
+		}
+		if m.Services() && m.Enabled != nil && *m.Enabled {
+			return fmt.Errorf("machines[%d]: enabled = true on a services box: it runs no agents, so it takes no dispatch", i)
 		}
 		for _, k := range m.Keep {
 			if !validKeep(k) {
