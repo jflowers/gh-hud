@@ -250,6 +250,26 @@ public interface ItemOrBuilder extends
   boolean getThreadsMore();
 
   /**
+   * <pre>
+   * the bot ones on current code whose last comment isn't mine
+   * </pre>
+   *
+   * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+   * @return The botThreadsOpen.
+   */
+  long getBotThreadsOpen();
+
+  /**
+   * <pre>
+   * a bot's latest verdict asks for changes on the head, unanswered
+   * </pre>
+   *
+   * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+   * @return The botChanges.
+   */
+  boolean getBotChanges();
+
+  /**
    * <code>string last_actor = 18 [json_name = "lastActor"];</code>
    * @return The lastActor.
    */

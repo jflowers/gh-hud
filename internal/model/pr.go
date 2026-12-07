@@ -94,7 +94,7 @@ const prFields = `
         }
         reviewThreads(first: 50) {
           pageInfo { hasNextPage }
-          nodes { isResolved comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } } } }
+          nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } } } }
         }
         reviewRequests(first: 10) {
           nodes {
@@ -228,6 +228,7 @@ type prNode struct {
 		} `json:"pageInfo"`
 		Nodes []struct {
 			IsResolved bool `json:"isResolved"`
+			IsOutdated bool `json:"isOutdated"`
 			Comments   struct {
 				Nodes []struct {
 					Author author `json:"author"`
@@ -310,16 +311,46 @@ func botReviewDue(n prNode, me string) bool {
 	// pushing (replies, or a comment): its review is due again, or the PR
 	// would wait on a re-review nothing asks for. The task's round limit
 	// still caps how often.
-	if last.State != "CHANGES_REQUESTED" || me == "" {
+	return last.State == "CHANGES_REQUESTED" && answeredSince(n, me, last.Submitted)
+}
+
+// botChangesOpen reports whether a review bot's latest verdict asks for
+// changes on the head commit and I haven't answered it since (a review or
+// a comment of mine after it). A verdict on an older commit is left to the
+// bot's re-review of the new head.
+func botChangesOpen(n prNode, bot []reviewNode, me string) bool {
+	latest := map[string]reviewNode{}
+	for _, r := range bot {
+		if r.State != "APPROVED" && r.State != "CHANGES_REQUESTED" {
+			continue
+		}
+		if prev, ok := latest[r.Author.Login]; !ok || !r.Submitted.Before(prev.Submitted) {
+			latest[r.Author.Login] = r
+		}
+	}
+	for _, r := range latest {
+		if r.State != "CHANGES_REQUESTED" || r.Commit == nil || r.Commit.Oid != n.HeadRefOid {
+			continue
+		}
+		if !answeredSince(n, me, r.Submitted) {
+			return true
+		}
+	}
+	return false
+}
+
+// answeredSince reports whether I reviewed or commented after t.
+func answeredSince(n prNode, me string, t time.Time) bool {
+	if me == "" {
 		return false
 	}
 	for _, r := range n.Reviews.Nodes {
-		if strings.EqualFold(r.Author.Login, me) && r.Submitted.After(last.Submitted) {
+		if strings.EqualFold(r.Author.Login, me) && r.Submitted.After(t) {
 			return true
 		}
 	}
 	for _, c := range n.Comments.Nodes {
-		if strings.EqualFold(c.Author.Login, me) && c.CreatedAt.After(last.Submitted) {
+		if strings.EqualFold(c.Author.Login, me) && c.CreatedAt.After(t) {
 			return true
 		}
 	}
@@ -489,6 +520,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.OtherAppr = me != "" && n.Author.Login != me && anyApprove(human, me)
 	it.Bot = botReviewCell(ReviewEmoji(bot, ""), n.UpdatedAt)
 	it.BotReviewDue = botReviewDue(n, me)
+	it.BotChanges = botChangesOpen(n, bot, me)
 
 	// Merge state.
 	if n.Mergeable == "CONFLICTING" {
@@ -513,6 +545,11 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		}
 		if opener != "" && bots.IsBot(opener) {
 			it.BotThread++
+			// One on code that has since changed, or whose last word is
+			// mine, has been dealt with; the rest are for feedback to answer.
+			if last := t.Last.Nodes; !t.IsOutdated && (me == "" || len(last) == 0 || last[0].Author.Login != me) {
+				it.BotThreadOpen++
+			}
 			continue
 		}
 		it.Thread++

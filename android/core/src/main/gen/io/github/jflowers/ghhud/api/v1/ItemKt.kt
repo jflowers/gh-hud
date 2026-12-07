@@ -479,6 +479,56 @@ public object ItemKt {
     }
 
     /**
+     * ```
+     * the bot ones on current code whose last comment isn't mine
+     * ```
+     *
+     * `int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];`
+     */
+    public var botThreadsOpen: kotlin.Long
+      @kotlin.jvm.JvmName("getBotThreadsOpen")
+        get() = _builder.botThreadsOpen
+      @kotlin.jvm.JvmName("setBotThreadsOpen")
+        set(value) {
+        _builder.botThreadsOpen = value
+      }
+    /**
+     * ```
+     * the bot ones on current code whose last comment isn't mine
+     * ```
+     *
+     * `int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];`
+     */
+    public fun clearBotThreadsOpen() {
+      _builder.clearBotThreadsOpen()
+    }
+
+    /**
+     * ```
+     * a bot's latest verdict asks for changes on the head, unanswered
+     * ```
+     *
+     * `bool bot_changes = 54 [json_name = "botChanges"];`
+     */
+    public var botChanges: kotlin.Boolean
+      @kotlin.jvm.JvmName("getBotChanges")
+        get() = _builder.botChanges
+      @kotlin.jvm.JvmName("setBotChanges")
+        set(value) {
+        _builder.botChanges = value
+      }
+    /**
+     * ```
+     * a bot's latest verdict asks for changes on the head, unanswered
+     * ```
+     *
+     * `bool bot_changes = 54 [json_name = "botChanges"];`
+     */
+    public fun clearBotChanges() {
+      _builder.clearBotChanges()
+    }
+
+    /**
      * `string last_actor = 18 [json_name = "lastActor"];`
      */
     public var lastActor: kotlin.String

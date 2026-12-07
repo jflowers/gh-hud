@@ -221,9 +221,8 @@ const autoCooldown = 30 * time.Minute
 
 // pipelineTasks is InferTasks narrowed to the tasks auto-dispatch handles
 // for this item, most urgent first. Feedback only counts while there's
-// something to answer: an unresolved human thread whose last comment isn't
-// yours, or a reviewer acting after you. A changes-requested decision you already answered waits for
-// the reviewer, which is the review step's job.
+// something to answer (feedbackDue). A changes-requested decision you
+// already answered waits for the reviewer, which is the review step's job.
 func pipelineTasks(it model.Item, tasks map[string]config.TaskConfig) []Task {
 	var out []Task
 	for _, t := range InferTasks(it) {
@@ -231,12 +230,38 @@ func pipelineTasks(it model.Item, tasks map[string]config.TaskConfig) []Task {
 		if !ok || !autoWants(tc, it) {
 			continue
 		}
-		if t == TaskFeedback && it.ThreadOpen == 0 && it.WaitingOn != "me" {
+		if t == TaskFeedback && !feedbackDue(it) {
 			continue
 		}
 		out = append(out, t)
 	}
 	return out
+}
+
+// feedbackDue reports whether a PR has review feedback still to answer:
+// an unresolved human thread whose last comment isn't mine, a reviewer
+// acting after me, an open thread a review bot left on current code, or
+// a bot's changes-requested on the head that I haven't answered.
+func feedbackDue(it model.Item) bool {
+	return it.ThreadOpen > 0 || it.WaitingOn == "me" || it.BotThreadOpen > 0 || it.BotChanges
+}
+
+// mergeBlocker says why GitHub won't merge an armed PR when the reason is
+// one no pipeline step addresses (an approval, a reviewer's answer), or ""
+// while it's on its way in: mergeable, behind, or waiting on its checks.
+func mergeBlocker(it model.Item) string {
+	if it.MergeState != "BLOCKED" {
+		return ""
+	}
+	switch {
+	case it.ReviewDecision == "CHANGES_REQUESTED":
+		return "changes requested"
+	case it.ReviewDecision == "REVIEW_REQUIRED":
+		return "needs approval"
+	case it.CI == model.CIPending:
+		return "" // required checks still running
+	}
+	return "blocked by the branch rules"
 }
 
 // stageOf works out a PR's stage from its signals and its runs (newest
@@ -275,6 +300,11 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 			return Stage{Kind: StageNeedsYou, Reason: "left the merge queue: " + it.QueueLeftReason()}
 		}
 		if owned && it.AutoMergeOn {
+			// Armed but blocked on something no step fixes: it waits on
+			// that, not on GitHub to merge it.
+			if why := mergeBlocker(it); why != "" {
+				return Stage{Kind: StageWait, Reason: why}
+			}
 			return Stage{Kind: StageMerge, Reason: tp.mergeReason(it)}
 		}
 		return Stage{}

@@ -940,6 +940,82 @@ public  final class Item extends
     threadsMore_ = false;
   }
 
+  public static final int BOT_THREADS_OPEN_FIELD_NUMBER = 53;
+  private long botThreadsOpen_;
+  /**
+   * <pre>
+   * the bot ones on current code whose last comment isn't mine
+   * </pre>
+   *
+   * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+   * @return The botThreadsOpen.
+   */
+  @java.lang.Override
+  public long getBotThreadsOpen() {
+    return botThreadsOpen_;
+  }
+  /**
+   * <pre>
+   * the bot ones on current code whose last comment isn't mine
+   * </pre>
+   *
+   * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+   * @param value The botThreadsOpen to set.
+   */
+  private void setBotThreadsOpen(long value) {
+    
+    botThreadsOpen_ = value;
+  }
+  /**
+   * <pre>
+   * the bot ones on current code whose last comment isn't mine
+   * </pre>
+   *
+   * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+   */
+  private void clearBotThreadsOpen() {
+
+    botThreadsOpen_ = 0L;
+  }
+
+  public static final int BOT_CHANGES_FIELD_NUMBER = 54;
+  private boolean botChanges_;
+  /**
+   * <pre>
+   * a bot's latest verdict asks for changes on the head, unanswered
+   * </pre>
+   *
+   * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+   * @return The botChanges.
+   */
+  @java.lang.Override
+  public boolean getBotChanges() {
+    return botChanges_;
+  }
+  /**
+   * <pre>
+   * a bot's latest verdict asks for changes on the head, unanswered
+   * </pre>
+   *
+   * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+   * @param value The botChanges to set.
+   */
+  private void setBotChanges(boolean value) {
+    
+    botChanges_ = value;
+  }
+  /**
+   * <pre>
+   * a bot's latest verdict asks for changes on the head, unanswered
+   * </pre>
+   *
+   * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+   */
+  private void clearBotChanges() {
+
+    botChanges_ = false;
+  }
+
   public static final int LAST_ACTOR_FIELD_NUMBER = 18;
   private java.lang.String lastActor_;
   /**
@@ -3855,6 +3931,86 @@ public  final class Item extends
     }
 
     /**
+     * <pre>
+     * the bot ones on current code whose last comment isn't mine
+     * </pre>
+     *
+     * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+     * @return The botThreadsOpen.
+     */
+    @java.lang.Override
+    public long getBotThreadsOpen() {
+      return instance.getBotThreadsOpen();
+    }
+    /**
+     * <pre>
+     * the bot ones on current code whose last comment isn't mine
+     * </pre>
+     *
+     * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+     * @param value The botThreadsOpen to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBotThreadsOpen(long value) {
+      copyOnWrite();
+      instance.setBotThreadsOpen(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * the bot ones on current code whose last comment isn't mine
+     * </pre>
+     *
+     * <code>int64 bot_threads_open = 53 [json_name = "botThreadsOpen"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBotThreadsOpen() {
+      copyOnWrite();
+      instance.clearBotThreadsOpen();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * a bot's latest verdict asks for changes on the head, unanswered
+     * </pre>
+     *
+     * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+     * @return The botChanges.
+     */
+    @java.lang.Override
+    public boolean getBotChanges() {
+      return instance.getBotChanges();
+    }
+    /**
+     * <pre>
+     * a bot's latest verdict asks for changes on the head, unanswered
+     * </pre>
+     *
+     * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+     * @param value The botChanges to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBotChanges(boolean value) {
+      copyOnWrite();
+      instance.setBotChanges(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * a bot's latest verdict asks for changes on the head, unanswered
+     * </pre>
+     *
+     * <code>bool bot_changes = 54 [json_name = "botChanges"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBotChanges() {
+      copyOnWrite();
+      instance.clearBotChanges();
+      return this;
+    }
+
+    /**
      * <code>string last_actor = 18 [json_name = "lastActor"];</code>
      * @return The lastActor.
      */
@@ -5847,15 +6003,17 @@ public  final class Item extends
             "inMergeQueue_",
             "queuePosition_",
             "queueLeft_",
+            "botThreadsOpen_",
+            "botChanges_",
           };
           java.lang.String info =
-              "\u00004\u0000\u0001\u000144\u0000\b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
+              "\u00006\u0000\u0001\u000166\u0000\b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
               "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
               "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
               "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
               "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
               "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
-              "/\u02080\u00071\u02082\u00073\u00024\u0208";
+              "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
