@@ -177,6 +177,9 @@ gh-hud dispatch acme/app#8 [-task issue]   # start one now (default: the suggest
 gh-hud queue [add|rm] …           # your queue
 gh-hud transcript <run|ref>       # a run's conversation (a ref: its newest run)
 gh-hud pane <run|ref>             # the screen of a run's live pane
+gh-hud rollout                    # how far the fleet and toolkit rollouts have got
+gh-hud rollout pause|resume|apply-now|skip-wait|retry   # steer the fleet rollout (the F pane)
+gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
 gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
 gh-hud dewey reindex [-force] <machine>|-all   # reindex the Dewey vaults there that need it now (see "Reindex the vaults now")
 gh-hud workspaces [-machine M] [-problems]     # every fleet checkout: problem, uncommitted, local-only commits, last upkeep and reindex
@@ -217,13 +220,16 @@ says `no hub is running here` until one answers.
 | `hud_choices` | the tasks that can run on an item, and where |
 | `hud_cases` | open supervisor cases, their decisions and proposals waiting for you |
 | `hud_workspaces` | checkouts with a problem or leftovers (`all` for every one) |
+| `hud_rollout` | the fleet rollout (state, machines on the target, each machine's step) and the toolkit rollouts (stage, what waits on you) |
 | `hud_refresh` | refresh from GitHub now |
 | `hud_dispatch` | start a task on an item now (default: the suggested one) |
 | `hud_queue_add` / `hud_queue_remove` | edit your queue |
 | `hud_cancel_run` | stop a running run |
 | `hud_reinspect_run` | re-check a run's checkout after its leftovers are dealt with |
+| `hud_rollout_control` | pause, resume, apply-now, skip-wait or retry the fleet rollout; retry or cancel a toolkit rollout (`id`) |
 
-`-read-only` leaves out the last six. No tool approves epic plans or
+`-read-only` leaves out the last seven. Starting a toolkit rollout and
+declining a proposed one stay in the T pane. No tool approves epic plans or
 supervisor proposals, clears gates or merges: those stay with you, whether
 the server reaches the hub on the socket or with the `agent-token` (which the
 hub would refuse them anyway). Use the agent-token, not the lan-token, for

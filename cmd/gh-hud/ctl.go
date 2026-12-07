@@ -1,6 +1,6 @@
 package main
 
-// gh-hud status|runs|choices|dispatch|queue|transcript|pane|restart: read and
+// gh-hud status|runs|choices|dispatch|queue|transcript|pane|rollout|restart: read and
 // drive the hub from a shell or a script, on this machine or another (see
 // hubconn.go). Each takes -json for output a program reads.
 
@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -32,6 +33,10 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
        gh-hud queue rm <ref> -task T       take it off
        gh-hud transcript <run|ref> [-last N]  a run's conversation (a ref means its newest run)
        gh-hud pane <run|ref> [-lines N]    the screen of a run's live pane
+       gh-hud rollout                      how far the fleet and toolkit rollouts have got
+       gh-hud rollout pause|resume|apply-now|skip-wait|retry
+                                           steer the fleet rollout
+       gh-hud rollout retry|cancel <tool@version>  steer a toolkit rollout
        gh-hud restart [-now]               restart gh-hud serve in place once no rollout
                                            step runs (-now: at once), to apply what
                                            a config reload can't
@@ -44,6 +49,7 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
 var ctlCommands = map[string]bool{
 	"status": true, "runs": true, "choices": true, "dispatch": true,
 	"queue": true, "transcript": true, "pane": true, "restart": true,
+	"rollout": true,
 }
 
 // shortContext bounds a quick call to the hub.
@@ -110,6 +116,14 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	case "choices", "dispatch", "transcript", "pane":
 		if len(pos) != 1 {
 			return usage("want one item ref" + map[bool]string{true: " or run ID", false: ""}[cmd == "transcript" || cmd == "pane"])
+		}
+	case "rollout":
+		switch {
+		case len(pos) == 0:
+		case slices.Contains(rolloutActions, pos[0]) && len(pos) <= 2:
+		default:
+			fs.Usage()
+			return 2
 		}
 	case "queue":
 		switch {
@@ -246,6 +260,28 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		}
 		v := map[string]any{"ref": ref, "task": *task, "removed": true}
 		return out(v, func() { fmt.Fprintf(stdout, "%s on %s taken off your queue\n", *task, ref) })
+
+	case "rollout":
+		ctx, cancel := shortContext()
+		defer cancel()
+		if len(pos) > 0 {
+			id := ""
+			if len(pos) == 2 {
+				id = pos[1]
+			}
+			msg, err := rolloutControl(ctx, c, pos[0], id)
+			if err != nil {
+				return fail(err)
+			}
+			v := map[string]any{"action": pos[0], "id": id, "done": msg}
+			return out(v, func() { fmt.Fprintln(stdout, msg) })
+		}
+		snap, err := c.Fetch(ctx)
+		if err != nil {
+			return fail(err)
+		}
+		rv := rolloutOf(snap)
+		return out(rv, func() { printRollout(stdout, rv) })
 
 	case "restart":
 		ctx, cancel := shortContext()

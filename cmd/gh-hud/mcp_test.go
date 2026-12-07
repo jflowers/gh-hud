@@ -43,10 +43,16 @@ func mcpClient(t *testing.T, lh *lazyHub, readOnly bool) *mcp.ClientSession {
 // an MCP server that reaches it as gh-hud mcp -hub … would.
 func mcpOverLAN(t *testing.T, f *hubtest.Fake, readOnly bool) *mcp.ClientSession {
 	t.Helper()
+	return mcpOverLANFlags(t, lanHub(t, f), readOnly)
+}
+
+// mcpOverLANFlags is mcpOverLAN reaching the hub with flags (lanHubInfo's).
+func mcpOverLANFlags(t *testing.T, flags []string, readOnly bool) *mcp.ClientSession {
+	t.Helper()
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	hf := addHubFlags(fs)
-	if err := fs.Parse(lanHub(t, f)); err != nil {
+	if err := fs.Parse(flags); err != nil {
 		t.Fatal(err)
 	}
 	*hf.stateDir = t.TempDir()
@@ -99,12 +105,12 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 
 func TestMCPToolsLeaveApprovalsOut(t *testing.T) {
 	f := fakeHub()
-	reads := []string{"hud_attention", "hud_cases", "hud_choices", "hud_pane", "hud_run", "hud_runs", "hud_status", "hud_transcript", "hud_workspaces"}
+	reads := []string{"hud_attention", "hud_cases", "hud_choices", "hud_pane", "hud_rollout", "hud_run", "hud_runs", "hud_status", "hud_transcript", "hud_workspaces"}
 	if got := toolNames(t, mcpOverLAN(t, f, true)); !slices.Equal(got, reads) {
 		t.Errorf("read-only tools = %v, want %v", got, reads)
 	}
 	all := toolNames(t, mcpOverLAN(t, f, false))
-	for _, want := range append(reads, "hud_dispatch", "hud_queue_add", "hud_queue_remove", "hud_cancel_run", "hud_reinspect_run", "hud_refresh") {
+	for _, want := range append(reads, "hud_dispatch", "hud_queue_add", "hud_queue_remove", "hud_cancel_run", "hud_reinspect_run", "hud_refresh", "hud_rollout_control") {
 		if !slices.Contains(all, want) {
 			t.Errorf("missing tool %s in %v", want, all)
 		}
