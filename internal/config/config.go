@@ -566,7 +566,18 @@ type FleetConfig struct {
 	// default) skips it for a commit range that only bumps mise pins;
 	// "always" drains for every apply.
 	Drain string `toml:"drain"`
+	// Summary is how the fleet view says what a rollout rolls out:
+	// "agent" (the default) asks the read-only supervisor agent to sum up
+	// the commit range, listing the commits until it answers; "commits"
+	// lists them only.
+	Summary string `toml:"summary"`
 }
+
+// [fleet] summary values.
+const (
+	FleetSummaryAgent   = "agent"
+	FleetSummaryCommits = "commits"
+)
 
 // [fleet] drain values.
 const (
@@ -627,6 +638,7 @@ func DefaultFleet() FleetConfig {
 		MaxWait:   "4h",
 		Notify:    true,
 		Drain:     FleetDrainAuto,
+		Summary:   FleetSummaryAgent,
 	}
 }
 
@@ -954,6 +966,13 @@ func fillFleet(f *FleetConfig, machines []Machine) error {
 	case FleetDrainAuto, FleetDrainAlways:
 	default:
 		return fmt.Errorf("fleet: drain = %q: want %q or %q", f.Drain, FleetDrainAuto, FleetDrainAlways)
+	}
+	switch f.Summary {
+	case "":
+		f.Summary = def.Summary
+	case FleetSummaryAgent, FleetSummaryCommits:
+	default:
+		return fmt.Errorf("fleet: summary = %q: want %q or %q", f.Summary, FleetSummaryAgent, FleetSummaryCommits)
 	}
 	for _, d := range []struct{ name, val string }{
 		{"poll", f.Poll},

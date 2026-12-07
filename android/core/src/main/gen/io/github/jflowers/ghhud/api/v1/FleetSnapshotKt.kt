@@ -277,8 +277,50 @@ public object FleetSnapshotKt {
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.FleetMachine, MachinesProxy>.clear() {
       _builder.clearMachines()
     }
+
+    /**
+     * ```
+     * What the rollout to target rolls out; unset before the range is read.
+     * ```
+     *
+     * `.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];`
+     */
+    public var rolling: io.github.jflowers.ghhud.api.v1.FleetRolling
+      @kotlin.jvm.JvmName("getRolling")
+        get() = _builder.rolling
+      @kotlin.jvm.JvmName("setRolling")
+        set(value) {
+        _builder.rolling = value
+      }
+    /**
+     * ```
+     * What the rollout to target rolls out; unset before the range is read.
+     * ```
+     *
+     * `.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];`
+     */
+    public fun clearRolling() {
+      _builder.clearRolling()
+    }
+    /**
+     * ```
+     * What the rollout to target rolls out; unset before the range is read.
+     * ```
+     *
+     * `.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];`
+     * @return Whether the rolling field is set.
+     */
+    public fun hasRolling(): kotlin.Boolean {
+      return _builder.hasRolling()
+    }
+
+    public val FleetSnapshotKt.Dsl.rollingOrNull: io.github.jflowers.ghhud.api.v1.FleetRolling?
+      get() = _builder.rollingOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.FleetSnapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.FleetSnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.FleetSnapshot =
   `io.github.jflowers.ghhud.api.v1`.FleetSnapshotKt.Dsl._create(this.toBuilder()).apply { block() }._build()
+
+public val io.github.jflowers.ghhud.api.v1.FleetSnapshotOrBuilder.rollingOrNull: io.github.jflowers.ghhud.api.v1.FleetRolling?
+  get() = if (hasRolling()) getRolling() else null
 

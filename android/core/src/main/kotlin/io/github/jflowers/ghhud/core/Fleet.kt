@@ -30,6 +30,8 @@ public data class FleetRow(
     /** What pruning unused tool versions did after the last verified apply ("" before one ran). */
     val pruned: String = "",
     val prunedTone: Tone = Tone.MUTED,
+    /** Why a draining machine has to drain ("changes dot_config/…"); "" otherwise. */
+    val drainWhy: String = "",
 ) : ColumnFilterable {
     val id: String get() = name
 
@@ -60,7 +62,7 @@ public data class FleetRow(
             return FleetRow(
                 name = m.name,
                 state = m.state,
-                stateText = DeweyFleet.stateText(m),
+                stateText = DeweyFleet.stateText(m).let { if (m.noDrain) "$it (pins)" else it },
                 tone = FleetList.tone(m.state),
                 reach = reach,
                 slots = if (u != null) FleetList.slots(u) else "—",
@@ -70,6 +72,7 @@ public data class FleetRow(
                 error = m.lastError.split(Regex("\\R")).filter { it.isNotEmpty() }.joinToString(" "),
                 pruned = m.pruneNote,
                 prunedTone = FleetList.pruneTone(m.pruneNote),
+                drainWhy = if (m.state == "draining") m.drainWhy else "",
             )
         }
     }
@@ -113,6 +116,27 @@ public object FleetList {
         else -> Tone.MUTED
     }
 
+    /**
+     * What the rollout rolls out: "Rolling out 3 commits from 1a2b3c4",
+     * the agent's summary, else the commits ("1a2b3c4 subject"), and a
+     * note ("Summarizing…", or why there's no summary). Null before the
+     * hub has read the range. The Mac's FleetList.rolling.
+     */
+    public fun rolling(f: FleetSnapshot): Rolling? {
+        if (!f.hasRolling()) return null
+        val r = f.rolling
+        val n = r.commitsCount + r.more
+        val verb = if (f.active || f.paused || f.blocked || f.failed.isNotEmpty()) "Rolling out" else "Rolled out"
+        val range = if (n == 0) "from ${r.baseShort}" else "$n ${if (n == 1) "commit" else "commits"} from ${r.baseShort}"
+        val note = if (r.summary.isNotEmpty()) "" else if (r.pending) "Summarizing…" else r.error
+        val commits = r.commitsList.map { "${it.short} ${it.subject}" } + (if (r.more > 0) listOf("… ${r.more} more") else emptyList())
+        return Rolling("$verb $range", r.summary, commits, note, r.filesList)
+    }
+
+    /** The machines that drain, and why: "chai drains: changes dot_config/…". */
+    public fun drains(f: FleetSnapshot): List<String> =
+        f.machinesList.filter { it.state == "draining" && it.drainWhy.isNotEmpty() }.map { "${it.name} drains: ${it.drainWhy}" }
+
     /** "2/3": machines on the target, of all. The tab's badge. */
     public fun progress(s: Snapshot): String {
         val ms = s.fleet.machinesList
@@ -131,6 +155,18 @@ public object FleetList {
         else -> "up to date" to Tone.GOOD
     }
 }
+
+/** What a rollout rolls out, for the Fleet's header. */
+public data class Rolling(
+    val headline: String,
+    /** The agent's few sentences; "" until it answers, or with none. */
+    val summary: String,
+    /** "1a2b3c4 subject", oldest first; shown while there's no summary. */
+    val commits: List<String>,
+    /** "Summarizing…", or why there's no summary; "" with one. */
+    val note: String,
+    val files: List<String>,
+)
 
 /** The fleet list's orders: the Mac's column sorts. */
 public enum class FleetSort(public val label: String, private val key: ((FleetRow) -> Comparable<*>)?) {

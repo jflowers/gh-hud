@@ -1137,6 +1137,34 @@ message FleetSnapshot {
   string banner = 9;
   string last_error = 10;
   repeated FleetMachine machines = 11;
+  // What the rollout to target rolls out; unset before the range is read.
+  FleetRolling rolling = 12;
+}
+
+// FleetRolling is a rollout's commit range, from the applied commit of
+// the first machine probed off the target, and what it changes.
+message FleetRolling {
+  string base = 1;
+  string base_short = 2;
+  repeated FleetCommit commits = 3; // oldest first, the newest 50 at most
+  int32 more = 4; // commits left out of commits
+  repeated string files = 5; // the files the range changes
+  // An agent's few sentences on what the range changes ("" until it
+  // answers, or with [fleet] summary = "commits"); pending while it runs;
+  // error is why there is no summary.
+  string summary = 6;
+  bool pending = 7;
+  string error = 8;
+  // The target the range ends at: the snapshot's target while it is the
+  // rollout's own.
+  string target = 9;
+}
+
+message FleetCommit {
+  string sha = 1;
+  string short = 2;
+  string subject = 3; // the message's first line
+  string message = 4;
 }
 
 message FleetMachine {

@@ -24,6 +24,7 @@ public  final class FleetSnapshot extends
     lastError_ = "";
     machines_ = emptyProtobufList();
   }
+  private int bitField0_;
   public static final int TARGET_FIELD_NUMBER = 1;
   private java.lang.String target_;
   /**
@@ -543,6 +544,73 @@ public  final class FleetSnapshot extends
   private void removeMachines(int index) {
     ensureMachinesIsMutable();
     machines_.remove(index);
+  }
+
+  public static final int ROLLING_FIELD_NUMBER = 12;
+  private io.github.jflowers.ghhud.api.v1.FleetRolling rolling_;
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   */
+  @java.lang.Override
+  public boolean hasRolling() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.FleetRolling getRolling() {
+    return rolling_ == null ? io.github.jflowers.ghhud.api.v1.FleetRolling.getDefaultInstance() : rolling_;
+  }
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   */
+  private void setRolling(io.github.jflowers.ghhud.api.v1.FleetRolling value) {
+    java.util.Objects.requireNonNull(value);
+    rolling_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeRolling(io.github.jflowers.ghhud.api.v1.FleetRolling value) {
+    java.util.Objects.requireNonNull(value);
+    if (rolling_ != null &&
+        rolling_ != io.github.jflowers.ghhud.api.v1.FleetRolling.getDefaultInstance()) {
+      rolling_ =
+        io.github.jflowers.ghhud.api.v1.FleetRolling.newBuilder(rolling_).mergeFrom(value).buildPartial();
+    } else {
+      rolling_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   */
+  private void clearRolling() {
+    rolling_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.jflowers.ghhud.api.v1.FleetSnapshot parseFrom(
@@ -1191,6 +1259,77 @@ public  final class FleetSnapshot extends
       return this;
     }
 
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    @java.lang.Override
+    public boolean hasRolling() {
+      return instance.hasRolling();
+    }
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.FleetRolling getRolling() {
+      return instance.getRolling();
+    }
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    public Builder setRolling(io.github.jflowers.ghhud.api.v1.FleetRolling value) {
+      copyOnWrite();
+      instance.setRolling(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    public Builder setRolling(
+        io.github.jflowers.ghhud.api.v1.FleetRolling.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRolling(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    public Builder mergeRolling(io.github.jflowers.ghhud.api.v1.FleetRolling value) {
+      copyOnWrite();
+      instance.mergeRolling(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What the rollout to target rolls out; unset before the range is read.
+     * </pre>
+     *
+     * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+     */
+    public Builder clearRolling() {  copyOnWrite();
+      instance.clearRolling();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.FleetSnapshot)
   }
   @java.lang.Override
@@ -1207,6 +1346,7 @@ public  final class FleetSnapshot extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "target_",
             "targetShort_",
             "ci_",
@@ -1219,11 +1359,12 @@ public  final class FleetSnapshot extends
             "lastError_",
             "machines_",
             io.github.jflowers.ghhud.api.v1.FleetMachine.class,
+            "rolling_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0007\u0006\u0007\u0007\u0007\b\u0208\t\u0208\n\u0208" +
-              "\u000b\u001b";
+              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0007\u0006\u0007\u0007\u0007\b\u0208\t\u0208\n\u0208\u000b\u001b" +
+              "\f\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

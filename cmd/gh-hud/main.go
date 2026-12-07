@@ -473,7 +473,12 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		if disp != nil {
 			sched, dewey = disp, disp
 		}
-		c, err := fleet.New(fleet.Options{Config: cfg.Fleet, Machines: fleetMachines(cfg), Scheduler: sched, Dewey: dewey, StateDir: stateDir, SelfRestart: selfRestart})
+		var summarize fleet.Summarizer
+		if disp != nil && cfg.Fleet.Summary != config.FleetSummaryCommits {
+			summarize = disp.Summarize
+		}
+		c, err := fleet.New(fleet.Options{Config: cfg.Fleet, Machines: fleetMachines(cfg), Scheduler: sched, Dewey: dewey,
+			StateDir: stateDir, SelfRestart: selfRestart, Summarize: summarize})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "fleet:", err)
 		} else {

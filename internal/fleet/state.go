@@ -29,6 +29,20 @@ type persistedState struct {
 	Target   string                      `json:"target,omitempty"`
 	Paused   bool                        `json:"paused,omitempty"`
 	Machines map[string]persistedMachine `json:"machines,omitempty"`
+	// Rolling is what the rollout to Target rolls out (summary.go).
+	Rolling *persistedRolling `json:"rolling,omitempty"`
+}
+
+// persistedRolling is Rolling in fleet.json. A summary still running
+// when the hub stopped isn't kept: the commits stand in for it.
+type persistedRolling struct {
+	Target  string   `json:"target"`
+	Base    string   `json:"base"`
+	Commits []Commit `json:"commits,omitempty"`
+	More    int      `json:"more,omitempty"`
+	Files   []string `json:"files,omitempty"`
+	Summary string   `json:"summary,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 func (c *Coordinator) statePath() string {
@@ -49,6 +63,10 @@ func (c *Coordinator) loadPersisted() {
 	defer c.mu.Unlock()
 	c.target = p.Target
 	c.paused = p.Paused
+	if r := p.Rolling; r != nil && r.Target == p.Target {
+		c.rolling = Rolling{Target: r.Target, Base: r.Base, Commits: r.Commits, More: r.More,
+			Files: r.Files, Summary: r.Summary, Error: r.Error}
+	}
 	for _, ms := range c.machines {
 		pm, ok := p.Machines[ms.Name]
 		if !ok && ms.Name == config.HubMachine {
@@ -74,6 +92,10 @@ func (c *Coordinator) loadPersisted() {
 // persistLocked writes fleet.json (call with c.mu held).
 func (c *Coordinator) persistLocked() {
 	p := persistedState{Target: c.target, Paused: c.paused, Machines: map[string]persistedMachine{}}
+	if r := c.rolling; r.Target != "" && r.Target == c.target {
+		p.Rolling = &persistedRolling{Target: r.Target, Base: r.Base, Commits: r.Commits, More: r.More,
+			Files: r.Files, Summary: r.Summary, Error: r.Error}
+	}
 	for _, ms := range c.machines {
 		switch ms.State {
 		case StateDraining, StateApplying, StateVerifying:

@@ -8,7 +8,13 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
     public var id: String { name }
     public let name: String
     public let state: String
+    /// The state as the table shows it: "draining (pins)" while it rolls
+    /// out a pin-only range with its agents running.
+    public let stateLabel: String
     public let tone: Tone
+    /// Why a draining machine has to drain ("changes dot_config/…");
+    /// "" otherwise.
+    public let drainWhy: String
     /// "yes", "no" or "unknown": whether the last probe reached it.
     public let reach: String
     /// Agent slots in use, "1/2"; "services", "off" or "—" for a
@@ -35,6 +41,8 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
     public init(_ m: Ghhud_V1_FleetMachine, target: String, usage: [Ghhud_V1_MachineUsage]) {
         name = m.name
         state = m.state
+        stateLabel = m.noDrain ? "\(m.state) (pins)" : m.state
+        drainWhy = m.state == "draining" ? m.drainWhy : ""
         tone = FleetList.tone(m.state)
         switch m.state {
         case "unreachable", "skipped": reach = "no"
@@ -103,6 +111,25 @@ public enum FleetList {
         }
     }
 
+    /// What the rollout rolls out: "Rolling out 3 commits from 1a2b3c4",
+    /// the agent's summary, else the commits ("1a2b3c4 subject"), and a
+    /// note ("Summarizing…", or why there's no summary). Nil before the
+    /// hub has read the range.
+    public static func rolling(_ f: Ghhud_V1_FleetSnapshot) -> Rolling? {
+        guard f.hasRolling else { return nil }
+        let r = f.rolling
+        let n = r.commits.count + Int(r.more)
+        let verb = f.active || f.paused || f.blocked || !f.failed.isEmpty ? "Rolling out" : "Rolled out"
+        let range = n == 0 ? "from \(r.baseShort)" : "\(n) \(n == 1 ? "commit" : "commits") from \(r.baseShort)"
+        var note = ""
+        if r.summary.isEmpty {
+            note = r.pending ? "Summarizing…" : r.error
+        }
+        var commits = r.commits.map { "\($0.short) \($0.subject)" }
+        if r.more > 0 { commits.append("… \(r.more) more") }
+        return Rolling(headline: "\(verb) \(range)", summary: r.summary, commits: commits, note: note, files: r.files)
+    }
+
     /// "2/3": machines on the target, of all. The sidebar's badge.
     public static func progress(_ s: Ghhud_V1_Snapshot) -> String {
         let ms = s.fleet.machines
@@ -118,4 +145,16 @@ public enum FleetList {
         if f.active { return ("rolling out", .pending) }
         return ("up to date", .good)
     }
+}
+
+/// What a rollout rolls out, for the Fleet pane's header.
+public struct Rolling: Equatable, Sendable {
+    public let headline: String
+    /// The agent's few sentences; "" until it answers, or with none.
+    public let summary: String
+    /// "1a2b3c4 subject", oldest first; shown while there's no summary.
+    public let commits: [String]
+    /// "Summarizing…", or why there's no summary; "" with one.
+    public let note: String
+    public let files: [String]
 }

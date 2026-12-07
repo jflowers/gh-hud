@@ -66,8 +66,11 @@ struct FleetPane: View {
                 .width(min: 36, ideal: 48, max: 70)
             TableColumn("Applied", value: \.applied) { r in Text(r.applied).font(.body.monospaced()).lineLimit(1) }
                 .width(min: 80, ideal: 170, max: 260)
-            TableColumn("State", value: \.stateRank) { r in Text(r.state).foregroundStyle(r.tone.color) }
-                .width(min: 60, ideal: 90, max: 130)
+            TableColumn("State", value: \.stateRank) { r in
+                Text(r.stateLabel).foregroundStyle(r.tone.color)
+                    .help(r.drainWhy.isEmpty ? r.stateLabel : "Drains: \(r.drainWhy)")
+            }
+            .width(min: 60, ideal: 90, max: 130)
             TableColumn("Waited", value: \.waitedKey) { r in
                 Text(r.waited.map(AgentList.duration) ?? "").foregroundStyle(.secondary).monospacedDigit()
             }
@@ -121,6 +124,14 @@ struct FleetPane: View {
                     Text(f.ciDetail).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            if let r = FleetList.rolling(f) {
+                rolling(r)
+            }
+            ForEach(f.machines.filter { $0.state == "draining" && !$0.drainWhy.isEmpty }, id: \.name) { m in
+                Label("\(m.name) drains: \(m.drainWhy)", systemImage: "hourglass")
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             if !f.banner.isEmpty {
                 Label(f.banner, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             }
@@ -129,6 +140,39 @@ struct FleetPane: View {
             }
         }
     }
+
+    /// What the rollout rolls out: the agent's summary, else the commits
+    /// (the first few; the rest in the tooltip).
+    @ViewBuilder
+    private func rolling(_ r: Rolling) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(r.headline).foregroundStyle(.secondary)
+                    .help(r.files.isEmpty ? "" : "Changes:\n" + r.files.joined(separator: "\n"))
+                if !r.note.isEmpty {
+                    Text(r.note).foregroundStyle(.tertiary).lineLimit(1).help(r.note)
+                }
+            }
+            if !r.summary.isEmpty {
+                Text(r.summary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .help(r.commits.joined(separator: "\n"))
+            } else {
+                ForEach(Array(r.commits.prefix(Self.rollingCommits).enumerated()), id: \.offset) { _, c in
+                    Text(c).font(.callout.monospaced()).lineLimit(1).textSelection(.enabled)
+                }
+                if r.commits.count > Self.rollingCommits {
+                    Text("… \(r.commits.count - Self.rollingCommits) more")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .help(r.commits.dropFirst(Self.rollingCommits).joined(separator: "\n"))
+                }
+            }
+        }
+    }
+
+    /// The commits listed when there's no summary.
+    private static let rollingCommits = 5
 
     func control(_ a: Ghhud_V1_FleetAction, _ said: String) {
         FleetTools.run(conn: conn, ui: ui, a, said)
@@ -146,6 +190,9 @@ struct FleetDeweyDetail: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.name).font(.headline)
                 Text("Dewey").foregroundStyle(.secondary)
+            }
+            if !row.drainWhy.isEmpty {
+                Label("Drains: \(row.drainWhy)", systemImage: "hourglass").font(.callout).textSelection(.enabled)
             }
             if lines.isEmpty {
                 Text("No Dewey reindex on this machine since the hub started.").foregroundStyle(.secondary)

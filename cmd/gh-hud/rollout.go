@@ -95,15 +95,27 @@ type fleetRolloutView struct {
 	Target string `json:"target,omitempty"` // the commit the fleet rolls out
 	// State is the rollout in a word: rolling, paused, blocked (CI gate),
 	// failed, waiting (on CI) or done.
-	State     string             `json:"state"`
-	CI        string             `json:"ci,omitempty"`
-	CIDetail  string             `json:"ci_detail,omitempty"`
-	Current   int                `json:"current"` // machines on the target
-	Total     int                `json:"total"`
-	Failed    string             `json:"failed,omitempty"` // the first failed machine
-	Banner    string             `json:"banner,omitempty"`
-	LastError string             `json:"last_error,omitempty"`
-	Machines  []fleetMachineView `json:"machines"`
+	State     string `json:"state"`
+	CI        string `json:"ci,omitempty"`
+	CIDetail  string `json:"ci_detail,omitempty"`
+	Current   int    `json:"current"` // machines on the target
+	Total     int    `json:"total"`
+	Failed    string `json:"failed,omitempty"` // the first failed machine
+	Banner    string `json:"banner,omitempty"`
+	LastError string `json:"last_error,omitempty"`
+	// Rolling is what the rollout rolls out; unset before its range is read.
+	Rolling  *fleetRollingView  `json:"rolling,omitempty"`
+	Machines []fleetMachineView `json:"machines"`
+}
+
+// fleetRollingView is the rollout's commit range and what it changes.
+type fleetRollingView struct {
+	Range   string   `json:"range"`             // "3 commits from 1a2b3c4"
+	Summary string   `json:"summary,omitempty"` // an agent's few sentences
+	Pending bool     `json:"summarizing,omitempty"`
+	Error   string   `json:"summary_error,omitempty"`
+	Commits []string `json:"commits,omitempty"` // "1a2b3c4 subject", oldest first
+	Files   []string `json:"files,omitempty"`
 }
 
 type fleetMachineView struct {
@@ -150,6 +162,13 @@ func rolloutOf(s hub.Snapshot) rolloutView {
 func fleetRolloutOf(f fleet.Snapshot) *fleetRolloutView {
 	v := &fleetRolloutView{Target: f.TargetShort, CI: string(f.CI), CIDetail: f.CIDetail, Failed: f.Failed,
 		Banner: f.Banner, LastError: f.LastError, Total: len(f.Machines), Machines: []fleetMachineView{}}
+	if r := f.Rolling; r.Target != "" {
+		rv := &fleetRollingView{Range: r.Headline(), Summary: r.Summary, Pending: r.Pending, Error: r.Error, Files: r.Files}
+		for _, k := range r.Commits {
+			rv.Commits = append(rv.Commits, fleet.ShortSHA(k.SHA)+" "+k.Subject())
+		}
+		v.Rolling = rv
+	}
 	for _, m := range f.Machines {
 		if m.State == fleet.StateCurrent || m.State == fleet.StateReindexing {
 			v.Current++
@@ -196,14 +215,30 @@ func printRollout(w io.Writer, v rolloutView) {
 			fmt.Fprintf(w, "  ci %s", f.CI)
 		}
 		fmt.Fprintln(w)
+		if r := f.Rolling; r != nil {
+			fmt.Fprintf(w, "  %s", r.Range)
+			switch {
+			case r.Summary != "":
+				fmt.Fprintf(w, ": %s\n", r.Summary)
+			case r.Pending:
+				fmt.Fprintln(w, " (summarizing)")
+			default:
+				fmt.Fprintln(w)
+			}
+			if r.Summary == "" {
+				for _, k := range r.Commits {
+					fmt.Fprintf(w, "    %s\n", k)
+				}
+			}
+		}
 		if f.Banner != "" {
 			fmt.Fprintf(w, "  %s\n", f.Banner)
 		}
 		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 		for _, m := range f.Machines {
 			note := m.Error
-			if note == "" && m.Waited != "" {
-				note = "draining " + m.Waited
+			if note == "" && m.State == string(fleet.StateDraining) {
+				note = strings.TrimSpace("draining " + m.Waited)
 				if m.DrainWhy != "" {
 					note += ": " + m.DrainWhy
 				}

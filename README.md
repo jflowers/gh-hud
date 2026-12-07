@@ -2229,6 +2229,19 @@ means a drain. The fleet view gives the reason under a machine that
 drains ("drains: changes run_after_40-opencode-plugins.sh.tmpl").
 `[fleet] drain = "always"` drains for every apply.
 
+The fleet view also says what the rollout rolls out. When the first
+machine off the target is probed, gh-hud reads the commit range from its
+applied commit to the target on GitHub and lists the commits. With
+`[fleet] summary = "agent"` (the default) it also asks the read-only
+supervisor agent (on `[supervisor]`'s model, whether or not the
+supervisor is enabled) to sum the range up in a few sentences: which
+tools move to which versions and what the config and script changes do.
+The commits stand in until it answers, or when it can't. The range and
+its summary are kept in `fleet.json`, so the view still says what last
+rolled out after the hub's own restart. `summary = "commits"` lists the
+commits only. Every client shows the summary above the machines, and
+why each machine that drains has to.
+
 When an apply changes the machine's Dewey binary (`mise which dewey`,
 else `command -v dewey`, compared before and after; mise's install path
 carries the version), the machine reindexes once its apply verifies. Its
@@ -2696,6 +2709,7 @@ require_ci = true          # only roll out commits with green check runs
 # order = ["lap1", "lap2", "hub"]  # default: [[machines]] order, hub last
 max_wait = "4h"            # drain grace before notifying (never forces)
 drain = "auto"             # "auto": a pin-only commit range applies undrained; "always": drain every apply
+summary = "agent"          # "agent": an agent sums up what a rollout rolls out; "commits": list the commits only
 notify = true              # herdr push notifications (phone via Ovis)
 ```
 

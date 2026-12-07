@@ -434,7 +434,7 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_rollout", Annotations: ro,
-		Description: "How far the rollouts have got. fleet: the gh-hud commit rolling out across the machines, one at a time (each drains its agents, applies, verifies), with its state (rolling, paused, blocked on CI, failed, waiting on CI, done), how many machines are on it and each machine's step. toolkit: tool releases on their way out (pin PR, fleet, scaffold PRs to the repos), with what waits on Jay. Poll it to follow a release out."},
+		Description: "How far the rollouts have got. fleet: the dotfiles commit rolling out across the machines, one at a time (each drains its agents, applies, verifies), with what it rolls out (rolling: the commit range, an agent's summary of it once ready, and its commits), its state (rolling, paused, blocked on CI, failed, waiting on CI, done), how many machines are on it, and each machine's step and, while it drains, why it has to. toolkit: tool releases on their way out (pin PR, fleet, scaffold PRs to the repos), with what waits on Jay. Poll it to follow a release out."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, rolloutView, error) {
 			snap, err := snapshot(ctx)
 			if err != nil {
