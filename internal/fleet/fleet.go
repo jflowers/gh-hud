@@ -74,6 +74,9 @@ type Options struct {
 	// SelfRestart says the hub restarts itself into a replaced binary, so
 	// the banner says it will instead of asking for a restart.
 	SelfRestart bool
+	// Summarize asks an agent what a rollout's commit range changes
+	// (summary.go). Optional: nil lists the commits only.
+	Summarize Summarizer
 }
 
 // Coordinator runs the GitOps rollout. All state mutation happens on the
@@ -100,6 +103,10 @@ type Coordinator struct {
 	wake chan struct{}
 	// passWork counts the running Dewey reindex passes (deweypass.go).
 	passWork sync.WaitGroup
+	// rolling is what the rollout rolls out (summary.go); rollingWork
+	// counts its read.
+	rolling     Rolling
+	rollingWork sync.WaitGroup
 }
 
 // machineState is one machine's rollout progress.
@@ -210,6 +217,7 @@ func New(opts Options) (*Coordinator, error) {
 // every poll interval, re-checks drain gates every few seconds, and reacts
 // to control wakes immediately.
 func (c *Coordinator) Run(ctx context.Context) {
+	c.resumeRange(ctx)
 	c.poll(ctx)
 	pollT := time.NewTicker(c.pollEvery)
 	drainT := time.NewTicker(drainCheckEvery)
@@ -404,6 +412,9 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	drainWhy := ""
 	if err == nil && applied != target {
 		drainWhy = c.drainReason(ctx, applied, target)
+	}
+	if err == nil && c.needsRange(applied, target) {
+		c.readRange(ctx, applied, target)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -780,6 +791,9 @@ type Snapshot struct {
 	Banner      string
 	LastError   string
 	Machines    []MachineStatus
+	// Rolling is what the rollout to Target rolls out (summary.go); its
+	// Target is "" before the range is known.
+	Rolling Rolling
 }
 
 // Snapshot copies the coordinator's state for rendering.
@@ -795,6 +809,9 @@ func (c *Coordinator) Snapshot() Snapshot {
 		Paused:      c.paused,
 		Banner:      c.banner,
 		LastError:   c.lastErr,
+	}
+	if c.rolling.Target == c.target {
+		snap.Rolling = c.rolling.clone()
 	}
 	for _, ms := range c.machines {
 		st := MachineStatus{

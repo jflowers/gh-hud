@@ -50,6 +50,23 @@ type Comparison struct {
 	Status    string   // ahead, behind, diverged, identical
 	Files     []string // changed paths (renames by their new path)
 	Truncated bool     // GitHub listed only part of the files
+	// Commits are the range's commits, oldest first (summary.go).
+	Commits []Commit
+	// Patches are the changed files' diffs, by path ("" for a binary or
+	// too-large file), for the rollout's summary.
+	Patches map[string]string
+}
+
+// Commit is one commit in a rollout's range.
+type Commit struct {
+	SHA     string `json:"sha"`
+	Message string `json:"message"`
+}
+
+// Subject is the commit message's first line.
+func (c Commit) Subject() string {
+	s, _, _ := strings.Cut(c.Message, "\n")
+	return strings.TrimSpace(s)
 }
 
 // compareFilesCap is how many files GitHub's compare lists at most.
@@ -87,14 +104,25 @@ func (g ghClient) Compare(ctx context.Context, repo, base, head string) (Compari
 		Status string `json:"status"`
 		Files  []struct {
 			Filename string `json:"filename"`
+			Patch    string `json:"patch"`
 		} `json:"files"`
+		Commits []struct {
+			SHA    string `json:"sha"`
+			Commit struct {
+				Message string `json:"message"`
+			} `json:"commit"`
+		} `json:"commits"`
 	}
 	if err := g.client.REST(ctx, fmt.Sprintf("repos/%s/compare/%s...%s", repo, base, head), &out); err != nil {
 		return Comparison{}, err
 	}
-	c := Comparison{Status: out.Status, Truncated: len(out.Files) >= compareFilesCap}
+	c := Comparison{Status: out.Status, Truncated: len(out.Files) >= compareFilesCap, Patches: map[string]string{}}
 	for _, f := range out.Files {
 		c.Files = append(c.Files, f.Filename)
+		c.Patches[f.Filename] = f.Patch
+	}
+	for _, k := range out.Commits {
+		c.Commits = append(c.Commits, Commit{SHA: k.SHA, Message: k.Commit.Message})
 	}
 	return c, nil
 }

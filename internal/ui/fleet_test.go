@@ -271,3 +271,26 @@ func TestFleetViewDrainReason(t *testing.T) {
 		}
 	}
 }
+
+// The fleet view says what the rollout rolls out: the agent's summary
+// when there is one, else the commits.
+func TestFleetViewRolling(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Active = true
+	snap.Rolling = fleet.Rolling{Target: snap.Target, Base: "1111111aaaa",
+		Commits: []fleet.Commit{{SHA: "2222222bbbb", Message: "mise: bump opencode to 1.2.3\n\nbody"}},
+		Pending: true}
+	m := &Model{cfg: config.Default(), width: 140, height: 40, fleetMode: true, fleetSnap: snap}
+	out := m.fleetView()
+	for _, want := range []string{"rolling out 1 commit from 1111111", "summarizing…", "2222222 mise: bump opencode to 1.2.3"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("fleet view missing %q:\n%s", want, out)
+		}
+	}
+	snap.Rolling.Pending, snap.Rolling.Summary = false, "Moves opencode to 1.2.3."
+	m.fleetSnap = snap
+	out = m.fleetView()
+	if !strings.Contains(out, "Moves opencode to 1.2.3.") || strings.Contains(out, "2222222 mise") {
+		t.Errorf("fleet view with a summary:\n%s", out)
+	}
+}

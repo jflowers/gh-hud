@@ -820,6 +820,36 @@ do {
     check(FleetList.state(s.fleet) == ("failed on oak", .bad), "failed outranks paused")
     check(FleetList.ciTone("no checks") == .warn && FleetList.ciTone("green") == .good && FleetList.ciTone("") == .muted, "CI tones")
     check(FleetList.tone("reindexing") == .pending, "a rollout's reindex is in progress, not a warning")
+
+    // What it rolls out, and why a machine drains.
+    check(FleetList.rolling(s.fleet) == nil, "no range read yet")
+    var r = Ghhud_V1_FleetRolling()
+    r.baseShort = "aaa"
+    var k = Ghhud_V1_FleetCommit()
+    k.short = "ccc"
+    k.subject = "mise: bump dewey"
+    r.commits = [k]
+    r.pending = true
+    s.fleet.rolling = r
+    var rolling = FleetList.rolling(s.fleet)
+    check(rolling?.headline == "Rolling out 1 commit from aaa" && rolling?.note == "Summarizing…"
+          && rolling?.commits == ["ccc mise: bump dewey"], "rolling \(String(describing: rolling))")
+    s.fleet.rolling.pending = false
+    s.fleet.rolling.summary = "Moves dewey on."
+    s.fleet.rolling.more = 2
+    s.fleet.failed = ""
+    s.fleet.paused = false
+    s.fleet.active = false
+    rolling = FleetList.rolling(s.fleet)
+    check(rolling?.headline == "Rolled out 3 commits from aaa" && rolling?.summary == "Moves dewey on." && rolling?.note == "",
+          "rolled out \(String(describing: rolling))")
+    var d = machine("chai", "draining")
+    d.drainWhy = "changes dot_config/x"
+    check(FleetRow(d, target: "", usage: []).drainWhy == "changes dot_config/x", "a draining machine says why")
+    d.state = "applying"
+    check(FleetRow(d, target: "", usage: []).drainWhy.isEmpty, "why only while it drains")
+    d.noDrain = true
+    check(FleetRow(d, target: "", usage: []).stateLabel == "applying (pins)", "pin-only state")
 }
 
 // MARK: dewey index (#139)

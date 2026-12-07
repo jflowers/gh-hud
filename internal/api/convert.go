@@ -810,6 +810,7 @@ func fleetToPB(f fleet.Snapshot) *pb.FleetSnapshot {
 		Failed:      f.Failed,
 		Banner:      f.Banner,
 		LastError:   f.LastError,
+		Rolling:     rollingToPB(f.Rolling),
 		Machines: mapSlice(f.Machines, func(m fleet.MachineStatus) *pb.FleetMachine {
 			return &pb.FleetMachine{
 				Name: m.Name, State: string(m.State), Reachable: m.Reachable,
@@ -840,6 +841,7 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 		Failed:      p.GetFailed(),
 		Banner:      p.GetBanner(),
 		LastError:   p.GetLastError(),
+		Rolling:     rollingFromPB(p.GetRolling()),
 		Machines: mapSlice(p.GetMachines(), func(m *pb.FleetMachine) fleet.MachineStatus {
 			return fleet.MachineStatus{
 				Name: m.GetName(), State: fleet.State(m.GetState()), Reachable: m.GetReachable(),
@@ -857,6 +859,37 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 				DrainWhy:       m.GetDrainWhy(),
 			}
 		}),
+	}
+}
+
+// rollingToPB is what a rollout rolls out; nil before its range is read.
+func rollingToPB(r fleet.Rolling) *pb.FleetRolling {
+	if r.Target == "" {
+		return nil
+	}
+	return &pb.FleetRolling{
+		Target: r.Target, Base: r.Base, BaseShort: fleet.ShortSHA(r.Base),
+		Commits: mapSlice(r.Commits, func(k fleet.Commit) *pb.FleetCommit {
+			return &pb.FleetCommit{Sha: k.SHA, Short: fleet.ShortSHA(k.SHA), Subject: k.Subject(), Message: k.Message}
+		}),
+		More:    int32(r.More), //nolint:gosec // G115: a commit count
+		Files:   strs(r.Files),
+		Summary: r.Summary, Pending: r.Pending, Error: r.Error,
+	}
+}
+
+// rollingFromPB is rollingToPB's inverse.
+func rollingFromPB(p *pb.FleetRolling) fleet.Rolling {
+	if p == nil {
+		return fleet.Rolling{}
+	}
+	return fleet.Rolling{
+		Target: p.GetTarget(), Base: p.GetBase(),
+		Commits: mapSlice(p.GetCommits(), func(k *pb.FleetCommit) fleet.Commit {
+			return fleet.Commit{SHA: k.GetSha(), Message: k.GetMessage()}
+		}),
+		More: int(p.GetMore()), Files: strs(p.GetFiles()),
+		Summary: p.GetSummary(), Pending: p.GetPending(), Error: p.GetError(),
 	}
 }
 

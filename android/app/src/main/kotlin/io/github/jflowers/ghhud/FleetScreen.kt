@@ -1,6 +1,7 @@
 package io.github.jflowers.ghhud
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -249,10 +250,41 @@ private fun Header(f: FleetSnapshot) {
             Text(f.ci.ifEmpty { "unknown" }, color = FleetList.ciTone(f.ci).color(), modifier = Modifier.testTag("fleet-ci"))
         }
         if (f.ciDetail.isNotEmpty()) Text(f.ciDetail, style = MaterialTheme.typography.bodySmall, color = Tone.MUTED.color())
+        FleetList.rolling(f)?.let { Rolling(it) }
+        for (d in FleetList.drains(f)) {
+            Text("⏳ $d", style = MaterialTheme.typography.bodySmall, color = Tone.MUTED.color(),
+                modifier = Modifier.padding(top = 4.dp).testTag("fleet-drain"))
+        }
         if (f.banner.isNotEmpty()) Text("⚠ ${f.banner}", color = Tone.WARN.color(), modifier = Modifier.padding(top = 4.dp))
         if (f.lastError.isNotEmpty()) Text("✖ ${f.lastError}", color = Tone.BAD.color(), modifier = Modifier.padding(top = 4.dp))
     }
 }
+
+/** What the rollout rolls out: the agent's summary, else the commits (a tap shows them all). */
+@Composable
+private fun Rolling(r: io.github.jflowers.ghhud.core.Rolling) {
+    var all by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 6.dp).clickable { all = !all }.testTag("fleet-rolling")) {
+        Text(r.headline + if (r.note.isNotEmpty()) " · ${r.note}" else "", style = MaterialTheme.typography.bodySmall,
+            color = Tone.MUTED.color(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (r.summary.isNotEmpty()) {
+            Text(r.summary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("fleet-summary"))
+        }
+        if (r.summary.isEmpty() || all) {
+            val shown = if (all) r.commits else r.commits.take(ROLLING_COMMITS)
+            for (c in shown) {
+                Text(c, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            if (shown.size < r.commits.size) {
+                Text("… ${r.commits.size - shown.size} more", style = MaterialTheme.typography.bodySmall, color = Tone.MUTED.color())
+            }
+        }
+    }
+}
+
+/** The commits listed when there's no summary, until a tap shows them all. */
+private const val ROLLING_COMMITS = 5
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -325,6 +357,11 @@ private fun MachineRow(
                     r.waited?.let { "drained " + AgentList.duration(it) },
                 ).joinToString(" · ")
                 Text(facts, style = MaterialTheme.typography.bodySmall, color = if (r.reach == "no") Tone.WARN.color() else Tone.MUTED.color())
+                if (r.drainWhy.isNotEmpty()) {
+                    Text("drains: " + r.drainWhy, style = MaterialTheme.typography.bodySmall, color = Tone.MUTED.color(),
+                        maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("machine-drains:" + r.name))
+                }
                 if (r.error.isNotEmpty()) {
                     Text(r.error, style = MaterialTheme.typography.bodySmall, color = Tone.BAD.color(),
                         maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,

@@ -3642,33 +3642,135 @@ public nonisolated struct Ghhud_V1_ReindexResult: Sendable {
   fileprivate var _duration: SwiftProtobuf.Google_Protobuf_Duration? = nil
 }
 
-public nonisolated struct Ghhud_V1_FleetSnapshot: Sendable {
+public nonisolated struct Ghhud_V1_FleetSnapshot: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var target: String = String()
+  public var target: String {
+    get {_storage._target}
+    set {_uniqueStorage()._target = newValue}
+  }
 
-  public var targetShort: String = String()
+  public var targetShort: String {
+    get {_storage._targetShort}
+    set {_uniqueStorage()._targetShort = newValue}
+  }
 
   /// unknown, green, pending, failed, "no checks"
-  public var ci: String = String()
+  public var ci: String {
+    get {_storage._ci}
+    set {_uniqueStorage()._ci = newValue}
+  }
 
-  public var ciDetail: String = String()
+  public var ciDetail: String {
+    get {_storage._ciDetail}
+    set {_uniqueStorage()._ciDetail = newValue}
+  }
 
-  public var blocked: Bool = false
+  public var blocked: Bool {
+    get {_storage._blocked}
+    set {_uniqueStorage()._blocked = newValue}
+  }
 
-  public var paused: Bool = false
+  public var paused: Bool {
+    get {_storage._paused}
+    set {_uniqueStorage()._paused = newValue}
+  }
 
-  public var active: Bool = false
+  public var active: Bool {
+    get {_storage._active}
+    set {_uniqueStorage()._active = newValue}
+  }
 
-  public var failed: String = String()
+  public var failed: String {
+    get {_storage._failed}
+    set {_uniqueStorage()._failed = newValue}
+  }
 
-  public var banner: String = String()
+  public var banner: String {
+    get {_storage._banner}
+    set {_uniqueStorage()._banner = newValue}
+  }
 
-  public var lastError: String = String()
+  public var lastError: String {
+    get {_storage._lastError}
+    set {_uniqueStorage()._lastError = newValue}
+  }
 
-  public var machines: [Ghhud_V1_FleetMachine] = []
+  public var machines: [Ghhud_V1_FleetMachine] {
+    get {_storage._machines}
+    set {_uniqueStorage()._machines = newValue}
+  }
+
+  /// What the rollout to target rolls out; unset before the range is read.
+  public var rolling: Ghhud_V1_FleetRolling {
+    get {_storage._rolling ?? Ghhud_V1_FleetRolling()}
+    set {_uniqueStorage()._rolling = newValue}
+  }
+  /// Returns true if `rolling` has been explicitly set.
+  public var hasRolling: Bool {_storage._rolling != nil}
+  /// Clears the value of `rolling`. Subsequent reads from it will return its default value.
+  public mutating func clearRolling() {_uniqueStorage()._rolling = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// FleetRolling is a rollout's commit range, from the applied commit of
+/// the first machine probed off the target, and what it changes.
+public nonisolated struct Ghhud_V1_FleetRolling: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var base: String = String()
+
+  public var baseShort: String = String()
+
+  /// oldest first, the newest 50 at most
+  public var commits: [Ghhud_V1_FleetCommit] = []
+
+  /// commits left out of commits
+  public var more: Int32 = 0
+
+  /// the files the range changes
+  public var files: [String] = []
+
+  /// An agent's few sentences on what the range changes ("" until it
+  /// answers, or with [fleet] summary = "commits"); pending while it runs;
+  /// error is why there is no summary.
+  public var summary: String = String()
+
+  public var pending: Bool = false
+
+  public var error: String = String()
+
+  /// The target the range ends at: the snapshot's target while it is the
+  /// rollout's own.
+  public var target: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_FleetCommit: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var sha: String = String()
+
+  public var short: String = String()
+
+  /// the message's first line
+  public var subject: String = String()
+
+  public var message: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9870,7 +9972,154 @@ nonisolated extension Ghhud_V1_ReindexResult: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FleetSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{3}target_short\0\u{1}ci\0\u{3}ci_detail\0\u{1}blocked\0\u{1}paused\0\u{1}active\0\u{1}failed\0\u{1}banner\0\u{3}last_error\0\u{1}machines\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{3}target_short\0\u{1}ci\0\u{3}ci_detail\0\u{1}blocked\0\u{1}paused\0\u{1}active\0\u{1}failed\0\u{1}banner\0\u{3}last_error\0\u{1}machines\0\u{1}rolling\0")
+
+  fileprivate class _StorageClass {
+    var _target: String = String()
+    var _targetShort: String = String()
+    var _ci: String = String()
+    var _ciDetail: String = String()
+    var _blocked: Bool = false
+    var _paused: Bool = false
+    var _active: Bool = false
+    var _failed: String = String()
+    var _banner: String = String()
+    var _lastError: String = String()
+    var _machines: [Ghhud_V1_FleetMachine] = []
+    var _rolling: Ghhud_V1_FleetRolling? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _target = source._target
+      _targetShort = source._targetShort
+      _ci = source._ci
+      _ciDetail = source._ciDetail
+      _blocked = source._blocked
+      _paused = source._paused
+      _active = source._active
+      _failed = source._failed
+      _banner = source._banner
+      _lastError = source._lastError
+      _machines = source._machines
+      _rolling = source._rolling
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._target) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._targetShort) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._ci) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._ciDetail) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._blocked) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._paused) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._active) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._failed) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._banner) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._lastError) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._machines) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._rolling) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._target.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._target, fieldNumber: 1)
+      }
+      if !_storage._targetShort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._targetShort, fieldNumber: 2)
+      }
+      if !_storage._ci.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ci, fieldNumber: 3)
+      }
+      if !_storage._ciDetail.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ciDetail, fieldNumber: 4)
+      }
+      if _storage._blocked != false {
+        try visitor.visitSingularBoolField(value: _storage._blocked, fieldNumber: 5)
+      }
+      if _storage._paused != false {
+        try visitor.visitSingularBoolField(value: _storage._paused, fieldNumber: 6)
+      }
+      if _storage._active != false {
+        try visitor.visitSingularBoolField(value: _storage._active, fieldNumber: 7)
+      }
+      if !_storage._failed.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._failed, fieldNumber: 8)
+      }
+      if !_storage._banner.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._banner, fieldNumber: 9)
+      }
+      if !_storage._lastError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lastError, fieldNumber: 10)
+      }
+      if !_storage._machines.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._machines, fieldNumber: 11)
+      }
+      try { if let v = _storage._rolling {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_FleetSnapshot, rhs: Ghhud_V1_FleetSnapshot) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._target != rhs_storage._target {return false}
+        if _storage._targetShort != rhs_storage._targetShort {return false}
+        if _storage._ci != rhs_storage._ci {return false}
+        if _storage._ciDetail != rhs_storage._ciDetail {return false}
+        if _storage._blocked != rhs_storage._blocked {return false}
+        if _storage._paused != rhs_storage._paused {return false}
+        if _storage._active != rhs_storage._active {return false}
+        if _storage._failed != rhs_storage._failed {return false}
+        if _storage._banner != rhs_storage._banner {return false}
+        if _storage._lastError != rhs_storage._lastError {return false}
+        if _storage._machines != rhs_storage._machines {return false}
+        if _storage._rolling != rhs_storage._rolling {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_FleetRolling: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FleetRolling"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}base\0\u{3}base_short\0\u{1}commits\0\u{1}more\0\u{1}files\0\u{1}summary\0\u{1}pending\0\u{1}error\0\u{1}target\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9878,71 +10127,106 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.target) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.targetShort) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.ci) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.ciDetail) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self.blocked) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.paused) }()
-      case 7: try { try decoder.decodeSingularBoolField(value: &self.active) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.failed) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.banner) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.lastError) }()
-      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.machines) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.base) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.baseShort) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.commits) }()
+      case 4: try { try decoder.decodeSingularInt32Field(value: &self.more) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.files) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.pending) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.target) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.base.isEmpty {
+      try visitor.visitSingularStringField(value: self.base, fieldNumber: 1)
+    }
+    if !self.baseShort.isEmpty {
+      try visitor.visitSingularStringField(value: self.baseShort, fieldNumber: 2)
+    }
+    if !self.commits.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.commits, fieldNumber: 3)
+    }
+    if self.more != 0 {
+      try visitor.visitSingularInt32Field(value: self.more, fieldNumber: 4)
+    }
+    if !self.files.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.files, fieldNumber: 5)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 6)
+    }
+    if self.pending != false {
+      try visitor.visitSingularBoolField(value: self.pending, fieldNumber: 7)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 8)
+    }
     if !self.target.isEmpty {
-      try visitor.visitSingularStringField(value: self.target, fieldNumber: 1)
-    }
-    if !self.targetShort.isEmpty {
-      try visitor.visitSingularStringField(value: self.targetShort, fieldNumber: 2)
-    }
-    if !self.ci.isEmpty {
-      try visitor.visitSingularStringField(value: self.ci, fieldNumber: 3)
-    }
-    if !self.ciDetail.isEmpty {
-      try visitor.visitSingularStringField(value: self.ciDetail, fieldNumber: 4)
-    }
-    if self.blocked != false {
-      try visitor.visitSingularBoolField(value: self.blocked, fieldNumber: 5)
-    }
-    if self.paused != false {
-      try visitor.visitSingularBoolField(value: self.paused, fieldNumber: 6)
-    }
-    if self.active != false {
-      try visitor.visitSingularBoolField(value: self.active, fieldNumber: 7)
-    }
-    if !self.failed.isEmpty {
-      try visitor.visitSingularStringField(value: self.failed, fieldNumber: 8)
-    }
-    if !self.banner.isEmpty {
-      try visitor.visitSingularStringField(value: self.banner, fieldNumber: 9)
-    }
-    if !self.lastError.isEmpty {
-      try visitor.visitSingularStringField(value: self.lastError, fieldNumber: 10)
-    }
-    if !self.machines.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.machines, fieldNumber: 11)
+      try visitor.visitSingularStringField(value: self.target, fieldNumber: 9)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Ghhud_V1_FleetSnapshot, rhs: Ghhud_V1_FleetSnapshot) -> Bool {
+  public static func ==(lhs: Ghhud_V1_FleetRolling, rhs: Ghhud_V1_FleetRolling) -> Bool {
+    if lhs.base != rhs.base {return false}
+    if lhs.baseShort != rhs.baseShort {return false}
+    if lhs.commits != rhs.commits {return false}
+    if lhs.more != rhs.more {return false}
+    if lhs.files != rhs.files {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs.pending != rhs.pending {return false}
+    if lhs.error != rhs.error {return false}
     if lhs.target != rhs.target {return false}
-    if lhs.targetShort != rhs.targetShort {return false}
-    if lhs.ci != rhs.ci {return false}
-    if lhs.ciDetail != rhs.ciDetail {return false}
-    if lhs.blocked != rhs.blocked {return false}
-    if lhs.paused != rhs.paused {return false}
-    if lhs.active != rhs.active {return false}
-    if lhs.failed != rhs.failed {return false}
-    if lhs.banner != rhs.banner {return false}
-    if lhs.lastError != rhs.lastError {return false}
-    if lhs.machines != rhs.machines {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_FleetCommit: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".FleetCommit"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sha\0\u{1}short\0\u{1}subject\0\u{1}message\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sha) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.short) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.subject) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.message) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.sha.isEmpty {
+      try visitor.visitSingularStringField(value: self.sha, fieldNumber: 1)
+    }
+    if !self.short.isEmpty {
+      try visitor.visitSingularStringField(value: self.short, fieldNumber: 2)
+    }
+    if !self.subject.isEmpty {
+      try visitor.visitSingularStringField(value: self.subject, fieldNumber: 3)
+    }
+    if !self.message.isEmpty {
+      try visitor.visitSingularStringField(value: self.message, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_FleetCommit, rhs: Ghhud_V1_FleetCommit) -> Bool {
+    if lhs.sha != rhs.sha {return false}
+    if lhs.short != rhs.short {return false}
+    if lhs.subject != rhs.subject {return false}
+    if lhs.message != rhs.message {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

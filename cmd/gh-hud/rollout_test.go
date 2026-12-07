@@ -20,6 +20,8 @@ func rolloutHub() *hubtest.Fake {
 	snap := f.Snap
 	snap.Fleet = &fleet.Snapshot{Target: "abcdef1234567", TargetShort: "abcdef1", CI: fleet.CIGreen, Active: true,
 		Banner: "rolling out abcdef1",
+		Rolling: fleet.Rolling{Target: "abcdef1234567", Base: "0123456789abc", Summary: "Moves opencode to 1.2.3.",
+			Commits: []fleet.Commit{{SHA: "fedcba9876543", Message: "mise: bump opencode to 1.2.3\n\nbody"}}},
 		Machines: []fleet.MachineStatus{
 			{Name: "hub", State: fleet.StateCurrent, Reachable: true, Applied: "abcdef1234567", AppliedShort: "abcdef1"},
 			{Name: "lap1", State: fleet.StateDraining, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
@@ -50,6 +52,10 @@ func TestMCPRolloutProgress(t *testing.T) {
 	}
 	if m := fl.Machines[1]; m.Name != "lap1" || m.State != "draining" || m.Waited != "1m30s" || m.DrainWhy != "1 agent running" {
 		t.Errorf("lap1 = %+v", m)
+	}
+	if r := fl.Rolling; r == nil || r.Range != "1 commit from 0123456" || r.Summary != "Moves opencode to 1.2.3." ||
+		!slices.Equal(r.Commits, []string{"fedcba9 mise: bump opencode to 1.2.3"}) {
+		t.Errorf("rolling = %+v", fl.Rolling)
 	}
 	if len(v.Toolkit) != 1 {
 		t.Fatalf("toolkit = %+v", v.Toolkit)

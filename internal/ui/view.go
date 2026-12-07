@@ -838,6 +838,7 @@ func (m *Model) fleetView() string {
 		target.WriteString(lipgloss.NewStyle().Foreground(cOrange).Render("  ·  blocked"))
 	}
 	lines = append(lines, target.String())
+	lines = append(lines, fleetRollingLines(snap, comment, fg, dim)...)
 	if snap.Banner != "" {
 		lines = append(lines, lipgloss.NewStyle().Foreground(cYellow).Render("⚠ "+snap.Banner))
 	}
@@ -918,6 +919,48 @@ func (m *Model) fleetView() string {
 		Padding(1, 3).
 		Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
+}
+
+// fleetRollingMax caps the commit subjects listed when there's no
+// summary.
+const fleetRollingMax = 5
+
+// fleetRollingLines say what the rollout rolls out: "rolling out 3
+// commits from 1a2b3c4", then the agent's summary, else the commits.
+func fleetRollingLines(snap fleet.Snapshot, note, fg, dim lipgloss.Style) []string {
+	r := snap.Rolling
+	if r.Target == "" {
+		return nil
+	}
+	verb := "rolled out "
+	if snap.Active || snap.Paused || snap.Blocked || snap.Failed != "" {
+		verb = "rolling out "
+	}
+	head := note.Render(verb + r.Headline())
+	switch {
+	case r.Pending && r.Summary == "":
+		head += dim.Render("  ·  summarizing…")
+	case r.Error != "" && r.Summary == "":
+		head += dim.Render("  ·  " + truncatePlain(r.Error, 50))
+	}
+	out := []string{head}
+	if r.Summary != "" {
+		for _, l := range wrapText(r.Summary, 80) {
+			out = append(out, fg.Render("  "+l))
+		}
+		return out
+	}
+	for i, k := range r.Commits {
+		if i == fleetRollingMax {
+			out = append(out, dim.Render(fmt.Sprintf("  … %d more", len(r.Commits)-i+r.More)))
+			return out
+		}
+		out = append(out, note.Render("  "+fleet.ShortSHA(k.SHA)+" ")+fg.Render(truncatePlain(k.Subject(), 70)))
+	}
+	if r.More > 0 {
+		out = append(out, dim.Render(fmt.Sprintf("  … %d more", r.More)))
+	}
+	return out
 }
 
 // fleetReindexMax caps the failed vaults listed under a machine's row.

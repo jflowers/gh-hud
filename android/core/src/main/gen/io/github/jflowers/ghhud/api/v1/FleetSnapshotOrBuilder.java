@@ -133,4 +133,23 @@ public interface FleetSnapshotOrBuilder extends
    * <code>repeated .ghhud.v1.FleetMachine machines = 11 [json_name = "machines"];</code>
    */
   int getMachinesCount();
+
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   * @return Whether the rolling field is set.
+   */
+  boolean hasRolling();
+  /**
+   * <pre>
+   * What the rollout to target rolls out; unset before the range is read.
+   * </pre>
+   *
+   * <code>.ghhud.v1.FleetRolling rolling = 12 [json_name = "rolling"];</code>
+   * @return The rolling.
+   */
+  io.github.jflowers.ghhud.api.v1.FleetRolling getRolling();
 }
