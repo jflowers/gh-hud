@@ -2,9 +2,11 @@ package dispatch
 
 // The checkout history: what gh-hud did to the fleet's checkouts besides
 // dispatching agents (the runs are their own history, in state.json). It
-// records every checkout action asked for by hand (#172), and the upkeep
-// and reindex sweeps that changed something or failed; a sweep that found
-// a checkout up to date, or skipped a busy one, isn't news. The Mac and
+// records every checkout action asked for by hand (#172), the upkeep and
+// reindex sweeps that changed something or failed (a sweep that found a
+// checkout up to date, or skipped a busy one, isn't news), and every
+// dispatch that prepared a checkout but never launched its agent: such a
+// dispatch has no run record, so this is its only trace. The Mac and
 // Android apps show it beside the runs as one History list.
 
 import (
@@ -20,6 +22,7 @@ const (
 	EventAction  = "action"  // a checkout action asked for by hand
 	EventUpkeep  = "upkeep"  // a sweep's upkeep (or removal of what isn't the fleet's)
 	EventReindex = "reindex" // an automatic Dewey reindex
+	EventLaunch  = "launch"  // a dispatch that prepared the checkout, then failed to launch
 )
 
 // checkoutHistoryName is the file the owner keeps the history in, and

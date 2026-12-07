@@ -432,8 +432,12 @@ func TestCheckoutPR(t *testing.T) {
 
 	d := newTestDispatcher(t, "refuse")
 	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 949}
-	if err := d.checkoutPR(context.Background(), d.localMachine(), work, it); err != nil {
+	pc, err := d.checkoutPR(context.Background(), d.localMachine(), work, it)
+	if err != nil {
 		t.Fatalf("checkoutPR: %v", err)
+	}
+	if pc != (prCheckout{Branch: "pr-head", Created: true}) {
+		t.Errorf("checkoutPR = %+v, want the new branch pr-head", pc)
 	}
 	data, err := os.ReadFile(argv)
 	if err != nil {

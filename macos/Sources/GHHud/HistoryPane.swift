@@ -94,6 +94,7 @@ struct HistoryPane: View {
         case "action": return "hand.tap"
         case "upkeep": return "arrow.triangle.2.circlepath"
         case "reindex": return "books.vertical"
+        case "launch": return "exclamationmark.triangle"
         default: return "circle"
         }
     }

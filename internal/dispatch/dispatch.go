@@ -808,8 +808,10 @@ func recordLive(r Record, agents []herdrAgent) bool {
 
 // dispatchCore preflights and launches at one exact placement. All busy
 // checks run against the target machine; the ref must not be live on any
-// other machine (cross-machine dedupe).
-func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title string, auto bool) (Record, error) {
+// other machine (cross-machine dedupe). A failure after preflight has
+// already moved the checkout, and leaves no run record: launchFailed puts
+// the PR checkout back and records the attempt in the checkout history.
+func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title string, auto bool) (_ Record, err error) {
 	if !m.Local && d.o().Runner != "herdr" {
 		return Record{}, fmt.Errorf("remote dispatch requires runner = %q", "herdr")
 	}
@@ -907,26 +909,41 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 
 	stash := ""
+	at := &launchAttempt{started: time.Now()}
 	if !resume {
 		if stash, err = d.preflight(ctx, m, co.Dir, task, ref); err != nil {
 			return Record{}, err
 		}
 		mark(ctx, "preflight")
+		// From here on the checkout has moved: a failure is recorded, and
+		// the PR checkout below put back.
+		at.stash = stash
+		defer func() {
+			if err != nil {
+				d.launchFailed(ctx, m, co, task, ref, at, err)
+			}
+		}()
+		at.step = "overlays"
 		if err := d.syncOverlays(ctx, m, co.Dir); err != nil {
 			return Record{}, err
 		}
 		mark(ctx, "overlays")
 	}
 	if task.onPRHead() && it.Kind == model.KindPR {
-		if err := d.checkoutPR(ctx, m, co.Dir, it); err != nil {
+		at.step = "check out the PR"
+		pc, err := d.checkoutPR(ctx, m, co.Dir, it)
+		at.pr = pc
+		if err != nil {
 			return Record{}, err
 		}
 		mark(ctx, "checkout-pr")
 	}
+	at.step = "toolchain"
 	if err := d.prepareToolchain(ctx, m, co.Dir); err != nil {
 		return Record{}, err
 	}
 	mark(ctx, "toolchain")
+	at.step = "launch"
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
 
 	if d.o().Runner == "herdr" {
@@ -2096,29 +2113,46 @@ func (d *Dispatcher) saveStateLocked() {
 // included) so the agent can push to it. A local branch left by an
 // earlier run is reset to the PR head (--force) only when every commit on
 // it is on a remote; one holding unpushed commits is refused, naming the
-// run that left it, so no work is dropped.
-func (d *Dispatcher) checkoutPR(ctx context.Context, m Machine, dir string, it model.Item) error {
+// run that left it, so no work is dropped. It returns the branch it left
+// the checkout on, and whether that branch is new, so a dispatch whose
+// agent then fails to launch can put the checkout back (undoPRCheckout).
+func (d *Dispatcher) checkoutPR(ctx context.Context, m Machine, dir string, it model.Item) (prCheckout, error) {
 	if b := it.HeadBranch; b != "" {
 		if _, err := m.Run(ctx, dir, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+b); err == nil {
 			out, err := m.Run(ctx, dir, "git", "rev-list", "--count", "refs/heads/"+b, "--not", "--remotes")
 			if err != nil {
-				return fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
+				return prCheckout{}, fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
 			}
 			if n := strings.TrimSpace(out); n != "0" {
-				return fmt.Errorf("%s", d.leftNote(m, dir, fmt.Sprintf("local branch %s in %s has %s unpushed commit(s)", b, filepath.Base(dir), n)))
+				return prCheckout{}, fmt.Errorf("%s", d.leftNote(m, dir, fmt.Sprintf("local branch %s in %s has %s unpushed commit(s)", b, filepath.Base(dir), n)))
 			}
+		}
+	}
+	had := map[string]bool{}
+	if out, err := m.Run(ctx, dir, "git", "for-each-ref", "--format=%(refname:short)", "refs/heads"); err == nil {
+		for _, b := range nonEmptyLines(out) {
+			had[strings.TrimSpace(b)] = true
 		}
 	}
 	before := headOf(ctx, m, dir)
 	if _, err := m.Run(ctx, dir, "gh", "pr", "checkout", strconv.Itoa(it.Num), "--repo", it.Repo, "--force"); err != nil {
-		return fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
+		return prCheckout{}, fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
 	}
+	pc := prCheckout{Branch: strings.TrimSpace(orEmpty(m.Run(ctx, dir, "git", "rev-parse", "--abbrev-ref", "HEAD")))}
+	pc.Created = pc.Branch != "" && pc.Branch != "HEAD" && !had[pc.Branch]
 	// A PR that moves a submodule's gitlink leaves its work tree at the
 	// old commit (#13): bring it to the PR's.
 	if _, err := d.syncSubmodules(ctx, m, dir, before); err != nil {
-		return fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
+		return pc, fmt.Errorf("check out %s in %s: %w", it.Ref(), filepath.Base(dir), err)
 	}
-	return nil
+	return pc, nil
+}
+
+// prCheckout is what checkoutPR left a checkout on: the PR's local branch
+// ("HEAD" when detached), and whether the checkout created it.
+type prCheckout struct {
+	Branch  string
+	Created bool
 }
 
 // refuseDirty reports a dirty checkout as an error (read-only).

@@ -22,7 +22,7 @@ public enum class HistoryScope(public val title: String) {
 /** One thing that happened: a dispatch, or something done to a checkout. */
 public data class HistoryRow(
     val id: String,
-    /** "dispatch" for a run; else the checkout event's kind: "action", "upkeep" or "reindex". */
+    /** "dispatch" for a run; else the checkout event's kind: "action", "upkeep", "reindex" or "launch". */
     val kind: String,
     /** The run's task ("ci"), the action ("pull", "discard"), or the sweep ("upkeep", "reindex"). */
     val what: String,

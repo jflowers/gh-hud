@@ -200,7 +200,7 @@ func TestCheckoutPRRefusesUnpushedBranch(t *testing.T) {
 
 	d := newTestDispatcher(t, "refuse")
 	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 957, HeadBranch: "pr-head"}
-	err := d.checkoutPR(context.Background(), d.localMachine(), work, it)
+	_, err := d.checkoutPR(context.Background(), d.localMachine(), work, it)
 	if err == nil || !strings.Contains(err.Error(), "local branch pr-head in work has 1 unpushed commit(s)") {
 		t.Fatalf("want unpushed refusal, got %v", err)
 	}
