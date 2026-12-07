@@ -1,0 +1,139 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/api"
+	"github.com/jflowers/gh-hud/internal/fleet"
+	"github.com/jflowers/gh-hud/internal/hub"
+	"github.com/jflowers/gh-hud/internal/hub/hubtest"
+	"github.com/jflowers/gh-hud/internal/toolkit"
+)
+
+// rolloutHub is fakeHub mid-rollout: hub done, lap1 draining, lap2
+// pending; and a toolkit release whose pin merged with one repo held.
+func rolloutHub() *hubtest.Fake {
+	f := fakeHub()
+	snap := f.Snap
+	snap.Fleet = &fleet.Snapshot{Target: "abcdef1234567", TargetShort: "abcdef1", CI: fleet.CIGreen, Active: true,
+		Banner: "rolling out abcdef1",
+		Machines: []fleet.MachineStatus{
+			{Name: "hub", State: fleet.StateCurrent, Reachable: true, Applied: "abcdef1234567", AppliedShort: "abcdef1"},
+			{Name: "lap1", State: fleet.StateDraining, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
+				Waited: 90 * time.Second, DrainWhy: "1 agent running"},
+			{Name: "lap2", State: fleet.StatePending, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456"},
+		}}
+	snap.Toolkit = &toolkit.Snapshot{Rollouts: []toolkit.Rollout{{
+		ID: "dewey@1.4.0", Tool: "dewey", Version: "1.4.0", From: "1.3.2", Stage: toolkit.StageTrack,
+		PinPR: "https://github.com/acme/dotfiles/pull/3", PinState: toolkit.PRMerged,
+		Targets: []toolkit.TargetRun{
+			{Target: "acme/app", Status: toolkit.StatusPushed},
+			{Target: "acme/web", Status: toolkit.StatusOpened, Held: true, PRState: toolkit.PROpen},
+		},
+	}}}
+	f.SetSnap(snap)
+	return f
+}
+
+func TestMCPRolloutProgress(t *testing.T) {
+	cs := mcpOverLAN(t, rolloutHub(), true)
+	var v rolloutView
+	if msg := callTool(t, cs, "hud_rollout", nil, &v); msg != "" {
+		t.Fatal(msg)
+	}
+	fl := v.Fleet
+	if fl == nil || fl.State != "rolling" || fl.Current != 1 || fl.Total != 3 || fl.Target != "abcdef1" {
+		t.Fatalf("fleet = %+v", fl)
+	}
+	if m := fl.Machines[1]; m.Name != "lap1" || m.State != "draining" || m.Waited != "1m30s" || m.DrainWhy != "1 agent running" {
+		t.Errorf("lap1 = %+v", m)
+	}
+	if len(v.Toolkit) != 1 {
+		t.Fatalf("toolkit = %+v", v.Toolkit)
+	}
+	tk := v.Toolkit[0]
+	if tk.ID != "dewey@1.4.0" || !tk.Active || !slices.Equal(tk.Targets, []string{"acme/web: held"}) || !strings.Contains(tk.Summary, "repos 1/2 landed") {
+		t.Errorf("toolkit rollout = %+v", tk)
+	}
+}
+
+func TestFleetRolloutState(t *testing.T) {
+	cur := fleet.MachineStatus{Name: "a", State: fleet.StateCurrent}
+	pend := fleet.MachineStatus{Name: "b", State: fleet.StatePending}
+	for want, s := range map[string]fleet.Snapshot{
+		"done":    {Machines: []fleet.MachineStatus{cur}},
+		"waiting": {CI: fleet.CIPending, Machines: []fleet.MachineStatus{cur, pend}},
+		"paused":  {Paused: true, Machines: []fleet.MachineStatus{cur, pend}},
+		"blocked": {Blocked: true, Machines: []fleet.MachineStatus{cur, pend}},
+		"failed":  {Paused: true, Failed: "b", Machines: []fleet.MachineStatus{cur, {Name: "b", State: fleet.StateFailed}}},
+	} {
+		if got := fleetRolloutOf(s).State; got != want {
+			t.Errorf("%+v: state %q, want %q", s, got, want)
+		}
+	}
+}
+
+func TestMCPRolloutControl(t *testing.T) {
+	f := rolloutHub()
+	// The agent token drives rollouts, as it does from another machine.
+	flags, info := lanHubInfo(t, f, api.WithAgentToken(nil))
+	flags[len(flags)-1] = info.AgentTokenFile
+	cs := mcpOverLANFlags(t, flags, false)
+
+	for _, c := range []struct {
+		args map[string]any
+		call string
+	}{
+		{map[string]any{"action": "pause"}, "FleetPause true"},
+		{map[string]any{"action": "resume"}, "FleetPause false"},
+		{map[string]any{"action": "apply-now"}, "FleetApplyNow"},
+		{map[string]any{"action": "skip-wait"}, "FleetSkipWait"},
+		{map[string]any{"action": "retry"}, "FleetRetry"},
+		{map[string]any{"action": "retry", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitRetry) + " dewey@1.4.0"},
+		{map[string]any{"action": "cancel", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitCancel) + " dewey@1.4.0"},
+	} {
+		var d doneOut
+		if msg := callTool(t, cs, "hud_rollout_control", c.args, &d); msg != "" || d.Done == "" {
+			t.Errorf("%v: %q %+v", c.args, msg, d)
+		}
+		if f.Called(c.call) != 1 {
+			t.Errorf("%v: calls %v, want %q once", c.args, f.Calls, c.call)
+		}
+	}
+	for args, want := range map[string]map[string]any{
+		"takes no rollout ID":      {"action": "pause", "id": "dewey@1.4.0"},
+		"cancel needs a toolkit":   {"action": "cancel"},
+		`unknown action "approve"`: {"action": "approve", "id": "dewey@1.4.0"},
+	} {
+		if msg := callTool(t, cs, "hud_rollout_control", want, nil); !strings.Contains(msg, args) {
+			t.Errorf("%v: %q, want %q", want, msg, args)
+		}
+	}
+}
+
+func TestRolloutCLI(t *testing.T) {
+	f := rolloutHub()
+	flags := lanHub(t, f)
+	code, out, errOut := ctl(t, "rollout", flags...)
+	if code != 0 {
+		t.Fatalf("rollout: %d %s", code, errOut)
+	}
+	for _, want := range []string{"fleet  rolling  1/3 on abcdef1", "lap1", "draining 1m30s: 1 agent running", "dewey@1.4.0  [track]", "acme/web: held"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rollout output lacks %q:\n%s", want, out)
+		}
+	}
+	if code, _, errOut := ctl(t, "rollout", append([]string{"pause"}, flags...)...); code != 0 || f.Called("FleetPause true") != 1 {
+		t.Errorf("rollout pause: %d %s %v", code, errOut, f.Calls)
+	}
+	if code, _, errOut := ctl(t, "rollout", append([]string{"cancel", "dewey@1.4.0"}, flags...)...); code != 0 || f.Called("ToolkitControl cancel dewey@1.4.0") != 1 {
+		t.Errorf("rollout cancel: %d %s %v", code, errOut, f.Calls)
+	}
+	// A typo fails before dialing.
+	if code, _, _ := ctl(t, "rollout", "frob"); code != 2 {
+		t.Errorf("rollout frob: code %d, want 2", code)
+	}
+}

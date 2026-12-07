@@ -46,9 +46,9 @@ agent starts: each tool call dials it.
 
 const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatcher. Its hub refreshes GitHub, runs coding agents in checkouts across a fleet of machines, auto-merges, and keeps a plan and a queue of agent work.
 
-Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, and hud_workspaces for checkouts in trouble.
+Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
 
-The tools that act (dispatch, queue, cancel, reinspect, refresh) change real work: dispatch starts an agent that may push to a PR. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
+The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
 
 Refs are owner/repo#N or an issue or PR URL.`
 
@@ -64,6 +64,7 @@ type hubCaller interface {
 	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
 	ReadPane(ctx context.Context, runID, sessionID string, lines int) (string, error)
 	Transcript(ctx context.Context, runID string, last int) (hub.Transcript, error)
+	rolloutCaller
 }
 
 var _ hubCaller = (*api.Client)(nil)
@@ -256,6 +257,11 @@ type queuedOut struct {
 	Position int    `json:"position"`
 }
 
+type rolloutControlArgs struct {
+	Action string `json:"action" jsonschema:"pause, resume, apply-now (take the next step now instead of at the next poll), skip-wait (stop waiting for a draining machine's agents to exit), retry, or cancel"`
+	ID     string `json:"id,omitempty" jsonschema:"a toolkit rollout's ID (tool@version) for retry or cancel; leave it out for the fleet rollout"`
+}
+
 type doneOut struct {
 	Done string `json:"done"`
 }
@@ -427,9 +433,30 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 			return nil, workspacesOf(snap, in.Machine, !in.All), nil
 		})
 
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_rollout", Annotations: ro,
+		Description: "How far the rollouts have got. fleet: the gh-hud commit rolling out across the machines, one at a time (each drains its agents, applies, verifies), with its state (rolling, paused, blocked on CI, failed, waiting on CI, done), how many machines are on it and each machine's step. toolkit: tool releases on their way out (pin PR, fleet, scaffold PRs to the repos), with what waits on Jay. Poll it to follow a release out."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, rolloutView, error) {
+			snap, err := snapshot(ctx)
+			if err != nil {
+				return nil, rolloutView{}, err
+			}
+			return nil, rolloutOf(snap), nil
+		})
+
 	if readOnly {
 		return s
 	}
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_rollout_control", Annotations: acts(false),
+		Description: "Steer a rollout, as the F and T panes do. Fleet rollout (no id): pause stops machines starting their next step (one mid-step finishes it); resume; apply-now takes the next step without waiting for the poll; skip-wait lets a draining machine apply with its agents still running (they are interrupted); retry sets failed machines back to pending and resumes. Toolkit rollout (id tool@version): retry a failed or cancelled one, or cancel a running one. Check hud_rollout before and after. Starting a toolkit rollout or declining a proposed one stays with Jay."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in rolloutControlArgs) (*mcp.CallToolResult, doneOut, error) {
+			var msg string
+			err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) (err error) {
+				msg, err = rolloutControl(ctx, c, in.Action, in.ID)
+				return err
+			})
+			return nil, doneOut{Done: msg}, err
+		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_refresh", Annotations: acts(false),
 		Description: "Ask the hub to refresh from GitHub now instead of waiting for its next poll."},
