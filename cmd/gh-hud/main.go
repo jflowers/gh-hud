@@ -642,6 +642,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		LocalIndex:          idx,
 		Orgs:                cfg.Orgs,
 		InstancesOnly:       cfg.DispatchInstancesOnly,
+		Overlays:            cfg.OverlayHosts(),
 		StateDir:            stateDir,
 		LearningsPR:         cfg.LearningsPR,
 		HumanGate:           cfg.HumanGateLabel,

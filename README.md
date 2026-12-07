@@ -1985,6 +1985,27 @@ you. With no `orgs` it doesn't: that search would cover all of GitHub, and
 anyone could label an issue into your agents. Leave `mine` off
 `[dispatch.issue]` for an unassigned labelled issue to start itself.
 
+**Issues filed in a stealth overlay's repo.** An overlay (`.uf/agents` in
+a workspace, linked in from the `agents` checkout's `.uf`) is a repo of its
+own on GitHub, but never a dispatch target, so an issue filed there (an
+overlay's weekly `dewey-distill` trigger) has nowhere to run. Name the
+overlay's repo and the repo it's linked into, and its issues run in an
+instance checkout of that repo, where the agent reads the overlay through
+the link:
+
+```toml
+[[overlays]]
+repo = "jflowers/fullsend-ai-uf-agents"   # the overlay's own repo
+linked_into = "fullsend-ai/agents"        # whose checkouts link it in
+```
+
+Only issue tasks move: a PR task checks the PR's head out, which needs the
+PR's own repo. A run's learnings PR, and a saved checkout's draft PR, go to
+the checkout's repo as usual, and the overlay's own learnings to the
+overlay's repo. The refusal names both (`no @ instance checkout of
+fullsend-ai/agents (jflowers/fullsend-ai-uf-agents is an overlay linked
+into it)`).
+
 **A hub that stays light, with workers doing the work.** The hub keeps
 one slot for what you start by hand; the workers take most of the load:
 
@@ -2656,6 +2677,10 @@ auto = false
 # label = "dewey-distill"      # first match wins; case-insensitive
 # command = "/dewey-distill-auto #{num}"
 # auto = true                  # optional; overrides the task's auto
+
+# [[overlays]]                 # issues in a stealth overlay's repo run in
+# repo = "me/org-uf-agents"    # a checkout of the repo it's linked into
+# linked_into = "org/agents"
 
 # Turn on GitHub auto-merge for your PRs (see "Auto-merge" above).
 [auto_merge]

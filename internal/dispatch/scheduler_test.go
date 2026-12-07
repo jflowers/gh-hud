@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/ghws"
@@ -300,5 +301,56 @@ func TestPlacementLabel(t *testing.T) {
 	p.machine = remoteM("lap1", 2)
 	if placementLabel(p) != "lap1:acme@dev" {
 		t.Errorf("remote label = %q", placementLabel(p))
+	}
+}
+
+// An issue in a stealth overlay's repo ([[overlays]]) runs in an instance
+// checkout of the repo the overlay is linked into; a PR task keeps the
+// PR's own repo, and the refusal names both repos.
+func TestCandidatesOverlayIssue(t *testing.T) {
+	v := testView()
+	v.index[""] = testIndex("/hub")
+	v.overlays = map[string]string{"jflowers/acme-uf-r": "acme/r"}
+
+	issue := model.Item{Repo: "jflowers/acme-uf-r", Num: 3, Labels: []string{"dewey-distill"}}
+	cands := candidates(v, TaskIssue, issue, true)
+	if len(cands) != 1 || cands[0].checkout.Dir != "/hub/acme@dev/r" {
+		t.Fatalf("overlay issue candidates = %+v, want the acme/r instance", cands)
+	}
+	// Case-insensitive on the overlay repo.
+	issue.Repo = "JFlowers/Acme-UF-R"
+	if cands := candidates(v, TaskIssue, issue, true); len(cands) != 1 {
+		t.Errorf("mixed-case overlay repo: candidates = %+v, want 1", cands)
+	}
+
+	pr := model.Item{Repo: "jflowers/acme-uf-r", Num: 4, Kind: model.KindPR}
+	if cands := candidates(v, TaskFeedback, pr, true); len(cands) != 0 {
+		t.Errorf("overlay PR task candidates = %+v, want none (a PR checks out in its own repo)", cands)
+	}
+
+	v.index[""] = ghws.NewIndex(nil)
+	got := noPlacement(v, TaskIssue, model.Item{Repo: "jflowers/acme-uf-r", Num: 3}, true)
+	if !strings.Contains(got, "no @ instance checkout of acme/r (jflowers/acme-uf-r is an overlay linked into it)") {
+		t.Errorf("noPlacement = %q", got)
+	}
+}
+
+func TestPlaceRepo(t *testing.T) {
+	ov := map[string]string{"o/uf-x": "o/x"}
+	for _, tc := range []struct {
+		task       Task
+		repo, want string
+	}{
+		{TaskIssue, "o/uf-x", "o/x"},
+		{TaskIssue, "o/y", "o/y"},
+		{TaskReview, "o/uf-x", "o/uf-x"},
+		{TaskCI, "o/uf-x", "o/uf-x"},
+	} {
+		if got := placeRepo(ov, tc.task, tc.repo); got != tc.want {
+			t.Errorf("placeRepo(%s, %s) = %s, want %s", tc.task, tc.repo, got, tc.want)
+		}
+	}
+	if got := placeRepo(nil, TaskIssue, "o/uf-x"); got != "o/uf-x" {
+		t.Errorf("no overlays: %s", got)
 	}
 }

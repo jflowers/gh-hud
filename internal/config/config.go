@@ -71,6 +71,12 @@ type Config struct {
 	// still prefers the machine running the fewest agents; this decides
 	// the ties, ahead of the default (the hub, then [[machines]] order).
 	DispatchFirst []string `toml:"dispatch_first"`
+	// Overlays name stealth overlay repos whose issues gh-hud should run
+	// in the checkouts they're linked into: an overlay (".uf/agents" in a
+	// workspace, linked from the agents checkout's .uf) has no checkout of
+	// its own, so an issue filed in its repo (a weekly dewey-distill
+	// trigger) would find nowhere to run.
+	Overlays []Overlay `toml:"overlays"`
 
 	// Agent dispatch launches autonomous opencode/uf sessions from the
 	// dashboard against ghws checkouts.
@@ -808,6 +814,9 @@ func Load(path string) (*Config, error) {
 	if err := validateDispatchFirst(cfg.DispatchFirst, cfg.Machines); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := validateOverlays(cfg.Overlays); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if err := normalizeLabelRules("", &cfg.Labels, &cfg.ExcludeLabels); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -1176,4 +1185,51 @@ func topLevelKeys() map[string]bool {
 	}
 	out["dispatch"] = true // decoded by hand (decodeDispatch)
 	return out
+}
+
+// Overlay maps a stealth overlay's GitHub repo to the repo whose checkouts
+// link it in ([[overlays]]).
+type Overlay struct {
+	// Repo is the overlay's own repo, "owner/name"
+	// (jflowers/fullsend-ai-uf-agents).
+	Repo string `toml:"repo"`
+	// LinkedInto is the repo whose checkouts link the overlay in, where
+	// its issues run (fullsend-ai/agents).
+	LinkedInto string `toml:"linked_into"`
+}
+
+// OverlayHosts maps each overlay repo, lowercased, to the repo it's
+// linked into.
+func (c *Config) OverlayHosts() map[string]string {
+	if len(c.Overlays) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(c.Overlays))
+	for _, o := range c.Overlays {
+		out[strings.ToLower(o.Repo)] = o.LinkedInto
+	}
+	return out
+}
+
+// validateOverlays checks each [[overlays]] entry names two different
+// "owner/name" repos and no overlay twice.
+func validateOverlays(ovs []Overlay) error {
+	seen := map[string]bool{}
+	for i, o := range ovs {
+		for _, r := range []struct{ key, val string }{{"repo", o.Repo}, {"linked_into", o.LinkedInto}} {
+			owner, name, ok := strings.Cut(r.val, "/")
+			if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+				return fmt.Errorf("overlays[%d] %s %q: want owner/name", i, r.key, r.val)
+			}
+		}
+		if strings.EqualFold(o.Repo, o.LinkedInto) {
+			return fmt.Errorf("overlays[%d]: repo and linked_into are both %q", i, o.Repo)
+		}
+		k := strings.ToLower(o.Repo)
+		if seen[k] {
+			return fmt.Errorf("overlays: %q listed twice", o.Repo)
+		}
+		seen[k] = true
+	}
+	return nil
 }
