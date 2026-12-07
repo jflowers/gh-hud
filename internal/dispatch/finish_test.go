@@ -127,7 +127,7 @@ func TestInspectCleanReturnsToDefault(t *testing.T) {
 	_ = upstream
 
 	d := newTestDispatcher(t, "refuse")
-	in := d.inspect(context.Background(), d.localMachine(), Record{Dir: work, StartHead: start})
+	in := d.inspect(context.Background(), d.localMachine(), Record{Dir: work, StartHead: start, StartedAt: time.Now()})
 	if in.err != "" || len(in.left) != 0 {
 		t.Fatalf("inspection = %+v, want clean", in)
 	}
@@ -139,6 +139,51 @@ func TestInspectCleanReturnsToDefault(t *testing.T) {
 	}
 	if len(in.pushed) != 1 || !strings.HasSuffix(in.pushed[0], "the fix") {
 		t.Errorf("pushed = %q, want the fix", in.pushed)
+	}
+}
+
+// The uf pipeline pushes a feature branch, opens its PR, and checks out
+// the default branch again (and pulls it): the run still pushed the
+// feature's commits, and only those (#272).
+func TestInspectPushedThenBackOnDefault(t *testing.T) {
+	upstream, work := setupClone(t)
+	// An earlier run's branch, pushed two hours ago.
+	gitRun(t, work, "checkout", "-q", "-b", "old")
+	writeFile(t, filepath.Join(work, "old.txt"), "old\n")
+	gitRun(t, work, "add", ".")
+	gitRun(t, work, "commit", "-q", "-m", "earlier run")
+	t.Setenv("GIT_COMMITTER_DATE", time.Now().Add(-2*time.Hour).Format(time.RFC3339))
+	gitRun(t, work, "push", "-q", "upstream", "old")
+	os.Unsetenv("GIT_COMMITTER_DATE")
+	gitRun(t, work, "checkout", "-q", "main")
+
+	started := time.Now()
+	start := strings.TrimSpace(gitRun(t, work, "rev-parse", "HEAD"))
+	gitRun(t, work, "checkout", "-q", "-b", "feat")
+	writeFile(t, filepath.Join(work, "fix.txt"), "fix\n")
+	gitRun(t, work, "add", ".")
+	gitRun(t, work, "commit", "-q", "-m", "the fix")
+	gitRun(t, work, "push", "-q", "-u", "upstream", "feat")
+	// Someone else lands on main meanwhile; the run pulls it.
+	writeFile(t, filepath.Join(upstream, "b.txt"), "b\n")
+	gitRun(t, upstream, "add", ".")
+	gitRun(t, upstream, "commit", "-q", "-m", "someone else")
+	gitRun(t, work, "checkout", "-q", "main")
+	gitRun(t, work, "pull", "-q", "--ff-only")
+
+	d := newTestDispatcher(t, "refuse")
+	in := d.inspect(context.Background(), d.localMachine(), Record{Dir: work, StartHead: start, StartedAt: started})
+	if in.err != "" || len(in.left) != 0 || in.branch != "main" {
+		t.Fatalf("inspection = %+v, want clean on main", in)
+	}
+	if len(in.pushed) != 1 || !strings.HasSuffix(in.pushed[0], " the fix") {
+		t.Errorf("pushed = %q, want just the fix", in.pushed)
+	}
+
+	// Started after every push: nothing pushed.
+	in = d.inspect(context.Background(), d.localMachine(), Record{Dir: work, StartHead: start, StartedAt: time.Now().Add(time.Hour)})
+	if len(in.pushed) != 0 {
+		t.Errorf("pushed = %q, want none", in.pushed)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -578,17 +579,42 @@ find . -maxdepth 1 -type l | while IFS= read -r l; do
   [ "$o" = "$top" ] || printf '%s\n' "$o"
 done | sort -u`
 
+// pushSlack widens the run's start when reading push times from a
+// machine's reflogs, for clock skew between it and the hub.
+const pushSlack = time.Minute
+
 // inspectScript prints the checkout's after-run state as tab-separated
 // lines: branch, dirty files, commits on HEAD that no remote has, commits
-// pushed since start (when the branch tracks a remote), and the same
-// dirty/unpushed lines for every overlay.
-func inspectScript(dir, start string) string {
+// pushed since start, and the same dirty/unpushed lines for every overlay.
+//
+// Pushed commits are those on any remote-tracking branch a push updated
+// since the run started (its reflog says "update by push") that neither
+// start nor any other remote branch has. So a run that pushes a feature
+// branch and checks out the default branch again (the uf pipeline) still
+// counts what it pushed, and commits a pull brought in don't count (#272).
+// A run with no start time falls back to start..HEAD's upstream.
+func inspectScript(dir, start string, started time.Time) string {
 	s := "cd -- " + shellQuoteTilde(dir) + " || exit 1\n" +
 		"printf 'branch\\t%s\\n' \"$(git rev-parse --abbrev-ref HEAD)\"\n" +
 		"git status --porcelain --untracked-files=all | " + churnGrep + " | sed 's/^/dirty\\t/'\n" +
 		"git log HEAD --not --remotes --format='unpushed%x09%h %s' | head -20\n"
-	if start != "" {
+	switch {
+	case start != "" && started.IsZero():
 		s += "git rev-parse -q --verify '@{u}' >/dev/null && git log --format='pushed%x09%h %s' " + shellQuote(start) + "..'@{u}' | head -20\n"
+	case start != "":
+		// git log --stdin takes the pushed branches and ^ the rest; with
+		// none pushed it prints nothing.
+		s += "{ printf '^%s\\n' " + shellQuote(start) + "\n" +
+			"  git for-each-ref --format='%(if)%(symref)%(then)%(else)%(refname)%(end)' refs/remotes | while IFS= read -r r; do\n" +
+			"    [ -n \"$r\" ] || continue\n" +
+			"    if git reflog show --date=unix --format='%gd %gs' \"$r\" 2>/dev/null |\n" +
+			"      awk -v s=" + strconv.FormatInt(started.Add(-pushSlack).Unix(), 10) + " '/ update by push/ { t = substr($1, index($1, \"@{\") + 2); sub(/}.*/, \"\", t); if (t + 0 >= s) f = 1 } END { exit !f }'; then\n" +
+			"      printf '%s\\n' \"$r\"\n" +
+			"    else\n" +
+			"      printf '^%s\\n' \"$r\"\n" +
+			"    fi\n" +
+			"  done\n" +
+			"} | git log --stdin --format='pushed%x09%h %s' | head -20\n"
 	}
 	s += "for o in $(" + overlayScan + "); do\n" +
 		"  git -C \"$o\" status --porcelain --untracked-files=all | " + churnGrep + " | sed \"s|^|odirty\\t$o\\t|\"\n" +
@@ -657,7 +683,7 @@ func (d *Dispatcher) inspect(ctx context.Context, m Machine, r Record) inspectio
 			return inspection{err: err.Error()}
 		}
 	}
-	out, err := m.shell(ctx, inspectScript(r.Dir, r.StartHead))
+	out, err := m.shell(ctx, inspectScript(r.Dir, r.StartHead, r.StartedAt))
 	if err != nil {
 		return inspection{err: err.Error()}
 	}
