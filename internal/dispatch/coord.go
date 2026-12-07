@@ -205,7 +205,7 @@ const (
 	StageNext     StageKind = "next"    // the next step will start when a slot frees
 	StageWait     StageKind = "wait"    // the step ran recently, or waits for another PR's merge
 	StageNeedsYou StageKind = "you"     // the pipeline stopped; a human decides
-	StageMerge    StageKind = "merge"   // auto-merge is on; GitHub merges when the rules pass
+	StageMerge    StageKind = "merge"   // auto-merge is on, or it's in the merge queue; GitHub merges when the rules pass
 )
 
 // Stage is a PR's position in the auto pipeline.
@@ -261,9 +261,20 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 			return Stage{Kind: StageRunning, Task: r.Task}
 		}
 	}
+	// A PR in the merge queue is merging: any push (a rebase, a fix) would
+	// take it out, so no step starts while it's queued.
+	if it.Kind == model.KindPR && it.InMergeQueue {
+		return Stage{Kind: StageMerge, Reason: queueReason(it)}
+	}
 	steps := pipelineTasks(it, tasks)
 	if len(steps) == 0 {
-		if it.Kind == model.KindPR && it.AutoMergeOn && mergeOwned(it) && am.Covers(it.Repo) {
+		owned := it.Kind == model.KindPR && mergeOwned(it) && am.Covers(it.Repo)
+		if owned && it.MergeQueue && it.QueueLeft != "" {
+			// Left the queue on this commit, and no ci or rebase step is due
+			// to move it on: a person decides.
+			return Stage{Kind: StageNeedsYou, Reason: "left the merge queue: " + it.QueueLeftReason()}
+		}
+		if owned && it.AutoMergeOn {
 			return Stage{Kind: StageMerge, Reason: tp.mergeReason(it)}
 		}
 		return Stage{}
@@ -342,6 +353,14 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		}
 	}
 	return Stage{Kind: StageNext, Task: task}
+}
+
+// queueReason is a queued PR's place in the merge queue.
+func queueReason(it model.Item) string {
+	if it.QueuePosition > 0 {
+		return fmt.Sprintf("queued (position %d)", it.QueuePosition)
+	}
+	return "queued"
 }
 
 // Stage reports a PR's stage in the auto pipeline from the given runs

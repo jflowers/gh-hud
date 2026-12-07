@@ -174,6 +174,17 @@ type Item struct {
 	AutoMergeAllowed bool     // the repo allows auto-merge
 	Labels           []string // label names
 
+	// The base branch's merge queue (see dispatch/automerge.go). Where the
+	// base requires one, a PR merges only through it: gh-hud enqueues it
+	// rather than merging, and never bypasses the queue.
+	MergeQueue    bool   // the base branch requires a merge queue
+	QueueMethod   string // how the queue merges: MERGE, REBASE or SQUASH; "" when unknown
+	InMergeQueue  bool   // the PR is in the queue now
+	QueuePosition int    // its place in the queue (1 is next), 0 when not queued
+	// QueueLeft is why the head commit left the queue unmerged
+	// ("failed_checks", "merge_conflict", "manual", ...); "" when it didn't.
+	QueueLeft string
+
 	// Which checks fail and whether that matters (see dispatch/checks.go).
 	FailingChecks []string // names of failing checks on the head commit
 	// CancelledChecks are the head's cancelled check runs: CI shows them
@@ -456,3 +467,8 @@ func RelativeTime(t, now time.Time) string {
 // ThreadsClear reports that no unresolved human review thread is known or
 // could be hiding past the threads the dashboard reads.
 func (i Item) ThreadsClear() bool { return i.Thread == 0 && !i.ThreadsMore }
+
+// QueueLeftReason is QueueLeft in words: "failed checks".
+func (i Item) QueueLeftReason() string {
+	return strings.ReplaceAll(strings.ToLower(i.QueueLeft), "_", " ")
+}

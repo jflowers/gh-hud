@@ -697,6 +697,15 @@ message Item {
   // Who turned auto-merge on: "github-actions" when ship's deps-automerge
   // workflow armed a Dependabot PR, which is what lets the bot review it.
   string auto_merge_by = 47;
+  // The base branch's merge queue: whether the base requires one, how it
+  // merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+  // and where (1 is next), and why its head commit left it unmerged
+  // ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+  bool merge_queue = 48;
+  string queue_method = 49;
+  bool in_merge_queue = 50;
+  int64 queue_position = 51;
+  string queue_left = 52;
 }
 
 // Session is an agent session on some machine.

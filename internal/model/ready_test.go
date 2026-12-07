@@ -221,6 +221,54 @@ func TestBuildPRItemAutoMergeFields(t *testing.T) {
 	}
 }
 
+func TestBuildPRItemMergeQueue(t *testing.T) {
+	build := func(raw string) Item {
+		t.Helper()
+		var n prNode
+		if err := json.Unmarshal([]byte(raw), &n); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return BuildPRItem(n, "me", NewBotFilter(nil))
+	}
+	rules := `"baseRef":{"rules":{"nodes":[{"type":"MERGE_QUEUE","parameters":{"mergeMethod":"MERGE"}}]}}`
+	queued := build(`{"headRefOid":"abc","isMergeQueueEnabled":true,` + rules + `,"mergeQueueEntry":{"position":3},
+		"queueEvents":{"nodes":[{}]}}`)
+	if !queued.MergeQueue || queued.QueueMethod != "MERGE" || !queued.InMergeQueue || queued.QueuePosition != 3 || queued.QueueLeft != "" {
+		t.Errorf("queued = %+v", queued)
+	}
+	none := build(`{"headRefOid":"abc"}`)
+	if none.MergeQueue || none.InMergeQueue || none.QueueMethod != "" || none.QueueLeft != "" {
+		t.Errorf("no queue = %+v", none)
+	}
+	left := func(reason, oid string) string {
+		return build(`{"headRefOid":"abc","isMergeQueueEnabled":true,"queueEvents":{"nodes":[{"reason":"` + reason +
+			`","beforeCommit":{"oid":"` + oid + `"}}]}}`).QueueLeft
+	}
+	if got := left("failed_checks", "abc"); got != "failed_checks" {
+		t.Errorf("left on this head = %q", got)
+	}
+	if got := left("failed_checks", "older"); got != "" {
+		t.Errorf("left before a push = %q", got)
+	}
+	noCommit := func(removed, committed string) string {
+		return build(`{"headRefOid":"abc","isMergeQueueEnabled":true,
+			"recentCommits":{"nodes":[{"commit":{"committedDate":"` + committed + `"}}]},
+			"queueEvents":{"nodes":[{"reason":"manual","createdAt":"` + removed + `","beforeCommit":null}]}}`).QueueLeft
+	}
+	if got := noCommit("2026-12-07T12:00:00Z", "2026-12-07T11:00:00Z"); got != "manual" {
+		t.Errorf("removed after the head, commit unknown = %q", got)
+	}
+	if got := noCommit("2026-12-07T10:00:00Z", "2026-12-07T11:00:00Z"); got != "" {
+		t.Errorf("removed before the head, commit unknown = %q", got)
+	}
+	if got := left("merged", "abc"); got != "" {
+		t.Errorf("merged = %q", got)
+	}
+	if got := (Item{QueueLeft: "merge_conflict"}).QueueLeftReason(); got != "merge conflict" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
 func TestRequiredReviews(t *testing.T) {
 	for raw, want := range map[string]int{
 		`{}`:                                 0,

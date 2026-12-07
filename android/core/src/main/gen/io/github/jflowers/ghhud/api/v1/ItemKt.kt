@@ -1498,6 +1498,105 @@ public object ItemKt {
     public fun clearAutoMergeBy() {
       _builder.clearAutoMergeBy()
     }
+
+    /**
+     * ```
+     * The base branch's merge queue: whether the base requires one, how it
+     * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+     * and where (1 is next), and why its head commit left it unmerged
+     * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+     * ```
+     *
+     * `bool merge_queue = 48 [json_name = "mergeQueue"];`
+     */
+    public var mergeQueue: kotlin.Boolean
+      @kotlin.jvm.JvmName("getMergeQueue")
+        get() = _builder.mergeQueue
+      @kotlin.jvm.JvmName("setMergeQueue")
+        set(value) {
+        _builder.mergeQueue = value
+      }
+    /**
+     * ```
+     * The base branch's merge queue: whether the base requires one, how it
+     * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+     * and where (1 is next), and why its head commit left it unmerged
+     * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+     * ```
+     *
+     * `bool merge_queue = 48 [json_name = "mergeQueue"];`
+     */
+    public fun clearMergeQueue() {
+      _builder.clearMergeQueue()
+    }
+
+    /**
+     * `string queue_method = 49 [json_name = "queueMethod"];`
+     */
+    public var queueMethod: kotlin.String
+      @kotlin.jvm.JvmName("getQueueMethod")
+        get() = _builder.queueMethod
+      @kotlin.jvm.JvmName("setQueueMethod")
+        set(value) {
+        _builder.queueMethod = value
+      }
+    /**
+     * `string queue_method = 49 [json_name = "queueMethod"];`
+     */
+    public fun clearQueueMethod() {
+      _builder.clearQueueMethod()
+    }
+
+    /**
+     * `bool in_merge_queue = 50 [json_name = "inMergeQueue"];`
+     */
+    public var inMergeQueue: kotlin.Boolean
+      @kotlin.jvm.JvmName("getInMergeQueue")
+        get() = _builder.inMergeQueue
+      @kotlin.jvm.JvmName("setInMergeQueue")
+        set(value) {
+        _builder.inMergeQueue = value
+      }
+    /**
+     * `bool in_merge_queue = 50 [json_name = "inMergeQueue"];`
+     */
+    public fun clearInMergeQueue() {
+      _builder.clearInMergeQueue()
+    }
+
+    /**
+     * `int64 queue_position = 51 [json_name = "queuePosition"];`
+     */
+    public var queuePosition: kotlin.Long
+      @kotlin.jvm.JvmName("getQueuePosition")
+        get() = _builder.queuePosition
+      @kotlin.jvm.JvmName("setQueuePosition")
+        set(value) {
+        _builder.queuePosition = value
+      }
+    /**
+     * `int64 queue_position = 51 [json_name = "queuePosition"];`
+     */
+    public fun clearQueuePosition() {
+      _builder.clearQueuePosition()
+    }
+
+    /**
+     * `string queue_left = 52 [json_name = "queueLeft"];`
+     */
+    public var queueLeft: kotlin.String
+      @kotlin.jvm.JvmName("getQueueLeft")
+        get() = _builder.queueLeft
+      @kotlin.jvm.JvmName("setQueueLeft")
+        set(value) {
+        _builder.queueLeft = value
+      }
+    /**
+     * `string queue_left = 52 [json_name = "queueLeft"];`
+     */
+    public fun clearQueueLeft() {
+      _builder.clearQueueLeft()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =

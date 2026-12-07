@@ -46,6 +46,8 @@ public  final class Item extends
     runEvent_ = "";
     cancelledChecks_ = emptyProtobufList();
     autoMergeBy_ = "";
+    queueMethod_ = "";
+    queueLeft_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -2624,6 +2626,199 @@ public  final class Item extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     autoMergeBy_ = value.toStringUtf8();
+
+  }
+
+  public static final int MERGE_QUEUE_FIELD_NUMBER = 48;
+  private boolean mergeQueue_;
+  /**
+   * <pre>
+   * The base branch's merge queue: whether the base requires one, how it
+   * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+   * and where (1 is next), and why its head commit left it unmerged
+   * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+   * </pre>
+   *
+   * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+   * @return The mergeQueue.
+   */
+  @java.lang.Override
+  public boolean getMergeQueue() {
+    return mergeQueue_;
+  }
+  /**
+   * <pre>
+   * The base branch's merge queue: whether the base requires one, how it
+   * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+   * and where (1 is next), and why its head commit left it unmerged
+   * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+   * </pre>
+   *
+   * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+   * @param value The mergeQueue to set.
+   */
+  private void setMergeQueue(boolean value) {
+    
+    mergeQueue_ = value;
+  }
+  /**
+   * <pre>
+   * The base branch's merge queue: whether the base requires one, how it
+   * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+   * and where (1 is next), and why its head commit left it unmerged
+   * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+   * </pre>
+   *
+   * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+   */
+  private void clearMergeQueue() {
+
+    mergeQueue_ = false;
+  }
+
+  public static final int QUEUE_METHOD_FIELD_NUMBER = 49;
+  private java.lang.String queueMethod_;
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @return The queueMethod.
+   */
+  @java.lang.Override
+  public java.lang.String getQueueMethod() {
+    return queueMethod_;
+  }
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @return The bytes for queueMethod.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getQueueMethodBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(queueMethod_);
+  }
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @param value The queueMethod to set.
+   */
+  private void setQueueMethod(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    queueMethod_ = value;
+  }
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   */
+  private void clearQueueMethod() {
+
+    queueMethod_ = getDefaultInstance().getQueueMethod();
+  }
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @param value The bytes for queueMethod to set.
+   */
+  private void setQueueMethodBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    queueMethod_ = value.toStringUtf8();
+
+  }
+
+  public static final int IN_MERGE_QUEUE_FIELD_NUMBER = 50;
+  private boolean inMergeQueue_;
+  /**
+   * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+   * @return The inMergeQueue.
+   */
+  @java.lang.Override
+  public boolean getInMergeQueue() {
+    return inMergeQueue_;
+  }
+  /**
+   * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+   * @param value The inMergeQueue to set.
+   */
+  private void setInMergeQueue(boolean value) {
+    
+    inMergeQueue_ = value;
+  }
+  /**
+   * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+   */
+  private void clearInMergeQueue() {
+
+    inMergeQueue_ = false;
+  }
+
+  public static final int QUEUE_POSITION_FIELD_NUMBER = 51;
+  private long queuePosition_;
+  /**
+   * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+   * @return The queuePosition.
+   */
+  @java.lang.Override
+  public long getQueuePosition() {
+    return queuePosition_;
+  }
+  /**
+   * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+   * @param value The queuePosition to set.
+   */
+  private void setQueuePosition(long value) {
+    
+    queuePosition_ = value;
+  }
+  /**
+   * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+   */
+  private void clearQueuePosition() {
+
+    queuePosition_ = 0L;
+  }
+
+  public static final int QUEUE_LEFT_FIELD_NUMBER = 52;
+  private java.lang.String queueLeft_;
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @return The queueLeft.
+   */
+  @java.lang.Override
+  public java.lang.String getQueueLeft() {
+    return queueLeft_;
+  }
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @return The bytes for queueLeft.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getQueueLeftBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(queueLeft_);
+  }
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @param value The queueLeft to set.
+   */
+  private void setQueueLeft(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    queueLeft_ = value;
+  }
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   */
+  private void clearQueueLeft() {
+
+    queueLeft_ = getDefaultInstance().getQueueLeft();
+  }
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @param value The bytes for queueLeft to set.
+   */
+  private void setQueueLeftBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    queueLeft_ = value.toStringUtf8();
 
   }
 
@@ -5380,6 +5575,209 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The base branch's merge queue: whether the base requires one, how it
+     * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+     * and where (1 is next), and why its head commit left it unmerged
+     * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+     * </pre>
+     *
+     * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+     * @return The mergeQueue.
+     */
+    @java.lang.Override
+    public boolean getMergeQueue() {
+      return instance.getMergeQueue();
+    }
+    /**
+     * <pre>
+     * The base branch's merge queue: whether the base requires one, how it
+     * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+     * and where (1 is next), and why its head commit left it unmerged
+     * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+     * </pre>
+     *
+     * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+     * @param value The mergeQueue to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMergeQueue(boolean value) {
+      copyOnWrite();
+      instance.setMergeQueue(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The base branch's merge queue: whether the base requires one, how it
+     * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+     * and where (1 is next), and why its head commit left it unmerged
+     * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+     * </pre>
+     *
+     * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMergeQueue() {
+      copyOnWrite();
+      instance.clearMergeQueue();
+      return this;
+    }
+
+    /**
+     * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+     * @return The queueMethod.
+     */
+    @java.lang.Override
+    public java.lang.String getQueueMethod() {
+      return instance.getQueueMethod();
+    }
+    /**
+     * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+     * @return The bytes for queueMethod.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getQueueMethodBytes() {
+      return instance.getQueueMethodBytes();
+    }
+    /**
+     * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+     * @param value The queueMethod to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueueMethod(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setQueueMethod(value);
+      return this;
+    }
+    /**
+     * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearQueueMethod() {
+      copyOnWrite();
+      instance.clearQueueMethod();
+      return this;
+    }
+    /**
+     * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+     * @param value The bytes for queueMethod to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueueMethodBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setQueueMethodBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+     * @return The inMergeQueue.
+     */
+    @java.lang.Override
+    public boolean getInMergeQueue() {
+      return instance.getInMergeQueue();
+    }
+    /**
+     * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+     * @param value The inMergeQueue to set.
+     * @return This builder for chaining.
+     */
+    public Builder setInMergeQueue(boolean value) {
+      copyOnWrite();
+      instance.setInMergeQueue(value);
+      return this;
+    }
+    /**
+     * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearInMergeQueue() {
+      copyOnWrite();
+      instance.clearInMergeQueue();
+      return this;
+    }
+
+    /**
+     * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+     * @return The queuePosition.
+     */
+    @java.lang.Override
+    public long getQueuePosition() {
+      return instance.getQueuePosition();
+    }
+    /**
+     * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+     * @param value The queuePosition to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueuePosition(long value) {
+      copyOnWrite();
+      instance.setQueuePosition(value);
+      return this;
+    }
+    /**
+     * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearQueuePosition() {
+      copyOnWrite();
+      instance.clearQueuePosition();
+      return this;
+    }
+
+    /**
+     * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+     * @return The queueLeft.
+     */
+    @java.lang.Override
+    public java.lang.String getQueueLeft() {
+      return instance.getQueueLeft();
+    }
+    /**
+     * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+     * @return The bytes for queueLeft.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getQueueLeftBytes() {
+      return instance.getQueueLeftBytes();
+    }
+    /**
+     * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+     * @param value The queueLeft to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueueLeft(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setQueueLeft(value);
+      return this;
+    }
+    /**
+     * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearQueueLeft() {
+      copyOnWrite();
+      instance.clearQueueLeft();
+      return this;
+    }
+    /**
+     * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+     * @param value The bytes for queueLeft to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueueLeftBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setQueueLeftBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -5444,15 +5842,20 @@ public  final class Item extends
             "threadsMore_",
             "cancelledChecks_",
             "autoMergeBy_",
+            "mergeQueue_",
+            "queueMethod_",
+            "inMergeQueue_",
+            "queuePosition_",
+            "queueLeft_",
           };
           java.lang.String info =
-              "\u0000/\u0000\u0001\u0001//\u0000\b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
+              "\u00004\u0000\u0001\u000144\u0000\b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
               "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
               "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
               "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
               "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
               "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
-              "/\u0208";
+              "/\u02080\u00071\u02082\u00073\u00024\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

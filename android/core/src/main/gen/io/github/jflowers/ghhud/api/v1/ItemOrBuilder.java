@@ -712,4 +712,53 @@ public interface ItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getAutoMergeByBytes();
+
+  /**
+   * <pre>
+   * The base branch's merge queue: whether the base requires one, how it
+   * merges (MERGE, REBASE or SQUASH; "" unknown), whether the PR is in it
+   * and where (1 is next), and why its head commit left it unmerged
+   * ("failed_checks", "merge_conflict", "manual", ...; "" when it didn't).
+   * </pre>
+   *
+   * <code>bool merge_queue = 48 [json_name = "mergeQueue"];</code>
+   * @return The mergeQueue.
+   */
+  boolean getMergeQueue();
+
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @return The queueMethod.
+   */
+  java.lang.String getQueueMethod();
+  /**
+   * <code>string queue_method = 49 [json_name = "queueMethod"];</code>
+   * @return The bytes for queueMethod.
+   */
+  com.google.protobuf.ByteString
+      getQueueMethodBytes();
+
+  /**
+   * <code>bool in_merge_queue = 50 [json_name = "inMergeQueue"];</code>
+   * @return The inMergeQueue.
+   */
+  boolean getInMergeQueue();
+
+  /**
+   * <code>int64 queue_position = 51 [json_name = "queuePosition"];</code>
+   * @return The queuePosition.
+   */
+  long getQueuePosition();
+
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @return The queueLeft.
+   */
+  java.lang.String getQueueLeft();
+  /**
+   * <code>string queue_left = 52 [json_name = "queueLeft"];</code>
+   * @return The bytes for queueLeft.
+   */
+  com.google.protobuf.ByteString
+      getQueueLeftBytes();
 }
