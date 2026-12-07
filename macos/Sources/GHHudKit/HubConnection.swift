@@ -430,7 +430,12 @@ public final class HubConnection {
     }
 
     /// Runs one subscription; reports whether it delivered anything, and
-    /// why it ended when the hub said.
+    /// why it ended when the hub said. Once the hub has sent a heartbeat,
+    /// a subscription that then goes quiet for FeedLiveness.quietHeartbeats
+    /// of its intervals is taken for dead and ended here: a connection
+    /// that dies without closing (the network losing power) otherwise
+    /// leaves the read waiting, and the app showing an old snapshot as
+    /// current, for up to the stream's 24-hour timeout.
     private func stream(_ d: HubDiscovery) async -> (Bool, String?) {
         let client = Self.client(for: d, streaming: true)
         let st = client.subscribe(headers: d.authHeaders)
@@ -444,26 +449,52 @@ public final class HubConnection {
         } catch {
             return (false, String(describing: error))
         }
-        var got = false
-        var why: String?
-        for await result in st.results() {
-            if Task.isCancelled { break }
-            if case .complete(_, let error, _) = result, let error {
-                why = (error as? ConnectError)?.message ?? String(describing: error)
-            }
-            guard case .message(let m) = result else { continue }
-            switch m.msg {
-            case .snapshot(let s):
-                apply(s)
-                got = true
-                status = .connected
-            case .event(let e):
-                if e.kind == .alert {
-                    onAlert?(e.alert)
+        let live = FeedWatch()
+        let reader = Task { @MainActor in
+            var got = false
+            var why: String?
+            for await result in st.results() {
+                if Task.isCancelled { break }
+                if case .complete(_, let error, _) = result, let error {
+                    why = (error as? ConnectError)?.message ?? String(describing: error)
                 }
-            case nil:
-                break
+                guard case .message(let m) = result else { continue }
+                live.state.heard(m, at: .now)
+                switch m.msg {
+                case .snapshot(let s):
+                    self.apply(s)
+                    got = true
+                    self.status = .connected
+                case .event(let e):
+                    if e.kind == .alert {
+                        self.onAlert?(e.alert)
+                    }
+                case .heartbeat, nil:
+                    break
+                }
             }
+            return (got, why)
+        }
+        // Cancelling the stream alone may not end a read stuck on a dead
+        // connection; cancelling the reader ends its iteration.
+        let watch = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: live.state.nextCheck)
+                if live.state.dead(at: .now) {
+                    st.cancel()
+                    reader.cancel()
+                    return
+                }
+            }
+        }
+        defer { watch.cancel() }
+        let (got, why) = await withTaskCancellationHandler {
+            await reader.value
+        } onCancel: {
+            reader.cancel()
+        }
+        if live.state.dead(at: .now) {
+            return (got, why ?? "the hub went quiet")
         }
         return (got, why)
     }
@@ -497,4 +528,44 @@ public final class HubConnection {
             config: ProtocolClientConfig(host: d.url, networkProtocol: .connect, codec: ProtoCodec()))
         return Ghhud_V1_HubServiceClient(client: pc)
     }
+}
+
+/// Whether a subscription is still alive, from the messages it delivers.
+/// A hub that sends heartbeats says how often; once one has come, hearing
+/// nothing for quietHeartbeats of those intervals means the connection
+/// is dead. A hub that has sent none (an older one) is never judged.
+public struct FeedLiveness: Sendable {
+    public static let quietHeartbeats = 3
+    /// How long the subscription may stay silent; nil until a heartbeat.
+    public private(set) var quiet: Duration?
+    public private(set) var heard: ContinuousClock.Instant
+
+    public init(now: ContinuousClock.Instant = .now) {
+        heard = now
+    }
+
+    public mutating func heard(_ m: Ghhud_V1_SubscribeResponse, at now: ContinuousClock.Instant) {
+        heard = now
+        if case .heartbeat(let hb) = m.msg, hb.intervalMs > 0 {
+            quiet = .milliseconds(Int64(hb.intervalMs) * Int64(Self.quietHeartbeats))
+        }
+    }
+
+    public func dead(at now: ContinuousClock.Instant) -> Bool {
+        guard let quiet else { return false }
+        return now - heard >= quiet
+    }
+
+    /// How long to wait before checking again.
+    public var nextCheck: Duration {
+        guard let quiet else { return .seconds(5) }
+        return max(quiet / 3, .milliseconds(10))
+    }
+}
+
+/// A subscription's liveness, shared by its reader and its watch (both on
+/// the main actor).
+@MainActor
+private final class FeedWatch {
+    var state = FeedLiveness()
 }

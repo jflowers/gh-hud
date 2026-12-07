@@ -22,6 +22,7 @@ public  final class SubscribeResponse extends
       implements com.google.protobuf.AbstractMessageLite.InternalOneOfEnum {
     SNAPSHOT(1),
     EVENT(2),
+    HEARTBEAT(3),
     MSG_NOT_SET(0);
     private final int value;
     private MsgCase(int value) {
@@ -39,6 +40,7 @@ public  final class SubscribeResponse extends
       switch (value) {
         case 1: return SNAPSHOT;
         case 2: return EVENT;
+        case 3: return HEARTBEAT;
         case 0: return MSG_NOT_SET;
         default: return null;
       }
@@ -155,6 +157,96 @@ public  final class SubscribeResponse extends
    */
   private void clearEvent() {
     if (msgCase_ == 2) {
+      msgCase_ = 0;
+      msg_ = null;
+    }
+  }
+
+  public static final int HEARTBEAT_FIELD_NUMBER = 3;
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   */
+  @java.lang.Override
+  public boolean hasHeartbeat() {
+    return msgCase_ == 3;
+  }
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.Heartbeat getHeartbeat() {
+    if (msgCase_ == 3) {
+       return (io.github.jflowers.ghhud.api.v1.Heartbeat) msg_;
+    }
+    return io.github.jflowers.ghhud.api.v1.Heartbeat.getDefaultInstance();
+  }
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   */
+  private void setHeartbeat(io.github.jflowers.ghhud.api.v1.Heartbeat value) {
+    java.util.Objects.requireNonNull(value);
+    msg_ = value;
+    msgCase_ = 3;
+  }
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   */
+  private void mergeHeartbeat(io.github.jflowers.ghhud.api.v1.Heartbeat value) {
+    java.util.Objects.requireNonNull(value);
+    if (msgCase_ == 3 &&
+        msg_ != io.github.jflowers.ghhud.api.v1.Heartbeat.getDefaultInstance()) {
+      msg_ = io.github.jflowers.ghhud.api.v1.Heartbeat.newBuilder((io.github.jflowers.ghhud.api.v1.Heartbeat) msg_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      msg_ = value;
+    }
+    msgCase_ = 3;
+  }
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   */
+  private void clearHeartbeat() {
+    if (msgCase_ == 3) {
       msgCase_ = 0;
       msg_ = null;
     }
@@ -365,6 +457,102 @@ public  final class SubscribeResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    @java.lang.Override
+    public boolean hasHeartbeat() {
+      return instance.hasHeartbeat();
+    }
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.Heartbeat getHeartbeat() {
+      return instance.getHeartbeat();
+    }
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    public Builder setHeartbeat(io.github.jflowers.ghhud.api.v1.Heartbeat value) {
+      copyOnWrite();
+      instance.setHeartbeat(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    public Builder setHeartbeat(
+        io.github.jflowers.ghhud.api.v1.Heartbeat.Builder builderForValue) {
+      copyOnWrite();
+      instance.setHeartbeat(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    public Builder mergeHeartbeat(io.github.jflowers.ghhud.api.v1.Heartbeat value) {
+      copyOnWrite();
+      instance.mergeHeartbeat(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * heartbeat goes out when the hub has sent nothing else for a while
+     * (an idle hub sends no snapshots), so a client can tell an idle hub
+     * from a dead connection: a client that has seen one and then hears
+     * nothing for a few heartbeats' time drops the subscription and
+     * subscribes again. Older hubs send none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+     */
+    public Builder clearHeartbeat() {
+      copyOnWrite();
+      instance.clearHeartbeat();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.SubscribeResponse)
   }
   @java.lang.Override
@@ -385,10 +573,11 @@ public  final class SubscribeResponse extends
             "msgCase_",
             io.github.jflowers.ghhud.api.v1.Snapshot.class,
             io.github.jflowers.ghhud.api.v1.Event.class,
+            io.github.jflowers.ghhud.api.v1.Heartbeat.class,
           };
           java.lang.String info =
-              "\u0000\u0002\u0001\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001<\u0000\u0002<" +
-              "\u0000";
+              "\u0000\u0003\u0001\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001<\u0000\u0002<" +
+              "\u0000\u0003<\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

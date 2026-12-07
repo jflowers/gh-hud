@@ -535,13 +535,46 @@ public nonisolated struct Ghhud_V1_SubscribeResponse: Sendable {
     set {msg = .event(newValue)}
   }
 
+  /// heartbeat goes out when the hub has sent nothing else for a while
+  /// (an idle hub sends no snapshots), so a client can tell an idle hub
+  /// from a dead connection: a client that has seen one and then hears
+  /// nothing for a few heartbeats' time drops the subscription and
+  /// subscribes again. Older hubs send none.
+  public var heartbeat: Ghhud_V1_Heartbeat {
+    get {
+      if case .heartbeat(let v)? = msg {return v}
+      return Ghhud_V1_Heartbeat()
+    }
+    set {msg = .heartbeat(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Msg: Equatable, Sendable {
     case snapshot(Ghhud_V1_Snapshot)
     case event(Ghhud_V1_Event)
+    /// heartbeat goes out when the hub has sent nothing else for a while
+    /// (an idle hub sends no snapshots), so a client can tell an idle hub
+    /// from a dead connection: a client that has seen one and then hears
+    /// nothing for a few heartbeats' time drops the subscription and
+    /// subscribes again. Older hubs send none.
+    case heartbeat(Ghhud_V1_Heartbeat)
 
   }
+
+  public init() {}
+}
+
+/// Heartbeat says the subscription is alive. interval_ms is how often the
+/// hub sends one on an idle subscription.
+public nonisolated struct Ghhud_V1_Heartbeat: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var intervalMs: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -4450,7 +4483,7 @@ nonisolated extension Ghhud_V1_SubscribeRequest: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ghhud_V1_SubscribeResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SubscribeResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}event\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}snapshot\0\u{1}event\0\u{1}heartbeat\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4484,6 +4517,19 @@ nonisolated extension Ghhud_V1_SubscribeResponse: SwiftProtobuf.Message, SwiftPr
           self.msg = .event(v)
         }
       }()
+      case 3: try {
+        var v: Ghhud_V1_Heartbeat?
+        var hadOneofValue = false
+        if let current = self.msg {
+          hadOneofValue = true
+          if case .heartbeat(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.msg = .heartbeat(v)
+        }
+      }()
       default: break
       }
     }
@@ -4503,6 +4549,10 @@ nonisolated extension Ghhud_V1_SubscribeResponse: SwiftProtobuf.Message, SwiftPr
       guard case .event(let v)? = self.msg else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     }()
+    case .heartbeat?: try {
+      guard case .heartbeat(let v)? = self.msg else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -4510,6 +4560,36 @@ nonisolated extension Ghhud_V1_SubscribeResponse: SwiftProtobuf.Message, SwiftPr
 
   public static func ==(lhs: Ghhud_V1_SubscribeResponse, rhs: Ghhud_V1_SubscribeResponse) -> Bool {
     if lhs.msg != rhs.msg {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_Heartbeat: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Heartbeat"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}interval_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.intervalMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.intervalMs != 0 {
+      try visitor.visitSingularInt32Field(value: self.intervalMs, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_Heartbeat, rhs: Ghhud_V1_Heartbeat) -> Bool {
+    if lhs.intervalMs != rhs.intervalMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

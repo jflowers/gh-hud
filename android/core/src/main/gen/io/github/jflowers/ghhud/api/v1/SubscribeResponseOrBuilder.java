@@ -32,5 +32,32 @@ public interface SubscribeResponseOrBuilder extends
    */
   io.github.jflowers.ghhud.api.v1.Event getEvent();
 
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   * @return Whether the heartbeat field is set.
+   */
+  boolean hasHeartbeat();
+  /**
+   * <pre>
+   * heartbeat goes out when the hub has sent nothing else for a while
+   * (an idle hub sends no snapshots), so a client can tell an idle hub
+   * from a dead connection: a client that has seen one and then hears
+   * nothing for a few heartbeats' time drops the subscription and
+   * subscribes again. Older hubs send none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.Heartbeat heartbeat = 3 [json_name = "heartbeat"];</code>
+   * @return The heartbeat.
+   */
+  io.github.jflowers.ghhud.api.v1.Heartbeat getHeartbeat();
+
   public io.github.jflowers.ghhud.api.v1.SubscribeResponse.MsgCase getMsgCase();
 }

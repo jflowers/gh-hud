@@ -1093,6 +1093,27 @@ check(HubConnection.nothingCanStart(on: "acme/r#7", why: "an agent is already ru
 check(HubConnection.nothingCanStart(on: "acme/r#7", why: "", guess: "no checkout of acme/r is free")
       == "Nothing can start on acme/r#7 now: no checkout of acme/r is free.", "nothing can start: an old hub")
 
+// MARK: feed liveness
+
+do {
+    let t0 = ContinuousClock.now
+    var live = FeedLiveness(now: t0)
+    var snap = Ghhud_V1_SubscribeResponse()
+    snap.snapshot = Ghhud_V1_Snapshot()
+    live.heard(snap, at: t0)
+    // A hub that has sent no heartbeat (an older one) may stay quiet.
+    check(!live.dead(at: t0 + .seconds(3600)), "liveness: an old hub's quiet feed stays")
+    var hb = Ghhud_V1_SubscribeResponse()
+    hb.heartbeat = Ghhud_V1_Heartbeat.with { $0.intervalMs = 15_000 }
+    live.heard(hb, at: t0 + .seconds(10))
+    check(live.quiet == .seconds(45), "liveness: three heartbeats' quiet \(String(describing: live.quiet))")
+    check(!live.dead(at: t0 + .seconds(54)), "liveness: alive within the quiet time")
+    check(live.dead(at: t0 + .seconds(55)), "liveness: dead after three missed heartbeats")
+    live.heard(snap, at: t0 + .seconds(50))
+    check(!live.dead(at: t0 + .seconds(94)), "liveness: any message resets the clock")
+    check(live.nextCheck == .seconds(15), "liveness: checks every heartbeat \(live.nextCheck)")
+}
+
 // MARK: releases (#218)
 
 do {

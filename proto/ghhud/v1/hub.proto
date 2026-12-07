@@ -157,7 +157,19 @@ message SubscribeResponse {
   oneof msg {
     Snapshot snapshot = 1;
     Event event = 2;
+    // heartbeat goes out when the hub has sent nothing else for a while
+    // (an idle hub sends no snapshots), so a client can tell an idle hub
+    // from a dead connection: a client that has seen one and then hears
+    // nothing for a few heartbeats' time drops the subscription and
+    // subscribes again. Older hubs send none.
+    Heartbeat heartbeat = 3;
   }
+}
+
+// Heartbeat says the subscription is alive. interval_ms is how often the
+// hub sends one on an idle subscription.
+message Heartbeat {
+  int32 interval_ms = 1;
 }
 
 message RefreshRequest {
