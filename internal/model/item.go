@@ -19,6 +19,11 @@ const BotLogin = "uf-divisor"
 // write access in each, so its approval counts toward required reviews.
 var BotOrgs = []string{"unbound-force", "zero-dot-force"}
 
+// ReviewAppOrgs are the orgs whose own review app (fullsend-ai-review)
+// reviews my PRs on every push. There gh-hud never reviews my PRs, and it
+// answers that app's findings for as many rounds as it takes.
+var ReviewAppOrgs = []string{"fullsend-ai"}
+
 // botRepos are single "owner/name" repos outside BotOrgs where BotLogin
 // also reviews my PRs (config bot_review_repos). It's set at startup and
 // on each hub config reload, and read from every goroutine.
@@ -253,6 +258,13 @@ func (i Item) InBotOrg() bool {
 		return slices.ContainsFunc(*r, func(o string) bool { return strings.EqualFold(i.Repo, o) })
 	}
 	return false
+}
+
+// InReviewAppOrg reports whether the item's repo is owned by one of
+// ReviewAppOrgs (case-insensitively, as GitHub owners are).
+func (i Item) InReviewAppOrg() bool {
+	owner, _, ok := strings.Cut(i.Repo, "/")
+	return ok && slices.ContainsFunc(ReviewAppOrgs, func(o string) bool { return strings.EqualFold(owner, o) })
 }
 
 // choreTitle matches a conventional-commit chore title, with or without a
