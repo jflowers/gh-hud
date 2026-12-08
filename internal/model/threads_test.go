@@ -1,6 +1,9 @@
 package model
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A thread whose last comment is mine has been answered: it still counts as
 // unresolved, but not as one to answer.
@@ -29,7 +32,7 @@ func TestThreadsAnswered(t *testing.T) {
 func TestThreadsMore(t *testing.T) {
 	n := prNodeFromJSON(t, `{
 		"number": 206, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
-		"reviewThreads": {"pageInfo": {"hasNextPage": true}, "nodes": [
+		"reviewThreads": {"pageInfo": {"hasPreviousPage": true}, "nodes": [
 			{"isResolved": true, "comments": {"nodes": [{"author": {"login": "reviewer"}}]},
 				"last": {"nodes": [{"author": {"login": "reviewer"}}]}}
 		]}
@@ -38,7 +41,7 @@ func TestThreadsMore(t *testing.T) {
 	if it.Thread != 0 || !it.ThreadsMore || it.ThreadsClear() {
 		t.Errorf("Thread %d, ThreadsMore %v, ThreadsClear %v; want 0, true, false", it.Thread, it.ThreadsMore, it.ThreadsClear())
 	}
-	n.Threads.PageInfo.HasNextPage = false
+	n.Threads.PageInfo.HasPreviousPage = false
 	if it := BuildPRItem(n, "me", NewBotFilter(nil)); it.ThreadsMore || !it.ThreadsClear() {
 		t.Errorf("all threads read: ThreadsMore %v, ThreadsClear %v", it.ThreadsMore, it.ThreadsClear())
 	}
@@ -91,5 +94,16 @@ func TestBotChanges(t *testing.T) {
 	}
 	if build("head", `,{"state": "APPROVED", "author": {"login": "qodo-merge[bot]"}, "submittedAt": "2026-12-07T11:00:00Z", "commit": {"oid": "head"}}`).BotChanges {
 		t.Error("bot approved since: want no BotChanges")
+	}
+}
+
+// A long-lived PR's open findings are its newest threads: the query reads
+// the newest 50 and says when older ones are left out, so 137 resolved
+// threads can't hide the 3 open ones behind them.
+func TestThreadsQueryReadsNewest(t *testing.T) {
+	for _, want := range []string{"reviewThreads(last: 50)", "pageInfo { hasPreviousPage }"} {
+		if !strings.Contains(prFields, want) {
+			t.Errorf("prFields lacks %q", want)
+		}
 	}
 }
