@@ -154,8 +154,12 @@ struct FleetPane: View {
                 }
             }
             if !r.summary.isEmpty {
+                // It wraps by itself. No .fixedSize(horizontal: false,
+                // vertical: true): above the VSplitView, the header's
+                // height would then hang on the window's width, and
+                // AppKit's layout of the split view and table stalls, so
+                // the whole window (the sidebar too) draws blank.
                 Text(r.summary)
-                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .help(r.commits.joined(separator: "\n"))
             } else {
