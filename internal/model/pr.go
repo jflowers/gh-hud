@@ -92,8 +92,8 @@ const prFields = `
         comments(last: 30) {
           nodes { author { login } createdAt }
         }
-        reviewThreads(first: 50) {
-          pageInfo { hasNextPage }
+        reviewThreads(last: 50) {
+          pageInfo { hasPreviousPage }
           nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } } } }
         }
         reviewRequests(first: 10) {
@@ -224,7 +224,7 @@ type prNode struct {
 	} `json:"comments"`
 	Threads struct {
 		PageInfo struct {
-			HasNextPage bool `json:"hasNextPage"`
+			HasPreviousPage bool `json:"hasPreviousPage"`
 		} `json:"pageInfo"`
 		Nodes []struct {
 			IsResolved bool `json:"isResolved"`
@@ -532,9 +532,11 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// Unresolved threads, split by who opened them: review bots (qodo,
 	// fullsend-ai-review, ...) leave many threads that shouldn't look as
 	// urgent as a human reviewer's.
-	// The query reads 50 threads (100 cost twice the GraphQL points on every
-	// refresh); past that, unresolved ones may go uncounted.
-	it.ThreadsMore = n.Threads.PageInfo.HasNextPage
+	// The query reads the newest 50 threads (100 cost twice the GraphQL
+	// points on every refresh): open ones are almost always the recent ones,
+	// so a long-lived PR's fresh findings aren't hidden behind its resolved
+	// history. Older ones past that may go uncounted.
+	it.ThreadsMore = n.Threads.PageInfo.HasPreviousPage
 	for _, t := range n.Threads.Nodes {
 		if t.IsResolved {
 			continue

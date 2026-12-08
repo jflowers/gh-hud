@@ -156,7 +156,7 @@ func (t reviewThread) last() threadComment { return t.Comments[len(t.Comments)-1
 // unresolved, opened by a person, last comment not yours.
 func (d *Dispatcher) prThreads(ctx context.Context, repo string, num int) (title, url string, threads []reviewThread, err error) {
 	owner, name, _ := strings.Cut(repo, "/")
-	q := fmt.Sprintf(`query { viewer { login } repository(owner: %q, name: %q) { pullRequest(number: %d) { title url reviewThreads(first: 50) { nodes { id isResolved isOutdated path line opener: comments(first: 1) { nodes { author { __typename login } } } comments(last: %d) { nodes { id url body createdAt author { __typename login } } } } } } } }`,
+	q := fmt.Sprintf(`query { viewer { login } repository(owner: %q, name: %q) { pullRequest(number: %d) { title url reviewThreads(last: 50) { nodes { id isResolved isOutdated path line opener: comments(first: 1) { nodes { author { __typename login } } } comments(last: %d) { nodes { id url body createdAt author { __typename login } } } } } } } }`,
 		owner, name, num, threadCommentsRead)
 	type author struct {
 		Type  string `json:"__typename"`
