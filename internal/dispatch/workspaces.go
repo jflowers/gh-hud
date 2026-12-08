@@ -189,6 +189,9 @@ func (d *Dispatcher) Workspaces(ctx context.Context) []CheckoutHealth {
 		}()
 	}
 	wg.Wait()
+	for i, m := range machines {
+		d.noteOverlayHealth(m.key(), results[i])
+	}
 
 	reindexing, reindexes := d.reindexingDirs(), d.lastReindexes()
 	upkeeping, upkeeps := d.upkeepingDirs(), d.lastUpkeeps()

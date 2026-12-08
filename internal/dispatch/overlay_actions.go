@@ -158,6 +158,8 @@ func (d *Dispatcher) overlayDiscard(ctx context.Context, m Machine, dir, rel str
 		u.Err = "discard: " + err.Error()
 	} else {
 		u.Did = append(u.Did, fmt.Sprintf("discard %d uncommitted file(s)", n))
+		ws, _, _ := strings.Cut(rel, "/.uf/")
+		d.clearOverlayWork(m.key(), ws)
 	}
 	d.recordUpkeep(m.key(), dir, u)
 	if u.Err != "" {
@@ -186,14 +188,32 @@ func (d *Dispatcher) overlaySave(ctx context.Context, m Machine, dir, rel string
 	title := "wip: work saved from " + ws + "/.uf/" + name
 	body := fmt.Sprintf("Saved by hand from gh-hud's Workspaces list: the work left in the stealth overlay `%s`.\n\n"+
 		"Opened as a draft by gh-hud. The overlay is back on its default branch.\n", where)
+	u, nothing := d.saveOverlayWork(ctx, m, dir, wip, title, body, now)
+	if nothing {
+		return "nothing to save", nil
+	}
+	if u.Err == "" {
+		d.clearOverlayWork(m.key(), ws)
+	}
+	d.recordUpkeep(m.key(), dir, u)
+	if u.Err != "" {
+		return u.String(), errors.New(u.Err)
+	}
+	return u.String(), nil
+}
+
+// saveOverlayWork runs overlaySaveScript in the overlay at dir and reads
+// what it did into an upkeep result at now; nothing reports that there
+// was no work to save.
+func (d *Dispatcher) saveOverlayWork(ctx context.Context, m Machine, dir, wip, title, body string, now time.Time) (u UpkeepResult, nothing bool) {
 	out, err := m.shell(ctx, overlaySaveScript(dir, wip, title, body))
-	u := UpkeepResult{At: now}
+	u = UpkeepResult{At: now}
 	saved := false
 	for _, line := range nonEmptyLines(out) {
 		f := strings.Split(line, "\t")
 		switch {
 		case f[0] == "none":
-			return "nothing to save", nil
+			return UpkeepResult{}, true
 		case f[0] == "pushed" && len(f) == 2:
 			saved = true
 			u.Did = append(u.Did, "push the work to origin/"+f[1])
@@ -211,11 +231,7 @@ func (d *Dispatcher) overlaySave(ctx context.Context, m Machine, dir, rel string
 			u.Err += " (the work is on origin/" + wip + ")"
 		}
 	}
-	d.recordUpkeep(m.key(), dir, u)
-	if u.Err != "" {
-		return u.String(), errors.New(u.Err)
-	}
-	return u.String(), nil
+	return u, false
 }
 
 // overlaySaveScript commits the overlay in dir's leftover work on top of
