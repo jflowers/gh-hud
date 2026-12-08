@@ -354,3 +354,37 @@ func TestPlaceRepo(t *testing.T) {
 		t.Errorf("no overlays: %s", got)
 	}
 }
+
+// A workspace whose overlays have work in them takes no dispatch: its
+// checkouts are passed by for the other machines', but for an issue run
+// resuming its own leftovers there, and noPlacement says which overlay
+// held the item up.
+func TestCandidatesSkipOverlayWork(t *testing.T) {
+	v := testView()
+	v.index[""] = testIndex("/hub")
+	v.index["lap1"] = testIndex("/home/me/gh")
+	v.overlayWork = map[string]map[string]string{"": {"acme@dev": "overlay .uf/r: 5 uncommitted"}}
+	review := model.Item{Repo: "acme/r", Num: 1, HeadBranch: "feat/x"}
+
+	cands := candidates(v, TaskReview, review, true)
+	if len(cands) != 1 || cands[0].machine.Name != "lap1" {
+		t.Fatalf("candidates = %+v, want lap1's instance only", cands)
+	}
+
+	issue := model.Item{Repo: "acme/r", Num: 9}
+	v.leftovers = map[string]string{"\x00/hub/acme@dev/r": "acme/r#9"}
+	if cands := candidates(v, TaskIssue, issue, true); len(cands) != 2 || !cands[0].machine.Local {
+		t.Errorf("resuming issue candidates = %+v, want the hub's checkout too", cands)
+	}
+	issue.Num = 10
+	if cands := candidates(v, TaskIssue, issue, true); len(cands) != 1 {
+		t.Errorf("another issue's candidates = %+v, want lap1's only", cands)
+	}
+
+	v.index["lap1"] = nil
+	got := noPlacement(v, TaskReview, review, true)
+	want := "every @ instance checkout of acme/r is busy or behind an overlay with work in it (1 on hub, lap1, lap2): acme@dev (overlay .uf/r: 5 uncommitted)"
+	if got != want {
+		t.Errorf("noPlacement = %q\nwant         %q", got, want)
+	}
+}

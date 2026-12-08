@@ -466,6 +466,10 @@ type Dispatcher struct {
 	// found no overlay (machine key; under mu): such a sync records
 	// nothing (upkeep_overlays.go).
 	overlaysChecked map[string]time.Time
+	// overlayWork is, per machine key and workspace, why the workspace's
+	// overlays refuse a dispatch (work in them), so placement passes its
+	// checkouts by (overlay_placement.go; under mu).
+	overlayWork map[string]map[string]string
 	// history is what gh-hud did to the checkouts, oldest first
 	// (history.go), guarded by historyMu; historyMod is
 	// checkout-history.json's mtime at the last load or save.
@@ -929,6 +933,11 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		}()
 		at.step = "overlays"
 		if err := d.syncOverlays(ctx, m, co.Dir); err != nil {
+			// The overlays are the workspace's: its other checkouts
+			// would refuse the same way, so placement passes them by.
+			if ore := (*overlayRefusedError)(nil); errors.As(err, &ore) {
+				d.noteOverlayRefused(m.key(), co.Workspace, ore.msg)
+			}
 			return Record{}, err
 		}
 		mark(ctx, "overlays")
@@ -1519,11 +1528,14 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		index:           map[string]*ghws.Index{"": d.o().LocalIndex},
 		first:           d.o().First,
 		overlays:        d.o().Overlays,
+		overlayWork:     d.overlayWorkSnapshot(),
 	}
 	if d.o().Runner != "herdr" {
 		v.remotes = nil // remote dispatch requires the herdr runner
 	}
-	for _, r := range d.snapshot() {
+	recs := d.snapshot()
+	v.leftovers = leftoverRefs(recs)
+	for _, r := range recs {
 		if !recordLive(r, snaps[r.Machine].agents) {
 			continue
 		}

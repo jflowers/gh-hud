@@ -122,7 +122,7 @@ func TestSyncAllOverlays(t *testing.T) {
 	for rel, want := range map[string]string{
 		"acme/.uf/agents":     "fast-forward main by 1",
 		"acme/.uf/cache":      "restore Dewey's cache; fast-forward main by 1",
-		"acme/.uf/dirty":      "left: 1 uncommitted",
+		"acme/.uf/dirty":      "left: 1 uncommitted; work no gh-hud run left: not backed up",
 		"acme@fox/.uf/busy":   "left: in use by a run",
 		"acme/.uf/feature":    "left: on feature, not main",
 		"acme@fox/.uf/agents": "fast-forward main by 1",

@@ -33,6 +33,11 @@ type machineView struct {
 	index           map[string]*ghws.Index     // machine key → checkout index
 	first           []string                   // dispatch_first: names first in line
 	overlays        map[string]string          // overlay repo (lowercased) → repo it's linked into
+	// overlayWork: machine key → workspace → why its overlays refuse a
+	// dispatch (overlay_placement.go); leftovers: machine key + "\x00" +
+	// dir → the issue whose leftovers a retry may resume there.
+	overlayWork map[string]map[string]string
+	leftovers   map[string]string
 }
 
 // placeRepo is the repo whose checkouts take task for it: its own, or for
@@ -189,6 +194,10 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 	if total == 0 {
 		return fmt.Sprintf("no %s of %s on %s", kind, repo, strings.Join(names, ", "))
 	}
+	if ov := overlayRefusals(v, task, it, ms, instancesOnly); len(ov) > 0 {
+		return fmt.Sprintf("every %s of %s is busy or behind an overlay with work in it (%d on %s): %s",
+			kind, repo, total, strings.Join(names, ", "), strings.Join(ov, ", "))
+	}
 	return fmt.Sprintf("every %s of %s is busy (%d on %s)", kind, repo, total, strings.Join(names, ", "))
 }
 
@@ -201,7 +210,8 @@ func noPlacement(v machineView, task Task, it model.Item, instancesOnly bool) st
 // dispatch's: with two checkouts on the first machine, its second used to
 // run out the dispatch's time and leave every other machine untried.
 // instancesOnly restricts targets to @ instance workspaces; checkouts with
-// a live record on the machine are skipped.
+// a live record on the machine are skipped, and so are those of a
+// workspace whose overlays have work in them (overlayBlocked).
 func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []placement {
 	var each [][]placement
 	for _, m := range pickMachines(v, task, it) {
@@ -214,7 +224,7 @@ func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []p
 			if instancesOnly && !co.Instance {
 				continue
 			}
-			if v.liveDirs[m.key()][co.Dir] {
+			if v.liveDirs[m.key()][co.Dir] || overlayBlocked(v, task, it, m, co) != "" {
 				continue
 			}
 			mine = append(mine, placement{machine: m, checkout: co})

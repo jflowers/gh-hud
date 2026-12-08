@@ -854,10 +854,16 @@ func (d *Dispatcher) syncOverlays(ctx context.Context, m Machine, dir string) er
 		}
 	}
 	if len(refusals) > 0 {
-		return fmt.Errorf("%s", d.leftNote(m, dir, strings.Join(refusals, "; ")))
+		return &overlayRefusedError{d.leftNote(m, dir, strings.Join(refusals, "; "))}
 	}
 	return nil
 }
+
+// overlayRefusedError is an overlay sync that refused a dispatch: work in
+// an overlay, not a failure to read it.
+type overlayRefusedError struct{ msg string }
+
+func (e *overlayRefusedError) Error() string { return e.msg }
 
 // shell runs a POSIX script on the machine: bash -c locally, a login
 // shell over ssh remotely.

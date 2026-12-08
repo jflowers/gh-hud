@@ -170,6 +170,9 @@ func (d *Dispatcher) syncAllOverlays(ctx context.Context, m Machine) (UpkeepResu
 	if err != nil && u.Err == "" {
 		u.Err = err.Error()
 	}
+	if u.Err == "" {
+		d.backUpOverlays(ctx, m, &u, each, report)
+	}
 	if len(each) > 0 || u.Err != "" {
 		d.recordUpkeep(key, dir, u)
 	} else {
