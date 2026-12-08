@@ -64,7 +64,7 @@ func InferTasks(it model.Item) []Task {
 		if it.Cats&model.CatMy != 0 && (it.Review == "❌" || it.Thread > 0 || it.BotThreadOpen > 0 || it.BotChanges) {
 			tasks = append(tasks, TaskFeedback)
 		}
-		if it.Cats&model.CatQueue != 0 {
+		if it.Cats&model.CatQueue != 0 && !appReviewsMine(it) {
 			tasks = append(tasks, TaskReview)
 		}
 	}
@@ -73,6 +73,17 @@ func InferTasks(it model.Item) []Task {
 	}
 	return tasks
 }
+
+// appReviewsMine reports whether the item is my PR in a model.ReviewAppOrgs
+// org: the org's review app reviews it, so gh-hud never does, and its
+// feedback has no round limit.
+func appReviewsMine(it model.Item) bool {
+	return it.Kind == model.KindPR && mine(it) && it.InReviewAppOrg()
+}
+
+// errAppReviews refuses a review of my PR where the org's review app
+// reviews it.
+var errAppReviews = errors.New("the org's review app reviews your PRs here; gh-hud doesn't")
 
 // taskConfig is task's config for it, its by_label rule applied (rule is
 // the matching label, "" for none); ok is false when there's no command.
@@ -112,7 +123,7 @@ func MenuTasks(it model.Item) []Task {
 	if it.Kind == model.KindPR && it.CI == model.CIFail && !slices.Contains(tasks, TaskCI) {
 		tasks = append(tasks, TaskCI)
 	}
-	if it.Kind == model.KindPR && it.Cats&model.CatMy != 0 && !slices.Contains(tasks, TaskReview) {
+	if it.Kind == model.KindPR && it.Cats&model.CatMy != 0 && !appReviewsMine(it) && !slices.Contains(tasks, TaskReview) {
 		tasks = append(tasks, TaskReview)
 	}
 	return tasks
@@ -749,6 +760,9 @@ func (d *Dispatcher) DispatchIn(ctx context.Context, task Task, it model.Item, m
 
 // taskCommand resolves the configured command and record title for task.
 func (d *Dispatcher) taskCommand(task Task, it model.Item) (string, []string, string, error) {
+	if task == TaskReview && appReviewsMine(it) {
+		return "", nil, "", errAppReviews
+	}
 	tc, _, ok := taskConfig(d.o().Tasks, task, it)
 	if !ok {
 		return "", nil, "", fmt.Errorf("no command configured for task %q", task)
@@ -1319,6 +1333,9 @@ func (d *Dispatcher) ItemChoices(it model.Item) []MenuChoice {
 func (d *Dispatcher) ItemChoicesWhy(it model.Item) ([]MenuChoice, string) {
 	tasks := MenuTasks(it)
 	for _, t := range KindTasks(it.Kind) {
+		if t == TaskReview && appReviewsMine(it) {
+			continue
+		}
 		if !slices.Contains(tasks, t) {
 			tasks = append(tasks, t)
 		}
