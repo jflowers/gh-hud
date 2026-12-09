@@ -56,6 +56,11 @@ type Dispatcher interface {
 	// CheckoutHistory is what gh-hud did to the checkouts besides
 	// dispatching, newest first.
 	CheckoutHistory() []dispatch.CheckoutEvent
+	// Comment commands (dispatch/comments.go): what can be posted on an
+	// item, posting one as you, and what was posted, newest first.
+	CommentChoices(it model.Item) []dispatch.CommentChoice
+	PostComment(ctx context.Context, name string, it model.Item) (dispatch.CommentEvent, error)
+	CommentHistory() []dispatch.CommentEvent
 	QueueChoices(it model.Item) []dispatch.Task
 	Enqueue(task dispatch.Task, it model.Item) error
 	StartByHand(task dispatch.Task, it model.Item, expires time.Time) error
@@ -158,6 +163,12 @@ type Backend interface {
 	// by task, whether its state calls for the task and why (see
 	// dispatch.Explanation).
 	ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error)
+	// CommentChoices looks up an issue or PR you name, as ItemChoices
+	// does, and lists the comment commands that apply to it, the ones its
+	// state calls for first. PostComment posts one on the item at url, as
+	// you, and records it in Snapshot.CommentHistory.
+	CommentChoices(ctx context.Context, ref string) (model.Item, []dispatch.CommentChoice, error)
+	PostComment(ctx context.Context, name, url string) (dispatch.CommentEvent, error)
 	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
 	// CancelRun stops a live run; it finishes as cancelled in the
 	// background, its checkout's uncommitted changes discarded.
@@ -346,6 +357,9 @@ type Snapshot struct {
 	// that changed something or failed), newest first. With Runs it is
 	// the History pane.
 	CheckoutHistory []dispatch.CheckoutEvent
+	// CommentHistory is the comment commands gh-hud posted as you, or
+	// failed to, newest first. It belongs in the History pane too.
+	CommentHistory []dispatch.CommentEvent
 
 	Fleet *fleet.Snapshot // nil when the fleet is off
 
@@ -682,6 +696,7 @@ func (h *Hub) refreshAgents(ctx context.Context) {
 		return
 	}
 	history := d.CheckoutHistory()
+	comments := d.CommentHistory()
 	follower := ""
 	if own, pid := d.Owner(); !own {
 		follower = pid
@@ -691,7 +706,7 @@ func (h *Hub) refreshAgents(ctx context.Context) {
 	}
 	h.update(func(s *Snapshot) {
 		s.Sessions, s.Runs, s.Usage, s.Follower = sessions, runs, usage, follower
-		s.CheckoutHistory = history
+		s.CheckoutHistory, s.CommentHistory = history, comments
 		s.AgentsAt = h.opts.Now()
 	})
 	if follower != "" {

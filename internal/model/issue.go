@@ -132,5 +132,8 @@ func BuildIssueItem(n issueNode, me string, bots *BotFilter) Item {
 	for _, l := range n.Labels.Nodes {
 		it.Labels = append(it.Labels, l.Name)
 	}
+	for _, cm := range n.Comments.Nodes {
+		it.Comments = append(it.Comments, Comment{Author: cm.Author.Login, At: cm.CreatedAt})
+	}
 	return it
 }

@@ -1647,6 +1647,283 @@ public object ItemKt {
     public fun clearQueueLeft() {
       _builder.clearQueueLeft()
     }
+
+    /**
+     * ```
+     * What comment commands' suggestion rules read: a PR from a fork, by an
+     * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+     * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+     * reviewer's latest review; an issue's latest comments.
+     * ```
+     *
+     * `bool fork = 55 [json_name = "fork"];`
+     */
+    public var fork: kotlin.Boolean
+      @kotlin.jvm.JvmName("getFork")
+        get() = _builder.fork
+      @kotlin.jvm.JvmName("setFork")
+        set(value) {
+        _builder.fork = value
+      }
+    /**
+     * ```
+     * What comment commands' suggestion rules read: a PR from a fork, by an
+     * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+     * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+     * reviewer's latest review; an issue's latest comments.
+     * ```
+     *
+     * `bool fork = 55 [json_name = "fork"];`
+     */
+    public fun clearFork() {
+      _builder.clearFork()
+    }
+
+    /**
+     * `bool author_bot = 56 [json_name = "authorBot"];`
+     */
+    public var authorBot: kotlin.Boolean
+      @kotlin.jvm.JvmName("getAuthorBot")
+        get() = _builder.authorBot
+      @kotlin.jvm.JvmName("setAuthorBot")
+        set(value) {
+        _builder.authorBot = value
+      }
+    /**
+     * `bool author_bot = 56 [json_name = "authorBot"];`
+     */
+    public fun clearAuthorBot() {
+      _builder.clearAuthorBot()
+    }
+
+    /**
+     * `string author_association = 57 [json_name = "authorAssociation"];`
+     */
+    public var authorAssociation: kotlin.String
+      @kotlin.jvm.JvmName("getAuthorAssociation")
+        get() = _builder.authorAssociation
+      @kotlin.jvm.JvmName("setAuthorAssociation")
+        set(value) {
+        _builder.authorAssociation = value
+      }
+    /**
+     * `string author_association = 57 [json_name = "authorAssociation"];`
+     */
+    public fun clearAuthorAssociation() {
+      _builder.clearAuthorAssociation()
+    }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class RanChecksProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @return A list containing the ranChecks.
+     */
+    public val ranChecks: com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.ranChecksList
+      )
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @param value The ranChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addRanChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.add(value: kotlin.String) {
+      _builder.addRanChecks(value)
+    }
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @param value The ranChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignRanChecks")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @param values The ranChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllRanChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllRanChecks(values)
+    }
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @param values The ranChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllRanChecks")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     * @param index The index to set the value at.
+     * @param value The ranChecks to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setRanChecks")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setRanChecks(index, value)
+    }/**
+     * `repeated string ran_checks = 58 [json_name = "ranChecks"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setRanChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, RanChecksProxy>.clear() {
+      _builder.clearRanChecks()
+    }
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class ReviewsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     */
+     public val reviews: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.reviewsList
+      )
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     * @param value The reviews to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addReviews")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.add(value: io.github.jflowers.ghhud.api.v1.ItemReview) {
+      _builder.addReviews(value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     * @param value The reviews to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignReviews")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.ItemReview) {
+      add(value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     * @param values The reviews to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllReviews")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ItemReview>) {
+      _builder.addAllReviews(values)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     * @param values The reviews to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllReviews")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ItemReview>) {
+      addAll(values)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     * @param index The index to set the value at.
+     * @param value The reviews to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setReviews")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.ItemReview) {
+      _builder.setReviews(index, value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearReviews")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemReview, ReviewsProxy>.clear() {
+      _builder.clearReviews()
+    }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class CommentsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     */
+     public val comments: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.commentsList
+      )
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     * @param value The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.add(value: io.github.jflowers.ghhud.api.v1.ItemComment) {
+      _builder.addComments(value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     * @param value The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignComments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.ItemComment) {
+      add(value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     * @param values The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ItemComment>) {
+      _builder.addAllComments(values)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     * @param values The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllComments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ItemComment>) {
+      addAll(values)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     * @param index The index to set the value at.
+     * @param value The comments to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setComments")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.ItemComment) {
+      _builder.setComments(index, value)
+    }
+    /**
+     * `repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.clear() {
+      _builder.clearComments()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =

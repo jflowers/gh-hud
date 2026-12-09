@@ -214,6 +214,28 @@ type Item struct {
 	HeadBranch string // PR head ref name
 	RunBranch  string // workflow run details
 	RunEvent   string
+
+	// What comment commands' suggestion rules read (dispatch/comments.go).
+	Fork        bool     // a PR from another repo (a fork)
+	AuthorBot   bool     // the author is an app (a bot account)
+	AuthorAssoc string   // GitHub's authorAssociation for the PR's author: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, ...
+	RanChecks   []string // the head's checks that ran or are running (not skipped)
+	Reviews     []Review // each reviewer's latest review (of the newest 30)
+	// Comments are an issue's latest comments (up to 10), oldest first.
+	Comments []Comment
+}
+
+// Review is one reviewer's latest review of a PR.
+type Review struct {
+	Author string // login; an app's has no "[bot]"
+	State  string // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
+	Commit string // the commit it reviewed; "" when unknown
+}
+
+// Comment is one comment on an issue: who wrote it and when.
+type Comment struct {
+	Author string // login; an app's has no "[bot]"
+	At     time.Time
 }
 
 // Ref returns the pasteable item reference, e.g. "owner/repo#123".

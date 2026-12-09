@@ -146,6 +146,43 @@ public class HubServiceClient(
   )
 
 
+  /**
+   *  CommentChoices looks up an issue or PR you name, as ItemChoices does,
+   *  and lists the comment commands (&#91;comments.<name>&#93;) that apply to it,
+   *  the ones its state calls for first. INVALID_ARGUMENT when ref isn't
+   *  an issue or PR.
+   */
+  override suspend fun commentChoices(request: CommentChoicesRequest, headers: Headers): ResponseMessage<CommentChoicesResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/CommentChoices",
+      io.github.jflowers.ghhud.api.v1.CommentChoicesRequest::class,
+      io.github.jflowers.ghhud.api.v1.CommentChoicesResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  PostComment posts a comment command on an item, as you, and records
+   *  it in Snapshot.comment_history. A command that doesn't apply to the
+   *  item is refused and not recorded; a post GitHub refuses is recorded
+   *  and returned as an error. The agent token can't call it: the comment
+   *  speaks for you.
+   */
+  override suspend fun postComment(request: PostCommentRequest, headers: Headers): ResponseMessage<PostCommentResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/PostComment",
+      io.github.jflowers.ghhud.api.v1.PostCommentRequest::class,
+      io.github.jflowers.ghhud.api.v1.PostCommentResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
   override suspend fun reinspect(request: ReinspectRequest, headers: Headers): ResponseMessage<ReinspectResponse> = client.unary(
     request,
     headers,

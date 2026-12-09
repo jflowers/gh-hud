@@ -24,9 +24,11 @@ type Fake struct {
 	Err   error
 
 	Menu      []dispatch.MenuChoice
-	Item      model.Item           // what ItemChoices found (with Menu)
-	Why       string               // why nothing can start (with Menu)
-	Explained dispatch.Explanation // what ExplainItem returns (with Item)
+	Item      model.Item               // what ItemChoices found (with Menu)
+	Why       string                   // why nothing can start (with Menu)
+	Explained dispatch.Explanation     // what ExplainItem returns (with Item)
+	Comments  []dispatch.CommentChoice // what CommentChoices returns (with Item)
+	Posted    dispatch.CommentEvent    // what PostComment returns
 	QueueOpts []dispatch.Task
 	Record    dispatch.Record
 	Run       dispatch.Run
@@ -107,6 +109,20 @@ func (f *Fake) ItemChoices(_ context.Context, ref string) (model.Item, []dispatc
 		return model.Item{}, nil, "", err
 	}
 	return f.Item, f.Menu, f.Why, nil
+}
+
+func (f *Fake) CommentChoices(_ context.Context, ref string) (model.Item, []dispatch.CommentChoice, error) {
+	if err := f.call("CommentChoices %s", ref); err != nil {
+		return model.Item{}, nil, err
+	}
+	return f.Item, f.Comments, nil
+}
+
+func (f *Fake) PostComment(_ context.Context, name, url string) (dispatch.CommentEvent, error) {
+	if err := f.call("PostComment %s %s", name, url); err != nil {
+		return dispatch.CommentEvent{}, err
+	}
+	return f.Posted, nil
 }
 
 func (f *Fake) ExplainItem(_ context.Context, ref string) (model.Item, dispatch.Explanation, error) {

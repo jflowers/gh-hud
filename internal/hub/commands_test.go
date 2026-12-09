@@ -98,6 +98,20 @@ func (d *fakeDisp) Explain(it model.Item, runs []dispatch.Run, rq []model.Rule) 
 	return dispatch.Explanation{Tasks: []dispatch.TaskRules{{Task: dispatch.TaskReview, Meets: model.AllMet(rq), Rules: rq}}}
 }
 
+func (d *fakeDisp) CommentChoices(it model.Item) []dispatch.CommentChoice {
+	return []dispatch.CommentChoice{{Name: "fs-review", Text: "/fs-review", Confirm: "/fs-review"}}
+}
+
+func (d *fakeDisp) PostComment(_ context.Context, name string, it model.Item) (dispatch.CommentEvent, error) {
+	d.record("PostComment %s %s", name, it.Ref())
+	if name != "fs-review" {
+		return dispatch.CommentEvent{}, fmt.Errorf("no comment command %q", name)
+	}
+	return dispatch.CommentEvent{Name: name, Ref: it.Ref(), Text: "/fs-review", URL: "https://github.com/c/1"}, nil
+}
+
+func (d *fakeDisp) CommentHistory() []dispatch.CommentEvent { return nil }
+
 func (d *fakeDisp) ItemChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string) {
 	if it.Num == busyNum {
 		return nil, busyWhy
@@ -754,5 +768,28 @@ func TestLateToolkitTurnsOn(t *testing.T) {
 	}
 	if h.Snapshot().Toolkit == nil {
 		t.Error("snapshot has no toolkit")
+	}
+}
+
+// PostComment finds the item by URL and hands it to the dispatcher; a
+// refusal comes back as the error.
+func TestPostComment(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	ctx := t.Context()
+	if ev, err := h.PostComment(ctx, "fs-review", "u1"); err != nil || ev.Ref != "acme/r#1" || ev.Text != "/fs-review" {
+		t.Errorf("PostComment = %+v, %v", ev, err)
+	}
+	if _, err := h.PostComment(ctx, "fs-nope", "u1"); err == nil {
+		t.Error("an unknown command posted")
+	}
+	if _, err := h.PostComment(ctx, "fs-review", "gone"); err == nil {
+		t.Error("a comment on an item not in the refresh posted")
+	}
+	if got := strings.Join(d.Calls(), "\n"); !strings.Contains(got, "PostComment fs-review acme/r#1") || strings.Contains(got, "gone") {
+		t.Errorf("calls:\n%s", got)
+	}
+	if _, cs, err := h.CommentChoices(ctx, "acme/r#1"); err != nil || len(cs) != 1 {
+		t.Errorf("CommentChoices = %v, %v", cs, err)
 	}
 }

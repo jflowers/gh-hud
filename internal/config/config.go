@@ -123,6 +123,9 @@ type Config struct {
 	// stops it. Every reindex uses it: the automatic one, a rollout's, a
 	// requested pass.
 	DeweyReindexTimeout time.Duration `toml:"-"`
+	// Comments are slash commands gh-hud posts as you, as comments
+	// ([comments.<name>], comments.go).
+	Comments map[string]CommentConfig `toml:"comments"`
 	// AutoMerge turns on GitHub auto-merge for your PRs ([auto_merge]).
 	AutoMerge AutoMergeConfig `toml:"auto_merge"`
 	// Supervisor starts a read-only agent on cases the rules can't settle
@@ -782,6 +785,7 @@ func Load(path string) (*Config, error) {
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: machine %q: agents is replaced by role (agents = false is role = %q)", m.Name, RoleServices))
 		}
 	}
+	cfg.Warnings = append(cfg.Warnings, checkComments(cfg.Comments)...)
 	if !cfg.DispatchInstancesOnly {
 		cfg.Warnings = append(cfg.Warnings, "config: dispatch_instances_only = false does nothing: gh-hud only uses the fleet's org@label instances (#157)")
 	}

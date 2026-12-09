@@ -98,6 +98,48 @@ func (h *Hub) ItemChoices(ctx context.Context, ref string) (model.Item, []dispat
 	return it, cs, why, nil
 }
 
+// CommentChoices lists the comment commands that apply to an issue or PR
+// you name.
+func (h *Hub) CommentChoices(ctx context.Context, ref string) (model.Item, []dispatch.CommentChoice, error) {
+	d, err := h.disp()
+	if err != nil {
+		return model.Item{}, nil, err
+	}
+	it, err := h.named(ctx, ref)
+	if err != nil {
+		return model.Item{}, nil, err
+	}
+	return it, d.CommentChoices(it), nil
+}
+
+// PostComment posts a comment command on an item, as you. A {head} in it
+// is the head the refresh last saw: the one you looked at, not one pushed
+// since, which /ok-to-test then refuses.
+func (h *Hub) PostComment(ctx context.Context, name, url string) (ev dispatch.CommentEvent, err error) {
+	d, err := h.disp()
+	if err != nil {
+		return dispatch.CommentEvent{}, err
+	}
+	it, err := h.find(ctx, url)
+	if err != nil {
+		return dispatch.CommentEvent{}, err
+	}
+	h.opts.Logf("comment %s %s: asked", name, it.Ref())
+	ev, err = d.PostComment(context.WithoutCancel(ctx), name, it)
+	switch {
+	case err != nil && ev.Ref == "":
+		h.opts.Logf("comment %s %s: refused: %v", name, it.Ref(), err)
+		return ev, err
+	case err != nil:
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("comment %s on %s failed: %v", name, it.Ref(), err)})
+	default:
+		h.opts.Logf("comment %s %s: posted %q: %s", name, it.Ref(), ev.Text, ev.URL)
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("posted %s on %s", ev.Text, it.Ref())})
+	}
+	poke(h.agentsReq) // the snapshot's History reads it with the agents
+	return ev, err
+}
+
 // ExplainItem explains an issue or PR you name, task by task. The review
 // queue's rules use the login, bot filter and window the refresh uses.
 func (h *Hub) ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error) {

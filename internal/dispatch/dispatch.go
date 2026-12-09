@@ -239,8 +239,10 @@ type Options struct {
 	BusyWindow    time.Duration // a foreign session newer than this blocks dispatch
 	Dirty         string        // refuse | stash | stash-tracked
 	Tasks         map[string]config.TaskConfig
-	StateDir      string // default ~/.local/state/gh-hud
-	WatchCmd      string // template with {log} {session} {dir}
+	// Comments are the comment commands ([comments.<name>], comments.go).
+	Comments map[string]config.CommentConfig
+	StateDir string // default ~/.local/state/gh-hud
+	WatchCmd string // template with {log} {session} {dir}
 	// Dirs are workspace repo dirs to scan for opencode sessions; opencode
 	// lists sessions per project, so each checkout dir must be queried from
 	// itself. Empty means only the current directory's project is visible.
@@ -488,6 +490,11 @@ type Dispatcher struct {
 	history       []CheckoutEvent
 	historyMod    time.Time
 	historyLoaded bool
+	// comments is the comment commands posted, oldest first (comments.go),
+	// also under historyMu; commentsMod is comment-history.json's mtime at
+	// the last load or save.
+	comments    []CommentEvent
+	commentsMod time.Time
 	// unmanagedShell runs removeUnmanaged's script in place of the
 	// machine's shell (tests).
 	unmanagedShell func(ctx context.Context, script string) (string, error)

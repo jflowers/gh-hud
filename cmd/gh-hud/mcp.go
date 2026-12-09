@@ -57,6 +57,9 @@ type hubCaller interface {
 	Fetch(ctx context.Context) (hub.Snapshot, error)
 	Refresh(ctx context.Context) error
 	ItemChoices(ctx context.Context, ref string) (model.Item, []dispatch.MenuChoice, string, error)
+	// CommentChoices only reads: there is no tool that posts a comment
+	// command, which speaks for Jay (the agent token can't).
+	CommentChoices(ctx context.Context, ref string) (model.Item, []dispatch.CommentChoice, error)
 	Start(ctx context.Context, task dispatch.Task, url string) (time.Time, error)
 	Enqueue(ctx context.Context, task dispatch.Task, url string) (int, error)
 	Unqueue(ctx context.Context, task dispatch.Task, ref string) error
@@ -402,13 +405,19 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_choices", Annotations: ro,
-		Description: "The agent tasks that can run on an item now, where each would run, and which one is suggested; or why nothing can."},
+		Description: "The agent tasks that can run on an item now, where each would run, and which one is suggested; or why nothing can. comments lists the comment commands (such as fullsend's /fs-* and /ok-to-test) that apply, with the ones the item's state calls for marked suggested. Only Jay posts those (they speak for him): suggest one to him rather than asking for a tool."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in refArg) (*mcp.CallToolResult, choicesView, error) {
 			var out choicesView
 			err := call(ctx, time.Minute, func(ctx context.Context, c hubCaller) error {
 				it, cs, why, err := c.ItemChoices(ctx, in.Ref)
 				out = choicesOf(it, cs, why)
-				return err
+				if err != nil {
+					return err
+				}
+				if _, comments, err := c.CommentChoices(ctx, it.URL); err == nil {
+					out.Comments = commentsOf(comments)
+				}
+				return nil
 			})
 			return nil, out, err
 		})

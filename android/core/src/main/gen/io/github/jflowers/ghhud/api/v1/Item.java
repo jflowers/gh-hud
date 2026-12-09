@@ -48,6 +48,10 @@ public  final class Item extends
     autoMergeBy_ = "";
     queueMethod_ = "";
     queueLeft_ = "";
+    authorAssociation_ = "";
+    ranChecks_ = emptyProtobufList();
+    reviews_ = emptyProtobufList();
+    comments_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -2896,6 +2900,407 @@ public  final class Item extends
     checkByteStringIsUtf8(value);
     queueLeft_ = value.toStringUtf8();
 
+  }
+
+  public static final int FORK_FIELD_NUMBER = 55;
+  private boolean fork_;
+  /**
+   * <pre>
+   * What comment commands' suggestion rules read: a PR from a fork, by an
+   * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+   * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+   * reviewer's latest review; an issue's latest comments.
+   * </pre>
+   *
+   * <code>bool fork = 55 [json_name = "fork"];</code>
+   * @return The fork.
+   */
+  @java.lang.Override
+  public boolean getFork() {
+    return fork_;
+  }
+  /**
+   * <pre>
+   * What comment commands' suggestion rules read: a PR from a fork, by an
+   * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+   * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+   * reviewer's latest review; an issue's latest comments.
+   * </pre>
+   *
+   * <code>bool fork = 55 [json_name = "fork"];</code>
+   * @param value The fork to set.
+   */
+  private void setFork(boolean value) {
+    
+    fork_ = value;
+  }
+  /**
+   * <pre>
+   * What comment commands' suggestion rules read: a PR from a fork, by an
+   * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+   * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+   * reviewer's latest review; an issue's latest comments.
+   * </pre>
+   *
+   * <code>bool fork = 55 [json_name = "fork"];</code>
+   */
+  private void clearFork() {
+
+    fork_ = false;
+  }
+
+  public static final int AUTHOR_BOT_FIELD_NUMBER = 56;
+  private boolean authorBot_;
+  /**
+   * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+   * @return The authorBot.
+   */
+  @java.lang.Override
+  public boolean getAuthorBot() {
+    return authorBot_;
+  }
+  /**
+   * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+   * @param value The authorBot to set.
+   */
+  private void setAuthorBot(boolean value) {
+    
+    authorBot_ = value;
+  }
+  /**
+   * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+   */
+  private void clearAuthorBot() {
+
+    authorBot_ = false;
+  }
+
+  public static final int AUTHOR_ASSOCIATION_FIELD_NUMBER = 57;
+  private java.lang.String authorAssociation_;
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @return The authorAssociation.
+   */
+  @java.lang.Override
+  public java.lang.String getAuthorAssociation() {
+    return authorAssociation_;
+  }
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @return The bytes for authorAssociation.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAuthorAssociationBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(authorAssociation_);
+  }
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @param value The authorAssociation to set.
+   */
+  private void setAuthorAssociation(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    authorAssociation_ = value;
+  }
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   */
+  private void clearAuthorAssociation() {
+
+    authorAssociation_ = getDefaultInstance().getAuthorAssociation();
+  }
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @param value The bytes for authorAssociation to set.
+   */
+  private void setAuthorAssociationBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    authorAssociation_ = value.toStringUtf8();
+
+  }
+
+  public static final int RAN_CHECKS_FIELD_NUMBER = 58;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> ranChecks_;
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @return A list containing the ranChecks.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getRanChecksList() {
+    return ranChecks_;
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @return The count of ranChecks.
+   */
+  @java.lang.Override
+  public int getRanChecksCount() {
+    return ranChecks_.size();
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The ranChecks at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getRanChecks(int index) {
+    return ranChecks_.get(index);
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the ranChecks at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRanChecksBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        ranChecks_.get(index));
+  }
+  private void ensureRanChecksIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        ranChecks_;  if (!tmp.isModifiable()) {
+      ranChecks_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param index The index to set the value at.
+   * @param value The ranChecks to set.
+   */
+  private void setRanChecks(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRanChecksIsMutable();
+    ranChecks_.set(index, value);
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param value The ranChecks to add.
+   */
+  private void addRanChecks(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRanChecksIsMutable();
+    ranChecks_.add(value);
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param values The ranChecks to add.
+   */
+  private void addAllRanChecks(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureRanChecksIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, ranChecks_);
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   */
+  private void clearRanChecks() {
+    ranChecks_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param value The bytes of the ranChecks to add.
+   */
+  private void addRanChecksBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureRanChecksIsMutable();
+    ranChecks_.add(value.toStringUtf8());
+  }
+
+  public static final int REVIEWS_FIELD_NUMBER = 59;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ItemReview> reviews_;
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.ItemReview> getReviewsList() {
+    return reviews_;
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.ItemReviewOrBuilder> 
+      getReviewsOrBuilderList() {
+    return reviews_;
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  @java.lang.Override
+  public int getReviewsCount() {
+    return reviews_.size();
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ItemReview getReviews(int index) {
+    return reviews_.get(index);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.ItemReviewOrBuilder getReviewsOrBuilder(
+      int index) {
+    return reviews_.get(index);
+  }
+  private void ensureReviewsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ItemReview> tmp = reviews_;
+    if (!tmp.isModifiable()) {
+      reviews_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void setReviews(
+      int index, io.github.jflowers.ghhud.api.v1.ItemReview value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReviewsIsMutable();
+    reviews_.set(index, value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void addReviews(io.github.jflowers.ghhud.api.v1.ItemReview value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReviewsIsMutable();
+    reviews_.add(value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void addReviews(
+      int index, io.github.jflowers.ghhud.api.v1.ItemReview value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReviewsIsMutable();
+    reviews_.add(index, value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void addAllReviews(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ItemReview> values) {
+    ensureReviewsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, reviews_);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void clearReviews() {
+    reviews_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  private void removeReviews(int index) {
+    ensureReviewsIsMutable();
+    reviews_.remove(index);
+  }
+
+  public static final int COMMENTS_FIELD_NUMBER = 60;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ItemComment> comments_;
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.ItemComment> getCommentsList() {
+    return comments_;
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.ItemCommentOrBuilder> 
+      getCommentsOrBuilderList() {
+    return comments_;
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public int getCommentsCount() {
+    return comments_.size();
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ItemComment getComments(int index) {
+    return comments_.get(index);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.ItemCommentOrBuilder getCommentsOrBuilder(
+      int index) {
+    return comments_.get(index);
+  }
+  private void ensureCommentsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ItemComment> tmp = comments_;
+    if (!tmp.isModifiable()) {
+      comments_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void setComments(
+      int index, io.github.jflowers.ghhud.api.v1.ItemComment value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.set(index, value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void addComments(io.github.jflowers.ghhud.api.v1.ItemComment value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.add(value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void addComments(
+      int index, io.github.jflowers.ghhud.api.v1.ItemComment value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.add(index, value);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void addAllComments(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ItemComment> values) {
+    ensureCommentsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, comments_);
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void clearComments() {
+    comments_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  private void removeComments(int index) {
+    ensureCommentsIsMutable();
+    comments_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Item parseFrom(
@@ -5934,6 +6339,428 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * What comment commands' suggestion rules read: a PR from a fork, by an
+     * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+     * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+     * reviewer's latest review; an issue's latest comments.
+     * </pre>
+     *
+     * <code>bool fork = 55 [json_name = "fork"];</code>
+     * @return The fork.
+     */
+    @java.lang.Override
+    public boolean getFork() {
+      return instance.getFork();
+    }
+    /**
+     * <pre>
+     * What comment commands' suggestion rules read: a PR from a fork, by an
+     * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+     * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+     * reviewer's latest review; an issue's latest comments.
+     * </pre>
+     *
+     * <code>bool fork = 55 [json_name = "fork"];</code>
+     * @param value The fork to set.
+     * @return This builder for chaining.
+     */
+    public Builder setFork(boolean value) {
+      copyOnWrite();
+      instance.setFork(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What comment commands' suggestion rules read: a PR from a fork, by an
+     * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+     * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+     * reviewer's latest review; an issue's latest comments.
+     * </pre>
+     *
+     * <code>bool fork = 55 [json_name = "fork"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearFork() {
+      copyOnWrite();
+      instance.clearFork();
+      return this;
+    }
+
+    /**
+     * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+     * @return The authorBot.
+     */
+    @java.lang.Override
+    public boolean getAuthorBot() {
+      return instance.getAuthorBot();
+    }
+    /**
+     * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+     * @param value The authorBot to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAuthorBot(boolean value) {
+      copyOnWrite();
+      instance.setAuthorBot(value);
+      return this;
+    }
+    /**
+     * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAuthorBot() {
+      copyOnWrite();
+      instance.clearAuthorBot();
+      return this;
+    }
+
+    /**
+     * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+     * @return The authorAssociation.
+     */
+    @java.lang.Override
+    public java.lang.String getAuthorAssociation() {
+      return instance.getAuthorAssociation();
+    }
+    /**
+     * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+     * @return The bytes for authorAssociation.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAuthorAssociationBytes() {
+      return instance.getAuthorAssociationBytes();
+    }
+    /**
+     * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+     * @param value The authorAssociation to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAuthorAssociation(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAuthorAssociation(value);
+      return this;
+    }
+    /**
+     * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAuthorAssociation() {
+      copyOnWrite();
+      instance.clearAuthorAssociation();
+      return this;
+    }
+    /**
+     * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+     * @param value The bytes for authorAssociation to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAuthorAssociationBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAuthorAssociationBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @return A list containing the ranChecks.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getRanChecksList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getRanChecksList());
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @return The count of ranChecks.
+     */
+    @java.lang.Override
+    public int getRanChecksCount() {
+      return instance.getRanChecksCount();
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param index The index of the element to return.
+     * @return The ranChecks at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getRanChecks(int index) {
+      return instance.getRanChecks(index);
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the ranChecks at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRanChecksBytes(int index) {
+      return instance.getRanChecksBytes(index);
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param index The index to set the value at.
+     * @param value The ranChecks to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRanChecks(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setRanChecks(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param value The ranChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addRanChecks(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addRanChecks(value);
+      return this;
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param values The ranChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllRanChecks(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllRanChecks(values);
+      return this;
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRanChecks() {
+      copyOnWrite();
+      instance.clearRanChecks();
+      return this;
+    }
+    /**
+     * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+     * @param value The bytes of the ranChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addRanChecksBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addRanChecksBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.ItemReview> getReviewsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getReviewsList());
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    @java.lang.Override
+    public int getReviewsCount() {
+      return instance.getReviewsCount();
+    }/**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ItemReview getReviews(int index) {
+      return instance.getReviews(index);
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder setReviews(
+        int index, io.github.jflowers.ghhud.api.v1.ItemReview value) {
+      copyOnWrite();
+      instance.setReviews(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder setReviews(
+        int index, io.github.jflowers.ghhud.api.v1.ItemReview.Builder builderForValue) {
+      copyOnWrite();
+      instance.setReviews(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder addReviews(io.github.jflowers.ghhud.api.v1.ItemReview value) {
+      copyOnWrite();
+      instance.addReviews(value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder addReviews(
+        int index, io.github.jflowers.ghhud.api.v1.ItemReview value) {
+      copyOnWrite();
+      instance.addReviews(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder addReviews(
+        io.github.jflowers.ghhud.api.v1.ItemReview.Builder builderForValue) {
+      copyOnWrite();
+      instance.addReviews(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder addReviews(
+        int index, io.github.jflowers.ghhud.api.v1.ItemReview.Builder builderForValue) {
+      copyOnWrite();
+      instance.addReviews(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder addAllReviews(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ItemReview> values) {
+      copyOnWrite();
+      instance.addAllReviews(values);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder clearReviews() {
+      copyOnWrite();
+      instance.clearReviews();
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+     */
+    public Builder removeReviews(int index) {
+      copyOnWrite();
+      instance.removeReviews(index);
+      return this;
+    }
+
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.ItemComment> getCommentsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCommentsList());
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public int getCommentsCount() {
+      return instance.getCommentsCount();
+    }/**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ItemComment getComments(int index) {
+      return instance.getComments(index);
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder setComments(
+        int index, io.github.jflowers.ghhud.api.v1.ItemComment value) {
+      copyOnWrite();
+      instance.setComments(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder setComments(
+        int index, io.github.jflowers.ghhud.api.v1.ItemComment.Builder builderForValue) {
+      copyOnWrite();
+      instance.setComments(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder addComments(io.github.jflowers.ghhud.api.v1.ItemComment value) {
+      copyOnWrite();
+      instance.addComments(value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        int index, io.github.jflowers.ghhud.api.v1.ItemComment value) {
+      copyOnWrite();
+      instance.addComments(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        io.github.jflowers.ghhud.api.v1.ItemComment.Builder builderForValue) {
+      copyOnWrite();
+      instance.addComments(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        int index, io.github.jflowers.ghhud.api.v1.ItemComment.Builder builderForValue) {
+      copyOnWrite();
+      instance.addComments(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder addAllComments(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ItemComment> values) {
+      copyOnWrite();
+      instance.addAllComments(values);
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder clearComments() {
+      copyOnWrite();
+      instance.clearComments();
+      return this;
+    }
+    /**
+     * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+     */
+    public Builder removeComments(int index) {
+      copyOnWrite();
+      instance.removeComments(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -6005,15 +6832,24 @@ public  final class Item extends
             "queueLeft_",
             "botThreadsOpen_",
             "botChanges_",
+            "fork_",
+            "authorBot_",
+            "authorAssociation_",
+            "ranChecks_",
+            "reviews_",
+            io.github.jflowers.ghhud.api.v1.ItemReview.class,
+            "comments_",
+            io.github.jflowers.ghhud.api.v1.ItemComment.class,
           };
           java.lang.String info =
-              "\u00006\u0000\u0001\u000166\u0000\b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
-              "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
-              "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
-              "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
-              "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
-              "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
-              "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u0007";
+              "\u0000<\u0000\u0001\u0001<<\u0000\u000b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
+              "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
+              "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
+              "\u0208\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a" +
+              "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
+              "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
+              "9\u0208:\u021a;\u001b<\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

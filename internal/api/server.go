@@ -204,6 +204,22 @@ func (s *Server) ItemChoices(ctx context.Context, req *connect.Request[pb.ItemCh
 	return connect.NewResponse(&pb.ItemChoicesResponse{Item: ItemToPB(it), Choices: mapSlice(cs, menuChoiceToPB), Why: why}), nil
 }
 
+func (s *Server) CommentChoices(ctx context.Context, req *connect.Request[pb.CommentChoicesRequest]) (*connect.Response[pb.CommentChoicesResponse], error) {
+	it, cs, err := s.b.CommentChoices(ctx, req.Msg.GetRef())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.CommentChoicesResponse{Item: ItemToPB(it), Choices: mapSlice(cs, CommentChoiceToPB)}), nil
+}
+
+func (s *Server) PostComment(ctx context.Context, req *connect.Request[pb.PostCommentRequest]) (*connect.Response[pb.PostCommentResponse], error) {
+	ev, err := s.b.PostComment(ctx, req.Msg.GetName(), req.Msg.GetUrl())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.PostCommentResponse{Event: CommentEventToPB(ev)}), nil
+}
+
 func (s *Server) ExplainItem(ctx context.Context, req *connect.Request[pb.ExplainItemRequest]) (*connect.Response[pb.ExplainItemResponse], error) {
 	it, ex, err := s.b.ExplainItem(ctx, req.Msg.GetRef())
 	if err != nil {

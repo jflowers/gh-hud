@@ -781,4 +781,88 @@ public interface ItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getQueueLeftBytes();
+
+  /**
+   * <pre>
+   * What comment commands' suggestion rules read: a PR from a fork, by an
+   * app, the author's association (OWNER, MEMBER, COLLABORATOR,
+   * CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+   * reviewer's latest review; an issue's latest comments.
+   * </pre>
+   *
+   * <code>bool fork = 55 [json_name = "fork"];</code>
+   * @return The fork.
+   */
+  boolean getFork();
+
+  /**
+   * <code>bool author_bot = 56 [json_name = "authorBot"];</code>
+   * @return The authorBot.
+   */
+  boolean getAuthorBot();
+
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @return The authorAssociation.
+   */
+  java.lang.String getAuthorAssociation();
+  /**
+   * <code>string author_association = 57 [json_name = "authorAssociation"];</code>
+   * @return The bytes for authorAssociation.
+   */
+  com.google.protobuf.ByteString
+      getAuthorAssociationBytes();
+
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @return A list containing the ranChecks.
+   */
+  java.util.List<java.lang.String>
+      getRanChecksList();
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @return The count of ranChecks.
+   */
+  int getRanChecksCount();
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The ranChecks at the given index.
+   */
+  java.lang.String getRanChecks(int index);
+  /**
+   * <code>repeated string ran_checks = 58 [json_name = "ranChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The ranChecks at the given index.
+   */
+  com.google.protobuf.ByteString
+      getRanChecksBytes(int index);
+
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.ItemReview> 
+      getReviewsList();
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.ItemReview getReviews(int index);
+  /**
+   * <code>repeated .ghhud.v1.ItemReview reviews = 59 [json_name = "reviews"];</code>
+   */
+  int getReviewsCount();
+
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.ItemComment> 
+      getCommentsList();
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.ItemComment getComments(int index);
+  /**
+   * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
+   */
+  int getCommentsCount();
 }
