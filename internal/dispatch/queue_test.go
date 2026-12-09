@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -347,5 +348,33 @@ func TestStartByHandGoesFirstAndIsTheHubs(t *testing.T) {
 	row := d.Plan([]model.Item{a, b}, nil)[0]
 	if want := q[0].LastErr + " · trying until " + expires.Local().Format("15:04"); row.Note != want || !row.Expires.Equal(expires) {
 		t.Errorf("plan row note = %q, expires %v; want %q", row.Note, row.Expires, want)
+	}
+}
+
+// A start by hand takes any task that fits the item's kind, not only what
+// its state calls for: someone else's PR outside the review queue (another
+// reviewer acted after its author) can still be reviewed by hand
+// (fullsend-ai/fullsend#9936 was refused "review doesn't apply"). The
+// queue still takes only what the state calls for.
+func TestStartByHandTakesWhatItemChoicesOffers(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.LocalIndex = ghws.NewIndex([]ghws.Checkout{{Workspace: "acme", Repo: "acme/r", Dir: t.TempDir()}})
+	theirs := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 7, Author: "someone", Merge: " ", CI: model.CIPending}
+	if slices.Contains(MenuTasks(theirs), TaskReview) {
+		t.Fatalf("MenuTasks(%v) has review; the test needs a PR whose state doesn't call for one", MenuTasks(theirs))
+	}
+	offered := false
+	for _, c := range d.ItemChoices(theirs) {
+		if err := d.StartByHand(c.Task, theirs, time.Now().Add(time.Hour)); err != nil {
+			t.Errorf("ItemChoices offers %s but StartByHand refuses it: %v", c.Task, err)
+		}
+		offered = offered || c.Task == TaskReview
+	}
+	if !offered {
+		t.Error("ItemChoices doesn't offer review on someone else's PR")
+	}
+	if err := d.Enqueue(TaskReview, model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 8, Author: "someone", Merge: " ", CI: model.CIPending}); err == nil {
+		t.Error("Enqueue took a review the PR's state doesn't call for")
 	}
 }
