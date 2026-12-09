@@ -81,8 +81,8 @@ func appReviewsMine(it model.Item) bool {
 	return it.Kind == model.KindPR && mine(it) && it.InReviewAppOrg()
 }
 
-// errAppReviews refuses a review of my PR where the org's review app
-// reviews it.
+// errAppReviews refuses an auto review of my PR where the org's review
+// app reviews it. A review you start by hand still runs.
 var errAppReviews = errors.New("the org's review app reviews your PRs here; gh-hud doesn't")
 
 // taskConfig is task's config for it, its by_label rule applied (rule is
@@ -645,6 +645,11 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	if humanGated(it, d.o().HumanGate) {
 		return Record{}, fmt.Errorf("%s has the %q label: a person handles it, so no agent is sent", it.Ref(), d.o().HumanGate)
 	}
+	// A start by hand runs whatever the rules say; auto never reviews my
+	// PR where the org's review app does.
+	if auto && task == TaskReview && appReviewsMine(it) {
+		return Record{}, errAppReviews
+	}
 	name, args, title, err := d.taskCommand(task, it)
 	if err != nil {
 		return Record{}, err
@@ -760,9 +765,6 @@ func (d *Dispatcher) DispatchIn(ctx context.Context, task Task, it model.Item, m
 
 // taskCommand resolves the configured command and record title for task.
 func (d *Dispatcher) taskCommand(task Task, it model.Item) (string, []string, string, error) {
-	if task == TaskReview && appReviewsMine(it) {
-		return "", nil, "", errAppReviews
-	}
 	tc, _, ok := taskConfig(d.o().Tasks, task, it)
 	if !ok {
 		return "", nil, "", fmt.Errorf("no command configured for task %q", task)
@@ -1331,6 +1333,14 @@ func (d *Dispatcher) ItemChoices(it model.Item) []MenuChoice {
 
 // ItemChoicesWhy is ItemChoices plus, when it offers nothing, why not.
 func (d *Dispatcher) ItemChoicesWhy(it model.Item) ([]MenuChoice, string) {
+	return d.choices(it, HandTasks(it))
+}
+
+// HandTasks are the tasks ItemChoices offers on an item you name: the
+// ones its state calls for (MenuTasks) first, then every other task that
+// fits its kind, less a review the org's review app does. (StartByHand
+// takes any task that fits the kind.)
+func HandTasks(it model.Item) []Task {
 	tasks := MenuTasks(it)
 	for _, t := range KindTasks(it.Kind) {
 		if t == TaskReview && appReviewsMine(it) {
@@ -1340,7 +1350,7 @@ func (d *Dispatcher) ItemChoicesWhy(it model.Item) ([]MenuChoice, string) {
 			tasks = append(tasks, t)
 		}
 	}
-	return d.choices(it, tasks)
+	return tasks
 }
 
 // KindTasks are the tasks that can run on an item of kind k, in TaskOrder:

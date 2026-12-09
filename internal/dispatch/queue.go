@@ -57,7 +57,7 @@ func (d *Dispatcher) Queue() []QueueEntry {
 
 // Enqueue adds a task on an item to the end of your queue.
 func (d *Dispatcher) Enqueue(task Task, it model.Item) error {
-	if err := d.canQueue(task, it); err != nil {
+	if err := d.canQueue(task, it, MenuTasks(it)); err != nil {
 		return err
 	}
 	e := QueueEntry{Ref: it.Ref(), Task: task, Title: it.Title, Added: time.Now()}
@@ -71,14 +71,15 @@ func (d *Dispatcher) Enqueue(task Task, it model.Item) error {
 	return nil
 }
 
-func (d *Dispatcher) canQueue(task Task, it model.Item) error {
+// canQueue refuses task on it unless it is one of tasks and has a command.
+func (d *Dispatcher) canQueue(task Task, it model.Item, tasks []Task) error {
 	if !d.owns() {
 		return d.followerErr()
 	}
 	if it.Ref() == "" {
 		return errors.New("item has no PR/issue number")
 	}
-	if !slices.Contains(MenuTasks(it), task) {
+	if !slices.Contains(tasks, task) {
 		return fmt.Errorf("%s doesn't apply to %s", task, it.Ref())
 	}
 	if _, _, ok := taskConfig(d.o().Tasks, task, it); !ok {
@@ -90,9 +91,11 @@ func (d *Dispatcher) canQueue(task Task, it model.Item) error {
 // StartByHand puts a start you asked for at the front of your queue, to
 // be tried until expires (the hub tries it at once, then again until it
 // starts or expires). A task already queued moves to the front and takes
-// the expiry.
+// the expiry. Any task that fits the item's kind can start, whatever its
+// state calls for (Explain says what that is): you picked it and know
+// what it needs.
 func (d *Dispatcher) StartByHand(task Task, it model.Item, expires time.Time) error {
-	if err := d.canQueue(task, it); err != nil {
+	if err := d.canQueue(task, it, KindTasks(it.Kind)); err != nil {
 		return err
 	}
 	d.mu.Lock()

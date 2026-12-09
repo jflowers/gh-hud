@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -41,11 +42,19 @@ func TestReviewAppOrgNoReview(t *testing.T) {
 			t.Errorf("ItemChoices(my fullsend-ai pr) offers a review: %+v", c)
 		}
 	}
-	if _, _, _, err := d.taskCommand(TaskReview, mineFS); !errors.Is(err, errAppReviews) {
-		t.Errorf("taskCommand(review, my fullsend-ai pr) err = %v, want errAppReviews", err)
+	if _, err := d.Dispatch(context.Background(), TaskReview, mineFS, true); !errors.Is(err, errAppReviews) {
+		t.Errorf("auto Dispatch(review, my fullsend-ai pr) err = %v, want errAppReviews", err)
 	}
-	if err := d.canQueue(TaskReview, mineFS); err == nil {
-		t.Error("canQueue(review, my fullsend-ai pr) = nil, want a refusal")
+	// By hand it runs whatever the rules say: refused only for want of a
+	// machine here, not by the review app.
+	if _, err := d.Dispatch(context.Background(), TaskReview, mineFS, false); errors.Is(err, errAppReviews) {
+		t.Errorf("hand Dispatch(review, my fullsend-ai pr) err = %v, want no errAppReviews", err)
+	}
+	if err := d.Enqueue(TaskReview, mineFS); err == nil {
+		t.Error("Enqueue(review, my fullsend-ai pr) = nil, want a refusal")
+	}
+	if err := d.StartByHand(TaskReview, mineFS, time.Now().Add(time.Hour)); err != nil {
+		t.Errorf("StartByHand(review, my fullsend-ai pr) = %v, want it queued: a start by hand runs whatever the rules say", err)
 	}
 }
 
