@@ -328,17 +328,7 @@ func (i Item) Dependabot() bool {
 // by hand) waits for me: the bot's approval would satisfy the code-owner
 // rule and merge it unreviewed.
 func (i Item) ReviewQueueReady(me string, window time.Duration, bots *BotFilter) bool {
-	if i.Kind != KindPR || me == "" || i.Draft || !ciSettled(i.CI) ||
-		i.IsChore() || i.Merge == "⚠️" || time.Since(i.UpdatedAt) > window {
-		return false
-	}
-	if i.Dependabot() {
-		return i.ShipArmed() && i.InBotOrg() && i.BotReviewDue
-	}
-	if i.Author == me {
-		return i.InBotOrg() && i.BotReviewDue
-	}
-	return !bots.IsBot(i.Author) && i.WaitingOn == "them"
+	return AllMet(i.ReviewQueueRules(me, window, bots, time.Now()))
 }
 
 // DependabotSettled reports whether a Dependabot PR is on its way in

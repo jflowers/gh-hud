@@ -167,6 +167,21 @@ public final class HubConnection {
         return Self.result(await client.itemChoices(request: req, headers: hub.authHeaders))
     }
 
+    /// Explains an issue or PR you name (a URL or owner/repo#N), task by
+    /// task: whether its state calls for each task and which rules decide
+    /// that. A hub too old to explain answers with ItemChoices instead,
+    /// without rules.
+    public func explainItem(ref: String) async -> Result<ItemExplain, CommandError> {
+        guard let hub, let client = commands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_ExplainItemRequest()
+        req.ref = ref
+        let resp = await client.explainItem(request: req, headers: hub.authHeaders)
+        if resp.error?.code == .unimplemented {
+            return await itemChoices(ref: ref).map(ItemExplain.init(oldHub:))
+        }
+        return Self.result(resp).map(ItemExplain.init)
+    }
+
     /// Asks the hub to start an agent task on an item. It answers once it
     /// has the request, then does the starting: it tries at once, then
     /// every minute, until the task starts or the answer's time passes.

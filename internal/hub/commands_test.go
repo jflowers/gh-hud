@@ -91,6 +91,13 @@ func (d *fakeDisp) MenuChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string)
 	return []dispatch.MenuChoice{{Task: dispatch.TaskCI, Target: "ws:" + it.Ref()}}, ""
 }
 
+// Explain says whether the review queue's rules hold, with the runs and
+// rules it was given, so tests see what the hub passed.
+func (d *fakeDisp) Explain(it model.Item, runs []dispatch.Run, rq []model.Rule) dispatch.Explanation {
+	d.record("Explain %s runs=%d", it.Ref(), len(runs))
+	return dispatch.Explanation{Tasks: []dispatch.TaskRules{{Task: dispatch.TaskReview, Meets: model.AllMet(rq), Rules: rq}}}
+}
+
 func (d *fakeDisp) ItemChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string) {
 	if it.Num == busyNum {
 		return nil, busyWhy
@@ -577,6 +584,42 @@ func TestItemChoicesNamesAnyItem(t *testing.T) {
 	}
 	if _, err := h.Dispatch(ctx, dispatch.TaskIssue, "u1"); err == nil {
 		t.Error("Dispatch(issue on a PR) succeeded")
+	}
+}
+
+// ExplainItem finds the item as ItemChoices does and hands the dispatcher
+// the hub's runs and the review queue's rules, worked out with the
+// refresh's login: acme/r#1 is someone else's PR nobody has acted on.
+func TestExplainItem(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	h.Config().QueueWindowHours = 48
+	h.update(func(s *Snapshot) {
+		s.Res.Items[0].Author = "ella"
+		s.Res.Items[0].CI = model.CIOK
+		s.Res.Items[0].Merge = " "
+		s.Res.Items[0].UpdatedAt = time.Now().Add(-time.Hour)
+	})
+	it, ex, err := h.ExplainItem(t.Context(), "acme/r#1")
+	if err != nil || it.URL != "u1" || len(ex.Tasks) != 1 {
+		t.Fatalf("ExplainItem = %+v, %+v, %v", it, ex, err)
+	}
+	var failed []string
+	for _, r := range ex.Tasks[0].Rules {
+		if !r.Met {
+			failed = append(failed, r.Text)
+		}
+	}
+	// Nobody has acted, so waiting_on isn't set in this item: only the
+	// author rule fails, and the login was known.
+	if want := []string{"Its author acted last"}; !slices.Equal(failed, want) {
+		t.Errorf("failed rules = %q, want %q", failed, want)
+	}
+	if !slices.Contains(d.Calls(), "Explain acme/r#1 runs=1") {
+		t.Errorf("calls = %q", d.Calls())
+	}
+	if _, _, err := h.ExplainItem(t.Context(), "not a ref"); err == nil {
+		t.Error("ExplainItem of garbage succeeded")
 	}
 }
 

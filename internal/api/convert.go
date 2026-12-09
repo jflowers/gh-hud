@@ -1267,3 +1267,44 @@ func replanFromPB(p *pb.EpicReplan) epic.Replan {
 	return epic.Replan{ID: p.GetId(), Kind: p.GetKind(), Piece: p.GetPiece(), Title: p.GetTitle(), Body: p.GetBody(), Why: p.GetWhy(),
 		Created: fromTS(p.GetCreated()), Status: p.GetStatus(), Note: p.GetNote(), Issue: p.GetIssue()}
 }
+
+func explanationToPB(it model.Item, ex dispatch.Explanation) *pb.ExplainItemResponse {
+	return &pb.ExplainItemResponse{
+		Item:     ItemToPB(it),
+		Tasks:    mapSlice(ex.Tasks, taskRulesToPB),
+		Stage:    stageToPB(ex.Stage),
+		Blockers: ex.Blockers,
+	}
+}
+
+func explanationFromPB(p *pb.ExplainItemResponse) (model.Item, dispatch.Explanation, error) {
+	return ItemFromPB(p.GetItem()), dispatch.Explanation{
+		Tasks:    mapSlice(p.GetTasks(), taskRulesFromPB),
+		Stage:    stageFromPB(p.GetStage()),
+		Blockers: p.GetBlockers(),
+	}, nil
+}
+
+func taskRulesToPB(t dispatch.TaskRules) *pb.TaskRules {
+	return &pb.TaskRules{
+		Task: string(t.Task), Meets: t.Meets,
+		Rules: mapSlice(t.Rules, ruleToPB), Auto: mapSlice(t.Auto, ruleToPB),
+		Cmd: t.Cmd, Target: t.Target, NoTarget: t.NoTarget,
+	}
+}
+
+func taskRulesFromPB(p *pb.TaskRules) dispatch.TaskRules {
+	return dispatch.TaskRules{
+		Task: dispatch.Task(p.GetTask()), Meets: p.GetMeets(),
+		Rules: mapSlice(p.GetRules(), ruleFromPB), Auto: mapSlice(p.GetAuto(), ruleFromPB),
+		Cmd: p.GetCmd(), Target: p.GetTarget(), NoTarget: p.GetNoTarget(),
+	}
+}
+
+func ruleToPB(r model.Rule) *pb.Rule {
+	return &pb.Rule{Text: r.Text, Met: r.Met, Detail: r.Detail}
+}
+
+func ruleFromPB(p *pb.Rule) model.Rule {
+	return model.Rule{Text: p.GetText(), Met: p.GetMet(), Detail: p.GetDetail()}
+}

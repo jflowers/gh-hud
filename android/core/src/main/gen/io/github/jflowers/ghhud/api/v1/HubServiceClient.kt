@@ -127,6 +127,25 @@ public class HubServiceClient(
   )
 
 
+  /**
+   *  ExplainItem looks up an issue or PR as ItemChoices does and says, for
+   *  every task that fits its kind, whether its state calls for the task
+   *  and which rules decide that, what auto-dispatch checks on top, and
+   *  where a start would run now; with the item's auto stage and what stops
+   *  any start. Start runs any of the tasks, whatever the rules say.
+   */
+  override suspend fun explainItem(request: ExplainItemRequest, headers: Headers): ResponseMessage<ExplainItemResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ExplainItem",
+      io.github.jflowers.ghhud.api.v1.ExplainItemRequest::class,
+      io.github.jflowers.ghhud.api.v1.ExplainItemResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
   override suspend fun reinspect(request: ReinspectRequest, headers: Headers): ResponseMessage<ReinspectResponse> = client.unary(
     request,
     headers,

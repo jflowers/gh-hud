@@ -14,6 +14,9 @@ struct AgentRequest: Identifiable {
     let row: ItemRow?
     let queue: Bool
     var named = ""
+    /// The task the Start sheet picks once it loads, instead of the first
+    /// whose rules are met (for snapshots).
+    var pick: String?
 
     init(row: ItemRow, queue: Bool) {
         self.row = row
@@ -155,7 +158,9 @@ struct CancelAsk: Identifiable, Equatable {
     let label: String // "feedback on acme/r#5"
 }
 
-/// Loads the choices for an item and runs the one you pick.
+/// Loads the choices for an item and runs the one you pick. Starting
+/// offers every task that fits the item, whether its rules are met or not
+/// (the hub says which, and why); queueing offers what can be queued.
 @MainActor
 final class AgentSheetModel: ObservableObject {
     struct Choice: Identifiable, Equatable {
@@ -163,18 +168,22 @@ final class AgentSheetModel: ObservableObject {
         let task: String
         let target: String
         let cmd: String
-        var suggested = false
     }
 
     enum Phase: Equatable {
         /// Waiting for you to name the item.
         case asking
         case loading
+        /// What can be queued.
         case choices([Choice])
+        /// Every task that fits the item, explained.
+        case explained(ItemExplain)
         case failed(String)
     }
 
     @Published var phase: Phase = .loading
+    /// The task you picked to start.
+    @Published var selected: String?
     @Published var running: String?
     @Published var error: String?
     /// The item you named, and what the hub found for it.
@@ -186,6 +195,12 @@ final class AgentSheetModel: ObservableObject {
         if let row = req.row { return (row.id, row.ref) }
         guard let it = found else { return nil }
         return (it.url, "\(it.repo)#\(it.num)")
+    }
+
+    /// The picked task's explanation, while one is picked.
+    var picked: TaskExplain? {
+        guard case .explained(let ex) = phase, let selected else { return nil }
+        return ex.task(selected)
     }
 
     func load(_ conn: HubConnection, _ req: AgentRequest) async {
@@ -207,17 +222,10 @@ final class AgentSheetModel: ObservableObject {
             case .failure(let why):
                 phase = .failed("Can't queue: \(why)")
             }
-        } else {
-            switch await conn.menuChoices(url: row.id) {
-            case .success(let res):
-                phase = res.choices.isEmpty
-                    ? .failed(HubConnection.nothingCanStart(on: row.ref, why: res.why,
-                                                            guess: "no agent task fits it, or no checkout of \(row.repo) is free"))
-                    : .choices(res.choices.map { Choice(task: $0.task, target: $0.target, cmd: $0.cmd) })
-            case .failure(let why):
-                phase = .failed("The agent menu failed: \(why)")
-            }
+            return
         }
+        await explain(conn, ref: row.id)
+        if let pick = req.pick { selected = pick }
     }
 
     /// Asks the hub about the item you named.
@@ -225,38 +233,43 @@ final class AgentSheetModel: ObservableObject {
         let ref = named.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ref.isEmpty else { return }
         found = nil
+        await explain(conn, ref: ref)
+    }
+
+    private func explain(_ conn: HubConnection, ref: String) async {
         error = nil
+        selected = nil
         phase = .loading
-        switch await conn.itemChoices(ref: ref) {
-        case .success(let res):
-            found = res.item
-            phase = res.choices.isEmpty
-                ? .failed(HubConnection.nothingCanStart(on: "\(res.item.repo)#\(res.item.num)", why: res.why,
-                                                        guess: "no checkout of \(res.item.repo) is free, or a person handles it (human-gate)"))
-                : .choices(res.choices.map { Choice(task: $0.task, target: $0.target, cmd: $0.cmd, suggested: $0.suggested) })
+        switch await conn.explainItem(ref: ref) {
+        case .success(let ex):
+            found = ex.item
+            phase = ex.tasks.isEmpty ? .failed("No agent task fits \(ex.item.repo)#\(ex.item.num).") : .explained(ex)
+            // The first task its rules call for starts picked.
+            selected = ex.tasks.first(where: \.meets)?.task
         case .failure(let why):
             phase = .failed("\(why)")
         }
     }
 
-    /// Runs a choice; returns what to say when it worked.
-    func run(_ c: Choice, _ conn: HubConnection, _ req: AgentRequest) async -> String? {
+    /// Queues a choice, or starts the picked task (whatever its rules
+    /// say); returns what to say when it worked.
+    func run(task: String, _ conn: HubConnection, _ req: AgentRequest) async -> String? {
         guard let (url, ref) = target(req) else { return nil }
-        running = c.id
+        running = task
         error = nil
         defer { running = nil }
         if req.queue {
-            switch await conn.enqueue(task: c.task, url: url) {
+            switch await conn.enqueue(task: task, url: url) {
             case .success(let pos):
-                return "Queued \(c.task) for \(ref), number \(pos) in your queue"
+                return "Queued \(task) for \(ref), number \(pos) in your queue"
             case .failure(let why):
                 error = "\(why)"
                 return nil
             }
         }
-        switch await conn.start(task: c.task, url: url) {
+        switch await conn.start(task: task, url: url) {
         case .success(let until):
-            return "Starting \(c.task) on \(ref). The hub keeps trying until "
+            return "Starting \(task) on \(ref). The hub keeps trying until "
                 + "\(until.formatted(date: .omitted, time: .shortened)); Agents shows it once it starts."
         case .failure(let why):
             error = "\(why)"
@@ -265,7 +278,8 @@ final class AgentSheetModel: ObservableObject {
     }
 }
 
-/// The sheet that offers the agent tasks for an item.
+/// The sheet that offers the agent tasks for an item: to queue, one click
+/// each; to start, every task that fits, picked and then executed.
 struct AgentSheet: View {
     let conn: HubConnection
     let req: AgentRequest
@@ -294,10 +308,15 @@ struct AgentSheet: View {
                 Spacer()
                 Button("Cancel") { ui.sheet = nil }
                     .keyboardShortcut(.cancelAction)
+                if !req.queue { executeButton }
+            }
+            // Below everything: what the picked task's rules miss.
+            if !req.queue, let t = model.picked, !t.meets {
+                rulesArea(t)
             }
         }
         .padding(16)
-        .frame(width: 460)
+        .frame(width: 520)
         .task { await model.load(conn, req) }
     }
 
@@ -324,7 +343,7 @@ struct AgentSheet: View {
     private var content: some View {
         switch model.phase {
         case .asking:
-            Text("Paste a link to any open issue or pull request. The hub offers every task that fits it, the ones it looks like it needs first.")
+            Text("Paste a link to any open issue or pull request. Every task that fits it is offered; those its rules call for are in green.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -332,47 +351,133 @@ struct AgentSheet: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text(req.row == nil ? "Asking the hub about it…"
-                    : req.queue ? "Asking the hub what can be queued…" : "Asking the hub where an agent can start…")
+                    : req.queue ? "Asking the hub what can be queued…" : "Asking the hub about its tasks…")
                     .foregroundStyle(.secondary)
             }
         case .failed(let why):
             Text(why).foregroundStyle(.secondary)
         case .choices(let cs):
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(cs) { c in
-                    choice(c)
+                ForEach(cs) { c in queueChoice(c) }
+            }
+        case .explained(let ex):
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(ex.blockers, id: \.self) { b in
+                    Label(b, systemImage: "hand.raised.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                ForEach(ex.tasks) { t in taskRow(t) }
+                Text("Green tasks meet their rules. Any task can be executed; one that doesn't meet them turns the button red.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func choice(_ c: AgentSheetModel.Choice) -> some View {
+    /// One task to start: green when its rules are met; picked, it's
+    /// outlined in the accent color.
+    private func taskRow(_ t: TaskExplain) -> some View {
+        let picked = model.selected == t.task
+        let tint: Color = t.meets ? .green : .secondary
+        return Button {
+            model.selected = t.task
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: t.meets ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(tint)
+                        Text(t.task).font(.body.weight(.medium))
+                            .foregroundStyle(t.meets ? Color.green : Color.primary)
+                        if !t.meets {
+                            Text("doesn't meet its rules").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !t.cmd.isEmpty {
+                        Text(t.cmd).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Text("No command is set for \(t.task) (config [tasks])").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+                Spacer()
+                if model.running == t.task {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(t.target.isEmpty ? "nowhere free now" : t.target)
+                        .foregroundStyle(.secondary)
+                        .help(t.whereWords)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(picked ? Color.accentColor.opacity(0.18)
+                : t.meets ? Color.green.opacity(0.08) : Color.secondary.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(picked ? Color.accentColor : .clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.running != nil)
+        .help(t.meets ? "\(t.task) meets its rules" : "\(t.task) doesn't meet its rules: \(t.missing)")
+    }
+
+    /// Runs the picked task, whatever its rules say: red when they aren't
+    /// met.
+    private var executeButton: some View {
+        let t = model.picked
+        let against = t.map { !$0.meets } ?? false
+        return Button {
+            guard let task = model.selected else { return }
+            Task {
+                if let said = await model.run(task: task, conn, req) {
+                    ui.sheet = nil
+                    ui.say(said)
+                }
+            }
+        } label: {
+            Text(against ? "Execute Anyway" : "Execute")
+        }
+        .buttonStyle(ExecuteStyle(color: against ? .red : .accentColor))
+        .keyboardShortcut(.defaultAction)
+        .disabled(t == nil || model.running != nil)
+        .help(t.map { against ? "Start \($0.task) though its rules aren't met" : "Start \($0.task)" } ?? "Pick a task to start")
+    }
+
+    /// What the picked task meets and misses of its rules.
+    private func rulesArea(_ t: TaskExplain) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Divider()
+            if case .explained(let ex) = model.phase, ex.fromOldHub {
+                Text("\(t.task) isn't what this item's state calls for. This hub is too old to say which rules it misses.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(t.task)'s rules").font(.callout.weight(.medium))
+                RuleList(rules: t.rules)
+            }
+            if !t.whereWords.isEmpty {
+                Text(t.whereWords).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func queueChoice(_ c: AgentSheetModel.Choice) -> some View {
         Button {
             Task {
-                if let said = await model.run(c, conn, req) {
+                if let said = await model.run(task: c.task, conn, req) {
                     ui.sheet = nil
                     ui.say(said)
                 }
             }
         } label: {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(c.task).font(.body.weight(.medium))
-                        if c.suggested && req.row == nil {
-                            Text("suggested")
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                        }
-                    }
-                    if !c.cmd.isEmpty {
-                        Text(c.cmd).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
+                Text(c.task).font(.body.weight(.medium))
                 Spacer()
-                if model.running == c.id {
+                if model.running == c.task {
                     ProgressView().controlSize(.small)
                 } else {
                     Text(c.target).foregroundStyle(.secondary)
@@ -383,6 +488,25 @@ struct AgentSheet: View {
         }
         .buttonStyle(.bordered)
         .disabled(model.running != nil)
+    }
+}
+
+/// Execute's look: filled with its color (red to run against the rules)
+/// whether or not the window is key, where a tinted prominent button
+/// turns gray.
+struct ExecuteStyle: ButtonStyle {
+    let color: Color
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6)
+                .fill(enabled ? color : Color.secondary.opacity(0.4))
+                .opacity(configuration.isPressed ? 0.75 : 1))
     }
 }
 

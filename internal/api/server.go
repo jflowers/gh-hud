@@ -204,6 +204,14 @@ func (s *Server) ItemChoices(ctx context.Context, req *connect.Request[pb.ItemCh
 	return connect.NewResponse(&pb.ItemChoicesResponse{Item: ItemToPB(it), Choices: mapSlice(cs, menuChoiceToPB), Why: why}), nil
 }
 
+func (s *Server) ExplainItem(ctx context.Context, req *connect.Request[pb.ExplainItemRequest]) (*connect.Response[pb.ExplainItemResponse], error) {
+	it, ex, err := s.b.ExplainItem(ctx, req.Msg.GetRef())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(explanationToPB(it, ex)), nil
+}
+
 func (s *Server) Reinspect(ctx context.Context, req *connect.Request[pb.ReinspectRequest]) (*connect.Response[pb.ReinspectResponse], error) {
 	run, err := s.b.Reinspect(ctx, req.Msg.GetRunId())
 	if err != nil {

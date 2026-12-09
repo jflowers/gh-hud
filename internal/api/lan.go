@@ -89,6 +89,7 @@ var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceSubscribeProcedure:    false,
 	ghhudv1connect.HubServiceMenuChoicesProcedure:  false,
 	ghhudv1connect.HubServiceItemChoicesProcedure:  false,
+	ghhudv1connect.HubServiceExplainItemProcedure:  false,
 	ghhudv1connect.HubServiceQueueChoicesProcedure: false,
 	ghhudv1connect.HubServiceReadPaneProcedure:     false,
 	ghhudv1connect.HubServiceTranscriptProcedure:   false,

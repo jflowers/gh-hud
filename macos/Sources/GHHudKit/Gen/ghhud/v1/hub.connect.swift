@@ -50,6 +50,14 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `itemChoices`(request: Ghhud_V1_ItemChoicesRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ItemChoicesResponse>
 
+    /// ExplainItem looks up an issue or PR as ItemChoices does and says, for
+    /// every task that fits its kind, whether its state calls for the task
+    /// and which rules decide that, what auto-dispatch checks on top, and
+    /// where a start would run now; with the item's auto stage and what stops
+    /// any start. Start runs any of the tasks, whatever the rules say.
+    @available(iOS 13, *)
+    func `explainItem`(request: Ghhud_V1_ExplainItemRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ExplainItemResponse>
+
     @available(iOS 13, *)
     func `reinspect`(request: Ghhud_V1_ReinspectRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ReinspectResponse>
 
@@ -231,6 +239,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `explainItem`(request: Ghhud_V1_ExplainItemRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ExplainItemResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ExplainItem", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `reinspect`(request: Ghhud_V1_ReinspectRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ReinspectResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/Reinspect", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -379,6 +392,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let dispatch = Connect.MethodSpec(name: "Dispatch", service: "ghhud.v1.HubService", type: .unary)
             public static let start = Connect.MethodSpec(name: "Start", service: "ghhud.v1.HubService", type: .unary)
             public static let itemChoices = Connect.MethodSpec(name: "ItemChoices", service: "ghhud.v1.HubService", type: .unary)
+            public static let explainItem = Connect.MethodSpec(name: "ExplainItem", service: "ghhud.v1.HubService", type: .unary)
             public static let reinspect = Connect.MethodSpec(name: "Reinspect", service: "ghhud.v1.HubService", type: .unary)
             public static let cancelRun = Connect.MethodSpec(name: "CancelRun", service: "ghhud.v1.HubService", type: .unary)
             public static let pruneBranches = Connect.MethodSpec(name: "PruneBranches", service: "ghhud.v1.HubService", type: .unary)

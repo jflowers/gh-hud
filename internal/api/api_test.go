@@ -191,6 +191,28 @@ func TestChoicesCarryWhyNothingCanStart(t *testing.T) {
 	}
 }
 
+// ExplainItem carries every task's rules, auto rules and placement, the
+// stage and the blockers across the wire.
+func TestExplainItemRoundTrips(t *testing.T) {
+	want := dispatch.Explanation{
+		Tasks: []dispatch.TaskRules{{
+			Task: dispatch.TaskReview, Meets: false,
+			Rules:    []model.Rule{{Text: "Not a draft", Met: true}, {Text: "Its author acted last", Detail: "last: wayne"}},
+			Auto:     []model.Rule{{Text: "auto = true", Met: true}},
+			Cmd:      "/uf.review-pr {num}",
+			NoTarget: "every checkout of acme/r is busy (2 on mini2)",
+		}, {Task: dispatch.TaskCI, Meets: true, Rules: []model.Rule{{Text: "A check failed", Met: true}}, Target: "mini2:acme@x"}},
+		Stage:    dispatch.Stage{Kind: dispatch.StageNeedsYou, Task: dispatch.TaskReview, Reason: "2/2 rounds"},
+		Blockers: []string{"an agent is already running on it (ci, lap1:acme@y)"},
+	}
+	fake := &hubtest.Fake{Item: model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 9, URL: "u9"}, Explained: want}
+	c, _ := serve(t, sockPath(t), fake)
+	it, got, err := c.ExplainItem(t.Context(), "acme/r#9")
+	if err != nil || it.Num != 9 || !reflect.DeepEqual(got, want) {
+		t.Errorf("ExplainItem = %+v, %+v, %v\nwant %+v", it, got, err, want)
+	}
+}
+
 func TestErrorsKeepTheirMeaning(t *testing.T) {
 	fake := &hubtest.Fake{}
 	c, _ := serve(t, sockPath(t), fake)

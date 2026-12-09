@@ -324,10 +324,21 @@ the same columns as the TUI. The search field matches repo, title and
 and the right-click menu opens or copies the links of the selected rows.
 Titles carry the TUI's agent tags (`fix ● 5m`, `▸review`, `▸you: …`).
 
+Under the table, the selected item's pane says what agents are doing
+about it: a live run (started by auto-dispatch, with the rules it meets,
+or by hand), a start by hand the hub keeps trying, its place in your
+queue, or auto-dispatch's next step for it. With none of those it shows
+the PR's state (CI, review, merge, threads, who acted last) and, for each
+task, whether its rules are met or which ones it misses (the hub's
+`ExplainItem`). Hovering a status icon says what it means.
+
 The agent commands work on the selected item, from the toolbar or the
-right-click menu: **Start Agent…** (⌘D, the TUI's `a`) lists where each
-task can start now and starts the one you pick; **Add to Queue…** (⇧⌘D,
-`+`) queues one. When the item has a run, **Watch**, **Re-check** and
+right-click menu: **Start Agent…** (⌘D, the TUI's `a`) lists every task
+that fits it (a PR's rebase, ci, feedback and review), those whose rules
+are met in green, with where each would run. Pick one and **Execute**
+starts it, whatever its rules say: on a task that doesn't meet them the
+button turns red, and the rules it meets and misses show below.
+**Add to Queue…** (⇧⌘D, `+`) queues one. When the item has a run, **Watch**, **Re-check** and
 **Open Transcript** act on its newest run; Watch and the transcript open
 a terminal on the hub's machine. A result shows along the bottom of the
 window. The commands are off when the hub has no dispatcher or only
@@ -337,9 +348,8 @@ follows another gh-hud.
 dashboard or not: paste its link (or `owner/repo#N`; a link on the
 clipboard is filled in). The hub reads it from GitHub and offers every
 task that fits it, a PR's rebase, ci, feedback and review or an issue's
-issue, the ones its state calls for marked **suggested**. It runs as a
-Start Agent would, so `human_gate` and a free checkout of its repo still
-apply.
+issue, as Start Agent does. It runs as a Start Agent would, so
+`human_gate` and a free checkout of its repo still apply.
 
 With a dispatcher, the sidebar also has **Plan** (the TUI's `p`),
 **Agents** (`6`) and **Workspaces** (`9`). Plan shows the open cases
@@ -1108,8 +1118,12 @@ waits first in [your queue](#plan-and-your-queue), its note saying why it
 hasn't started and until when the hub keeps trying; removing it there
 stops the hub trying. The start, each new reason it hasn't started, and a
 give-up after the hour are notices, which every app shows. A request the
-hub can refuse at once (an unknown item, a task that doesn't fit it) is
-refused then.
+hub can refuse at once (an unknown item, a task that doesn't fit its
+kind, no command set) is refused then. Any task that fits the item's kind
+starts, whether or not its state calls for it (a review of someone
+else's PR outside the agent review queue, or of your own PR where the
+org's review app reviews it): you picked it. Your queue, and
+auto-dispatch, still take only what the rules call for.
 
 ### Plan and your queue
 
