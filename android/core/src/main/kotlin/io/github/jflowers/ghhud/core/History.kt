@@ -2,14 +2,16 @@ package io.github.jflowers.ghhud.core
 
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
 import io.github.jflowers.ghhud.api.v1.CheckoutEvent
+import io.github.jflowers.ghhud.api.v1.CommentEvent
 import io.github.jflowers.ghhud.api.v1.Run
 import io.github.jflowers.ghhud.api.v1.Snapshot
 import java.time.Instant
 
 // The History list, worked out from a hub snapshot: every dispatch (the
-// runs) and everything else gh-hud did to the fleet's checkouts (actions
+// runs), everything else gh-hud did to the fleet's checkouts (actions
 // asked for by hand, and the upkeep and reindex sweeps that changed
-// something or failed), newest first, as one list. A port of the Mac's
+// something or failed), and the comment commands it posted as you, newest
+// first, as one list. A port of the Mac's
 // History.swift.
 
 /** Which part of the history to show. */
@@ -17,12 +19,13 @@ public enum class HistoryScope(public val title: String) {
     ALL("All"),
     DISPATCHES("Dispatches"),
     CHECKOUTS("Checkouts"),
+    COMMENTS("Comments"),
 }
 
 /** One thing that happened: a dispatch, or something done to a checkout. */
 public data class HistoryRow(
     val id: String,
-    /** "dispatch" for a run; else the checkout event's kind: "action", "upkeep", "reindex" or "launch". */
+    /** "dispatch" for a run; "comment" for a comment command; else the checkout event's kind: "action", "upkeep", "reindex" or "launch". */
     val kind: String,
     /** The run's task ("ci"), the action ("pull", "discard"), or the sweep ("upkeep", "reindex"). */
     val what: String,
@@ -34,13 +37,14 @@ public data class HistoryRow(
     val at: Instant?,
     /** How long it took (or has taken so far), in seconds. */
     val took: Double?,
-    /** A run's status ("running", "left work"…); "ok" or "failed" for a checkout event. */
+    /** A run's status ("running", "left work"…); "ok" or "failed" for a checkout event; "posted" or "failed" for a comment. */
     val status: String,
     val tone: Tone,
     /** One line: why a run failed or what it said; a checkout event's outcome. */
     val detail: String,
     val run: Run?,
     val event: CheckoutEvent?,
+    val comment: CommentEvent? = null,
 ) : ColumnFilterable {
     val isDispatch: Boolean get() = run != null
 
@@ -106,6 +110,27 @@ public data class HistoryRow(
                 event = e,
             )
         }
+
+        public fun of(c: CommentEvent): HistoryRow {
+            val at = if (c.hasAt()) c.at.instant else null
+            val ok = c.error.isEmpty()
+            return HistoryRow(
+                id = "cm:${c.name}:${c.ref}:${at?.epochSecond ?: 0}",
+                kind = "comment",
+                what = c.name,
+                target = c.ref,
+                machine = "hub", // posted through the hub's gh, as you
+                by = "you",
+                at = at,
+                took = null,
+                status = if (ok) "posted" else "failed",
+                tone = if (ok) Tone.GOOD else Tone.BAD,
+                detail = HistoryList.firstLine(c.error.ifEmpty { c.text }),
+                run = null,
+                event = null,
+                comment = c,
+            )
+        }
     }
 }
 
@@ -114,13 +139,14 @@ public object HistoryList {
     public const val RECENT_WINDOW: Long = 86400
 
     /**
-     * The runs and the checkout events in scope, newest first; ties (and
-     * rows without a time, last) keep the hub's order, runs first.
+     * The runs, checkout events and comments in scope, newest first; ties
+     * (and rows without a time, last) keep the hub's order, runs first.
      */
     public fun rows(s: Snapshot, scope: HistoryScope = HistoryScope.ALL, now: Instant = Instant.now()): List<HistoryRow> {
         val all = buildList {
-            if (scope != HistoryScope.CHECKOUTS) s.runsList.forEach { add(HistoryRow.of(it, now)) }
-            if (scope != HistoryScope.DISPATCHES) s.checkoutHistoryList.forEach { add(HistoryRow.of(it)) }
+            if (scope == HistoryScope.ALL || scope == HistoryScope.DISPATCHES) s.runsList.forEach { add(HistoryRow.of(it, now)) }
+            if (scope == HistoryScope.ALL || scope == HistoryScope.CHECKOUTS) s.checkoutHistoryList.forEach { add(HistoryRow.of(it)) }
+            if (scope == HistoryScope.ALL || scope == HistoryScope.COMMENTS) s.commentHistoryList.forEach { add(HistoryRow.of(it)) }
         }
         val seen = HashMap<String, Int>()
         return all.sortedBy { it.atKey }.map { r ->
@@ -178,12 +204,21 @@ public enum class HistorySort(public val label: String, private val key: ((Histo
 public object HistoryDetail {
     /** "fix failed", "discard ok". */
     public fun headline(r: HistoryRow): Pair<String, Tone> {
-        val status = r.run?.let { RunTag.words(it.status) } ?: if (r.tone == Tone.BAD) "failed" else "done"
+        val status = r.run?.let { RunTag.words(it.status) }
+            ?: if (r.tone == Tone.BAD) "failed" else if (r.comment != null) "posted" else "done"
         return "${r.what} $status" to r.tone
     }
 
     public fun facts(r: HistoryRow, now: Instant = Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Fact> {
         r.run?.let { return AgentDetail.runFacts(it, r.took, now, zone) }
+        r.comment?.let { c ->
+            return listOfNotNull(
+                Fact("what", "${c.name}, posted as you"),
+                Fact("on", c.ref),
+                r.at?.let { Fact("posted", AgentDetail.whenText(it, now, zone)) },
+                if (c.suggested) Fact("suggested", "its rule held when it was posted") else null,
+            )
+        }
         val e = r.event ?: return emptyList()
         return listOfNotNull(
             Fact("what", if (e.kind == "action") "${r.what}, asked for by you" else "${r.what} sweep"),
@@ -201,6 +236,13 @@ public object HistoryDetail {
                 if (run.summary.isNotEmpty()) FactList("Final message", null, listOf(run.summary), null) else null,
                 if (run.pushedCount > 0) FactList("Pushed", null, run.pushedList, null) else null,
                 if (run.leftCount > 0) FactList("Left behind", null, run.leftList, Tone.WARN) else null,
+            )
+        }
+        r.comment?.let { c ->
+            return listOfNotNull(
+                FactList("Posted", null, listOf(c.text), null),
+                if (c.error.isNotEmpty()) FactList("Error", null, listOf(c.error), Tone.BAD) else null,
+                if (c.url.isNotEmpty()) FactList("Comment", null, listOf(c.url), null) else null,
             )
         }
         val e = r.event ?: return emptyList()

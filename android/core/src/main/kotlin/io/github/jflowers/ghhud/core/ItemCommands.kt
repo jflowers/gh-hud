@@ -1,5 +1,6 @@
 package io.github.jflowers.ghhud.core
 
+import io.github.jflowers.ghhud.api.v1.CommentChoice
 import io.github.jflowers.ghhud.api.v1.ItemKind
 import io.github.jflowers.ghhud.api.v1.Run
 import java.time.ZoneId
@@ -115,6 +116,24 @@ public object ItemCommands {
             }
         }
     }
+
+    /**
+     * The comment commands (slash commands posted as you, such as
+     * fullsend's /fs-* and /ok-to-test) that apply to an item, suggested
+     * first; none when the hub can't say.
+     */
+    public suspend fun comments(hub: HubConnection, ref: String): List<CommentChoice> =
+        when (val a = hub.commentChoices(ref)) {
+            is Answer.Ok -> a.value
+            is Answer.No -> emptyList()
+        }
+
+    /** Posts a comment command as you; the answer is what to say. */
+    public suspend fun post(hub: HubConnection, url: String, ref: String, c: CommentChoice): Answer<String> =
+        when (val a = hub.postComment(c.name, url)) {
+            is Answer.Ok -> Answer.Ok("Posted ${a.value.text} on $ref")
+            is Answer.No -> a
+        }
 
     /** Starts a choice on an item you named; the answer is what to say. */
     public suspend fun run(hub: HubConnection, item: NamedItem, c: AgentChoice, zone: ZoneId = ZoneId.systemDefault()): Answer<String> =

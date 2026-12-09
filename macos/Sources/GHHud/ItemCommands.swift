@@ -189,6 +189,10 @@ final class AgentSheetModel: ObservableObject {
     /// The item you named, and what the hub found for it.
     @Published var named = ""
     @Published var found: Ghhud_V1_Item?
+    /// The comment commands that apply to the item, suggested first, and
+    /// the one waiting for you to confirm it.
+    @Published var comments: [Ghhud_V1_CommentChoice] = []
+    @Published var confirming: Ghhud_V1_CommentChoice?
 
     /// The item's URL for the hub, and its ref for messages.
     func target(_ req: AgentRequest) -> (url: String, ref: String)? {
@@ -239,6 +243,7 @@ final class AgentSheetModel: ObservableObject {
     private func explain(_ conn: HubConnection, ref: String) async {
         error = nil
         selected = nil
+        comments = []
         phase = .loading
         switch await conn.explainItem(ref: ref) {
         case .success(let ex):
@@ -246,8 +251,24 @@ final class AgentSheetModel: ObservableObject {
             phase = ex.tasks.isEmpty ? .failed("No agent task fits \(ex.item.repo)#\(ex.item.num).") : .explained(ex)
             // The first task its rules call for starts picked.
             selected = ex.tasks.first(where: \.meets)?.task
+            if case .success(let cs) = await conn.commentChoices(ref: ex.item.url) { comments = cs }
         case .failure(let why):
             phase = .failed("\(why)")
+        }
+    }
+
+    /// Posts a comment command as you; returns what to say when it worked.
+    func post(_ c: Ghhud_V1_CommentChoice, _ conn: HubConnection, _ req: AgentRequest) async -> String? {
+        guard let (url, ref) = target(req) else { return nil }
+        running = "comment:" + c.name
+        error = nil
+        defer { running = nil }
+        switch await conn.postComment(name: c.name, url: url) {
+        case .success(let ev):
+            return "Posted \(ev.text) on \(ref)"
+        case .failure(let why):
+            error = "\(why)"
+            return nil
         }
     }
 
@@ -299,6 +320,7 @@ struct AgentSheet: View {
             }
             if req.row == nil { nameField }
             content
+            if !req.queue, !model.comments.isEmpty { commentsArea }
             if let err = model.error {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
@@ -318,6 +340,65 @@ struct AgentSheet: View {
         .padding(16)
         .frame(width: 520)
         .task { await model.load(conn, req) }
+        .confirmationDialog(model.confirming.map { "Post \($0.text) as you?" } ?? "",
+                            isPresented: Binding(get: { model.confirming != nil }, set: { if !$0 { model.confirming = nil } }),
+                            presenting: model.confirming) { c in
+            Button("Post as You") {
+                Task {
+                    if let said = await model.post(c, conn, req) {
+                        ui.sheet = nil
+                        ui.say(said)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { c in
+            Text(c.confirm == c.text ? "It posts on GitHub under your name." : c.confirm)
+        }
+    }
+
+    /// The comment commands: slash commands posted as you (fullsend's
+    /// /fs-*, /ok-to-test). Each asks once more before it posts.
+    private var commentsArea: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text("Post as you").font(.callout.weight(.medium))
+            ForEach(model.comments, id: \.name) { c in commentRow(c) }
+            Text("Starred ones are what the item's state calls for. Each posts a comment under your name, after you confirm it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func commentRow(_ c: Ghhud_V1_CommentChoice) -> some View {
+        Button {
+            model.confirming = c
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: c.suggested ? "star.fill" : "text.bubble")
+                    .foregroundStyle(c.suggested ? Color.yellow : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.text).font(.body.monospaced()).lineLimit(1)
+                    if c.suggested, !c.reason.isEmpty {
+                        Text(c.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer()
+                if model.running == "comment:" + c.name {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(c.name).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.running != nil)
+        .help(c.suggested ? "\(c.name): \(c.reason)" : c.name)
     }
 
     /// Where you name the item, and what the hub found.

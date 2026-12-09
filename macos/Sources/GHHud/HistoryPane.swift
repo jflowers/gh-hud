@@ -116,6 +116,14 @@ struct HistoryPane: View {
         } else if let e = r.event {
             Button("Show in Workspaces") { showWorkspace(e) }
             Button("Copy Directory") { copy(e.dir) }
+        } else if let c = r.comment {
+            if let url = URL(string: c.url), !c.url.isEmpty {
+                Button("Open the Comment on GitHub") { NSWorkspace.shared.open(url) }
+            }
+            if let url = Links.forRef(c.ref) {
+                Button("Open \(c.ref) on GitHub") { NSWorkspace.shared.open(url) }
+            }
+            Button("Copy Comment") { copy(c.text) }
         }
         Button("Copy Detail") { copy(r.detail) }
             .disabled(r.detail.isEmpty)
@@ -127,6 +135,8 @@ struct HistoryPane: View {
             NSWorkspace.shared.open(url)
         } else if let e = r.event {
             showWorkspace(e)
+        } else if let c = r.comment, let url = URL(string: c.url.isEmpty ? Links.forRef(c.ref)?.absoluteString ?? "" : c.url) {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -180,13 +190,18 @@ struct HistoryDetail: View {
                 lines("Did", e.did)
                 lines("Left", e.left, tone: .orange)
                 lines("Directory", [e.dir])
+            } else if let c = row.comment {
+                lines("Posted", [c.text])
+                lines("Error", c.error.isEmpty ? [] : [c.error], tone: .red)
+                if !c.url.isEmpty { lines("Comment", [c.url]) }
+                if c.suggested { lines("Suggested", ["its rule held when it was posted"]) }
             }
         }
     }
 
     private var facts: String {
         var parts = ["\(row.kind) on \(row.machine)", "by \(row.by)"]
-        if let at = row.at { parts.append("started \(at.formatted(date: .abbreviated, time: .standard))") }
+        if let at = row.at { parts.append("\(row.comment == nil ? "started" : "posted") \(at.formatted(date: .abbreviated, time: .standard))") }
         if let t = row.took { parts.append("took \(AgentList.duration(t))") }
         return parts.joined(separator: " · ")
     }
