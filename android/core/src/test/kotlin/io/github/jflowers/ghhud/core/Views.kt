@@ -91,6 +91,7 @@ object Views {
         }
         out["history.dispatches"] = HistoryList.rows(s, HistoryScope.DISPATCHES, now).map { it.id }
         out["history.checkouts"] = HistoryList.rows(s, HistoryScope.CHECKOUTS, now).map { it.id }
+        out["history.comments"] = HistoryList.rows(s, HistoryScope.COMMENTS, now).map { it.id }
         sorts(out, "history", history, { it.id }, "statusRank" to { it.statusRank }, "tookKey" to { it.tookKey })
         for (q in HISTORY_SEARCHES) {
             out["history.search[${quote(q)}]"] = TableFilter.rows(history, HistoryRow.COLUMNS, q, emptyList()).map { it.id }

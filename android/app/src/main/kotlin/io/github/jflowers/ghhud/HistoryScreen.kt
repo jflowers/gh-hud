@@ -173,6 +173,14 @@ fun HistoryScreen(
                     }
                 }
             }
+            row.comment?.let { c ->
+                if (c.url.isNotEmpty()) {
+                    OutlinedButton(onClick = { items.open(c.url) }, modifier = Modifier.testTag("open-comment")) { Text("Open comment") }
+                }
+                Links.forRef(c.ref)?.let { url ->
+                    OutlinedButton(onClick = { items.open(url) }, modifier = Modifier.testTag("open")) { Text("Open ${c.ref}") }
+                }
+            }
             onWorkspace?.let {
                 OutlinedButton(onClick = it, modifier = Modifier.testTag("workspace")) { Text("Open checkout") }
             }

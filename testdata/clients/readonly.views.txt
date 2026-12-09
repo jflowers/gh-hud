@@ -38,6 +38,7 @@ workspaces.sort.syncKey = []
 history.failedRecently = 0
 history.dispatches = []
 history.checkouts = []
+history.comments = []
 history.sort.statusRank = []
 history.sort.tookKey = []
 history.search["where:mini"] = []

@@ -46,6 +46,23 @@
       }
     ]
   },
+  "commentHistory": [
+    {
+      "name": "ok-to-test",
+      "ref": "fullsend-ai/fullsend#41",
+      "text": "/ok-to-test 0123456789abcdef0123456789abcdef01234567",
+      "url": "https://github.com/fullsend-ai/fullsend/pull/41#issuecomment-9",
+      "at": "2026-11-15T11:40:00Z",
+      "suggested": true
+    },
+    {
+      "name": "fs-review",
+      "ref": "fullsend-ai/agents#12",
+      "text": "/fs-review",
+      "at": "2026-11-14T09:00:00Z",
+      "error": "GitHub refused the comment: Resource not accessible"
+    }
+  ],
   "runs": [
     {
       "id": "run-3", "task": "review", "ref": "acme/widgets#401", "status": "running",

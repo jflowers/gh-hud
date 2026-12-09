@@ -18,7 +18,11 @@ import io.github.jflowers.ghhud.api.v1.DeweyReindexResponse
 import io.github.jflowers.ghhud.api.v1.deweyReindexRequest
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
 import io.github.jflowers.ghhud.api.v1.checkoutActionRequest
+import io.github.jflowers.ghhud.api.v1.CommentChoice
+import io.github.jflowers.ghhud.api.v1.CommentEvent
 import io.github.jflowers.ghhud.api.v1.ItemChoicesResponse
+import io.github.jflowers.ghhud.api.v1.commentChoicesRequest
+import io.github.jflowers.ghhud.api.v1.postCommentRequest
 import io.github.jflowers.ghhud.api.v1.MenuChoicesResponse
 import io.github.jflowers.ghhud.api.v1.itemChoicesRequest
 import io.github.jflowers.ghhud.api.v1.Run
@@ -309,6 +313,25 @@ public class HubConnection(
      */
     public suspend fun itemChoices(ref: String): Answer<ItemChoicesResponse> =
         answer(hub.itemChoices(itemChoicesRequest { this.ref = ref }, headers)) { it }
+
+    /**
+     * The comment commands ([comments.<name>] in the hub's config) that
+     * apply to an issue or PR you name, the ones its state calls for first.
+     */
+    public suspend fun commentChoices(ref: String): Answer<List<CommentChoice>> =
+        answer(hub.commentChoices(commentChoicesRequest { this.ref = ref }, headers)) { it.choicesList }
+
+    /** Posts a comment command on an item, as you; the hub records it in History either way. */
+    public suspend fun postComment(name: String, url: String): Answer<CommentEvent> =
+        answer(
+            hub.postComment(
+                postCommentRequest {
+                    this.name = name
+                    this.url = url
+                },
+                headers,
+            ),
+        ) { it.event }
 
     /**
      * Asks the hub to start an agent task on an item. It answers once it

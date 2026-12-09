@@ -182,6 +182,28 @@ public final class HubConnection {
         return Self.result(resp).map(ItemExplain.init)
     }
 
+    /// The comment commands ([comments.<name>] in the hub's config) that
+    /// apply to an issue or PR you name, the ones its state calls for
+    /// first. A hub too old to have them answers with none.
+    public func commentChoices(ref: String) async -> Result<[Ghhud_V1_CommentChoice], CommandError> {
+        guard let hub, let client = commands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_CommentChoicesRequest()
+        req.ref = ref
+        let resp = await client.commentChoices(request: req, headers: hub.authHeaders)
+        if resp.error?.code == .unimplemented { return .success([]) }
+        return Self.result(resp).map(\.choices)
+    }
+
+    /// Posts a comment command on an item, as you; the hub records it in
+    /// its History either way.
+    public func postComment(name: String, url: String) async -> Result<Ghhud_V1_CommentEvent, CommandError> {
+        guard let hub, let client = commands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_PostCommentRequest()
+        req.name = name
+        req.url = url
+        return Self.result(await client.postComment(request: req, headers: hub.authHeaders)).map(\.event)
+    }
+
     /// Asks the hub to start an agent task on an item. It answers once it
     /// has the request, then does the starting: it tries at once, then
     /// every minute, until the task starts or the answer's time passes.

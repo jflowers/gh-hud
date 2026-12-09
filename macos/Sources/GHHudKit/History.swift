@@ -1,15 +1,16 @@
 import Foundation
 
 // The History pane, worked out from a hub snapshot: every dispatch (the
-// runs) and everything else gh-hud did to the fleet's checkouts (the
+// runs), everything else gh-hud did to the fleet's checkouts (the
 // checkout history: actions asked for by hand, and the upkeep and reindex
-// sweeps that changed something or failed), newest first, as one list.
+// sweeps that changed something or failed), and the comment commands it
+// posted as you, newest first, as one list.
 // Pure functions, so the checks cover them; the Android app's History.kt
 // is a port.
 
 /// Which part of the history to show.
 public enum HistoryScope: String, CaseIterable, Identifiable, Sendable {
-    case all, dispatches, checkouts
+    case all, dispatches, checkouts, comments
 
     public var id: String { rawValue }
 
@@ -18,6 +19,7 @@ public enum HistoryScope: String, CaseIterable, Identifiable, Sendable {
         case .all: return "All"
         case .dispatches: return "Dispatches"
         case .checkouts: return "Checkouts"
+        case .comments: return "Comments"
         }
     }
 }
@@ -25,12 +27,12 @@ public enum HistoryScope: String, CaseIterable, Identifiable, Sendable {
 /// One thing that happened: a dispatch, or something done to a checkout.
 public struct HistoryRow: Identifiable, Equatable, Sendable {
     public let id: String
-    /// "dispatch" for a run; else the checkout event's kind: "action"
-    /// (asked for by hand), "upkeep", "reindex" or "launch" (a dispatch
-    /// that never launched its agent).
+    /// "dispatch" for a run; "comment" for a comment command posted; else
+    /// the checkout event's kind: "action" (asked for by hand), "upkeep",
+    /// "reindex" or "launch" (a dispatch that never launched its agent).
     public let kind: String
-    /// The run's task ("ci"), the action ("pull", "discard"), or the
-    /// sweep ("upkeep", "reindex").
+    /// The run's task ("ci"), the action ("pull", "discard"), the sweep
+    /// ("upkeep", "reindex"), or the comment command ("fs-review").
     public let what: String
     /// The run's ref ("acme/r#12"), or the checkout ("acme@oak/r").
     public let target: String
@@ -41,14 +43,15 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
     /// How long it took (or has taken so far), in seconds.
     public let took: TimeInterval?
     /// A run's status ("running", "left work"…); "ok" or "failed" for a
-    /// checkout event.
+    /// checkout event; "posted" or "failed" for a comment.
     public let status: String
     public let tone: Tone
     /// One line: why a run failed or what it said; a checkout event's
-    /// outcome.
+    /// outcome; the comment posted, or why it wasn't.
     public let detail: String
     public let run: Ghhud_V1_Run?
     public let event: Ghhud_V1_CheckoutEvent?
+    public let comment: Ghhud_V1_CommentEvent?
 
     public var isDispatch: Bool { run != nil }
 
@@ -67,6 +70,7 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         detail = HistoryList.firstLine(r.reason.isEmpty ? r.summary : r.reason)
         run = r
         event = nil
+        comment = nil
     }
 
     public init(event e: Ghhud_V1_CheckoutEvent) {
@@ -84,6 +88,25 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         detail = HistoryList.firstLine(e.outcome.isEmpty ? e.error : e.outcome)
         run = nil
         event = e
+        comment = nil
+    }
+
+    public init(comment c: Ghhud_V1_CommentEvent) {
+        let at = c.hasAt ? c.at.date : nil
+        id = "cm:\(c.name):\(c.ref):\(Int(at?.timeIntervalSince1970 ?? 0))"
+        kind = "comment"
+        what = c.name
+        target = c.ref
+        machine = "hub" // posted through the hub's gh, as you
+        by = "you"
+        self.at = at
+        took = nil
+        status = c.error.isEmpty ? "posted" : "failed"
+        tone = c.error.isEmpty ? .good : .bad
+        detail = HistoryList.firstLine(c.error.isEmpty ? c.text : c.error)
+        run = nil
+        event = nil
+        comment = c
     }
 
     private init(id: String, from r: HistoryRow) {
@@ -100,6 +123,7 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         detail = r.detail
         run = r.run
         event = r.event
+        comment = r.comment
     }
 
     func withID(_ id: String) -> HistoryRow { HistoryRow(id: id, from: self) }
@@ -130,12 +154,13 @@ public enum HistoryList {
     /// How far back the sidebar's failure count looks.
     public static let recentWindow: TimeInterval = 86400
 
-    /// The runs and the checkout events in scope, newest first; ties (and
-    /// rows without a time, last) keep the hub's order, runs first.
+    /// The runs, checkout events and comments in scope, newest first; ties
+    /// (and rows without a time, last) keep the hub's order, runs first.
     public static func rows(_ s: Ghhud_V1_Snapshot, scope: HistoryScope = .all, now: Date = Date()) -> [HistoryRow] {
         var all: [HistoryRow] = []
-        if scope != .checkouts { all += s.runs.map { HistoryRow(run: $0, now: now) } }
-        if scope != .dispatches { all += s.checkoutHistory.map { HistoryRow(event: $0) } }
+        if scope == .all || scope == .dispatches { all += s.runs.map { HistoryRow(run: $0, now: now) } }
+        if scope == .all || scope == .checkouts { all += s.checkoutHistory.map { HistoryRow(event: $0) } }
+        if scope == .all || scope == .comments { all += s.commentHistory.map { HistoryRow(comment: $0) } }
         let sorted = all.enumerated().sorted { a, b in
             a.element.atKey != b.element.atKey ? a.element.atKey < b.element.atKey : a.offset < b.offset
         }.map(\.element)

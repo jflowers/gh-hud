@@ -95,6 +95,7 @@ enum Views {
         }
         out["history.dispatches"] = HistoryList.rows(s, scope: .dispatches, now: now).map(\.id)
         out["history.checkouts"] = HistoryList.rows(s, scope: .checkouts, now: now).map(\.id)
+        out["history.comments"] = HistoryList.rows(s, scope: .comments, now: now).map(\.id)
         sort(&out, "history.sort.statusRank", history, \.id, \.statusRank)
         sort(&out, "history.sort.tookKey", history, \.id, \.tookKey)
         for q in historySearches {

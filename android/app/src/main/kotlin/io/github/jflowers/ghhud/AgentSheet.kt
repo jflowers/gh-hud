@@ -35,6 +35,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import io.github.jflowers.ghhud.api.v1.CommentChoice
 import io.github.jflowers.ghhud.core.AgentChoice
 import io.github.jflowers.ghhud.core.Answer
 import io.github.jflowers.ghhud.core.ItemRow
@@ -63,7 +66,11 @@ fun AgentSheet(row: ItemRow, queue: Boolean, act: ItemActions, onDone: (String?)
             running = null
         }
     }
-    LaunchedEffect(row.id, queue) { choices = act.choices(row, queue) }
+    var comments by remember { mutableStateOf<List<CommentChoice>>(emptyList()) }
+    LaunchedEffect(row.id, queue) {
+        choices = act.choices(row, queue)
+        if (!queue) comments = act.comments(row.id)
+    }
     ModalBottomSheet(onDismissRequest = { onDone(null) }, modifier = Modifier.testTag("agent-sheet")) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (queue) "Add to your queue" else "Start an agent", style = MaterialTheme.typography.titleMedium)
@@ -87,7 +94,76 @@ fun AgentSheet(row: ItemRow, queue: Boolean, act: ItemActions, onDone: (String?)
                 is Answer.Ok -> ChoiceCards(c.value, running, showSuggested = false, pick = start)
             }
             error?.let { (no, choice) -> SheetError(no, enabled = running == null) { start(choice) } }
+            CommentSection(comments, row.id, row.ref, act, onDone)
         }
+    }
+}
+
+/**
+ * The comment commands: slash commands posted under your name (fullsend's
+ * /fs-*, /ok-to-test), the ones the item's state calls for starred. Each
+ * asks once more before it posts.
+ */
+@Composable
+private fun CommentSection(comments: List<CommentChoice>, url: String, ref: String, act: ItemActions, onDone: (String?) -> Unit) {
+    if (comments.isEmpty()) return
+    var confirming by remember { mutableStateOf<CommentChoice?>(null) }
+    var posting by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    HorizontalDivider()
+    Text("Post as you", style = MaterialTheme.typography.titleSmall)
+    for (c in comments) {
+        OutlinedCard(
+            onClick = { confirming = c },
+            enabled = posting == null,
+            modifier = Modifier.fillMaxWidth().testTag("comment:" + c.name),
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        (if (c.suggested) "★ " else "") + c.text,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (c.suggested && c.reason.isNotEmpty()) {
+                        Text(c.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (posting == c.name) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(c.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    failed?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("comment-error")) }
+    confirming?.let { c ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text("Post ${c.text} as you?") },
+            text = { Text(if (c.confirm == c.text || c.confirm.isEmpty()) "It posts on GitHub under your name." else c.confirm) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirming = null
+                        posting = c.name
+                        failed = null
+                        scope.launch {
+                            when (val r = act.post(url, ref, c)) {
+                                is Answer.Ok -> onDone(r.value)
+                                is Answer.No -> failed = r.why
+                            }
+                            posting = null
+                        }
+                    },
+                    modifier = Modifier.testTag("post-comment"),
+                ) { Text("Post as you") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -240,6 +316,9 @@ fun NamedAgentSheet(initial: String, act: ItemActions, onDone: (String?) -> Unit
                     }
                     ChoiceCards(choices, running, showSuggested = true, pick = start)
                     error?.let { (no, choice) -> SheetError(no, enabled = running == null) { start(choice) } }
+                    var comments by remember(item.url) { mutableStateOf<List<CommentChoice>>(emptyList()) }
+                    LaunchedEffect(item.url) { comments = act.comments(item.url) }
+                    CommentSection(comments, item.url, item.ref, act, onDone)
                 }
             }
         }

@@ -2,6 +2,7 @@ package io.github.jflowers.ghhud
 
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
 import io.github.jflowers.ghhud.api.v1.CheckoutHealth
+import io.github.jflowers.ghhud.api.v1.CommentChoice
 import io.github.jflowers.ghhud.core.WorkspaceCommands
 import android.Manifest
 import android.content.ActivityNotFoundException
@@ -75,6 +76,10 @@ class MainActivity : ComponentActivity() {
         override suspend fun lookUp(text: String) = ItemCommands.lookUp(model.connection, text)
 
         override suspend fun run(item: NamedItem, c: AgentChoice) = ItemCommands.run(model.connection, item, c)
+
+        override suspend fun comments(ref: String) = ItemCommands.comments(model.connection, ref)
+
+        override suspend fun post(url: String, ref: String, c: CommentChoice) = ItemCommands.post(model.connection, url, ref, c)
 
         override fun updateAgents(change: (AgentsView) -> AgentsView) = model.updateAgents(change)
 

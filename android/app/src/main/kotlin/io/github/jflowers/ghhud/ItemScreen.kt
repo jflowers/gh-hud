@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.jflowers.ghhud.api.v1.CommentChoice
 import io.github.jflowers.ghhud.core.AgentChoice
 import io.github.jflowers.ghhud.core.Answer
 import io.github.jflowers.ghhud.core.HubSummary
@@ -55,6 +56,12 @@ interface ItemActions {
     suspend fun lookUp(text: String): Answer<Pair<NamedItem, List<AgentChoice>>> = Answer.No("Not available")
 
     suspend fun run(item: NamedItem, c: AgentChoice): Answer<String> = Answer.No("Not available")
+
+    /** The comment commands that apply to an item (url or ref), suggested first. */
+    suspend fun comments(ref: String): List<CommentChoice> = emptyList()
+
+    /** Posts a comment command as you on the item at url. */
+    suspend fun post(url: String, ref: String, c: CommentChoice): Answer<String> = Answer.No("Not available")
 }
 
 /** A command's outcome, for the snackbar: failures stay until dismissed. */
