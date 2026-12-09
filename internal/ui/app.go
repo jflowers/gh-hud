@@ -42,11 +42,21 @@ type dispatchDoneMsg struct {
 	err   error
 }
 
-// actionChoice is one dispatchable task for the row under the cursor.
+// actionChoice is one dispatchable task for the row under the cursor, or
+// one comment command to post on it (comment set, task empty).
 type actionChoice struct {
-	task   dispatch.Task
-	cmd    string
-	target string // "workspace" locally, "machine:workspace" remotely
+	task    dispatch.Task
+	cmd     string
+	target  string // "workspace" locally, "machine:workspace" remotely
+	comment *dispatch.CommentChoice
+}
+
+// commentDoneMsg is the hub's answer to posting a comment command.
+type commentDoneMsg struct {
+	name string
+	ref  string
+	ev   dispatch.CommentEvent
+	err  error
 }
 
 // Model is the bubbletea model for the dashboard.
@@ -92,11 +102,13 @@ type Model struct {
 	searchText string
 	help       bool
 
-	actionMode  bool
-	actionQueue bool // the menu queues the task instead of starting it
-	actionSel   int
-	actionItem  model.Item
-	actions     []actionChoice
+	actionMode bool
+	// confirmComment is the comment command waiting for y before it posts.
+	confirmComment *dispatch.CommentChoice
+	actionQueue    bool // the menu queues the task instead of starting it
+	actionSel      int
+	actionItem     model.Item
+	actions        []actionChoice
 
 	// planMode is the Plan tab (p): what starts next, and your queue.
 	planMode bool
@@ -295,6 +307,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.waitEvent()
 
+	case commentDoneMsg:
+		if msg.err != nil {
+			m.flash(fmt.Sprintf("%s on %s: %s", msg.name, msg.ref, msg.err))
+		} else {
+			m.flash(fmt.Sprintf("posted %s on %s", msg.ev.Text, msg.ref))
+		}
+		return m, nil
+
 	case dispatchDoneMsg:
 		if msg.err != nil {
 			m.flash(fmt.Sprintf("%s %s can't start: %s", msg.task, msg.ref, msg.err))
@@ -342,6 +362,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.runView != nil {
 		return m.handleRunKey(msg)
+	}
+	if m.confirmComment != nil {
+		return m.handleCommentKey(msg)
 	}
 	if m.actionMode {
 		return m.handleActionKey(msg)
@@ -467,7 +490,7 @@ func (m *Model) handleMouse(e tea.MouseEvent) (tea.Model, tea.Cmd) {
 	if logMouse(e) {
 		return m, nil
 	}
-	if m.help || m.actionMode || m.planMode || m.agentsMode || m.wsMode || m.fleetMode || m.toolkitMode || m.fetchErr != "" {
+	if m.help || m.actionMode || m.confirmComment != nil || m.planMode || m.agentsMode || m.wsMode || m.fleetMode || m.toolkitMode || m.fetchErr != "" {
 		return m, nil
 	}
 	if e.IsWheel() {
@@ -724,6 +747,10 @@ func (m *Model) handleActionKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.actionMode = false
 		if m.actionSel < len(m.actions) {
 			choice := m.actions[m.actionSel]
+			if choice.comment != nil {
+				m.confirmComment = choice.comment
+				return m, nil
+			}
 			if m.actionQueue {
 				m.queueTask(choice.task, m.actionItem)
 				return m, nil
@@ -734,10 +761,39 @@ func (m *Model) handleActionKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "+":
 		m.actionMode = false
 		if m.actionSel < len(m.actions) {
+			if m.actions[m.actionSel].comment != nil {
+				m.flash("a comment command posts at once; it doesn't queue")
+				return m, nil
+			}
 			m.queueTask(m.actions[m.actionSel].task, m.actionItem)
 		}
 	}
 	return m, nil
+}
+
+// handleCommentKey answers the confirm step before a comment command
+// posts: y posts it as you, anything else cancels.
+func (m *Model) handleCommentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	c := m.confirmComment
+	m.confirmComment = nil
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "y", "Y":
+		m.flash("posting " + c.Text + " on " + m.actionItem.Ref() + "…")
+		return m, m.commentCmd(*c)
+	}
+	m.flash("not posted")
+	return m, nil
+}
+
+func (m *Model) commentCmd(c dispatch.CommentChoice) tea.Cmd {
+	b := m.backend
+	it := m.actionItem
+	return func() tea.Msg {
+		ev, err := b.PostComment(ctx(), c.Name, it.URL)
+		return commentDoneMsg{name: c.Name, ref: it.Ref(), ev: ev, err: err}
+	}
 }
 
 // agentRecentWindow is how long an idle, undispatched session stays in the
@@ -1052,6 +1108,13 @@ func (m *Model) openActionFor(it model.Item, queue bool) {
 		m.actions = append(m.actions, actionChoice{task: choice.Task, cmd: choice.Cmd, target: choice.Target})
 		if len(m.actions) >= 8 {
 			break
+		}
+	}
+	// Comment commands follow the agent tasks; a menu with none of those
+	// still opens for them.
+	if _, comments, err := m.backend.CommentChoices(ctx(), it.URL); err == nil {
+		for i := range comments {
+			m.actions = append(m.actions, actionChoice{comment: &comments[i]})
 		}
 	}
 	if len(m.actions) == 0 {

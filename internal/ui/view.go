@@ -708,21 +708,59 @@ func (m *Model) actionView() string {
 		title.Render(heading) + comment.Render(ref+" · "+truncatePlain(m.actionItem.Title, 48)),
 		"",
 	}
+	headed := false
 	for i, a := range m.actions {
 		marker := "  "
-		task := key.Render(string(a.task))
+		name := string(a.task)
+		if a.comment != nil {
+			name = a.comment.Name
+			if !headed {
+				lines = append(lines, "", title.Render(" post as you "))
+				headed = true
+			}
+		}
+		label := key.Render(name)
 		if i == m.actionSel {
 			marker = sel.Render("▶ ")
-			task = sel.Render(string(a.task))
+			label = sel.Render(name)
 		}
 		detail := a.target
-		if a.cmd != "" {
+		switch {
+		case a.comment != nil:
+			detail = truncatePlain(a.comment.Text, 60)
+			if a.comment.Suggested {
+				detail = "★ " + detail + "  ·  " + a.comment.Reason
+			}
+		case a.cmd != "":
 			detail = a.cmd + "  ·  " + a.target
 		}
-		lines = append(lines, marker+task+comment.Render(" "+detail))
+		lines = append(lines, marker+label+comment.Render(" "+detail))
 	}
 	lines = append(lines, "", comment.Render(hint))
 
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(cBlue).
+		Padding(1, 3).
+		Render(strings.Join(lines, "\n"))
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
+}
+
+// commentConfirmView asks once more before a comment command posts as you.
+func (m *Model) commentConfirmView() string {
+	title := lipgloss.NewStyle().Foreground(cMagenta).Bold(true)
+	sel := lipgloss.NewStyle().Foreground(cFg).Bold(true)
+	comment := lipgloss.NewStyle().Foreground(cComment)
+	c := m.confirmComment
+	lines := []string{
+		title.Render(" post as you ") + comment.Render(m.actionItem.Ref()+" · "+truncatePlain(m.actionItem.Title, 48)),
+		"",
+		sel.Render(c.Text),
+	}
+	if c.Confirm != c.Text {
+		lines = append(lines, "", c.Confirm)
+	}
+	lines = append(lines, "", comment.Render("y post · any other key cancels"))
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(cBlue).
@@ -1054,6 +1092,9 @@ func (m *Model) View() string {
 	}
 	if m.runView != nil {
 		return m.runViewText()
+	}
+	if m.confirmComment != nil {
+		return m.commentConfirmView()
 	}
 	if m.actionMode {
 		return m.actionView()

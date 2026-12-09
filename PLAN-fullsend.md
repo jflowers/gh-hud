@@ -137,8 +137,8 @@ suggested, with its reason, as tasks are.
 | `code_waiting` | issue | labelled `triaged` or `feature`, and not `ready-to-code` |
 
 The review-bot and triage-bot logins come from the org
-(`<org>-review[bot]`, `fullsend-ai-review[bot]`, likewise for triage)
-and can be extended with `[comments] review_bots`, `triage_bots`.
+(`<org>-review[bot]`, `fullsend-ai-review[bot]`, likewise for triage).
+A setting to extend them waits until an org needs it.
 
 The refresh gains two PR fields: `isCrossRepository` and the author's
 `__typename` (Bot or User). Everything else the rules read (labels, head
@@ -155,17 +155,19 @@ comment's URL, and the error if it failed. The agent token can't call it:
 it speaks for you. A command that doesn't apply is refused with why. A
 failed post is a notice and stays in History; it isn't retried.
 
-Wire: `rpc PostComment`, `ItemChoicesResponse.comments` and
-`MenuChoicesResponse.comments` (`CommentChoice`: name, text as it would
-post, suggested, reason, confirm), `ExplainItem` lists each command with
-its rule as it does tasks, and `Snapshot.comment_events` for History.
+Wire (as built): `rpc CommentChoices(ref)` → item and `CommentChoice`s
+(name, text as it would post, suggested, reason, confirm); `rpc
+PostComment(name, url)` → `CommentEvent`; `Snapshot.comment_history`.
+A separate call, not a field on the task choice responses, so the task
+menus stay as they are. The agent token may call `CommentChoices`, not
+`PostComment`. `ExplainItem` listing comment rules is left for later.
 
 ### Clients
 
 - **TUI:** the `a` menu lists commands under the agent tasks, suggested
   first, each with the text it posts; picking one shows `confirm` (or
-  the text) and asks once more. History lists comment events with the
-  dispatches.
+  the text) and asks once more. The TUI has no History view; posts and
+  failures show as notices.
 - **CLI:** `gh-hud choices` shows them; `gh-hud comment <name> <ref>`
   posts one, printing the text and asking unless `-y`.
 - **MCP:** `hud_choices` lists them. No posting tool, since the agent

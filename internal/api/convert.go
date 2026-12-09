@@ -118,6 +118,7 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		WorkspacesAt:      ts(s.WorkspacesAt),
 		WorkspacesLoading: s.WorkspacesLoading,
 		CheckoutHistory:   mapSlice(s.CheckoutHistory, checkoutEventToPB),
+		CommentHistory:    mapSlice(s.CommentHistory, CommentEventToPB),
 	}
 	if s.Res != nil {
 		out.Result = fetchResultToPB(s.Res)
@@ -162,6 +163,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		WorkspacesAt:      fromTS(p.GetWorkspacesAt()),
 		WorkspacesLoading: p.GetWorkspacesLoading(),
 		CheckoutHistory:   mapSlice(p.GetCheckoutHistory(), checkoutEventFromPB),
+		CommentHistory:    mapSlice(p.GetCommentHistory(), CommentEventFromPB),
 	}
 	if p.GetResult() != nil {
 		s.Res = fetchResultFromPB(p.GetResult())
@@ -227,60 +229,70 @@ func fetchResultFromPB(p *pb.FetchResult) *model.FetchResult {
 // ItemToPB converts a dashboard item for the wire.
 func ItemToPB(it model.Item) *pb.Item {
 	return &pb.Item{
-		Kind:             pb.ItemKind(it.Kind) + 1,
-		Categories:       uint32(it.Cats),
-		Url:              it.URL,
-		Repo:             it.Repo,
-		Num:              int64(it.Num),
-		Title:            it.Title,
-		Author:           it.Author,
-		Draft:            it.Draft,
-		CreatedAt:        ts(it.CreatedAt),
-		UpdatedAt:        ts(it.UpdatedAt),
-		Ci:               pb.CIState(it.CI) + 1,
-		Codecov:          pb.CIState(it.CC) + 1,
-		Review:           it.Review,
-		BotReview:        it.Bot,
-		Merge:            it.Merge,
-		Threads:          int64(it.Thread),
-		BotThreads:       int64(it.BotThread),
-		ThreadsMore:      it.ThreadsMore,
-		ThreadsOpen:      int64(it.ThreadOpen),
-		BotThreadsOpen:   int64(it.BotThreadOpen),
-		BotChanges:       it.BotChanges,
-		LastActor:        it.LastActor,
-		WaitingOn:        it.WaitingOn,
-		Tagged:           it.Tagged,
-		OtherApproved:    it.OtherAppr,
-		MyApproval:       it.MyAppr,
-		BotReviewDue:     it.BotReviewDue,
-		Reasons:          strs(it.Reasons),
-		NodeId:           it.NodeID,
-		HeadOid:          it.HeadOID,
-		MergeState:       it.MergeState,
-		ReviewDecision:   it.ReviewDecision,
-		RequiredReviews:  int64(it.RequiredReviews),
-		AutoMergeOn:      it.AutoMergeOn,
-		AutoMergeBy:      it.AutoMergeBy,
-		AutoMergeAllowed: it.AutoMergeAllowed,
-		MergeQueue:       it.MergeQueue,
-		QueueMethod:      it.QueueMethod,
-		InMergeQueue:     it.InMergeQueue,
-		QueuePosition:    int64(it.QueuePosition),
-		QueueLeft:        it.QueueLeft,
-		Labels:           strs(it.Labels),
-		FailingChecks:    strs(it.FailingChecks),
-		CancelledChecks:  strs(it.CancelledChecks),
-		ChecksRequired:   it.ChecksRequired,
-		RequiredFails:    strs(it.RequiredFails),
-		BaseFailing:      strs(it.BaseFailing),
-		BasePassing:      strs(it.BasePassing),
-		BaseOid:          it.BaseOID,
-		Size:             int64(it.Size),
-		Files:            strs(it.Files),
-		HeadBranch:       it.HeadBranch,
-		RunBranch:        it.RunBranch,
-		RunEvent:         it.RunEvent,
+		Kind:              pb.ItemKind(it.Kind) + 1,
+		Categories:        uint32(it.Cats),
+		Url:               it.URL,
+		Repo:              it.Repo,
+		Num:               int64(it.Num),
+		Title:             it.Title,
+		Author:            it.Author,
+		Draft:             it.Draft,
+		CreatedAt:         ts(it.CreatedAt),
+		UpdatedAt:         ts(it.UpdatedAt),
+		Ci:                pb.CIState(it.CI) + 1,
+		Codecov:           pb.CIState(it.CC) + 1,
+		Review:            it.Review,
+		BotReview:         it.Bot,
+		Merge:             it.Merge,
+		Threads:           int64(it.Thread),
+		BotThreads:        int64(it.BotThread),
+		ThreadsMore:       it.ThreadsMore,
+		ThreadsOpen:       int64(it.ThreadOpen),
+		BotThreadsOpen:    int64(it.BotThreadOpen),
+		BotChanges:        it.BotChanges,
+		LastActor:         it.LastActor,
+		WaitingOn:         it.WaitingOn,
+		Tagged:            it.Tagged,
+		OtherApproved:     it.OtherAppr,
+		MyApproval:        it.MyAppr,
+		BotReviewDue:      it.BotReviewDue,
+		Reasons:           strs(it.Reasons),
+		NodeId:            it.NodeID,
+		HeadOid:           it.HeadOID,
+		MergeState:        it.MergeState,
+		ReviewDecision:    it.ReviewDecision,
+		RequiredReviews:   int64(it.RequiredReviews),
+		AutoMergeOn:       it.AutoMergeOn,
+		AutoMergeBy:       it.AutoMergeBy,
+		AutoMergeAllowed:  it.AutoMergeAllowed,
+		MergeQueue:        it.MergeQueue,
+		QueueMethod:       it.QueueMethod,
+		InMergeQueue:      it.InMergeQueue,
+		QueuePosition:     int64(it.QueuePosition),
+		QueueLeft:         it.QueueLeft,
+		Labels:            strs(it.Labels),
+		FailingChecks:     strs(it.FailingChecks),
+		CancelledChecks:   strs(it.CancelledChecks),
+		ChecksRequired:    it.ChecksRequired,
+		RequiredFails:     strs(it.RequiredFails),
+		BaseFailing:       strs(it.BaseFailing),
+		BasePassing:       strs(it.BasePassing),
+		BaseOid:           it.BaseOID,
+		Size:              int64(it.Size),
+		Files:             strs(it.Files),
+		HeadBranch:        it.HeadBranch,
+		RunBranch:         it.RunBranch,
+		RunEvent:          it.RunEvent,
+		Fork:              it.Fork,
+		AuthorBot:         it.AuthorBot,
+		AuthorAssociation: it.AuthorAssoc,
+		RanChecks:         strs(it.RanChecks),
+		Reviews: mapSlice(it.Reviews, func(r model.Review) *pb.ItemReview {
+			return &pb.ItemReview{Author: r.Author, State: r.State, Commit: r.Commit}
+		}),
+		Comments: mapSlice(it.Comments, func(c model.Comment) *pb.ItemComment {
+			return &pb.ItemComment{Author: c.Author, At: ts(c.At)}
+		}),
 	}
 }
 
@@ -349,6 +361,16 @@ func ItemFromPB(p *pb.Item) model.Item {
 		HeadBranch:       p.GetHeadBranch(),
 		RunBranch:        p.GetRunBranch(),
 		RunEvent:         p.GetRunEvent(),
+		Fork:             p.GetFork(),
+		AuthorBot:        p.GetAuthorBot(),
+		AuthorAssoc:      p.GetAuthorAssociation(),
+		RanChecks:        strs(p.GetRanChecks()),
+		Reviews: mapSlice(p.GetReviews(), func(r *pb.ItemReview) model.Review {
+			return model.Review{Author: r.GetAuthor(), State: r.GetState(), Commit: r.GetCommit()}
+		}),
+		Comments: mapSlice(p.GetComments(), func(c *pb.ItemComment) model.Comment {
+			return model.Comment{Author: c.GetAuthor(), At: fromTS(c.GetAt())}
+		}),
 	}
 }
 
@@ -1307,4 +1329,27 @@ func ruleToPB(r model.Rule) *pb.Rule {
 
 func ruleFromPB(p *pb.Rule) model.Rule {
 	return model.Rule{Text: p.GetText(), Met: p.GetMet(), Detail: p.GetDetail()}
+}
+
+// ---------------------------------------------------------------------------
+// comment commands
+
+// CommentChoiceToPB converts a comment command choice for the wire.
+func CommentChoiceToPB(c dispatch.CommentChoice) *pb.CommentChoice {
+	return &pb.CommentChoice{Name: c.Name, Text: c.Text, Suggested: c.Suggested, Reason: c.Reason, Confirm: c.Confirm}
+}
+
+// CommentChoiceFromPB converts a wire comment command choice back.
+func CommentChoiceFromPB(p *pb.CommentChoice) dispatch.CommentChoice {
+	return dispatch.CommentChoice{Name: p.GetName(), Text: p.GetText(), Suggested: p.GetSuggested(), Reason: p.GetReason(), Confirm: p.GetConfirm()}
+}
+
+// CommentEventToPB converts a posted comment command for the wire.
+func CommentEventToPB(e dispatch.CommentEvent) *pb.CommentEvent {
+	return &pb.CommentEvent{Name: e.Name, Ref: e.Ref, Text: e.Text, Url: e.URL, At: ts(e.At), Suggested: e.Suggested, Error: e.Err}
+}
+
+// CommentEventFromPB converts a wire comment event back.
+func CommentEventFromPB(p *pb.CommentEvent) dispatch.CommentEvent {
+	return dispatch.CommentEvent{Name: p.GetName(), Ref: p.GetRef(), Text: p.GetText(), URL: p.GetUrl(), At: fromTS(p.GetAt()), Suggested: p.GetSuggested(), Err: p.GetError()}
 }

@@ -55,6 +55,17 @@ service HubService {
   // where a start would run now; with the item's auto stage and what stops
   // any start. Start runs any of the tasks, whatever the rules say.
   rpc ExplainItem(ExplainItemRequest) returns (ExplainItemResponse);
+  // CommentChoices looks up an issue or PR you name, as ItemChoices does,
+  // and lists the comment commands ([comments.<name>]) that apply to it,
+  // the ones its state calls for first. INVALID_ARGUMENT when ref isn't
+  // an issue or PR.
+  rpc CommentChoices(CommentChoicesRequest) returns (CommentChoicesResponse);
+  // PostComment posts a comment command on an item, as you, and records
+  // it in Snapshot.comment_history. A command that doesn't apply to the
+  // item is refused and not recorded; a post GitHub refuses is recorded
+  // and returned as an error. The agent token can't call it: the comment
+  // speaks for you.
+  rpc PostComment(PostCommentRequest) returns (PostCommentResponse);
   rpc Reinspect(ReinspectRequest) returns (ReinspectResponse);
   // CancelRun stops a live run (Snapshot.runs) by its id: its herdr pane
   // is closed, or its local process stopped. It finishes in the
@@ -228,6 +239,51 @@ message ItemChoicesResponse {
   // Why nothing can start, in one line, when choices is empty (see
   // MenuChoicesResponse.why).
   string why = 3;
+}
+
+message CommentChoicesRequest {
+  // A GitHub issue or pull request URL, or "owner/repo#123".
+  string ref = 1;
+}
+
+message CommentChoicesResponse {
+  // The item named, as the dashboard would show it; send its url to
+  // PostComment.
+  Item item = 1;
+  // Suggested first; empty when no command applies.
+  repeated CommentChoice choices = 2;
+}
+
+// CommentChoice is a comment command that can be posted on an item.
+message CommentChoice {
+  string name = 1; // the [comments.<name>] table
+  string text = 2; // the comment exactly as it would post
+  // suggested: the item's state calls for it; reason says why.
+  bool suggested = 3;
+  string reason = 4;
+  // confirm is what to show before posting (text, when the command has
+  // no confirm of its own).
+  string confirm = 5;
+}
+
+message PostCommentRequest {
+  string name = 1;
+  string url = 2;
+}
+
+message PostCommentResponse {
+  CommentEvent event = 1;
+}
+
+// CommentEvent is one comment command gh-hud posted, or failed to.
+message CommentEvent {
+  string name = 1;
+  string ref = 2; // owner/repo#N
+  string text = 3;
+  string url = 4; // the posted comment's; "" when the post failed
+  google.protobuf.Timestamp at = 5;
+  bool suggested = 6; // its rule held when it was posted
+  string error = 7;
 }
 
 message ExplainItemRequest {
@@ -633,6 +689,10 @@ message Snapshot {
   // and the upkeep and reindex sweeps that changed something or failed.
   // The hub keeps the newest 300. With runs, it is the History pane.
   repeated CheckoutEvent checkout_history = 24;
+  // comment_history is the comment commands gh-hud posted as you, or
+  // failed to, newest first (the hub keeps the newest 300). It belongs in
+  // the History pane too.
+  repeated CommentEvent comment_history = 25;
 }
 
 message FetchResult {
@@ -755,6 +815,29 @@ message Item {
   bool in_merge_queue = 50;
   int64 queue_position = 51;
   string queue_left = 52;
+  // What comment commands' suggestion rules read: a PR from a fork, by an
+  // app, the author's association (OWNER, MEMBER, COLLABORATOR,
+  // CONTRIBUTOR, ...), the head's checks that ran (not skipped), each
+  // reviewer's latest review; an issue's latest comments.
+  bool fork = 55;
+  bool author_bot = 56;
+  string author_association = 57;
+  repeated string ran_checks = 58;
+  repeated ItemReview reviews = 59;
+  repeated ItemComment comments = 60;
+}
+
+// ItemReview is one reviewer's latest review of a PR.
+message ItemReview {
+  string author = 1; // an app's login has no "[bot]"
+  string state = 2; // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
+  string commit = 3;
+}
+
+// ItemComment is one comment on an issue: who and when.
+message ItemComment {
+  string author = 1;
+  google.protobuf.Timestamp at = 2;
 }
 
 // Session is an agent session on some machine.

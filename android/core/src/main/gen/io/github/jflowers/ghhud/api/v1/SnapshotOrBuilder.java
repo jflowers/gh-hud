@@ -496,4 +496,36 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue);
    * <code>repeated .ghhud.v1.CheckoutEvent checkout_history = 24 [json_name = "checkoutHistory"];</code>
    */
   int getCheckoutHistoryCount();
+
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.CommentEvent> 
+      getCommentHistoryList();
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.CommentEvent getCommentHistory(int index);
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  int getCommentHistoryCount();
 }

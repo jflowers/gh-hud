@@ -85,14 +85,18 @@ func privatePeer(addr string) bool {
 // supervisor proposals, clearing gates, and opening windows on the hub.
 // A procedure added to the API is refused until it is listed here.
 var agentCalls = map[string]bool{
-	ghhudv1connect.HubServiceGetSnapshotProcedure:  false,
-	ghhudv1connect.HubServiceSubscribeProcedure:    false,
-	ghhudv1connect.HubServiceMenuChoicesProcedure:  false,
-	ghhudv1connect.HubServiceItemChoicesProcedure:  false,
-	ghhudv1connect.HubServiceExplainItemProcedure:  false,
-	ghhudv1connect.HubServiceQueueChoicesProcedure: false,
-	ghhudv1connect.HubServiceReadPaneProcedure:     false,
-	ghhudv1connect.HubServiceTranscriptProcedure:   false,
+	ghhudv1connect.HubServiceGetSnapshotProcedure: false,
+	ghhudv1connect.HubServiceSubscribeProcedure:   false,
+	ghhudv1connect.HubServiceMenuChoicesProcedure: false,
+	ghhudv1connect.HubServiceItemChoicesProcedure: false,
+	ghhudv1connect.HubServiceExplainItemProcedure: false,
+	// CommentChoices only reads; PostComment is left out on purpose: a
+	// comment command speaks for you (a maintainer's /ok-to-test says you
+	// reviewed the commit).
+	ghhudv1connect.HubServiceCommentChoicesProcedure: false,
+	ghhudv1connect.HubServiceQueueChoicesProcedure:   false,
+	ghhudv1connect.HubServiceReadPaneProcedure:       false,
+	ghhudv1connect.HubServiceTranscriptProcedure:     false,
 	// true: it changes something, so the hub logs it.
 	ghhudv1connect.HubServiceRefreshProcedure:    true,
 	ghhudv1connect.HubServiceDispatchProcedure:   true,

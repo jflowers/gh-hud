@@ -31,6 +31,9 @@ const prFields = `
         title
         url
         author { login }
+        authorKind: author { __typename }
+        authorAssociation
+        isCrossRepository
         updatedAt
         createdAt
         isDraft
@@ -120,13 +123,18 @@ type prNode struct {
 	Title      string `json:"title"`
 	URL        string `json:"url"`
 	Author     author `json:"author"`
-	UpdatedAt  time.Time
-	CreatedAt  time.Time
-	IsDraft    bool   `json:"isDraft"`
-	Mergeable  string `json:"mergeable"`
-	MergeState string `json:"mergeStateStatus"`
-	Decision   string `json:"reviewDecision"`
-	AutoMerge  *struct {
+	AuthorKind *struct {
+		Typename string `json:"__typename"`
+	} `json:"authorKind"`
+	AuthorAssoc string `json:"authorAssociation"`
+	CrossRepo   bool   `json:"isCrossRepository"`
+	UpdatedAt   time.Time
+	CreatedAt   time.Time
+	IsDraft     bool   `json:"isDraft"`
+	Mergeable   string `json:"mergeable"`
+	MergeState  string `json:"mergeStateStatus"`
+	Decision    string `json:"reviewDecision"`
+	AutoMerge   *struct {
 		EnabledAt time.Time `json:"enabledAt"`
 		EnabledBy *struct {
 			Login string `json:"login"`
@@ -479,6 +487,10 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		QueueLeft:        queueLeft(n),
 		QueuePosition:    queuePosition(n),
 		Size:             n.Additions + n.Deletions,
+
+		Fork:        n.CrossRepo,
+		AuthorBot:   n.AuthorKind != nil && n.AuthorKind.Typename == "Bot",
+		AuthorAssoc: n.AuthorAssoc,
 	}
 	// The file list is only complete when every changed file fits in the
 	// page; a partial list would hide overlaps, so leave it unknown.
@@ -496,6 +508,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	}
 	it.CI = CIEmoji(checks)
 	it.CC = CCEmoji(checks)
+	it.RanChecks = RanChecks(checks)
 	required := requiredChecks(n)
 	it.ChecksRequired = len(required) > 0
 	it.FailingChecks = FailingChecks(checks)
@@ -521,6 +534,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.Bot = botReviewCell(ReviewEmoji(bot, ""), n.UpdatedAt)
 	it.BotReviewDue = botReviewDue(n, me)
 	it.BotChanges = botChangesOpen(n, bot, me)
+	it.Reviews = latestReviews(n.Reviews.Nodes)
 
 	// Merge state.
 	if n.Mergeable == "CONFLICTING" {
@@ -606,4 +620,28 @@ func autoMergeBy(n prNode) string {
 		return ""
 	}
 	return n.AutoMerge.EnabledBy.Login
+}
+
+// latestReviews is each reviewer's latest review, in the order of the
+// reviewers' first reviews: what the comment rules read (who reviewed
+// which commit, and how).
+func latestReviews(nodes []reviewNode) []Review {
+	var out []Review
+	at := map[string]int{}
+	for _, r := range nodes {
+		if r.Author.Login == "" {
+			continue
+		}
+		rv := Review{Author: r.Author.Login, State: r.State}
+		if r.Commit != nil {
+			rv.Commit = r.Commit.Oid
+		}
+		if i, ok := at[r.Author.Login]; ok {
+			out[i] = rv
+			continue
+		}
+		at[r.Author.Login] = len(out)
+		out = append(out, rv)
+	}
+	return out
 }

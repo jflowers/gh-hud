@@ -28,6 +28,8 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
        gh-hud runs [-n N] [-ref R]         recent runs, newest first
        gh-hud choices <ref>                the tasks that can run on an item, and where
        gh-hud dispatch <ref> [-task T]     start a task on an item now (default: the suggested one)
+       gh-hud comment <name> <ref> [-y]    post a comment command ([comments.<name>]) on an
+                                           item as you; without -y it only shows what would post
        gh-hud queue                        your queue
        gh-hud queue add <ref> [-task T]    add a task on an item to your queue
        gh-hud queue rm <ref> -task T       take it off
@@ -48,7 +50,7 @@ const ctlUsage = `usage: gh-hud status                     machines, live agents
 
 // ctlCommands are the subcommands this file runs.
 var ctlCommands = map[string]bool{
-	"status": true, "runs": true, "choices": true, "dispatch": true,
+	"status": true, "runs": true, "choices": true, "dispatch": true, "comment": true,
 	"queue": true, "transcript": true, "pane": true, "restart": true,
 	"rollout": true,
 }
@@ -87,6 +89,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	last := fs.Int("last", 0, "transcript: only the last N messages (0: the hub's default)")
 	lines := fs.Int("lines", 60, "pane: how many lines")
 	now := fs.Bool("now", false, "restart: don't wait for rollout steps to finish")
+	yes := fs.Bool("y", false, "comment: post it (without -y it only shows what would post)")
 	all := fs.Bool("all", false, "rollout: every toolkit rollout, not only those worth a look and the newest finished")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, ctlUsage)
@@ -118,6 +121,10 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	case "choices", "dispatch", "transcript", "pane":
 		if len(pos) != 1 {
 			return usage("want one item ref" + map[bool]string{true: " or run ID", false: ""}[cmd == "transcript" || cmd == "pane"])
+		}
+	case "comment":
+		if len(pos) != 2 {
+			return usage("want a command name and one item ref")
 		}
 	case "rollout":
 		switch {
@@ -203,6 +210,9 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		}
 		cv := choicesOf(it, cs, why)
 		if cmd == "choices" {
+			if _, comments, err := c.CommentChoices(ctx, it.URL); err == nil {
+				cv.Comments = commentsOf(comments)
+			}
 			return out(cv, func() { printChoices(stdout, cv) })
 		}
 		pick, err := pickTask(cv, *task)
@@ -217,6 +227,41 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 		return out(sv, func() {
 			fmt.Fprintf(stdout, "starting %s on %s; the hub keeps trying until %s\n", sv.Task, sv.Ref, sv.TryingUntil.Local().Format("15:04"))
 		})
+
+	case "comment":
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		it, cs, err := c.CommentChoices(ctx, pos[1])
+		if err != nil {
+			return fail(err)
+		}
+		i := slices.IndexFunc(cs, func(c dispatch.CommentChoice) bool { return c.Name == pos[0] })
+		if i < 0 {
+			var have []string
+			for _, c := range cs {
+				have = append(have, c.Name)
+			}
+			if len(have) == 0 {
+				have = []string{"none"}
+			}
+			return fail(fmt.Errorf("%s doesn't apply to %s (these do: %s)", pos[0], it.Ref(), strings.Join(have, ", ")))
+		}
+		pick := cs[i]
+		if !*yes {
+			v := map[string]any{"ref": it.Ref(), "name": pick.Name, "text": pick.Text, "confirm": pick.Confirm, "posted": false}
+			return out(v, func() {
+				fmt.Fprintf(stdout, "would post on %s, as you:\n  %s\n", it.Ref(), pick.Text)
+				if pick.Confirm != pick.Text {
+					fmt.Fprintf(stdout, "%s\n", pick.Confirm)
+				}
+				fmt.Fprintln(stdout, "add -y to post it")
+			})
+		}
+		ev, err := c.PostComment(ctx, pick.Name, it.URL)
+		if err != nil {
+			return fail(err)
+		}
+		return out(ev, func() { fmt.Fprintf(stdout, "posted %s on %s: %s\n", ev.Text, ev.Ref, ev.URL) })
 
 	case "queue":
 		if len(pos) == 0 || pos[0] == "list" || pos[0] == "ls" {
@@ -630,6 +675,23 @@ type choicesView struct {
 	Title   string       `json:"title"`
 	Choices []choiceView `json:"choices"`
 	Why     string       `json:"why,omitempty"` // why nothing can run
+	// Comments are the comment commands that apply, suggested first.
+	Comments []commentView `json:"comments,omitempty"`
+}
+
+type commentView struct {
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+	Suggested bool   `json:"suggested"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+func commentsOf(cs []dispatch.CommentChoice) []commentView {
+	var v []commentView
+	for _, c := range cs {
+		v = append(v, commentView{Name: c.Name, Text: c.Text, Suggested: c.Suggested, Reason: c.Reason})
+	}
+	return v
 }
 
 func choicesOf(it model.Item, cs []dispatch.MenuChoice, why string) choicesView {
@@ -644,7 +706,6 @@ func printChoices(w io.Writer, v choicesView) {
 	fmt.Fprintf(w, "%s  %s\n", v.Ref, v.Title)
 	if len(v.Choices) == 0 {
 		fmt.Fprintf(w, "  nothing can run: %s\n", v.Why)
-		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	for _, c := range v.Choices {
@@ -653,6 +714,19 @@ func printChoices(w io.Writer, v choicesView) {
 			mark = "*"
 		}
 		fmt.Fprintf(tw, "  %s %s\ton %s\t%s\n", mark, c.Task, c.Target, c.Command)
+	}
+	_ = tw.Flush()
+	if len(v.Comments) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "comment commands (gh-hud comment <name> <ref> -y posts as you):")
+	tw = tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+	for _, c := range v.Comments {
+		mark := " "
+		if c.Suggested {
+			mark = "*"
+		}
+		fmt.Fprintf(tw, "  %s %s\t%s\t%s\n", mark, c.Name, c.Text, c.Reason)
 	}
 	_ = tw.Flush()
 }

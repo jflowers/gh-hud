@@ -302,3 +302,18 @@ func LastActor(n prNode, bots *BotFilter) string {
 	sort.Slice(acts, func(i, j int) bool { return acts[i].at.Before(acts[j].at) })
 	return acts[len(acts)-1].login
 }
+
+// RanChecks are the names of the head's checks that ran or are running:
+// every check but a skipped one, each name once, in rollup order.
+func RanChecks(checks []checkContext) []string {
+	var out []string
+	for _, c := range checks {
+		if strings.EqualFold(c.Conclusion, "SKIPPED") {
+			continue
+		}
+		if name := c.label(); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}

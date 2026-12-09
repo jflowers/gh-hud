@@ -31,6 +31,7 @@ public  final class Snapshot extends
     epics_ = emptyProtobufList();
     configWarnings_ = emptyProtobufList();
     checkoutHistory_ = emptyProtobufList();
+    commentHistory_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -2088,6 +2089,166 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
   private void removeCheckoutHistory(int index) {
     ensureCheckoutHistoryIsMutable();
     checkoutHistory_.remove(index);
+  }
+
+  public static final int COMMENT_HISTORY_FIELD_NUMBER = 25;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CommentEvent> commentHistory_;
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.CommentEvent> getCommentHistoryList() {
+    return commentHistory_;
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.CommentEventOrBuilder> 
+      getCommentHistoryOrBuilderList() {
+    return commentHistory_;
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  @java.lang.Override
+  public int getCommentHistoryCount() {
+    return commentHistory_.size();
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CommentEvent getCommentHistory(int index) {
+    return commentHistory_.get(index);
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.CommentEventOrBuilder getCommentHistoryOrBuilder(
+      int index) {
+    return commentHistory_.get(index);
+  }
+  private void ensureCommentHistoryIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CommentEvent> tmp = commentHistory_;
+    if (!tmp.isModifiable()) {
+      commentHistory_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void setCommentHistory(
+      int index, io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentHistoryIsMutable();
+    commentHistory_.set(index, value);
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void addCommentHistory(io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentHistoryIsMutable();
+    commentHistory_.add(value);
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void addCommentHistory(
+      int index, io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentHistoryIsMutable();
+    commentHistory_.add(index, value);
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void addAllCommentHistory(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CommentEvent> values) {
+    ensureCommentHistoryIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, commentHistory_);
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void clearCommentHistory() {
+    commentHistory_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * comment_history is the comment commands gh-hud posted as you, or
+   * failed to, newest first (the hub keeps the newest 300). It belongs in
+   * the History pane too.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+   */
+  private void removeCommentHistory(int index) {
+    ensureCommentHistoryIsMutable();
+    commentHistory_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
@@ -4384,6 +4545,180 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.CommentEvent> getCommentHistoryList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCommentHistoryList());
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    @java.lang.Override
+    public int getCommentHistoryCount() {
+      return instance.getCommentHistoryCount();
+    }/**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CommentEvent getCommentHistory(int index) {
+      return instance.getCommentHistory(index);
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder setCommentHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+      copyOnWrite();
+      instance.setCommentHistory(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder setCommentHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CommentEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCommentHistory(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder addCommentHistory(io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+      copyOnWrite();
+      instance.addCommentHistory(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder addCommentHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CommentEvent value) {
+      copyOnWrite();
+      instance.addCommentHistory(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder addCommentHistory(
+        io.github.jflowers.ghhud.api.v1.CommentEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCommentHistory(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder addCommentHistory(
+        int index, io.github.jflowers.ghhud.api.v1.CommentEvent.Builder builderForValue) {
+      copyOnWrite();
+      instance.addCommentHistory(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder addAllCommentHistory(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CommentEvent> values) {
+      copyOnWrite();
+      instance.addAllCommentHistory(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder clearCommentHistory() {
+      copyOnWrite();
+      instance.clearCommentHistory();
+      return this;
+    }
+    /**
+     * <pre>
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
+     */
+    public Builder removeCommentHistory(int index) {
+      copyOnWrite();
+      instance.removeCommentHistory(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -4435,13 +4770,15 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             "releases_",
             "checkoutHistory_",
             io.github.jflowers.ghhud.api.v1.CheckoutEvent.class,
+            "commentHistory_",
+            io.github.jflowers.ghhud.api.v1.CommentEvent.class,
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0001\u0001\u0018\u0018\u0001\n\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u0019\u0000\u0001\u0001\u0019\u0019\u0001\u000b\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
-              "\u0005\u0017\u1009\u0006\u0018\u001b";
+              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -61,6 +61,11 @@ const (
 	HubServiceItemChoicesProcedure = "/ghhud.v1.HubService/ItemChoices"
 	// HubServiceExplainItemProcedure is the fully-qualified name of the HubService's ExplainItem RPC.
 	HubServiceExplainItemProcedure = "/ghhud.v1.HubService/ExplainItem"
+	// HubServiceCommentChoicesProcedure is the fully-qualified name of the HubService's CommentChoices
+	// RPC.
+	HubServiceCommentChoicesProcedure = "/ghhud.v1.HubService/CommentChoices"
+	// HubServicePostCommentProcedure is the fully-qualified name of the HubService's PostComment RPC.
+	HubServicePostCommentProcedure = "/ghhud.v1.HubService/PostComment"
 	// HubServiceReinspectProcedure is the fully-qualified name of the HubService's Reinspect RPC.
 	HubServiceReinspectProcedure = "/ghhud.v1.HubService/Reinspect"
 	// HubServiceCancelRunProcedure is the fully-qualified name of the HubService's CancelRun RPC.
@@ -161,6 +166,17 @@ type HubServiceClient interface {
 	// where a start would run now; with the item's auto stage and what stops
 	// any start. Start runs any of the tasks, whatever the rules say.
 	ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error)
+	// CommentChoices looks up an issue or PR you name, as ItemChoices does,
+	// and lists the comment commands ([comments.<name>]) that apply to it,
+	// the ones its state calls for first. INVALID_ARGUMENT when ref isn't
+	// an issue or PR.
+	CommentChoices(context.Context, *connect.Request[v1.CommentChoicesRequest]) (*connect.Response[v1.CommentChoicesResponse], error)
+	// PostComment posts a comment command on an item, as you, and records
+	// it in Snapshot.comment_history. A command that doesn't apply to the
+	// item is refused and not recorded; a post GitHub refuses is recorded
+	// and returned as an error. The agent token can't call it: the comment
+	// speaks for you.
+	PostComment(context.Context, *connect.Request[v1.PostCommentRequest]) (*connect.Response[v1.PostCommentResponse], error)
 	Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error)
 	// CancelRun stops a live run (Snapshot.runs) by its id: its herdr pane
 	// is closed, or its local process stopped. It finishes in the
@@ -300,6 +316,18 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			httpClient,
 			baseURL+HubServiceExplainItemProcedure,
 			connect.WithSchema(hubServiceMethods.ByName("ExplainItem")),
+			connect.WithClientOptions(opts...),
+		),
+		commentChoices: connect.NewClient[v1.CommentChoicesRequest, v1.CommentChoicesResponse](
+			httpClient,
+			baseURL+HubServiceCommentChoicesProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("CommentChoices")),
+			connect.WithClientOptions(opts...),
+		),
+		postComment: connect.NewClient[v1.PostCommentRequest, v1.PostCommentResponse](
+			httpClient,
+			baseURL+HubServicePostCommentProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("PostComment")),
 			connect.WithClientOptions(opts...),
 		),
 		reinspect: connect.NewClient[v1.ReinspectRequest, v1.ReinspectResponse](
@@ -483,6 +511,8 @@ type hubServiceClient struct {
 	start           *connect.Client[v1.StartRequest, v1.StartResponse]
 	itemChoices     *connect.Client[v1.ItemChoicesRequest, v1.ItemChoicesResponse]
 	explainItem     *connect.Client[v1.ExplainItemRequest, v1.ExplainItemResponse]
+	commentChoices  *connect.Client[v1.CommentChoicesRequest, v1.CommentChoicesResponse]
+	postComment     *connect.Client[v1.PostCommentRequest, v1.PostCommentResponse]
 	reinspect       *connect.Client[v1.ReinspectRequest, v1.ReinspectResponse]
 	cancelRun       *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	pruneBranches   *connect.Client[v1.PruneBranchesRequest, v1.PruneBranchesResponse]
@@ -551,6 +581,16 @@ func (c *hubServiceClient) ItemChoices(ctx context.Context, req *connect.Request
 // ExplainItem calls ghhud.v1.HubService.ExplainItem.
 func (c *hubServiceClient) ExplainItem(ctx context.Context, req *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error) {
 	return c.explainItem.CallUnary(ctx, req)
+}
+
+// CommentChoices calls ghhud.v1.HubService.CommentChoices.
+func (c *hubServiceClient) CommentChoices(ctx context.Context, req *connect.Request[v1.CommentChoicesRequest]) (*connect.Response[v1.CommentChoicesResponse], error) {
+	return c.commentChoices.CallUnary(ctx, req)
+}
+
+// PostComment calls ghhud.v1.HubService.PostComment.
+func (c *hubServiceClient) PostComment(ctx context.Context, req *connect.Request[v1.PostCommentRequest]) (*connect.Response[v1.PostCommentResponse], error) {
+	return c.postComment.CallUnary(ctx, req)
 }
 
 // Reinspect calls ghhud.v1.HubService.Reinspect.
@@ -726,6 +766,17 @@ type HubServiceHandler interface {
 	// where a start would run now; with the item's auto stage and what stops
 	// any start. Start runs any of the tasks, whatever the rules say.
 	ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error)
+	// CommentChoices looks up an issue or PR you name, as ItemChoices does,
+	// and lists the comment commands ([comments.<name>]) that apply to it,
+	// the ones its state calls for first. INVALID_ARGUMENT when ref isn't
+	// an issue or PR.
+	CommentChoices(context.Context, *connect.Request[v1.CommentChoicesRequest]) (*connect.Response[v1.CommentChoicesResponse], error)
+	// PostComment posts a comment command on an item, as you, and records
+	// it in Snapshot.comment_history. A command that doesn't apply to the
+	// item is refused and not recorded; a post GitHub refuses is recorded
+	// and returned as an error. The agent token can't call it: the comment
+	// speaks for you.
+	PostComment(context.Context, *connect.Request[v1.PostCommentRequest]) (*connect.Response[v1.PostCommentResponse], error)
 	Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error)
 	// CancelRun stops a live run (Snapshot.runs) by its id: its herdr pane
 	// is closed, or its local process stopped. It finishes in the
@@ -861,6 +912,18 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		HubServiceExplainItemProcedure,
 		svc.ExplainItem,
 		connect.WithSchema(hubServiceMethods.ByName("ExplainItem")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceCommentChoicesHandler := connect.NewUnaryHandler(
+		HubServiceCommentChoicesProcedure,
+		svc.CommentChoices,
+		connect.WithSchema(hubServiceMethods.ByName("CommentChoices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServicePostCommentHandler := connect.NewUnaryHandler(
+		HubServicePostCommentProcedure,
+		svc.PostComment,
+		connect.WithSchema(hubServiceMethods.ByName("PostComment")),
 		connect.WithHandlerOptions(opts...),
 	)
 	hubServiceReinspectHandler := connect.NewUnaryHandler(
@@ -1049,6 +1112,10 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceItemChoicesHandler.ServeHTTP(w, r)
 		case HubServiceExplainItemProcedure:
 			hubServiceExplainItemHandler.ServeHTTP(w, r)
+		case HubServiceCommentChoicesProcedure:
+			hubServiceCommentChoicesHandler.ServeHTTP(w, r)
+		case HubServicePostCommentProcedure:
+			hubServicePostCommentHandler.ServeHTTP(w, r)
 		case HubServiceReinspectProcedure:
 			hubServiceReinspectHandler.ServeHTTP(w, r)
 		case HubServiceCancelRunProcedure:
@@ -1144,6 +1211,14 @@ func (UnimplementedHubServiceHandler) ItemChoices(context.Context, *connect.Requ
 
 func (UnimplementedHubServiceHandler) ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ExplainItem is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) CommentChoices(context.Context, *connect.Request[v1.CommentChoicesRequest]) (*connect.Response[v1.CommentChoicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.CommentChoices is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) PostComment(context.Context, *connect.Request[v1.PostCommentRequest]) (*connect.Response[v1.PostCommentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.PostComment is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error) {

@@ -58,6 +58,21 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `explainItem`(request: Ghhud_V1_ExplainItemRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ExplainItemResponse>
 
+    /// CommentChoices looks up an issue or PR you name, as ItemChoices does,
+    /// and lists the comment commands ([comments.<name>]) that apply to it,
+    /// the ones its state calls for first. INVALID_ARGUMENT when ref isn't
+    /// an issue or PR.
+    @available(iOS 13, *)
+    func `commentChoices`(request: Ghhud_V1_CommentChoicesRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_CommentChoicesResponse>
+
+    /// PostComment posts a comment command on an item, as you, and records
+    /// it in Snapshot.comment_history. A command that doesn't apply to the
+    /// item is refused and not recorded; a post GitHub refuses is recorded
+    /// and returned as an error. The agent token can't call it: the comment
+    /// speaks for you.
+    @available(iOS 13, *)
+    func `postComment`(request: Ghhud_V1_PostCommentRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_PostCommentResponse>
+
     @available(iOS 13, *)
     func `reinspect`(request: Ghhud_V1_ReinspectRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ReinspectResponse>
 
@@ -244,6 +259,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `commentChoices`(request: Ghhud_V1_CommentChoicesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_CommentChoicesResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/CommentChoices", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `postComment`(request: Ghhud_V1_PostCommentRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_PostCommentResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/PostComment", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `reinspect`(request: Ghhud_V1_ReinspectRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ReinspectResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/Reinspect", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -393,6 +418,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let start = Connect.MethodSpec(name: "Start", service: "ghhud.v1.HubService", type: .unary)
             public static let itemChoices = Connect.MethodSpec(name: "ItemChoices", service: "ghhud.v1.HubService", type: .unary)
             public static let explainItem = Connect.MethodSpec(name: "ExplainItem", service: "ghhud.v1.HubService", type: .unary)
+            public static let commentChoices = Connect.MethodSpec(name: "CommentChoices", service: "ghhud.v1.HubService", type: .unary)
+            public static let postComment = Connect.MethodSpec(name: "PostComment", service: "ghhud.v1.HubService", type: .unary)
             public static let reinspect = Connect.MethodSpec(name: "Reinspect", service: "ghhud.v1.HubService", type: .unary)
             public static let cancelRun = Connect.MethodSpec(name: "CancelRun", service: "ghhud.v1.HubService", type: .unary)
             public static let pruneBranches = Connect.MethodSpec(name: "PruneBranches", service: "ghhud.v1.HubService", type: .unary)

@@ -322,3 +322,42 @@ func TestResolveHub(t *testing.T) {
 		t.Error("-hub mac with no Mac app settings: no error")
 	}
 }
+
+// gh-hud comment shows what would post until -y, and posts as you; the
+// agent token can list comment commands but not post one.
+func TestCommentPostsOnlyWithYes(t *testing.T) {
+	f := fakeHub()
+	f.Comments = []dispatch.CommentChoice{
+		{Name: "fs-code", Text: "/fs-code", Suggested: true, Reason: "triaged, not yet ready-to-code", Confirm: "/fs-code"},
+	}
+	f.Posted = dispatch.CommentEvent{Name: "fs-code", Ref: "acme/app#8", Text: "/fs-code", URL: "https://github.com/acme/app/issues/8#issuecomment-1"}
+	flags, info := lanHubInfo(t, f, api.WithAgentToken(nil))
+
+	code, out, errOut := ctl(t, "choices", append([]string{"acme/app#8"}, flags...)...)
+	if code != 0 || !strings.Contains(out, "* fs-code") || !strings.Contains(out, "triaged, not yet ready-to-code") {
+		t.Errorf("choices: %d %q %s", code, out, errOut)
+	}
+	code, out, errOut = ctl(t, "comment", append([]string{"fs-code", "acme/app#8"}, flags...)...)
+	if code != 0 || !strings.Contains(out, "would post on acme/app#8") || f.Called("PostComment fs-code https://github.com/acme/app/issues/8") != 0 {
+		t.Errorf("comment without -y: %d %q %s %v", code, out, errOut, f.Calls)
+	}
+	code, _, errOut = ctl(t, "comment", append([]string{"fs-retro", "acme/app#8"}, flags...)...)
+	if code != 1 || !strings.Contains(errOut, "fs-retro doesn't apply to acme/app#8 (these do: fs-code)") {
+		t.Errorf("comment fs-retro: %d %s", code, errOut)
+	}
+	code, out, errOut = ctl(t, "comment", append([]string{"fs-code", "acme/app#8", "-y"}, flags...)...)
+	if code != 0 || !strings.Contains(out, "posted /fs-code on acme/app#8") || f.Called("PostComment fs-code https://github.com/acme/app/issues/8") != 1 {
+		t.Errorf("comment -y: %d %q %s %v", code, out, errOut, f.Calls)
+	}
+
+	flags[len(flags)-1] = info.AgentTokenFile
+	if code, out, _ := ctl(t, "choices", append([]string{"acme/app#8"}, flags...)...); code != 0 || !strings.Contains(out, "fs-code") {
+		t.Errorf("choices with the agent token: %d %q", code, out)
+	}
+	if code, _, errOut := ctl(t, "comment", append([]string{"fs-code", "acme/app#8", "-y"}, flags...)...); code != 1 || !strings.Contains(errOut, "can't call PostComment") {
+		t.Errorf("comment with the agent token: %d %s", code, errOut)
+	}
+	if f.Called("PostComment fs-code https://github.com/acme/app/issues/8") != 1 {
+		t.Errorf("the agent token posted: %v", f.Calls)
+	}
+}

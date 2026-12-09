@@ -283,6 +283,26 @@ func (c *Client) ItemChoices(ctx context.Context, ref string) (model.Item, []dis
 	return ItemFromPB(resp.Msg.GetItem()), mapSlice(resp.Msg.GetChoices(), menuChoiceFromPB), resp.Msg.GetWhy(), nil
 }
 
+func (c *Client) CommentChoices(ctx context.Context, ref string) (model.Item, []dispatch.CommentChoice, error) {
+	ctx, cancel := withDeadline(ctx, lookupDeadline)
+	defer cancel()
+	resp, err := c.rpc.CommentChoices(ctx, connect.NewRequest(&pb.CommentChoicesRequest{Ref: ref}))
+	if err != nil {
+		return model.Item{}, nil, fromConnect(err)
+	}
+	return ItemFromPB(resp.Msg.GetItem()), mapSlice(resp.Msg.GetChoices(), CommentChoiceFromPB), nil
+}
+
+func (c *Client) PostComment(ctx context.Context, name, url string) (dispatch.CommentEvent, error) {
+	ctx, cancel := withDeadline(ctx, lookupDeadline)
+	defer cancel()
+	resp, err := c.rpc.PostComment(ctx, connect.NewRequest(&pb.PostCommentRequest{Name: name, Url: url}))
+	if err != nil {
+		return dispatch.CommentEvent{}, fromConnect(err)
+	}
+	return CommentEventFromPB(resp.Msg.GetEvent()), nil
+}
+
 func (c *Client) ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error) {
 	ctx, cancel := withDeadline(ctx, lookupDeadline)
 	defer cancel()

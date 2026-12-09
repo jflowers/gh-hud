@@ -1125,6 +1125,54 @@ else's PR outside the agent review queue, or of your own PR where the
 org's review app reviews it): you picked it. Your queue, and
 auto-dispatch, still take only what the rules call for.
 
+### Comment commands
+
+Some repos are driven by slash commands in comments: fullsend-ai's
+agents start on `/fs-triage`, `/fs-code`, `/fs-review`, `/fs-fix` and
+the rest, and its e2e workflows wait for a maintainer's `/ok-to-test
+<sha>`. A `[comments.<name>]` table makes one such command a choice on
+the items it covers. It posts as you (your `gh`), never as the review
+identity: these commands check that whoever posts them is a maintainer.
+
+```toml
+[comments.fs-review]
+comment = "/fs-review"
+on      = "pr"            # pr, issue or both
+orgs    = ["fullsend-ai"] # or repos = [...]; one of them is required
+suggest = "review_waiting"
+
+[comments.ok-to-test]
+comment = "/ok-to-test {head}"   # {num}, {head} (the head SHA the refresh saw)
+on      = "pr"
+orgs    = ["fullsend-ai"]
+suggest = "e2e_waiting"
+checks  = ["behaviour", "playback", "functional-tests-complete"]
+confirm = "You read every change in {head_short}: /ok-to-test runs it with the repo's secrets."
+```
+
+They come after the agent tasks in the `a` menu (under "post as you";
+a confirm step shows the exact text, and `confirm` if set), in
+`gh-hud choices` and `hud_choices`, and post with `gh-hud comment <name>
+<ref> -y`. Each post, or failed post, goes in the apps' History; none
+waits in the queue or the plan. Nothing posts one on its own: the agent
+token can't, and no auto-dispatch does.
+
+`suggest` names the rule that marks a command suggested (★) when the
+item's state calls for it, and only then; the command is listed either
+way. The rules read fullsend's labels and its bots' reviews:
+
+| rule | kind | suggested when |
+|---|---|---|
+| `review_waiting` | PR | labelled `requires-manual-review`, or a Dependabot or fork PR the review bot hasn't reviewed at its head (fullsend doesn't review those by itself) |
+| `e2e_waiting` | PR | from a fork or by an author without write access, and none of `checks` has run (not skipped) at its head |
+| `fix_waiting` | PR | labelled `needs-human`, or the review bot asked for changes at its head on a PR the fix agent doesn't take by itself |
+| `fix_loop_live` | PR | the fix agent's own loop is on it (its review bot's latest review asks for changes): a hint to leave it be |
+| `triage_waiting` | issue | `needs-info` with a reply since the triage bot asked, or `blocked` |
+| `code_waiting` | issue | `triaged` or `feature`, not yet `ready-to-code` |
+
+A table with a bad `comment`, `on`, placeholder or rule is left out with
+a config warning, as is one that covers nothing.
+
 ### Plan and your queue
 
 `p` opens the Plan: what agents start next, in the order they start, and

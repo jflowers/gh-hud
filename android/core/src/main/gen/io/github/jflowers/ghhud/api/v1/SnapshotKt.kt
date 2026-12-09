@@ -1412,6 +1412,119 @@ public object SnapshotKt {
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CheckoutEvent, CheckoutHistoryProxy>.clear() {
       _builder.clearCheckoutHistory()
     }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class CommentHistoryProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     */
+     public val commentHistory: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.commentHistoryList
+      )
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     * @param value The commentHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addCommentHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.add(value: io.github.jflowers.ghhud.api.v1.CommentEvent) {
+      _builder.addCommentHistory(value)
+    }
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     * @param value The commentHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignCommentHistory")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.CommentEvent) {
+      add(value)
+    }
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     * @param values The commentHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllCommentHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CommentEvent>) {
+      _builder.addAllCommentHistory(values)
+    }
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     * @param values The commentHistory to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllCommentHistory")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CommentEvent>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     * @param index The index to set the value at.
+     * @param value The commentHistory to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setCommentHistory")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.CommentEvent) {
+      _builder.setCommentHistory(index, value)
+    }
+    /**
+     * ```
+     * comment_history is the comment commands gh-hud posted as you, or
+     * failed to, newest first (the hub keeps the newest 300). It belongs in
+     * the History pane too.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearCommentHistory")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.clear() {
+      _builder.clearCommentHistory()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =
