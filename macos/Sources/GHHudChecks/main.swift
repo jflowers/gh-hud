@@ -1239,6 +1239,88 @@ do {
     check(AppUpdate.releaseURL("0.3.50").absoluteString == "https://github.com/jflowers/gh-hud/releases/tag/v0.3.50", "release url")
 }
 
+// MARK: item explanations
+
+do {
+    var resp = Ghhud_V1_ExplainItemResponse()
+    resp.item = item(9936, 0, title: "journal", updated: 0, author: "ella")
+    resp.item.kind = .pr
+    func rule(_ text: String, _ met: Bool, _ detail: String = "") -> Ghhud_V1_Rule {
+        var r = Ghhud_V1_Rule()
+        r.text = text
+        r.met = met
+        r.detail = detail
+        return r
+    }
+    var review = Ghhud_V1_TaskRules()
+    review.task = "review"
+    review.rules = [rule("Not a draft", true), rule("Its author acted last", false, "last: wayne")]
+    review.auto = [rule("auto = true", true)]
+    review.noTarget = "every checkout of acme/r is busy"
+    var ci = Ghhud_V1_TaskRules()
+    ci.task = "ci"
+    ci.meets = true
+    ci.rules = [rule("A check failed", true)]
+    ci.auto = [rule("auto = true", false)]
+    ci.target = "mini2:acme@x"
+    resp.tasks = [ci, review]
+    resp.stage.kind = "you"
+    resp.stage.task = "review"
+    resp.stage.reason = "2/2 rounds"
+    let ex = ItemExplain(resp)
+    let r = ex.task("review")
+    check(r?.meets == false && r?.unmet.map(\.text) == ["Its author acted last"], "review's unmet rules: \(String(describing: r?.unmet))")
+    check(r?.missing == "Its author acted last (last: wayne)", "missing in a line: \(r?.missing ?? "")")
+    check(r?.whereWords == "Nowhere free now (every checkout of acme/r is busy); the hub keeps trying for an hour", "nowhere free")
+    check(ex.task("ci")?.autoWants == false && ex.task("ci")?.whereWords == "Runs on mini2:acme@x", "ci: meets, auto off")
+    check(ex.stageWords == "Auto-dispatch stopped review; it waits on you: 2/2 rounds", "stage words: \(ex.stageWords)")
+
+    // An older hub's ItemChoices: every PR task, offered ones as they were.
+    var old = Ghhud_V1_ItemChoicesResponse()
+    old.item = resp.item
+    var c = Ghhud_V1_MenuChoice()
+    c.task = "review"
+    c.suggested = true
+    c.target = "ws"
+    old.choices = [c]
+    old.why = "busy"
+    let o = ItemExplain(oldHub: old)
+    check(o.fromOldHub && o.tasks.map(\.task) == ["rebase", "ci", "feedback", "review"], "old hub: all PR tasks \(o.tasks.map(\.task))")
+    check(o.task("review")?.meets == true && o.task("ci")?.meets == false && o.task("ci")?.noTarget == "busy", "old hub: offered meets")
+
+    // Activity: live runs and queue entries on the item, from the snapshot.
+    var s = Ghhud_V1_Snapshot()
+    var run = Ghhud_V1_Run()
+    run.ref = "acme/r#9936"
+    run.task = "review"
+    run.status = "running"
+    run.auto = true
+    run.machine = "mini2"
+    run.workspace = "acme@x"
+    var done = run
+    done.status = "ok"
+    var other = run
+    other.ref = "acme/r#1"
+    s.runs = [run, done, other]
+    var q1 = Ghhud_V1_QueueEntry()
+    q1.ref = "acme/r#1"
+    q1.task = "ci"
+    var q2 = Ghhud_V1_QueueEntry()
+    q2.ref = "acme/r#9936"
+    q2.task = "feedback"
+    q2.expires = Google_Protobuf_Timestamp(timeIntervalSince1970: 100)
+    q2.lastError = "every checkout is busy"
+    s.queue = [q1, q2]
+    let act = ItemActivity.of(s, ref: "acme/r#9936")
+    check(act.live.count == 1 && act.live[0].auto && act.live[0].target == "mini2:acme@x", "live run \(act.live)")
+    check(act.queued.count == 1 && act.queued[0].position == 2 && act.queued[0].expires != nil, "queued hand start \(act.queued)")
+    check(ItemActivity.of(s, ref: "acme/r#5").isEmpty, "nothing on another item")
+
+    check(StatusHelp.review("‼️") == "Review: you asked for changes, but someone else approved", "review help")
+    check(StatusHelp.ci(.pending) == "CI: checks are still running", "ci help")
+    check(StatusHelp.review(" ") == "", "no reviews, no help")
+}
+
 // MARK: shared fixtures (testdata/clients)
 
 checkFixtures()

@@ -78,6 +78,9 @@ public struct ItemRow: Identifiable, Equatable, Sendable {
     public let isPR: Bool
     public let ci: Tone?
     public let review: Tone?
+    /// What the CI and review icons mean, for their help bubbles.
+    public let ciHelp: String
+    public let reviewHelp: String
     public let conflict: Bool
     public let num: Int
     public let repo: String
@@ -119,6 +122,8 @@ public struct ItemRow: Identifiable, Equatable, Sendable {
         isPR = it.kind == .pr || it.kind == .run
         ci = Self.tone(it.ci)
         review = Self.reviewTone(it.review)
+        ciHelp = StatusHelp.ci(it.ci)
+        reviewHelp = StatusHelp.review(it.review)
         conflict = it.merge == "⚠️"
         num = Int(it.num)
         repo = it.repo
@@ -224,8 +229,12 @@ public struct RunTag: Equatable, Sendable {
 public struct StageTag: Equatable, Sendable {
     public let text: String
     public let tone: Tone
+    /// The stage in words, for its help bubble.
+    public var help: String { ItemExplain.stageWords(stage) }
+    private let stage: Ghhud_V1_Stage
 
     public init?(_ st: Ghhud_V1_Stage) {
+        stage = st
         switch st.kind {
         case "next":
             text = "▸" + st.task

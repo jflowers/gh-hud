@@ -59,6 +59,8 @@ const (
 	HubServiceStartProcedure = "/ghhud.v1.HubService/Start"
 	// HubServiceItemChoicesProcedure is the fully-qualified name of the HubService's ItemChoices RPC.
 	HubServiceItemChoicesProcedure = "/ghhud.v1.HubService/ItemChoices"
+	// HubServiceExplainItemProcedure is the fully-qualified name of the HubService's ExplainItem RPC.
+	HubServiceExplainItemProcedure = "/ghhud.v1.HubService/ExplainItem"
 	// HubServiceReinspectProcedure is the fully-qualified name of the HubService's Reinspect RPC.
 	HubServiceReinspectProcedure = "/ghhud.v1.HubService/Reinspect"
 	// HubServiceCancelRunProcedure is the fully-qualified name of the HubService's CancelRun RPC.
@@ -153,6 +155,12 @@ type HubServiceClient interface {
 	// Dispatch then takes the item's URL. INVALID_ARGUMENT when ref isn't
 	// an issue or PR.
 	ItemChoices(context.Context, *connect.Request[v1.ItemChoicesRequest]) (*connect.Response[v1.ItemChoicesResponse], error)
+	// ExplainItem looks up an issue or PR as ItemChoices does and says, for
+	// every task that fits its kind, whether its state calls for the task
+	// and which rules decide that, what auto-dispatch checks on top, and
+	// where a start would run now; with the item's auto stage and what stops
+	// any start. Start runs any of the tasks, whatever the rules say.
+	ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error)
 	Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error)
 	// CancelRun stops a live run (Snapshot.runs) by its id: its herdr pane
 	// is closed, or its local process stopped. It finishes in the
@@ -286,6 +294,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			httpClient,
 			baseURL+HubServiceItemChoicesProcedure,
 			connect.WithSchema(hubServiceMethods.ByName("ItemChoices")),
+			connect.WithClientOptions(opts...),
+		),
+		explainItem: connect.NewClient[v1.ExplainItemRequest, v1.ExplainItemResponse](
+			httpClient,
+			baseURL+HubServiceExplainItemProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ExplainItem")),
 			connect.WithClientOptions(opts...),
 		),
 		reinspect: connect.NewClient[v1.ReinspectRequest, v1.ReinspectResponse](
@@ -468,6 +482,7 @@ type hubServiceClient struct {
 	dispatch        *connect.Client[v1.DispatchRequest, v1.DispatchResponse]
 	start           *connect.Client[v1.StartRequest, v1.StartResponse]
 	itemChoices     *connect.Client[v1.ItemChoicesRequest, v1.ItemChoicesResponse]
+	explainItem     *connect.Client[v1.ExplainItemRequest, v1.ExplainItemResponse]
 	reinspect       *connect.Client[v1.ReinspectRequest, v1.ReinspectResponse]
 	cancelRun       *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	pruneBranches   *connect.Client[v1.PruneBranchesRequest, v1.PruneBranchesResponse]
@@ -531,6 +546,11 @@ func (c *hubServiceClient) Start(ctx context.Context, req *connect.Request[v1.St
 // ItemChoices calls ghhud.v1.HubService.ItemChoices.
 func (c *hubServiceClient) ItemChoices(ctx context.Context, req *connect.Request[v1.ItemChoicesRequest]) (*connect.Response[v1.ItemChoicesResponse], error) {
 	return c.itemChoices.CallUnary(ctx, req)
+}
+
+// ExplainItem calls ghhud.v1.HubService.ExplainItem.
+func (c *hubServiceClient) ExplainItem(ctx context.Context, req *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error) {
+	return c.explainItem.CallUnary(ctx, req)
 }
 
 // Reinspect calls ghhud.v1.HubService.Reinspect.
@@ -700,6 +720,12 @@ type HubServiceHandler interface {
 	// Dispatch then takes the item's URL. INVALID_ARGUMENT when ref isn't
 	// an issue or PR.
 	ItemChoices(context.Context, *connect.Request[v1.ItemChoicesRequest]) (*connect.Response[v1.ItemChoicesResponse], error)
+	// ExplainItem looks up an issue or PR as ItemChoices does and says, for
+	// every task that fits its kind, whether its state calls for the task
+	// and which rules decide that, what auto-dispatch checks on top, and
+	// where a start would run now; with the item's auto stage and what stops
+	// any start. Start runs any of the tasks, whatever the rules say.
+	ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error)
 	Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error)
 	// CancelRun stops a live run (Snapshot.runs) by its id: its herdr pane
 	// is closed, or its local process stopped. It finishes in the
@@ -829,6 +855,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		HubServiceItemChoicesProcedure,
 		svc.ItemChoices,
 		connect.WithSchema(hubServiceMethods.ByName("ItemChoices")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceExplainItemHandler := connect.NewUnaryHandler(
+		HubServiceExplainItemProcedure,
+		svc.ExplainItem,
+		connect.WithSchema(hubServiceMethods.ByName("ExplainItem")),
 		connect.WithHandlerOptions(opts...),
 	)
 	hubServiceReinspectHandler := connect.NewUnaryHandler(
@@ -1015,6 +1047,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceStartHandler.ServeHTTP(w, r)
 		case HubServiceItemChoicesProcedure:
 			hubServiceItemChoicesHandler.ServeHTTP(w, r)
+		case HubServiceExplainItemProcedure:
+			hubServiceExplainItemHandler.ServeHTTP(w, r)
 		case HubServiceReinspectProcedure:
 			hubServiceReinspectHandler.ServeHTTP(w, r)
 		case HubServiceCancelRunProcedure:
@@ -1106,6 +1140,10 @@ func (UnimplementedHubServiceHandler) Start(context.Context, *connect.Request[v1
 
 func (UnimplementedHubServiceHandler) ItemChoices(context.Context, *connect.Request[v1.ItemChoicesRequest]) (*connect.Response[v1.ItemChoicesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ItemChoices is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ExplainItem(context.Context, *connect.Request[v1.ExplainItemRequest]) (*connect.Response[v1.ExplainItemResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ExplainItem is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) Reinspect(context.Context, *connect.Request[v1.ReinspectRequest]) (*connect.Response[v1.ReinspectResponse], error) {

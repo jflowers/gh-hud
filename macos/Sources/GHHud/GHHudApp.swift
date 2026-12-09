@@ -90,7 +90,8 @@ extension SnapshotMode {
     /// [--select N [--agent | --queue]]` opens the dashboard window, waits
     /// for the hub, and draws the window (the real AppKit views, table and
     /// toolbar included) to a PNG. --select selects the row numbered N;
-    /// --agent or --queue then opens its sheet, drawn to out-sheet.png.
+    /// --agent or --queue then opens its sheet, drawn to out-sheet.png;
+    /// --task NAME picks that task in the Start sheet.
     /// `--pane plan|agents|workspaces|history|fleet|toolkit|releases [--pick N]` shows that pane instead, with
     /// its Nth row (from 0) selected; --enroll opens the Enroll Epic sheet.
     /// --oldest-first sorts the items by their Age column, oldest first.
@@ -191,7 +192,9 @@ extension SnapshotMode {
                let row = ItemList.rows(conn.snapshot, filter: filter, query: ui.query, kept: ui.itemFilters).first(where: { $0.num == n }) {
                 ui.selection = [row.id]
                 if args.contains("--agent") || args.contains("--queue") {
-                    ui.sheet = AgentRequest(row: row, queue: args.contains("--queue"))
+                    var req = AgentRequest(row: row, queue: args.contains("--queue"))
+                    req.pick = arg("--task")
+                    ui.sheet = req
                 }
             }
             try? await Task.sleep(for: .milliseconds(1200)) // let the table (and sheet) lay out

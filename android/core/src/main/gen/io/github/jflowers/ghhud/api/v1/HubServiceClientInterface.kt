@@ -53,6 +53,15 @@ public interface HubServiceClientInterface {
    */
   public suspend fun itemChoices(request: ItemChoicesRequest, headers: Headers = emptyMap()): ResponseMessage<ItemChoicesResponse>
 
+  /**
+   *  ExplainItem looks up an issue or PR as ItemChoices does and says, for
+   *  every task that fits its kind, whether its state calls for the task
+   *  and which rules decide that, what auto-dispatch checks on top, and
+   *  where a start would run now; with the item's auto stage and what stops
+   *  any start. Start runs any of the tasks, whatever the rules say.
+   */
+  public suspend fun explainItem(request: ExplainItemRequest, headers: Headers = emptyMap()): ResponseMessage<ExplainItemResponse>
+
   public suspend fun reinspect(request: ReinspectRequest, headers: Headers = emptyMap()): ResponseMessage<ReinspectResponse>
 
   /**

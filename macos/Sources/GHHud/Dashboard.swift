@@ -297,19 +297,39 @@ struct DashboardView: View {
             HistoryPane(conn: conn, ui: ui)
         default:
             let rows = rows
-            ItemTable(rows: rows, cmds: ItemCommands(conn: conn, ui: ui), ui: ui)
-                .safeAreaInset(edge: .top, spacing: 0) { FilterBar(filters: $ui.itemFilters) }
-                .tableSearch(text: $ui.query, kept: $ui.itemFilters, columns: ItemRow.filterColumns,
-                             prompt: "Repo, title, #N or kind:issue")
-                .overlay {
-                    if rows.isEmpty {
-                        if ui.query.isEmpty, ui.itemFilters.isEmpty {
-                            ContentUnavailableView("Nothing here", systemImage: "tray")
-                        } else {
-                            NoMatches(query: ui.query)
+            VSplitView {
+                ItemTable(rows: rows, cmds: ItemCommands(conn: conn, ui: ui), ui: ui)
+                    .safeAreaInset(edge: .top, spacing: 0) { FilterBar(filters: $ui.itemFilters) }
+                    .tableSearch(text: $ui.query, kept: $ui.itemFilters, columns: ItemRow.filterColumns,
+                                 prompt: "Repo, title, #N or kind:issue")
+                    .overlay {
+                        if rows.isEmpty {
+                            if ui.query.isEmpty, ui.itemFilters.isEmpty {
+                                ContentUnavailableView("Nothing here", systemImage: "tray")
+                            } else {
+                                NoMatches(query: ui.query)
+                            }
                         }
                     }
+                    .frame(minHeight: 160)
+                // The selected item: what agents are doing about it, or
+                // what each task's rules still miss.
+                if conn.snapshot.dispatch {
+                    ScrollView {
+                        Group {
+                            if let one = selectedRow {
+                                ItemDetail(conn: conn, row: one).id(one.id)
+                            } else {
+                                Text("Select an item to see what agents are doing with it, or what each task's rules still miss.")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                    }
+                    .frame(minHeight: 120, idealHeight: 240)
                 }
+            }
         }
     }
 }
@@ -482,9 +502,11 @@ struct MarkerDot: View {
     var body: some View {
         switch marker {
         case .ready:
-            Image(systemName: "diamond.fill").foregroundStyle(.green).help("Ready for a maintainer")
+            Image(systemName: "diamond.fill").foregroundStyle(.green)
+                .help("Ready for a maintainer: your PR waits only on a maintainer's approval")
         case .yourMove:
-            Image(systemName: "diamond.fill").foregroundStyle(.yellow).help("Your move")
+            Image(systemName: "diamond.fill").foregroundStyle(.yellow)
+                .help("Your move: someone acted on your PR after you did")
         case .needsYou:
             Image(systemName: "diamond.fill").foregroundStyle(.orange).help("An agent's next step waits on you")
         case nil:
@@ -500,6 +522,17 @@ struct KindBadge: View {
         Text(kind)
             .font(.caption.weight(.medium))
             .foregroundStyle(color)
+            .help(Self.help(kind))
+    }
+
+    static func help(_ kind: String) -> String {
+        switch kind {
+        case "mine": return "Your pull request"
+        case "review": return "Someone asked you to review it"
+        case "issue": return "An issue assigned to you or mentioning you"
+        case "ci": return "A failing CI run"
+        default: return "In your GitHub notifications"
+        }
     }
 
     private var color: Color {
@@ -520,12 +553,12 @@ struct StatusCluster: View {
     var body: some View {
         if row.isPR {
             HStack(spacing: 3) {
-                glyph(ciSymbol, row.ci, help: "CI")
-                glyph(reviewSymbol, row.review, help: "Review")
+                glyph(ciSymbol, row.ci, help: row.ciHelp)
+                glyph(reviewSymbol, row.review, help: row.reviewHelp)
                 if row.conflict {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                        .help("Merge conflict")
+                        .help("Merge conflict: it can't merge until it's rebased (the rebase task)")
                 }
             }
             .imageScale(.small)
@@ -569,13 +602,15 @@ struct TitleCell: View {
                 Text(run.text())
                     .font(.caption.weight(.medium))
                     .foregroundStyle(run.tone.color)
-                    .help("\(run.task) \(run.words)")
+                    .help("The newest agent run: \(run.task) \(run.words), \(ItemList.age(run.at)) ago")
             }
             if let st = row.stage {
                 Text(st.text).font(.caption).foregroundStyle(st.tone.color)
+                    .help(st.help)
             }
             if row.draft {
                 Text("draft").font(.caption).foregroundStyle(.secondary)
+                    .help("A draft pull request")
             }
             Text(row.title).lineLimit(1)
             ForEach(row.labels.prefix(3), id: \.self) { l in
@@ -599,11 +634,12 @@ struct ThreadsCell: View {
             Label("\(row.threads)", systemImage: "text.bubble")
                 .foregroundStyle(.yellow)
                 .labelStyle(.titleAndIcon)
-                .help("Unresolved threads from people")
+                .help(row.botThreads > 0 ? "Unresolved review threads from people (and \(row.botThreads) from bots)"
+                    : "Unresolved review threads from people")
         } else if row.botThreads > 0 {
             Label("\(row.botThreads)", systemImage: "text.bubble")
                 .foregroundStyle(.secondary)
-                .help("Unresolved threads from bots")
+                .help("Unresolved review threads from bots")
         }
     }
 }

@@ -1,0 +1,102 @@
+package dispatch
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/model"
+)
+
+// Explain's rules are MenuTasks taken apart: across many item states, a
+// task's rules are all met exactly when MenuTasks has it. The review queue
+// bit is set as the refresh sets it (model's markReady): ReviewQueueReady
+// and [dispatch.review]'s scope.
+func TestTaskRulesAgreeWithMenuTasks(t *testing.T) {
+	now := time.Now()
+	window := 48 * time.Hour
+	bots := model.NewBotFilter([]string{"renovate"})
+	const me = "me"
+	review := config.TaskConfig{Command: "/v {num}", Orgs: []string{"acme", "fullsend-ai"}}
+
+	var items []model.Item
+	for _, author := range []string{me, "them", "renovate"} {
+		for _, repo := range []string{"acme/r", "fullsend-ai/fullsend", "other/x"} {
+			for _, ci := range []model.CIState{model.CIOK, model.CIFail, model.CIPending, model.CINone} {
+				for _, merge := range []string{" ", "⚠️"} {
+					for _, waiting := range []string{"them", "me", ""} {
+						for _, draft := range []bool{false, true} {
+							for _, fb := range []int{0, 1} {
+								it := model.Item{
+									Kind: model.KindPR, Repo: repo, Num: 1, Author: author, CI: ci, Merge: merge,
+									WaitingOn: waiting, Draft: draft, Thread: fb, Title: "feat: x",
+									UpdatedAt: now.Add(-time.Hour), BotReviewDue: true,
+								}
+								if author == me {
+									it.Cats |= model.CatMy
+								}
+								items = append(items, it)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	old := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 2, Author: "them", CI: model.CIOK, Merge: " ",
+		WaitingOn: "them", UpdatedAt: now.Add(-72 * time.Hour)}
+	chore := old
+	chore.UpdatedAt, chore.Title = now.Add(-time.Hour), "chore: bump"
+	items = append(items, old, chore, model.Item{Kind: model.KindIssue, Repo: "acme/r", Num: 3})
+
+	for _, it := range items {
+		rq := it.ReviewQueueRules(me, window, bots, now)
+		if it.ReviewQueueReady(me, window, bots) && review.Covers(it.Repo) {
+			it.Cats |= model.CatQueue
+		}
+		menu := MenuTasks(it)
+		for _, task := range KindTasks(it.Kind) {
+			rs := taskRules(it, task, rq, review.Covers(it.Repo))
+			if got, want := model.AllMet(rs), slices.Contains(menu, task); got != want {
+				t.Errorf("%s by %s in %s (ci %v, merge %q, waiting %q, draft %v, threads %d): rules met = %v, MenuTasks has it = %v\nrules: %+v",
+					task, it.Author, it.Repo, it.CI, it.Merge, it.WaitingOn, it.Draft, it.Thread, got, want, rs)
+			}
+		}
+	}
+}
+
+// #9936's case: someone else's PR whose author didn't act last. Review's
+// rules say which one fails, and the auto rules count its rounds.
+func TestExplainSaysWhyReviewIsNotCalledFor(t *testing.T) {
+	now := time.Now()
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 7, Author: "ella", CI: model.CIOK, Merge: " ",
+		LastActor: "wayne", UpdatedAt: now.Add(-time.Hour)}
+	rq := it.ReviewQueueRules("me", 48*time.Hour, nil, now)
+	rs := taskRules(it, TaskReview, rq, true)
+	var failed []string
+	for _, r := range rs {
+		if !r.Met {
+			failed = append(failed, r.Text+" ("+r.Detail+")")
+		}
+	}
+	if want := []string{"Its author acted last (last: wayne)"}; !slices.Equal(failed, want) {
+		t.Errorf("failed rules = %q, want %q", failed, want)
+	}
+
+	tasks := map[string]config.TaskConfig{"review": {Command: "/v {num}", Auto: true}}
+	runs := []Run{
+		{Task: TaskReview, Ref: it.Ref()},
+		{Task: TaskReview, Ref: it.Ref(), Moot: "PR merged"},
+		{Task: TaskReview, Ref: "acme/r#8"},
+	}
+	var limit model.Rule
+	for _, r := range autoRules(it, TaskReview, tasks, runs) {
+		if r.Text == "Under its round limit" {
+			limit = r
+		}
+	}
+	if !limit.Met || limit.Detail != "1 of 2 rounds" {
+		t.Errorf("round limit rule = %+v, want met, 1 of 2 rounds", limit)
+	}
+}

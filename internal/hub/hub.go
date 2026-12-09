@@ -45,6 +45,7 @@ type Dispatcher interface {
 	// The *Why variants say why nothing can start when the list is empty.
 	MenuChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string)
 	ItemChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string)
+	Explain(it model.Item, runs []dispatch.Run, reviewQueue []model.Rule) dispatch.Explanation
 	Dispatch(ctx context.Context, task dispatch.Task, it model.Item, auto bool) (dispatch.Record, error)
 	Reinspect(ctx context.Context, id string) (dispatch.Run, error)
 	CancelRun(ctx context.Context, id string) error
@@ -153,6 +154,10 @@ type Backend interface {
 	// every task that fits it, or why none can start. Dispatch takes the
 	// item's URL after.
 	ItemChoices(ctx context.Context, ref string) (it model.Item, choices []dispatch.MenuChoice, why string, err error)
+	// ExplainItem looks up an item as ItemChoices does and explains, task
+	// by task, whether its state calls for the task and why (see
+	// dispatch.Explanation).
+	ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error)
 	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
 	// CancelRun stops a live run; it finishes as cancelled in the
 	// background, its checkout's uncommitted changes discarded.

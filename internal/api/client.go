@@ -283,6 +283,16 @@ func (c *Client) ItemChoices(ctx context.Context, ref string) (model.Item, []dis
 	return ItemFromPB(resp.Msg.GetItem()), mapSlice(resp.Msg.GetChoices(), menuChoiceFromPB), resp.Msg.GetWhy(), nil
 }
 
+func (c *Client) ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error) {
+	ctx, cancel := withDeadline(ctx, lookupDeadline)
+	defer cancel()
+	resp, err := c.rpc.ExplainItem(ctx, connect.NewRequest(&pb.ExplainItemRequest{Ref: ref}))
+	if err != nil {
+		return model.Item{}, dispatch.Explanation{}, fromConnect(err)
+	}
+	return explanationFromPB(resp.Msg)
+}
+
 func (c *Client) Reinspect(ctx context.Context, runID string) (dispatch.Run, error) {
 	ctx, cancel := withDeadline(ctx, dispatchDeadline)
 	defer cancel()

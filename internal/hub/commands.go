@@ -98,6 +98,27 @@ func (h *Hub) ItemChoices(ctx context.Context, ref string) (model.Item, []dispat
 	return it, cs, why, nil
 }
 
+// ExplainItem explains an issue or PR you name, task by task. The review
+// queue's rules use the login, bot filter and window the refresh uses.
+func (h *Hub) ExplainItem(ctx context.Context, ref string) (model.Item, dispatch.Explanation, error) {
+	d, err := h.disp()
+	if err != nil {
+		return model.Item{}, dispatch.Explanation{}, err
+	}
+	it, err := h.named(ctx, ref)
+	if err != nil {
+		return model.Item{}, dispatch.Explanation{}, err
+	}
+	s := h.Snapshot()
+	me := ""
+	if s.Res != nil {
+		me = s.Res.User
+	}
+	cfg := h.Config()
+	rq := it.ReviewQueueRules(me, time.Duration(cfg.QueueWindowHours)*time.Hour, model.NewBotFilter(cfg.KnownBots), h.opts.Now())
+	return it, d.Explain(it, s.Runs, rq), nil
+}
+
 func (h *Hub) run(id string) (dispatch.Run, error) {
 	for _, r := range h.Snapshot().Runs {
 		if r.ID == id {
