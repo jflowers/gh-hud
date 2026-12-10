@@ -1924,6 +1924,156 @@ public object ItemKt {
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ItemComment, CommentsProxy>.clear() {
       _builder.clearComments()
     }
+
+    /**
+     * ```
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * ```
+     *
+     * `.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];`
+     */
+    public var requiredCi: io.github.jflowers.ghhud.api.v1.CIState
+      @kotlin.jvm.JvmName("getRequiredCi")
+        get() = _builder.requiredCi
+      @kotlin.jvm.JvmName("setRequiredCi")
+        set(value) {
+        _builder.requiredCi = value
+      }
+    public var requiredCiValue: kotlin.Int
+      @kotlin.jvm.JvmName("getRequiredCiValue")
+        get() = _builder.requiredCiValue
+      @kotlin.jvm.JvmName("setRequiredCiValue")
+        set(value) {
+        _builder.requiredCiValue = value
+      }
+    /**
+     * ```
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * ```
+     *
+     * `.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];`
+     */
+    public fun clearRequiredCi() {
+      _builder.clearRequiredCi()
+    }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class MissingChecksProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @return A list containing the missingChecks.
+     */
+    public val missingChecks: com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.missingChecksList
+      )
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @param value The missingChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addMissingChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.add(value: kotlin.String) {
+      _builder.addMissingChecks(value)
+    }
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @param value The missingChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignMissingChecks")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @param values The missingChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllMissingChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllMissingChecks(values)
+    }
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @param values The missingChecks to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllMissingChecks")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     * @param index The index to set the value at.
+     * @param value The missingChecks to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setMissingChecks")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setMissingChecks(index, value)
+    }/**
+     * `repeated string missing_checks = 62 [json_name = "missingChecks"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setMissingChecks")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, MissingChecksProxy>.clear() {
+      _builder.clearMissingChecks()
+    }
+    /**
+     * `int64 checks_running = 63 [json_name = "checksRunning"];`
+     */
+    public var checksRunning: kotlin.Long
+      @kotlin.jvm.JvmName("getChecksRunning")
+        get() = _builder.checksRunning
+      @kotlin.jvm.JvmName("setChecksRunning")
+        set(value) {
+        _builder.checksRunning = value
+      }
+    /**
+     * `int64 checks_running = 63 [json_name = "checksRunning"];`
+     */
+    public fun clearChecksRunning() {
+      _builder.clearChecksRunning()
+    }
+
+    /**
+     * ```
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * ```
+     *
+     * `string my_changes_at = 64 [json_name = "myChangesAt"];`
+     */
+    public var myChangesAt: kotlin.String
+      @kotlin.jvm.JvmName("getMyChangesAt")
+        get() = _builder.myChangesAt
+      @kotlin.jvm.JvmName("setMyChangesAt")
+        set(value) {
+        _builder.myChangesAt = value
+      }
+    /**
+     * ```
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * ```
+     *
+     * `string my_changes_at = 64 [json_name = "myChangesAt"];`
+     */
+    public fun clearMyChangesAt() {
+      _builder.clearMyChangesAt()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =

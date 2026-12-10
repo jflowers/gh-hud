@@ -80,7 +80,7 @@ func TestExplainSaysWhyReviewIsNotCalledFor(t *testing.T) {
 			failed = append(failed, r.Text+" ("+r.Detail+")")
 		}
 	}
-	if want := []string{"Its author acted last (last: wayne)"}; !slices.Equal(failed, want) {
+	if want := []string{"Its author acted last, or it has new commits since your change request (last: wayne)"}; !slices.Equal(failed, want) {
 		t.Errorf("failed rules = %q, want %q", failed, want)
 	}
 

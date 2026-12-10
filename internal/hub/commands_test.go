@@ -666,7 +666,7 @@ func TestExplainItem(t *testing.T) {
 	}
 	// Nobody has acted, so waiting_on isn't set in this item: only the
 	// author rule fails, and the login was known.
-	if want := []string{"Its author acted last"}; !slices.Equal(failed, want) {
+	if want := []string{"Its author acted last, or it has new commits since your change request"}; !slices.Equal(failed, want) {
 		t.Errorf("failed rules = %q, want %q", failed, want)
 	}
 	if !slices.Contains(d.Calls(), "Explain acme/r#1 runs=1") {

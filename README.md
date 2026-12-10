@@ -52,14 +52,23 @@ described under [Agent dispatch](#agent-dispatch) and
 - **Issues** — open issues assigned to you or mentioning you
 - **CI** — failing checks on open PRs, plus failed runs on `watch_repos`
 - **Inbox** — unread notifications (mentions, comments, review requests, CI activity)
-- **Ready** (7) — your PRs that are done on your side and wait only on a human
-  maintainer: not draft, checks green or absent, no conflicts, no unresolved
-  threads, not yet approved, you acted last. Marked `◆` green; a macOS desktop
-  notification fires when a PR newly enters this state (`notify = true`).
+- **Ready** (7) — your PRs that wait only on a human maintainer's approval:
+  not draft, checks settled, no conflicts, no unresolved threads, and GitHub
+  blocking the merge only for a required review (`reviewDecision`
+  `REVIEW_REQUIRED`, `mergeStateStatus` `BLOCKED`). In a repo without
+  required reviews: not yet approved and you acted last. Marked `◆` green; a
+  macOS desktop notification fires when a PR newly enters this state
+  (`notify = true`).
+  *Checks settled* reads the base branch's rules (rulesets and classic
+  protection), as a merge does: when it requires checks, those must all have
+  passed with none still to appear, and no check of any kind may still be
+  running; a failing check it doesn't require holds nothing up. Without
+  required checks, every check must pass (or there are none).
 - **Queue** (8) — PRs ready for an agent review: updated within
   `queue_window_hours`, checks settled, no conflicts, and not a chore (a title
   starting `chore:` or `chore(scope):`). That's other humans' PRs
-  where the author acted last, plus your own and Dependabot's
+  where the author acted last or where your change request holds up the
+  merge and new commits have landed since, plus your own and Dependabot's
   `unbound-force` and `zero-dot-force` PRs until `uf-divisor` has reviewed the head commit
   (requires `orgs`; the sweep is disabled without them). A Dependabot PR is
   never a chore, whatever its title. Only repos `[dispatch.review]`'s

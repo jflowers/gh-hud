@@ -836,6 +836,15 @@ message Item {
   repeated string ran_checks = 58;
   repeated ItemReview reviews = 59;
   repeated ItemComment comments = 60;
+  // The required checks alone, as a merge counts them (none required:
+  // CI_STATE_NONE); those with nothing on the head yet; and how many
+  // checks of any kind are still queued or running.
+  CIState required_ci = 61;
+  repeated string missing_checks = 62;
+  int64 checks_running = 63;
+  // The commit your standing change request was made on: your latest
+  // approve-or-request review requests changes. "" when it doesn't.
+  string my_changes_at = 64;
 }
 
 // ItemReview is one reviewer's latest review of a PR.

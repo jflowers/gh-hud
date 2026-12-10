@@ -865,4 +865,80 @@ public interface ItemOrBuilder extends
    * <code>repeated .ghhud.v1.ItemComment comments = 60 [json_name = "comments"];</code>
    */
   int getCommentsCount();
+
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @return The enum numeric value on the wire for requiredCi.
+   */
+  int getRequiredCiValue();
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @return The requiredCi.
+   */
+  io.github.jflowers.ghhud.api.v1.CIState getRequiredCi();
+
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @return A list containing the missingChecks.
+   */
+  java.util.List<java.lang.String>
+      getMissingChecksList();
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @return The count of missingChecks.
+   */
+  int getMissingChecksCount();
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The missingChecks at the given index.
+   */
+  java.lang.String getMissingChecks(int index);
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The missingChecks at the given index.
+   */
+  com.google.protobuf.ByteString
+      getMissingChecksBytes(int index);
+
+  /**
+   * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+   * @return The checksRunning.
+   */
+  long getChecksRunning();
+
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @return The myChangesAt.
+   */
+  java.lang.String getMyChangesAt();
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @return The bytes for myChangesAt.
+   */
+  com.google.protobuf.ByteString
+      getMyChangesAtBytes();
 }
