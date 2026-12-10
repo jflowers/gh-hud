@@ -11,8 +11,8 @@ import (
 )
 
 // reviewPostedAnswer is GitHub's answer for a PR with these reviews and
-// comments, each "login@time" (time "" for a pending review).
-func reviewPostedAnswer(viewer string, reviews, comments []string) string {
+// comments, each "login@time" (time "" for a pending review); the viewer is "me".
+func reviewPostedAnswer(reviews, comments []string) string {
 	nodes := func(items []string, field string) string {
 		var parts []string
 		for _, it := range items {
@@ -25,8 +25,8 @@ func reviewPostedAnswer(viewer string, reviews, comments []string) string {
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	return fmt.Sprintf(`{"viewer":{"login":%q},"repository":{"pullRequest":{"reviews":{"nodes":%s},"comments":{"nodes":%s}}}}`,
-		viewer, nodes(reviews, "submittedAt"), nodes(comments, "createdAt"))
+	return fmt.Sprintf(`{"viewer":{"login":"me"},"repository":{"pullRequest":{"reviews":{"nodes":%s},"comments":{"nodes":%s}}}}`,
+		nodes(reviews, "submittedAt"), nodes(comments, "createdAt"))
 }
 
 func TestCheckReviewPosted(t *testing.T) {
@@ -43,18 +43,18 @@ func TestCheckReviewPosted(t *testing.T) {
 		err      error
 		wantCode int
 	}{
-		{name: "bot review after start", task: TaskReview, answer: reviewPostedAnswer("me", []string{"uf-divisor@" + after}, nil)},
-		{name: "my review after start", task: TaskReview, answer: reviewPostedAnswer("me", []string{"me@" + after}, nil)},
-		{name: "my comment after start", task: TaskReview, answer: reviewPostedAnswer("me", nil, []string{"me@" + after})},
-		{name: "within clock slack", task: TaskReview, answer: reviewPostedAnswer("me", []string{"uf-divisor@" + skewed}, nil)},
-		{name: "nothing posted", task: TaskReview, answer: reviewPostedAnswer("me", nil, nil), wantCode: 1},
-		{name: "only an older review", task: TaskReview, answer: reviewPostedAnswer("me", []string{"uf-divisor@" + before}, nil), wantCode: 1},
-		{name: "someone else's review", task: TaskReview, answer: reviewPostedAnswer("me", []string{"alice@" + after}, []string{"bob@" + after}), wantCode: 1},
-		{name: "pending review only", task: TaskReview, answer: reviewPostedAnswer("me", []string{"uf-divisor@"}, nil), wantCode: 1},
+		{name: "bot review after start", task: TaskReview, answer: reviewPostedAnswer([]string{"uf-divisor@" + after}, nil)},
+		{name: "my review after start", task: TaskReview, answer: reviewPostedAnswer([]string{"me@" + after}, nil)},
+		{name: "my comment after start", task: TaskReview, answer: reviewPostedAnswer(nil, []string{"me@" + after})},
+		{name: "within clock slack", task: TaskReview, answer: reviewPostedAnswer([]string{"uf-divisor@" + skewed}, nil)},
+		{name: "nothing posted", task: TaskReview, answer: reviewPostedAnswer(nil, nil), wantCode: 1},
+		{name: "only an older review", task: TaskReview, answer: reviewPostedAnswer([]string{"uf-divisor@" + before}, nil), wantCode: 1},
+		{name: "someone else's review", task: TaskReview, answer: reviewPostedAnswer([]string{"alice@" + after}, []string{"bob@" + after}), wantCode: 1},
+		{name: "pending review only", task: TaskReview, answer: reviewPostedAnswer([]string{"uf-divisor@"}, nil), wantCode: 1},
 		{name: "GitHub unreachable keeps ok", task: TaskReview, err: errors.New("offline")},
-		{name: "not a review run", task: TaskCI, answer: reviewPostedAnswer("me", nil, nil)},
-		{name: "already failed", task: TaskReview, code: 1, answer: reviewPostedAnswer("me", nil, nil), wantCode: 1},
-		{name: "handed to a person", task: TaskReview, human: true, answer: reviewPostedAnswer("me", nil, nil)},
+		{name: "not a review run", task: TaskCI, answer: reviewPostedAnswer(nil, nil)},
+		{name: "already failed", task: TaskReview, code: 1, answer: reviewPostedAnswer(nil, nil), wantCode: 1},
+		{name: "handed to a person", task: TaskReview, human: true, answer: reviewPostedAnswer(nil, nil)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestFinishReviewRunWithoutReview(t *testing.T) {
 		return `{"messages":[{"info":{"role":"assistant","error":null,"finish":"stop"},"parts":[{"type":"text","text":"Continuing at Step 2."}]}]}`, nil
 	}
 	d.ghQuery = func(_ context.Context, _ string, out any) error {
-		return json.Unmarshal([]byte(reviewPostedAnswer("me", nil, nil)), out)
+		return json.Unmarshal([]byte(reviewPostedAnswer(nil, nil)), out)
 	}
 	d.records = []Record{rec}
 	d.finishRecord(rec, nil, false)
