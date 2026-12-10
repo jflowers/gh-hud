@@ -556,6 +556,129 @@ public object ItemKt {
     }
 
     /**
+     * ```
+     * the base branch's rules hold a merge until every review thread is resolved
+     * ```
+     *
+     * `bool threads_required = 66 [json_name = "threadsRequired"];`
+     */
+    public var threadsRequired: kotlin.Boolean
+      @kotlin.jvm.JvmName("getThreadsRequired")
+        get() = _builder.threadsRequired
+      @kotlin.jvm.JvmName("setThreadsRequired")
+        set(value) {
+        _builder.threadsRequired = value
+      }
+    /**
+     * ```
+     * the base branch's rules hold a merge until every review thread is resolved
+     * ```
+     *
+     * `bool threads_required = 66 [json_name = "threadsRequired"];`
+     */
+    public fun clearThreadsRequired() {
+      _builder.clearThreadsRequired()
+    }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class DoneThreadsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @return A list containing the doneThreads.
+     */
+    public val doneThreads: com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.doneThreadsList
+      )
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @param value The doneThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addDoneThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.add(value: kotlin.String) {
+      _builder.addDoneThreads(value)
+    }
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @param value The doneThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignDoneThreads")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @param values The doneThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllDoneThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllDoneThreads(values)
+    }
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @param values The doneThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllDoneThreads")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     * @param index The index to set the value at.
+     * @param value The doneThreads to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setDoneThreads")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setDoneThreads(index, value)
+    }/**
+     * ```
+     * node ids of unresolved threads with nothing left but the resolve
+     * ```
+     *
+     * `repeated string done_threads = 67 [json_name = "doneThreads"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setDoneThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, DoneThreadsProxy>.clear() {
+      _builder.clearDoneThreads()
+    }
+    /**
      * `string last_actor = 18 [json_name = "lastActor"];`
      */
     public var lastActor: kotlin.String

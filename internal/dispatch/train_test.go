@@ -197,7 +197,7 @@ func TestTrainThreadsMore(t *testing.T) {
 	if !mergeReady(pr) || !stillHead(pr) {
 		t.Fatal("a clean PR isn't ready")
 	}
-	pr.ThreadsMore = true
+	pr.ThreadsMore, pr.ThreadsRequired = true, true
 	if mergeReady(pr) || stillHead(pr) {
 		t.Error("ready with threads past what's read")
 	}

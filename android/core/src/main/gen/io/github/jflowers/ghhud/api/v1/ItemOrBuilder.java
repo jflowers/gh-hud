@@ -281,6 +281,57 @@ public interface ItemOrBuilder extends
   boolean getBotChanges();
 
   /**
+   * <pre>
+   * the base branch's rules hold a merge until every review thread is resolved
+   * </pre>
+   *
+   * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+   * @return The threadsRequired.
+   */
+  boolean getThreadsRequired();
+
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @return A list containing the doneThreads.
+   */
+  java.util.List<java.lang.String>
+      getDoneThreadsList();
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @return The count of doneThreads.
+   */
+  int getDoneThreadsCount();
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The doneThreads at the given index.
+   */
+  java.lang.String getDoneThreads(int index);
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The doneThreads at the given index.
+   */
+  com.google.protobuf.ByteString
+      getDoneThreadsBytes(int index);
+
+  /**
    * <code>string last_actor = 18 [json_name = "lastActor"];</code>
    * @return The lastActor.
    */

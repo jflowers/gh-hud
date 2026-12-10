@@ -2269,6 +2269,18 @@ public nonisolated struct Ghhud_V1_Item: @unchecked Sendable {
     set {_uniqueStorage()._botChanges = newValue}
   }
 
+  /// the base branch's rules hold a merge until every review thread is resolved
+  public var threadsRequired: Bool {
+    get {_storage._threadsRequired}
+    set {_uniqueStorage()._threadsRequired = newValue}
+  }
+
+  /// node ids of unresolved threads with nothing left but the resolve
+  public var doneThreads: [String] {
+    get {_storage._doneThreads}
+    set {_uniqueStorage()._doneThreads = newValue}
+  }
+
   public var lastActor: String {
     get {_storage._lastActor}
     set {_uniqueStorage()._lastActor = newValue}
@@ -8278,7 +8290,7 @@ nonisolated extension Ghhud_V1_SectionError: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0\u{3}rebase_conflict\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0\u{3}rebase_conflict\0\u{3}threads_required\0\u{3}done_threads\0")
 
   fileprivate class _StorageClass {
     var _kind: Ghhud_V1_ItemKind = .unspecified
@@ -8303,6 +8315,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _threadsMore: Bool = false
     var _botThreadsOpen: Int64 = 0
     var _botChanges: Bool = false
+    var _threadsRequired: Bool = false
+    var _doneThreads: [String] = []
     var _lastActor: String = String()
     var _waitingOn: String = String()
     var _tagged: Bool = false
@@ -8378,6 +8392,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _threadsMore = source._threadsMore
       _botThreadsOpen = source._botThreadsOpen
       _botChanges = source._botChanges
+      _threadsRequired = source._threadsRequired
+      _doneThreads = source._doneThreads
       _lastActor = source._lastActor
       _waitingOn = source._waitingOn
       _tagged = source._tagged
@@ -8504,6 +8520,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 63: try { try decoder.decodeSingularInt64Field(value: &_storage._checksRunning) }()
         case 64: try { try decoder.decodeSingularStringField(value: &_storage._myChangesAt) }()
         case 65: try { try decoder.decodeSingularBoolField(value: &_storage._rebaseConflict) }()
+        case 66: try { try decoder.decodeSingularBoolField(value: &_storage._threadsRequired) }()
+        case 67: try { try decoder.decodeRepeatedStringField(value: &_storage._doneThreads) }()
         default: break
         }
       }
@@ -8711,6 +8729,12 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if _storage._rebaseConflict != false {
         try visitor.visitSingularBoolField(value: _storage._rebaseConflict, fieldNumber: 65)
       }
+      if _storage._threadsRequired != false {
+        try visitor.visitSingularBoolField(value: _storage._threadsRequired, fieldNumber: 66)
+      }
+      if !_storage._doneThreads.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._doneThreads, fieldNumber: 67)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8742,6 +8766,8 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._threadsMore != rhs_storage._threadsMore {return false}
         if _storage._botThreadsOpen != rhs_storage._botThreadsOpen {return false}
         if _storage._botChanges != rhs_storage._botChanges {return false}
+        if _storage._threadsRequired != rhs_storage._threadsRequired {return false}
+        if _storage._doneThreads != rhs_storage._doneThreads {return false}
         if _storage._lastActor != rhs_storage._lastActor {return false}
         if _storage._waitingOn != rhs_storage._waitingOn {return false}
         if _storage._tagged != rhs_storage._tagged {return false}

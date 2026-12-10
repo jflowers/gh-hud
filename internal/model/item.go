@@ -179,6 +179,12 @@ type Item struct {
 	// BotChanges is true while a review bot's latest verdict asks for
 	// changes on the head commit and I haven't answered it.
 	BotChanges bool
+	// ThreadsRequired is true when the base branch's rules hold a merge
+	// until every review thread is resolved, people's and bots' alike.
+	ThreadsRequired bool
+	// DoneThreads are the node ids of unresolved threads with nothing left
+	// but the resolve (see BuildPRItem).
+	DoneThreads []string
 	// ThreadsMore means the PR has more review threads than the dashboard
 	// reads, so Thread may undercount; merge gates treat it as unresolved.
 	ThreadsMore bool
@@ -290,7 +296,8 @@ func ciSettled(ci CIState) bool { return ci == CIOK || ci == CINone }
 
 // MyMaintainerReady reports whether the only thing between one of my PRs
 // and a merge is a maintainer's approval: not a draft, checks settled
-// (ChecksSettled), no merge conflict, no unresolved human review threads,
+// (ChecksSettled), no merge conflict, no review thread holding the merge
+// (ThreadsClear),
 // and GitHub blocking it for a required review. Without required reviews
 // GitHub has no decision to read, so it is ready when nobody has approved
 // and I acted last.
@@ -553,9 +560,13 @@ func RelativeTime(t, now time.Time) string {
 	}
 }
 
-// ThreadsClear reports that no unresolved human review thread is known or
-// could be hiding past the threads the dashboard reads.
-func (i Item) ThreadsClear() bool { return i.Thread == 0 && !i.ThreadsMore }
+// ThreadsClear reports that no unresolved review thread holds the merge,
+// as GitHub decides it: where the base branch's rules require resolved
+// threads, none of anyone's is known or could be hiding past the threads
+// the dashboard reads; elsewhere threads never hold a merge.
+func (i Item) ThreadsClear() bool {
+	return !i.ThreadsRequired || (i.Thread == 0 && i.BotThread == 0 && !i.ThreadsMore)
+}
 
 // QueueLeftReason is QueueLeft in words: "failed checks".
 func (i Item) QueueLeftReason() string {
