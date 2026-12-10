@@ -420,6 +420,14 @@ func (d *Dispatcher) Stage(it model.Item, runs []Run) Stage {
 		if why := d.labelWhy(it); why != "" {
 			return Stage{Kind: StageWait, Task: st.Task, Reason: why}
 		}
+		// A step whose auto dispatch keeps failing waits out its pause; a
+		// hard stop (the repo lacks the command) waits on you.
+		if why, hard, ok := d.autoPaused(it.Ref(), fingerprint(st.Task, it), time.Now()); ok {
+			if hard {
+				return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: why}
+			}
+			return Stage{Kind: StageWait, Task: st.Task, Reason: why}
+		}
 	}
 	return st
 }

@@ -340,18 +340,7 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 		if ref == "" || queued[ref] || seen[ref] {
 			continue
 		}
-		st := d.Stage(it, runs)
-		if st.Kind == StageNext {
-			// A step whose auto dispatch keeps failing waits out its
-			// pause; it isn't next while it does.
-			if why, hard, ok := d.autoPaused(ref, fingerprint(st.Task, it), time.Now()); ok {
-				kind := StageWait
-				if hard {
-					kind = StageNeedsYou
-				}
-				st = Stage{Kind: kind, Task: st.Task, Reason: why}
-			}
-		}
+		st := d.Stage(it, runs) // with any auto-dispatch pause
 		if _, shown := order[st.Kind]; !shown {
 			continue // an epic piece hidden here still gets its epic row
 		}

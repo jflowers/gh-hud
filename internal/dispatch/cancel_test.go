@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -127,5 +129,28 @@ func TestSkipAuto(t *testing.T) {
 	}
 	if st := stage(); st.Kind != StageNext {
 		t.Errorf("stage after undo = %+v, want next", st)
+	}
+}
+
+// A step whose auto dispatch stopped (the repo lacks its command) or is
+// waiting out a retry says so in the item's own stage, as the plan does,
+// not that it starts when a checkout is free (fullsend-ai/experiments#72).
+func TestStageShowsAutoPause(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	failing := trainPR(2)
+	failing.CI = model.CIFail
+	st := d.Stage(failing, nil)
+	if st.Kind != StageNext {
+		t.Fatalf("stage = %+v, want next", st)
+	}
+	fp := fingerprint(st.Task, failing)
+	d.autoFailed(failing.Ref(), fp, time.Now(), errors.New("no candidate took it — hub: boom"))
+	if got := d.Stage(failing, nil); got.Kind != StageWait || !strings.Contains(got.Reason, "retry in") {
+		t.Errorf("paused stage = %+v, want wait with the retry", got)
+	}
+	d.autoFailed(failing.Ref(), fp, time.Now(), fmt.Errorf("tui: %w", &noCommandError{command: "uf.fix-ci", repo: "r"}))
+	if got := d.Stage(failing, nil); got.Kind != StageNeedsYou || got.Reason != "no /uf.fix-ci in r" {
+		t.Errorf("stopped stage = %+v, want needs you", got)
 	}
 }
