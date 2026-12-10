@@ -1645,6 +1645,26 @@ other org keeps the default, `"agent"`.
 - **Triage holds.** A piece whose issue fullsend's triage labelled
   `needs-info` or `blocked` needs you, rather than spend a run on
   `/fs-code`.
+- **uf review is the gate.** When fullsend labels a piece's PR
+  `ready-for-merge`, gh-hud runs `/uf.review-pr N --body-only --result
+  <file>` as you. It reads the result file when the run ends, and keeps
+  the reviews in `fullsend-gate.json`.
+  - **Changes requested:** gh-hud posts `/fs-fix` with the findings: the
+    review's link, then one numbered item per finding (severity,
+    `file:line`, the change, its `uf-finding` id), then the checks to run.
+    When that is over fullsend's 10,000 bytes, the least severe findings
+    are left out and the instruction says so. fullsend fixes and labels
+    the PR again, and the next review (light mode) checks the prior
+    findings. After 3 rounds the PR is yours.
+  - **Approved with advisories:** one `/fs-fix` round for the medium and
+    low findings, once per PR, before the merge. The review after it
+    decides.
+  - **Approved:** auto-merge takes the PR as if it were yours (fullsend-ai's
+    org must be in `[auto_merge] orgs`). Unresolved conversations need you
+    rather than wait silently.
+
+  The council reviews the diff on its own, without fullsend's review. The
+  gate needs a `/uf.review-pr` with `--body-only` and `--result`.
 
 ```toml
 [epics]

@@ -150,6 +150,7 @@ func (d *Dispatcher) refreshFollowerLocked() {
 	}
 	d.loadFullsendLocked()
 	d.loadFixesLocked()
+	d.loadGateLocked()
 	st, err := os.Stat(filepath.Join(d.o().StateDir, "state.json"))
 	if err != nil || st.ModTime().Equal(d.stateMod) {
 		return
@@ -411,6 +412,9 @@ func (d *Dispatcher) Stage(it model.Item, runs []Run) Stage {
 		}
 		if st.Kind == StageNext && st.Task.onPRHead() {
 			return d.fixStage(it, st)
+		}
+		if gs, _, ok := d.gateStage(it); ok {
+			return gs
 		}
 	}
 	if st.Kind == StageNext && d.skipped(st.Task, it) {

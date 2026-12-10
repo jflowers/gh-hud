@@ -87,7 +87,14 @@ func mergeOwned(it model.Item) bool {
 // require no approval leaves auto-merge nothing to wait for, so those PRs
 // are skipped.
 func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
-	if it.Kind != model.KindPR || !mergeOwned(it) || !cfg.Covers(it.Repo) || it.NodeID == "" {
+	return autoMergeActionFor(it, cfg, mergeOwned(it))
+}
+
+// autoMergeActionFor is autoMergeAction with whether auto-merge may act
+// on the PR decided by the caller: fullsend's PRs that passed the uf
+// review gate count as yours (fullsend_gate.go).
+func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned bool) mergeAction {
+	if it.Kind != model.KindPR || !owned || !cfg.Covers(it.Repo) || it.NodeID == "" {
 		return mergeNone
 	}
 	held := it.Draft || slices.ContainsFunc(it.Labels, func(l string) bool {
@@ -170,7 +177,7 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 	msgs := sup
 	msgs = append(msgs, d.approveChores(ctx, items)...)
 	for _, it := range items {
-		action := autoMergeAction(it, cfg)
+		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it))
 		ref := it.Ref()
 		why := ""
 		if humanGated(it, d.o().HumanGate) {
