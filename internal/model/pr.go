@@ -585,7 +585,8 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 			// dealt with; the rest are for feedback to answer.
 			last := t.Last.Nodes
 			answered := me != "" && len(last) > 0 && last[0].Author.Login == me
-			if !t.IsOutdated && !answered && !(len(last) > 0 && botResolved(last[0].Author.Login, last[0].Body, bots)) {
+			resolved := len(last) > 0 && botResolved(last[0].Author.Login, last[0].Body, bots)
+			if !t.IsOutdated && !answered && !resolved {
 				it.BotThreadOpen++
 			}
 			continue
