@@ -59,8 +59,8 @@ const reindexSlack = 2 * time.Minute
 const reindexCleanupTimeout = time.Minute
 
 // reindexStatusSecs bounds the `dewey status --json` read after a
-// reindex (and the deadline bounds it too).
-const reindexStatusSecs = 60
+// reindex (and the deadline bounds it too). A variable for tests.
+var reindexStatusSecs = 60
 
 // reindexKillGrace is how long the script gives a dewey it stops on its
 // own deadline between SIGTERM and SIGKILL (seconds). A variable for

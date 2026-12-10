@@ -178,6 +178,10 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Tests never ask GitHub: one that needs an answer sets its own ghQuery.
+	// Without this, an epic refresh shells out to the real gh, and when its
+	// answer (always empty for acme/*) lands depends on gh and the network.
+	d.ghQuery = func(context.Context, string, any) error { return errors.New("test: GitHub isn't reachable") }
 	// Cleanups run last-in first-out: wait for background epic work (a
 	// reread a test's body change set off) before the temp dirs go.
 	t.Cleanup(d.epicWork.Wait)

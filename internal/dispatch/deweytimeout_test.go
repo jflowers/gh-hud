@@ -287,9 +287,11 @@ func TestForeignReindexHoldsRequestedPass(t *testing.T) {
 		_, err := d.RequestedReindex(context.Background(), "hub", work, []string{ReasonForced})
 		done <- err
 	}()
-	// Wait for a few attempts (each resolves the binary, then finds the
-	// machine busy).
-	deadline := time.Now().Add(20 * time.Second)
+	// Wait for a few attempts (each brings the checkout up to date with
+	// git, resolves the binary, then finds the machine busy). The bounds
+	// here only matter when the test fails: under -race on a loaded CI
+	// three attempts took more than 20s.
+	deadline := time.Now().Add(2 * time.Minute)
 	for f.count(t, "mise-which") < tries+3 {
 		if time.Now().After(deadline) {
 			t.Fatal("the pass never tried the vault")
@@ -314,7 +316,7 @@ func TestForeignReindexHoldsRequestedPass(t *testing.T) {
 		if err != nil {
 			t.Errorf("after the foreign reindex ended: %v", err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(2 * time.Minute):
 		t.Fatal("never went on after the foreign reindex ended")
 	}
 	f.assertNoOverlap(t)

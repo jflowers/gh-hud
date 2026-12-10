@@ -63,7 +63,8 @@ func TestEpicPieceReports(t *testing.T) {
 
 	// Until GitHub has been asked since the run ended, nothing is reviewed:
 	// a PR the run opened may not show yet.
-	checkedAt(d, now.Add(-5*time.Minute))
+	// (Checked before the run ended, but too recently for a pass to refresh.)
+	checkedAt(d, now.Add(-90*time.Second))
 	d.epicPass()
 	if len(d.Epics()[0].Reports) != 0 {
 		t.Fatal("reviewed before a refresh")
