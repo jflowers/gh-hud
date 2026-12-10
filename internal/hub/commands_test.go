@@ -587,6 +587,45 @@ func TestItemChoicesNamesAnyItem(t *testing.T) {
 	}
 }
 
+// A PR the refresh has only as a notification is read from GitHub, so a
+// start by hand records the PR's real state (fullsend-ai/fullsend#9265:
+// an empty start made an earlier approval look new, and the run was
+// cancelled as moot).
+func TestNamedLooksUpNotificationOnlyRows(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	url := "https://github.com/acme/r/pull/7"
+	h.update(func(s *Snapshot) {
+		s.Res.Items = append(s.Res.Items, model.Item{
+			Kind: model.KindPR, Cats: model.CatNT, Repo: "acme/r", Num: 7, URL: url, Reasons: []string{"review requested"},
+		})
+	})
+	var looked []string
+	h.opts.Lookup = func(_ context.Context, ref string) (model.Item, error) {
+		looked = append(looked, ref)
+		return model.Item{Kind: model.KindPR, Cats: model.CatRQ, Repo: "acme/r", Num: 7, URL: url, HeadOID: "abc", OtherAppr: true}, nil
+	}
+	for _, name := range []string{"acme/r#7", url} {
+		looked = nil
+		it, err := h.named(t.Context(), name)
+		if err != nil || it.HeadOID != "abc" || !it.OtherAppr || len(looked) != 1 {
+			t.Errorf("named(%s) = %+v, %v; looked %v", name, it, err, looked)
+		}
+		if it.Cats&model.CatNT == 0 || !slices.Contains(it.Reasons, "review requested") {
+			t.Errorf("named(%s) lost the notification: cats %v, reasons %v", name, it.Cats, it.Reasons)
+		}
+	}
+	looked = nil
+	if it, err := h.find(t.Context(), url); err != nil || it.HeadOID != "abc" || len(looked) != 1 {
+		t.Errorf("find = %+v, %v; looked %v", it, err, looked)
+	}
+	// With no way to ask GitHub, the notification row is better than nothing.
+	h.opts.Lookup = nil
+	if it, err := h.named(t.Context(), "acme/r#7"); err != nil || it.Num != 7 || it.HeadOID != "" {
+		t.Errorf("named without lookup = %+v, %v", it, err)
+	}
+}
+
 // ExplainItem finds the item as ItemChoices does and hands the dispatcher
 // the hub's runs and the review queue's rules, worked out with the
 // refresh's login: acme/r#1 is someone else's PR nobody has acted on.

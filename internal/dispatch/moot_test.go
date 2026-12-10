@@ -38,6 +38,10 @@ func TestMootReason(t *testing.T) {
 		{"ci, the run pushed", TaskCI, start("a", " ", model.CIFail, false), pr("b", " ", model.CIOK, false), ""},
 		{"feedback never on signals", TaskFeedback, start("a", " ", model.CIOK, false), pr("b", " ", model.CIOK, true), ""},
 		{"no start state (older record)", TaskReview, nil, pr("b", " ", model.CIOK, false), ""},
+		// A start from a notification-only row: empty, so an approval that
+		// was there all along mustn't look new (fullsend-ai/fullsend#9265).
+		{"review, start had no head", TaskReview, &StartState{}, pr("b", " ", model.CIOK, true), ""},
+		{"ci, start had no head", TaskCI, &StartState{}, pr("b", " ", model.CIOK, false), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := mootReason(Record{Task: tc.task, Start: tc.start}, tc.now)

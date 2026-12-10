@@ -68,13 +68,16 @@ func startState(it model.Item) *StartState {
 // mootClosed covers them.
 func mootReason(r Record, it model.Item) string {
 	s := r.Start
-	if s == nil || it.Kind != model.KindPR {
+	// A start with no head was taken from a row without the PR's state (a
+	// notification alone): nothing in it can tell this run's effects from
+	// someone else's, so only closing or merging makes it moot.
+	if s == nil || s.Head == "" || it.Kind != model.KindPR {
 		return ""
 	}
-	headSame := s.Head != "" && it.HeadOID == s.Head
+	headSame := it.HeadOID == s.Head
 	switch r.Task {
 	case TaskReview:
-		if s.Head != "" && it.HeadOID != "" && it.HeadOID != s.Head {
+		if it.HeadOID != "" && it.HeadOID != s.Head {
 			return "new commits since the review started"
 		}
 		if !s.OtherAppr && it.OtherAppr {

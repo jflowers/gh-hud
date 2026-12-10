@@ -163,7 +163,7 @@ func subjectStateQuery(urls []string) (string, map[string]any) {
 func noteOnlySubjects(items []Item) []string {
 	var urls []string
 	for _, it := range items {
-		if it.Cats == CatNT && (it.Kind == KindPR || it.Kind == KindIssue) && it.URL != "" {
+		if it.NoteOnly() && it.URL != "" {
 			urls = append(urls, it.URL)
 		}
 	}

@@ -34,12 +34,14 @@ func (h *Hub) disp() (Dispatcher, error) {
 	return h.opts.Dispatcher, nil
 }
 
-// item finds an item of the latest refresh by URL.
+// item finds an item of the latest refresh by URL. A PR or issue that is
+// only there as a notification counts as missing when GitHub can be asked
+// (see named).
 func (h *Hub) item(url string) (model.Item, error) {
 	s := h.Snapshot()
 	if s.Res != nil {
 		for _, it := range s.Res.Items {
-			if it.URL == url {
+			if it.URL == url && (!it.NoteOnly() || h.opts.Lookup == nil) {
 				return it, nil
 			}
 		}
@@ -51,16 +53,24 @@ func (h *Hub) item(url string) (model.Item, error) {
 const lookupTimeout = 30 * time.Second
 
 // named finds the issue or PR a URL or owner/repo#N names: in the latest
-// refresh, else on GitHub.
+// refresh, else on GitHub. A row that is only a notification has no head,
+// checks or reviews (a run started from it would record an empty start,
+// and the first full refresh would make it look moot), so it is read from
+// GitHub too, keeping the notification's reasons.
 func (h *Hub) named(ctx context.Context, ref string) (model.Item, error) {
 	repo, num, err := model.ParseItemRef(ref)
 	if err != nil {
 		return model.Item{}, err
 	}
 	want := fmt.Sprintf("%s#%d", repo, num)
+	var note *model.Item
 	if s := h.Snapshot(); s.Res != nil {
 		for _, it := range s.Res.Items {
 			if (it.Kind == model.KindPR || it.Kind == model.KindIssue) && strings.EqualFold(it.Ref(), want) {
+				if it.NoteOnly() && h.opts.Lookup != nil {
+					note = &it
+					break
+				}
 				return it, nil
 			}
 		}
@@ -70,7 +80,19 @@ func (h *Hub) named(ctx context.Context, ref string) (model.Item, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
-	return h.opts.Lookup(ctx, want)
+	it, err := h.opts.Lookup(ctx, want)
+	if err != nil {
+		return model.Item{}, err
+	}
+	if note != nil {
+		it.Cats |= model.CatNT
+		for _, r := range note.Reasons {
+			if !slices.Contains(it.Reasons, r) {
+				it.Reasons = append(it.Reasons, r)
+			}
+		}
+	}
+	return it, nil
 }
 
 // find finds an item by URL in the latest refresh, else names it on
