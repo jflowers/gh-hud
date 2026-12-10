@@ -16,11 +16,14 @@ import (
 )
 
 // withEpic enrolls an approved epic with the given pieces.
+// The epic counts as just checked, so no pass refreshes it from GitHub
+// mid-test (a refresh no one answers marks every piece unknown); a test
+// that wants a refresh sets CheckedAt back.
 func withEpic(d *Dispatcher, approved time.Time, nodes ...epic.Node) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.epics = append(d.epics, epic.Epic{Ref: "acme/app#100", Title: "The epic", State: epic.StateApproved,
-		Approved: &approved, ApprovedPlan: "p1",
+		Approved: &approved, ApprovedPlan: "p1", CheckedAt: time.Now(),
 		Plan: &epic.Plan{ID: "p1", Nodes: nodes, Rules: []string{"Never weaken a guard.", "Keep promotion human"}}})
 }
 

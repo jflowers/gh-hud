@@ -207,8 +207,13 @@ func TestReindexVaultFailureReason(t *testing.T) {
 func TestReindexVaultStatusHangs(t *testing.T) {
 	f := fakeReindexDewey(t)
 	t.Setenv("FAKE_DEWEY_GATE", f.gate) // never created: status never answers
+	// The status read gets a second of its own; the reindex keeps a deadline
+	// no load reaches (a 2s one, shared, timed the reindex out on a busy CI).
+	old := reindexStatusSecs
+	reindexStatusSecs = 1
+	t.Cleanup(func() { reindexStatusSecs = old })
 	work := vaultCheckout(t)
-	res, err := reindexVault(context.Background(), d0(), work, 2*time.Second)
+	res, err := reindexVault(context.Background(), d0(), work, time.Minute)
 	if err != nil || res.DeweyVersion != "" || res.IndexFormat != 0 {
 		t.Errorf("reindexVault = %+v, %v; want ok without provenance", res, err)
 	}
