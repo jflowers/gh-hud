@@ -794,6 +794,47 @@ public  final class Item extends
 
   }
 
+  public static final int REBASE_CONFLICT_FIELD_NUMBER = 65;
+  private boolean rebaseConflict_;
+  /**
+   * <pre>
+   * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+   * can't rebase it, though it would merge cleanly.
+   * </pre>
+   *
+   * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+   * @return The rebaseConflict.
+   */
+  @java.lang.Override
+  public boolean getRebaseConflict() {
+    return rebaseConflict_;
+  }
+  /**
+   * <pre>
+   * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+   * can't rebase it, though it would merge cleanly.
+   * </pre>
+   *
+   * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+   * @param value The rebaseConflict to set.
+   */
+  private void setRebaseConflict(boolean value) {
+    
+    rebaseConflict_ = value;
+  }
+  /**
+   * <pre>
+   * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+   * can't rebase it, though it would merge cleanly.
+   * </pre>
+   *
+   * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+   */
+  private void clearRebaseConflict() {
+
+    rebaseConflict_ = false;
+  }
+
   public static final int THREADS_FIELD_NUMBER = 16;
   private long threads_;
   /**
@@ -4443,6 +4484,49 @@ public  final class Item extends
 
     /**
      * <pre>
+     * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+     * can't rebase it, though it would merge cleanly.
+     * </pre>
+     *
+     * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+     * @return The rebaseConflict.
+     */
+    @java.lang.Override
+    public boolean getRebaseConflict() {
+      return instance.getRebaseConflict();
+    }
+    /**
+     * <pre>
+     * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+     * can't rebase it, though it would merge cleanly.
+     * </pre>
+     *
+     * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+     * @param value The rebaseConflict to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRebaseConflict(boolean value) {
+      copyOnWrite();
+      instance.setRebaseConflict(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+     * can't rebase it, though it would merge cleanly.
+     * </pre>
+     *
+     * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRebaseConflict() {
+      copyOnWrite();
+      instance.clearRebaseConflict();
+      return this;
+    }
+
+    /**
+     * <pre>
      * unresolved review threads opened by humans
      * </pre>
      *
@@ -7381,16 +7465,17 @@ public  final class Item extends
             "missingChecks_",
             "checksRunning_",
             "myChangesAt_",
+            "rebaseConflict_",
           };
           java.lang.String info =
-              "\u0000@\u0000\u0001\u0001@@\u0000\f\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
+              "\u0000A\u0000\u0001\u0001AA\u0000\f\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
               "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
               "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
               "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
               "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
               "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
               "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u00079\u0208:\u021a" +
-              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208";
+              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

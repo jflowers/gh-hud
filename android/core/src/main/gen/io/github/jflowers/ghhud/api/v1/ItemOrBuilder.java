@@ -211,6 +211,17 @@ public interface ItemOrBuilder extends
 
   /**
    * <pre>
+   * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+   * can't rebase it, though it would merge cleanly.
+   * </pre>
+   *
+   * <code>bool rebase_conflict = 65 [json_name = "rebaseConflict"];</code>
+   * @return The rebaseConflict.
+   */
+  boolean getRebaseConflict();
+
+  /**
+   * <pre>
    * unresolved review threads opened by humans
    * </pre>
    *

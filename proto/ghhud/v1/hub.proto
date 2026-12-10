@@ -773,6 +773,9 @@ message Item {
   string review = 13;
   string bot_review = 14;
   string merge = 15;
+  // merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+  // can't rebase it, though it would merge cleanly.
+  bool rebase_conflict = 65;
   int64 threads = 16; // unresolved review threads opened by humans
   int64 bot_threads = 17; // ... and by bots
   int64 threads_open = 44; // the human ones whose last comment isn't mine

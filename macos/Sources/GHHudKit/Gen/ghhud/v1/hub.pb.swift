@@ -2222,6 +2222,13 @@ public nonisolated struct Ghhud_V1_Item: @unchecked Sendable {
     set {_uniqueStorage()._merge = newValue}
   }
 
+  /// merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+  /// can't rebase it, though it would merge cleanly.
+  public var rebaseConflict: Bool {
+    get {_storage._rebaseConflict}
+    set {_uniqueStorage()._rebaseConflict = newValue}
+  }
+
   /// unresolved review threads opened by humans
   public var threads: Int64 {
     get {_storage._threads}
@@ -8262,7 +8269,7 @@ nonisolated extension Ghhud_V1_SectionError: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0\u{3}rebase_conflict\0")
 
   fileprivate class _StorageClass {
     var _kind: Ghhud_V1_ItemKind = .unspecified
@@ -8280,6 +8287,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _review: String = String()
     var _botReview: String = String()
     var _merge: String = String()
+    var _rebaseConflict: Bool = false
     var _threads: Int64 = 0
     var _botThreads: Int64 = 0
     var _threadsOpen: Int64 = 0
@@ -8354,6 +8362,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _review = source._review
       _botReview = source._botReview
       _merge = source._merge
+      _rebaseConflict = source._rebaseConflict
       _threads = source._threads
       _botThreads = source._botThreads
       _threadsOpen = source._threadsOpen
@@ -8485,6 +8494,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 62: try { try decoder.decodeRepeatedStringField(value: &_storage._missingChecks) }()
         case 63: try { try decoder.decodeSingularInt64Field(value: &_storage._checksRunning) }()
         case 64: try { try decoder.decodeSingularStringField(value: &_storage._myChangesAt) }()
+        case 65: try { try decoder.decodeSingularBoolField(value: &_storage._rebaseConflict) }()
         default: break
         }
       }
@@ -8689,6 +8699,9 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._myChangesAt.isEmpty {
         try visitor.visitSingularStringField(value: _storage._myChangesAt, fieldNumber: 64)
       }
+      if _storage._rebaseConflict != false {
+        try visitor.visitSingularBoolField(value: _storage._rebaseConflict, fieldNumber: 65)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8713,6 +8726,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._review != rhs_storage._review {return false}
         if _storage._botReview != rhs_storage._botReview {return false}
         if _storage._merge != rhs_storage._merge {return false}
+        if _storage._rebaseConflict != rhs_storage._rebaseConflict {return false}
         if _storage._threads != rhs_storage._threads {return false}
         if _storage._botThreads != rhs_storage._botThreads {return false}
         if _storage._threadsOpen != rhs_storage._threadsOpen {return false}

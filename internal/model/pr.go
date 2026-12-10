@@ -551,12 +551,13 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// mergeable is about a merge commit: a PR that lands by rebase can
 	// merge cleanly and still not rebase (each commit replayed on the
 	// base conflicts), and then it's as stuck as a conflicting one.
-	if n.Mergeable == "CONFLICTING" {
+	switch {
+	case n.Mergeable == "CONFLICTING":
 		it.Merge = "⚠️"
-	} else if n.Mergeable == "MERGEABLE" && !n.CanRebase && it.MergesByRebase() {
+	case n.Mergeable == "MERGEABLE" && !n.CanRebase && it.MergesByRebase():
 		it.Merge = "⚠️"
 		it.RebaseConflict = true
-	} else if n.Mergeable != "MERGEABLE" && n.Mergeable != "" {
+	case n.Mergeable != "MERGEABLE" && n.Mergeable != "":
 		it.Merge = "?"
 	}
 
