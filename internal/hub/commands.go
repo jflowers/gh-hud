@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
 // Command errors a client can test for.
@@ -705,4 +707,53 @@ func (h *Hub) RestartHub(_ context.Context, now bool) (string, error) {
 	}
 	h.emit(Event{Kind: EventNotice, Text: msg})
 	return msg, nil
+}
+
+// nudger is gh-slack-notify for cfg, or nil when nudging is off.
+func (h *Hub) nudger(cfg *config.Config) Nudger {
+	if h.opts.Nudger == nil || cfg == nil {
+		return nil
+	}
+	return h.opts.Nudger(cfg)
+}
+
+// nudgeRef is the notifier and "owner/repo#N" for a nudge about ref.
+func (h *Hub) nudgeRef(ref string) (Nudger, string, error) {
+	n := h.nudger(h.Config())
+	if n == nil {
+		return nil, "", slacknotify.ErrOff
+	}
+	repo, num, err := model.ParseItemRef(ref)
+	if err != nil {
+		return nil, "", err
+	}
+	return n, fmt.Sprintf("%s#%d", repo, num), nil
+}
+
+// NudgeStatus says when gh-slack-notify last nudged a PR's maintainers.
+func (h *Hub) NudgeStatus(ctx context.Context, ref string) (slacknotify.Status, error) {
+	n, r, err := h.nudgeRef(ref)
+	if err != nil {
+		return slacknotify.Status{}, err
+	}
+	return n.Status(ctx, r)
+}
+
+// Nudge has gh-slack-notify nudge a PR's maintainers now. The outcome is
+// a notice too, so every client sees it.
+func (h *Hub) Nudge(ctx context.Context, ref string) (slacknotify.Result, error) {
+	n, r, err := h.nudgeRef(ref)
+	if err != nil {
+		return slacknotify.Result{}, err
+	}
+	res, err := n.Nudge(ctx, r)
+	switch {
+	case err != nil:
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("can't nudge the maintainers about %s: %v", r, err)})
+	case res.State == slacknotify.Sent:
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("nudged the maintainers about %s (%s)", r, strings.Join(res.Routes, ", "))})
+	case res.State == slacknotify.Failed:
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("can't nudge the maintainers about %s: %s", r, res.Error)})
+	}
+	return res, err
 }

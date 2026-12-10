@@ -528,4 +528,15 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue);
    * <code>repeated .ghhud.v1.CommentEvent comment_history = 25 [json_name = "commentHistory"];</code>
    */
   int getCommentHistoryCount();
+
+  /**
+   * <pre>
+   * nudge is true when the hub can nudge a PR's maintainers through
+   * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+   * </pre>
+   *
+   * <code>bool nudge = 26 [json_name = "nudge"];</code>
+   * @return The nudge.
+   */
+  boolean getNudge();
 }

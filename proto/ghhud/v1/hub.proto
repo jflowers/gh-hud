@@ -155,6 +155,14 @@ service HubService {
   // restart is scheduled. FAILED_PRECONDITION when the hub isn't
   // gh-hud serve; the agent token can't call it.
   rpc RestartHub(RestartHubRequest) returns (RestartHubResponse);
+
+  // Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+  // [slack_notify] says it runs (Snapshot.nudge). NudgeStatus says when
+  // it last nudged them and where a nudge would go; Nudge has it nudge
+  // them now and answers with how that went. FAILED_PRECONDITION when
+  // [slack_notify] is off; the agent token can't call Nudge.
+  rpc NudgeStatus(NudgeStatusRequest) returns (NudgeStatusResponse);
+  rpc Nudge(NudgeRequest) returns (NudgeResponse);
 }
 
 message GetSnapshotRequest {}
@@ -693,6 +701,9 @@ message Snapshot {
   // failed to, newest first (the hub keeps the newest 300). It belongs in
   // the History pane too.
   repeated CommentEvent comment_history = 25;
+  // nudge is true when the hub can nudge a PR's maintainers through
+  // gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+  bool nudge = 26;
 }
 
 message FetchResult {
@@ -1512,4 +1523,55 @@ message ReleaseRun {
   string conclusion = 4; // success, failure, cancelled, ... once completed
   string url = 5;
   google.protobuf.Timestamp at = 6;
+}
+
+message NudgeStatusRequest {
+  // A GitHub pull request URL, or "owner/repo#123".
+  string ref = 1;
+}
+
+message NudgeStatusResponse {
+  string ref = 1; // owner/repo#N
+  // routes are where a nudge would go now (Slack routes as
+  // gh-slack-notify names them); unrouted says why there are none, and
+  // then Nudge fails.
+  repeated string routes = 2;
+  string unrouted = 3;
+  // last_nudged is when a nudge last reached a route, within the
+  // history_days gh-slack-notify keeps; unset if none.
+  google.protobuf.Timestamp last_nudged = 4;
+  repeated string last_routes = 5;
+  bool last_by_hand = 6; // asked for with Nudge (or gh-slack-notify nudge)
+  int32 nudges = 7; // nudges that reached a route within history_days
+  int32 history_days = 8;
+  // requested: a nudge asked for by hand waits for the notifier's
+  // daemon. queued: one waits in its outbox, Slack failing
+  // (queued_error).
+  bool requested = 9;
+  bool queued = 10;
+  string queued_error = 11;
+  // next_reminder is the soonest the notifier nudges again on its own,
+  // and then only while the PR waits on nothing but an approval; unset
+  // when it won't.
+  google.protobuf.Timestamp next_reminder = 12;
+  string remind_after = 13; // its reminder interval, as Go writes it ("24h0m0s")
+  // config_error is set when the notifier couldn't read its config, so
+  // routes and next_reminder are unknown.
+  string config_error = 14;
+}
+
+message NudgeRequest {
+  // A GitHub pull request URL, or "owner/repo#123".
+  string ref = 1;
+}
+
+message NudgeResponse {
+  string ref = 1; // owner/repo#N
+  // state is "sent" (Slack took it), "queued" (in the notifier's outbox,
+  // Slack failing; it retries), "open" (its daemon hasn't picked it up
+  // yet) or "failed" (error says why).
+  string state = 2;
+  string error = 3;
+  google.protobuf.Timestamp sent_at = 4;
+  repeated string routes = 5;
 }

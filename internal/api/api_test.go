@@ -17,6 +17,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
 // sockPath is a socket path short enough for macOS (104 bytes).
@@ -438,5 +439,36 @@ func TestViewersSendTheContent(t *testing.T) {
 	fake.Err = errors.New("run finished and its pane is closed")
 	if _, err := c.ReadPane(ctx, "run1", "", 50); err == nil || !strings.Contains(err.Error(), "run finished and its pane is closed") {
 		t.Errorf("a closed pane: %v", err)
+	}
+}
+
+// A nudge's status and outcome cross the wire whole; nudging off is
+// FAILED_PRECONDITION, and the snapshot says whether it's on.
+func TestNudgeRoundTrips(t *testing.T) {
+	last := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	next := last.Add(24 * time.Hour)
+	fake := &hubtest.Fake{
+		Snap: hub.Snapshot{Seq: 1, Nudge: true},
+		NudgeSt: slacknotify.Status{Ref: "o/r#7", Routes: []string{"webhook:fullsend"}, LastNudged: &last,
+			LastRoutes: []string{"webhook:fullsend"}, LastByHand: true, Nudges: 3, HistoryDays: 30,
+			Requested: true, Queued: true, QueuedError: "503", NextReminder: &next, RemindAfter: "24h0m0s"},
+		Nudged: slacknotify.Result{Ref: "o/r#7", State: slacknotify.Sent, SentAt: &last, Routes: []string{"webhook:fullsend"}},
+	}
+	c, _ := serve(t, sockPath(t), fake)
+	ctx := t.Context()
+	if !c.Snapshot().Nudge {
+		t.Error("snapshot lost nudge")
+	}
+	st, err := c.NudgeStatus(ctx, "https://github.com/o/r/pull/7")
+	if err != nil || !reflect.DeepEqual(st, fake.NudgeSt) {
+		t.Errorf("NudgeStatus = %+v, %v", st, err)
+	}
+	r, err := c.Nudge(ctx, "o/r#7")
+	if err != nil || !reflect.DeepEqual(r, fake.Nudged) {
+		t.Errorf("Nudge = %+v, %v", r, err)
+	}
+	fake.Err = slacknotify.ErrOff
+	if _, err := c.Nudge(ctx, "o/r#7"); err == nil || !strings.Contains(err.Error(), "[slack_notify]") {
+		t.Errorf("off: %v", err)
 	}
 }

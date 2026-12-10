@@ -82,7 +82,8 @@ func privatePeer(addr string) bool {
 // and queueing work, enrolling, rereading or dropping epics, driving the
 // fleet and toolkit rollouts, starting or cancelling Dewey reindex passes,
 // and pruning branches. Everything else is yours: approving epic plans and
-// supervisor proposals, clearing gates, and opening windows on the hub.
+// supervisor proposals, clearing gates, opening windows on the hub, and
+// nudging maintainers (it pings people in Slack in your name).
 // A procedure added to the API is refused until it is listed here.
 var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceGetSnapshotProcedure: false,
@@ -97,6 +98,7 @@ var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceQueueChoicesProcedure:   false,
 	ghhudv1connect.HubServiceReadPaneProcedure:       false,
 	ghhudv1connect.HubServiceTranscriptProcedure:     false,
+	ghhudv1connect.HubServiceNudgeStatusProcedure:    false,
 	// true: it changes something, so the hub logs it.
 	ghhudv1connect.HubServiceRefreshProcedure:    true,
 	ghhudv1connect.HubServiceDispatchProcedure:   true,

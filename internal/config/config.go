@@ -144,6 +144,9 @@ type Config struct {
 	// Releases watches the repos jflowers/ship releases ([releases],
 	// issue #218).
 	Releases ReleasesConfig `toml:"releases"`
+	// SlackNotify is where gh-slack-notify runs, for nudging a PR's
+	// maintainers by hand ([slack_notify]).
+	SlackNotify SlackNotifyConfig `toml:"slack_notify"`
 	// Hub is how other apps reach the hub ([hub]).
 	Hub HubConfig `toml:"hub"`
 }
@@ -636,6 +639,42 @@ type ReleasesConfig struct {
 	Poll string `toml:"poll"`
 }
 
+// SlackNotifyConfig is where jflowers/gh-slack-notify runs. The apps'
+// "Nudge Maintainers…" asks it, over ssh, to post its needs_maintainer
+// nudge about a PR now, and when it last did (gh-slack-notify nudge).
+type SlackNotifyConfig struct {
+	// Machine is the [[machines]] name gh-slack-notify runs on, or "hub";
+	// empty turns nudging off.
+	Machine string `toml:"machine"`
+	// Command is gh-slack-notify there, run in a login shell (default
+	// "gh-slack-notify", found on its PATH).
+	Command string `toml:"command"`
+	// SSH is the machine's ssh target, "" for the hub (set by Load).
+	SSH string `toml:"-"`
+}
+
+// resolveSlackNotify fills in the ssh target and the default command.
+func resolveSlackNotify(sn *SlackNotifyConfig, ms []Machine) error {
+	sn.Machine = strings.TrimSpace(sn.Machine)
+	if sn.Machine == "" {
+		return nil
+	}
+	if sn.Command == "" {
+		sn.Command = "gh-slack-notify"
+	}
+	if sn.Machine == HubMachine || sn.Machine == LegacyHubMachine {
+		sn.Machine, sn.SSH = HubMachine, ""
+		return nil
+	}
+	for _, m := range ms {
+		if m.Name == sn.Machine {
+			sn.SSH = m.SSH
+			return nil
+		}
+	}
+	return fmt.Errorf("slack_notify machine %q: not hub or a [[machines]] name", sn.Machine)
+}
+
 // DefaultFleet returns the built-in fleet defaults.
 func DefaultFleet() FleetConfig {
 	return FleetConfig{
@@ -890,6 +929,9 @@ func Load(path string) (*Config, error) {
 		if mc.DispatchMode != "run" && mc.DispatchMode != "tui" {
 			mc.DispatchMode = ""
 		}
+	}
+	if err := resolveSlackNotify(&cfg.SlackNotify, cfg.Machines); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if len(cfg.KnownBots) == 0 {
 		cfg.KnownBots = Default().KnownBots

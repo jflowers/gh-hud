@@ -16,6 +16,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -44,7 +45,8 @@ func toConnect(err error) error {
 		return nil
 	}
 	switch {
-	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix), errors.Is(err, hub.ErrNoRestart):
+	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix), errors.Is(err, hub.ErrNoRestart),
+		errors.Is(err, slacknotify.ErrOff):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, model.ErrBadRef):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -414,4 +416,20 @@ func (s *Server) ToolkitFixDrift(ctx context.Context, req *connect.Request[pb.To
 func (s *Server) RestartHub(ctx context.Context, req *connect.Request[pb.RestartHubRequest]) (*connect.Response[pb.RestartHubResponse], error) {
 	msg, err := s.b.RestartHub(ctx, req.Msg.GetNow())
 	return reply(&pb.RestartHubResponse{Message: msg}, err)
+}
+
+func (s *Server) NudgeStatus(ctx context.Context, req *connect.Request[pb.NudgeStatusRequest]) (*connect.Response[pb.NudgeStatusResponse], error) {
+	st, err := s.b.NudgeStatus(ctx, req.Msg.GetRef())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(NudgeStatusToPB(st)), nil
+}
+
+func (s *Server) Nudge(ctx context.Context, req *connect.Request[pb.NudgeRequest]) (*connect.Response[pb.NudgeResponse], error) {
+	r, err := s.b.Nudge(ctx, req.Msg.GetRef())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(NudgeResultToPB(r)), nil
 }

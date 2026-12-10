@@ -19,6 +19,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
 	"github.com/jflowers/gh-hud/internal/releases"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -114,6 +115,7 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		Cases:             mapSlice(s.Cases, caseToPB),
 		Epics:             mapSlice(s.Epics, epicToPB),
 		ConfigWarnings:    s.ConfigWarnings,
+		Nudge:             s.Nudge,
 		Workspaces:        mapSlice(s.Workspaces, checkoutToPB),
 		WorkspacesAt:      ts(s.WorkspacesAt),
 		WorkspacesLoading: s.WorkspacesLoading,
@@ -159,6 +161,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		Cases:             mapSlice(p.GetCases(), caseFromPB),
 		Epics:             mapSlice(p.GetEpics(), epicFromPB),
 		ConfigWarnings:    p.GetConfigWarnings(),
+		Nudge:             p.GetNudge(),
 		Workspaces:        mapSlice(p.GetWorkspaces(), checkoutFromPB),
 		WorkspacesAt:      fromTS(p.GetWorkspacesAt()),
 		WorkspacesLoading: p.GetWorkspacesLoading(),
@@ -1352,4 +1355,40 @@ func CommentEventToPB(e dispatch.CommentEvent) *pb.CommentEvent {
 // CommentEventFromPB converts a wire comment event back.
 func CommentEventFromPB(p *pb.CommentEvent) dispatch.CommentEvent {
 	return dispatch.CommentEvent{Name: p.GetName(), Ref: p.GetRef(), Text: p.GetText(), URL: p.GetUrl(), At: fromTS(p.GetAt()), Suggested: p.GetSuggested(), Err: p.GetError()}
+}
+
+// ---------------------------------------------------------------------------
+// nudges
+
+// NudgeStatusToPB converts gh-slack-notify's answer for the wire.
+func NudgeStatusToPB(st slacknotify.Status) *pb.NudgeStatusResponse {
+	return &pb.NudgeStatusResponse{
+		Ref: st.Ref, Routes: st.Routes, Unrouted: st.Unrouted,
+		LastNudged: tsPtr(st.LastNudged), LastRoutes: st.LastRoutes, LastByHand: st.LastByHand,
+		Nudges: int32(st.Nudges), HistoryDays: int32(st.HistoryDays), //nolint:gosec // G115: small counts
+		Requested: st.Requested, Queued: st.Queued, QueuedError: st.QueuedError,
+		NextReminder: tsPtr(st.NextReminder), RemindAfter: st.RemindAfter, ConfigError: st.ConfigError,
+	}
+}
+
+// NudgeStatusFromPB is NudgeStatusToPB's inverse.
+func NudgeStatusFromPB(p *pb.NudgeStatusResponse) slacknotify.Status {
+	return slacknotify.Status{
+		Ref: p.GetRef(), Routes: p.GetRoutes(), Unrouted: p.GetUnrouted(),
+		LastNudged: fromTSPtr(p.GetLastNudged()), LastRoutes: p.GetLastRoutes(), LastByHand: p.GetLastByHand(),
+		Nudges: int(p.GetNudges()), HistoryDays: int(p.GetHistoryDays()),
+		Requested: p.GetRequested(), Queued: p.GetQueued(), QueuedError: p.GetQueuedError(),
+		NextReminder: fromTSPtr(p.GetNextReminder()), RemindAfter: p.GetRemindAfter(), ConfigError: p.GetConfigError(),
+	}
+}
+
+// NudgeResultToPB converts how a nudge went for the wire.
+func NudgeResultToPB(r slacknotify.Result) *pb.NudgeResponse {
+	return &pb.NudgeResponse{Ref: r.Ref, State: r.State, Error: r.Error, SentAt: tsPtr(r.SentAt), Routes: r.Routes}
+}
+
+// NudgeResultFromPB is NudgeResultToPB's inverse.
+func NudgeResultFromPB(p *pb.NudgeResponse) slacknotify.Result {
+	return slacknotify.Result{Ref: p.GetRef(), State: p.GetState(), Error: p.GetError(),
+		SentAt: fromTSPtr(p.GetSentAt()), Routes: p.GetRoutes()}
 }

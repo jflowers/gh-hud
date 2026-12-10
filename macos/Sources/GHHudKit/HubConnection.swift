@@ -35,6 +35,9 @@ public final class HubConnection {
     @ObservationIgnored private var hub: HubDiscovery?
     /// The client for commands, made once per hub (a URLSession each).
     @ObservationIgnored private var commands: Ghhud_V1_HubServiceClient?
+    /// The client for the nudge calls, which wait on gh-slack-notify over
+    /// ssh, and on a nudge's AI summary, longer than commandTimeout.
+    @ObservationIgnored private var slowCommands: Ghhud_V1_HubServiceClient?
 
     private static let firstRetry: Duration = .milliseconds(250)
     private static let longestRetry: Duration = .seconds(5)
@@ -60,6 +63,7 @@ public final class HubConnection {
         source = s
         hub = nil
         commands = nil
+        slowCommands = nil
         snapshot = Ghhud_V1_Snapshot()
         attention = .empty
         status = .connecting
@@ -396,6 +400,24 @@ public final class HubConnection {
         return Self.why(await client.cancelRun(request: req, headers: hub.authHeaders))
     }
 
+    /// When gh-slack-notify last nudged a PR's maintainers, and where a
+    /// nudge would go (the hub's [slack_notify]).
+    public func nudgeStatus(ref: String) async -> Result<Ghhud_V1_NudgeStatusResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_NudgeStatusRequest()
+        req.ref = ref
+        return Self.result(await client.nudgeStatus(request: req, headers: hub.authHeaders))
+    }
+
+    /// Has gh-slack-notify nudge a PR's maintainers now. It answers once
+    /// Slack took the nudge, or after waiting a minute and a half.
+    public func nudge(ref: String) async -> Result<Ghhud_V1_NudgeResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_NudgeRequest()
+        req.ref = ref
+        return Self.result(await client.nudge(request: req, headers: hub.authHeaders))
+    }
+
     /// Opens a run's opencode session in a terminal on its machine.
     public func openTranscript(id: String) async -> String? {
         if isRemote { return Self.remoteTerminalWhy }
@@ -438,6 +460,7 @@ public final class HubConnection {
             } catch {
                 hub = nil
                 commands = nil
+                slowCommands = nil
                         status = .noHub(error.description)
                 try? await Task.sleep(for: Self.longestRetry)
                 continue
@@ -445,6 +468,7 @@ public final class HubConnection {
             if hub != d {
                 hub = d
                 commands = Self.client(for: d, streaming: false)
+                slowCommands = Self.client(for: d, streaming: false, timeout: Self.nudgeTimeout)
             }
             let (got, why) = await stream(d)
             if got {
@@ -546,6 +570,9 @@ public final class HubConnection {
     /// How long a command may go without an answer. URLSession's request
     /// timeout counts quiet, and a unary call is quiet until the hub answers.
     static let commandTimeout: TimeInterval = 15
+    /// How long a nudge call may wait: gh-slack-notify waits 90 s for its
+    /// daemon, after the ssh.
+    static let nudgeTimeout: TimeInterval = 180
 
     /// A client for the hub. The subscription gets its own session with a
     /// long timeout: an idle hub sends nothing, and URLSession would

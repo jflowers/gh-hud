@@ -409,6 +409,20 @@ opens the release; the right-click menu opens its unreleased commits, its
 last run or the repo, or copies `gh ship release <repo> ` to finish with a
 tag. The hub reads it all every 15 minutes, and Refresh (⌘R) reads it now.
 
+**Nudge Maintainers…** in a pull request's right-click menu (the item
+lists and the Plan) asks the maintainers in Slack to approve it, through
+[jflowers/gh-slack-notify](https://github.com/jflowers/gh-slack-notify)'s
+`needs_maintainer` nudge. It needs `[slack_notify]` (see "Config"). First
+the app asks gh-slack-notify when the PR was last nudged, and a dialog
+says so (and how many times in the last 30 days, by you or on its own,
+whether one is still waiting, and when its next automatic reminder could
+come) before you confirm. The nudge goes where gh-slack-notify's rules
+route `needs_maintainer` for the repo, at once, whatever the PR's checks
+and quiet hours; a repo with no such route says so and offers no nudge.
+The notice bar says how it went. The hub runs `gh-slack-notify nudge` over
+ssh on the notifier's machine; its daemon, which holds the Slack
+credentials, sends it. The agent token can't nudge.
+
 Its source is in `macos/` and it needs a hub running (see "The hub") with
 TCP on, which is the default.
 
@@ -2794,6 +2808,13 @@ keep_sessions = 14         # days upkeep keeps each machine's opencode sessions 
 [releases]
 manifest = "jflowers/ship" # ship's repos.yaml: owner/repo, or owner/repo/path
 poll = "15m"               # how often the hub reads it all again (the default)
+
+# Where jflowers/gh-slack-notify runs, for the Mac app's Nudge
+# Maintainers… (see "Mac app" above). Off unless machine is set; the hub
+# runs `gh-slack-notify nudge` there over ssh, in a login shell.
+[slack_notify]
+machine = ""               # a [[machines]] name (e.g. "mini1") or "hub"
+command = "gh-slack-notify" # the default
 
 # How apps other than the TUI reach the hub (see "The hub" above).
 [hub]

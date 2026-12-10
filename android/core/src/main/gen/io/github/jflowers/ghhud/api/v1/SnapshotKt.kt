@@ -1525,6 +1525,33 @@ public object SnapshotKt {
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentEvent, CommentHistoryProxy>.clear() {
       _builder.clearCommentHistory()
     }
+
+    /**
+     * ```
+     * nudge is true when the hub can nudge a PR's maintainers through
+     * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+     * ```
+     *
+     * `bool nudge = 26 [json_name = "nudge"];`
+     */
+    public var nudge: kotlin.Boolean
+      @kotlin.jvm.JvmName("getNudge")
+        get() = _builder.nudge
+      @kotlin.jvm.JvmName("setNudge")
+        set(value) {
+        _builder.nudge = value
+      }
+    /**
+     * ```
+     * nudge is true when the hub can nudge a PR's maintainers through
+     * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+     * ```
+     *
+     * `bool nudge = 26 [json_name = "nudge"];`
+     */
+    public fun clearNudge() {
+      _builder.clearNudge()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =

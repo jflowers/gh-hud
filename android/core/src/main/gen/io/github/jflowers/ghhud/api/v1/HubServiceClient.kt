@@ -602,4 +602,35 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+   *  &#91;slack_notify&#93; says it runs (Snapshot.nudge). NudgeStatus says when
+   *  it last nudged them and where a nudge would go; Nudge has it nudge
+   *  them now and answers with how that went. FAILED_PRECONDITION when
+   *  &#91;slack_notify&#93; is off; the agent token can't call Nudge.
+   */
+  override suspend fun nudgeStatus(request: NudgeStatusRequest, headers: Headers): ResponseMessage<NudgeStatusResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/NudgeStatus",
+      io.github.jflowers.ghhud.api.v1.NudgeStatusRequest::class,
+      io.github.jflowers.ghhud.api.v1.NudgeStatusResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun nudge(request: NudgeRequest, headers: Headers): ResponseMessage<NudgeResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/Nudge",
+      io.github.jflowers.ghhud.api.v1.NudgeRequest::class,
+      io.github.jflowers.ghhud.api.v1.NudgeResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

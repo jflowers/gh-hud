@@ -818,3 +818,43 @@ func TestDispatchFirstLegacyLocal(t *testing.T) {
 		t.Errorf("dispatch_first = %v, want [hub a]", c.DispatchFirst)
 	}
 }
+
+func TestLoadSlackNotify(t *testing.T) {
+	load := func(toml string) (*Config, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	c, err := load("")
+	if err != nil || c.SlackNotify.Machine != "" {
+		t.Fatalf("off by default: %+v %v", c.SlackNotify, err)
+	}
+	c, err = load(`
+[[machines]]
+name = "mini1"
+ssh = "jflowers@mini1.lan"
+role = "services"
+
+[slack_notify]
+machine = "mini1"
+`)
+	if err != nil || c.SlackNotify != (SlackNotifyConfig{Machine: "mini1", SSH: "jflowers@mini1.lan", Command: "gh-slack-notify"}) {
+		t.Fatalf("mini1: %+v %v", c.SlackNotify, err)
+	}
+	c, err = load(`
+[slack_notify]
+machine = "local"
+command = "/opt/bin/gh-slack-notify"
+`)
+	if err != nil || c.SlackNotify != (SlackNotifyConfig{Machine: "hub", Command: "/opt/bin/gh-slack-notify"}) {
+		t.Fatalf("on the hub: %+v %v", c.SlackNotify, err)
+	}
+	if _, err := load(`
+[slack_notify]
+machine = "nowhere"
+`); err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("an unknown machine: %v", err)
+	}
+}

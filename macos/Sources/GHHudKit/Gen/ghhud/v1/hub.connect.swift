@@ -208,6 +208,17 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     /// gh-hud serve; the agent token can't call it.
     @available(iOS 13, *)
     func `restartHub`(request: Ghhud_V1_RestartHubRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_RestartHubResponse>
+
+    /// Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+    /// [slack_notify] says it runs (Snapshot.nudge). NudgeStatus says when
+    /// it last nudged them and where a nudge would go; Nudge has it nudge
+    /// them now and answers with how that went. FAILED_PRECONDITION when
+    /// [slack_notify] is off; the agent token can't call Nudge.
+    @available(iOS 13, *)
+    func `nudgeStatus`(request: Ghhud_V1_NudgeStatusRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_NudgeStatusResponse>
+
+    @available(iOS 13, *)
+    func `nudge`(request: Ghhud_V1_NudgeRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_NudgeResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -408,6 +419,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/RestartHub", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `nudgeStatus`(request: Ghhud_V1_NudgeStatusRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_NudgeStatusResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/NudgeStatus", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `nudge`(request: Ghhud_V1_NudgeRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_NudgeResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/Nudge", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -448,6 +469,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let toolkitControl = Connect.MethodSpec(name: "ToolkitControl", service: "ghhud.v1.HubService", type: .unary)
             public static let toolkitFixDrift = Connect.MethodSpec(name: "ToolkitFixDrift", service: "ghhud.v1.HubService", type: .unary)
             public static let restartHub = Connect.MethodSpec(name: "RestartHub", service: "ghhud.v1.HubService", type: .unary)
+            public static let nudgeStatus = Connect.MethodSpec(name: "NudgeStatus", service: "ghhud.v1.HubService", type: .unary)
+            public static let nudge = Connect.MethodSpec(name: "Nudge", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

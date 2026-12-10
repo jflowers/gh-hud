@@ -13,6 +13,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -830,5 +831,73 @@ func TestPostComment(t *testing.T) {
 	}
 	if _, cs, err := h.CommentChoices(ctx, "acme/r#1"); err != nil || len(cs) != 1 {
 		t.Errorf("CommentChoices = %v, %v", cs, err)
+	}
+}
+
+type fakeNudger struct {
+	refs []string
+	res  slacknotify.Result
+	err  error
+}
+
+func (f *fakeNudger) Status(_ context.Context, ref string) (slacknotify.Status, error) {
+	f.refs = append(f.refs, "status "+ref)
+	return slacknotify.Status{Ref: ref}, f.err
+}
+
+func (f *fakeNudger) Nudge(_ context.Context, ref string) (slacknotify.Result, error) {
+	f.refs = append(f.refs, "nudge "+ref)
+	return f.res, f.err
+}
+
+func TestNudge(t *testing.T) {
+	ctx := t.Context()
+	off := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch})
+	if off.Snapshot().Nudge {
+		t.Error("no Nudger: off")
+	}
+	if _, err := off.Nudge(ctx, "o/r#7"); !errors.Is(err, slacknotify.ErrOff) {
+		t.Errorf("off: %v", err)
+	}
+
+	n := &fakeNudger{res: slacknotify.Result{Ref: "o/r#7", State: slacknotify.Sent, Routes: []string{"webhook:x"}}}
+	cfg := testCfg()
+	cfg.SlackNotify = config.SlackNotifyConfig{Machine: "mini1"}
+	h := New(Options{Config: cfg, Fetch: (&fakeFetcher{}).fetch, Nudger: func(c *config.Config) Nudger {
+		if c.SlackNotify.Machine == "" {
+			return nil
+		}
+		return n
+	}})
+	if !h.Snapshot().Nudge {
+		t.Error("[slack_notify] set: on")
+	}
+	_, events := h.Subscribe(ctx)
+	if _, err := h.NudgeStatus(ctx, "https://github.com/o/r/pull/7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Nudge(ctx, "nonsense"); !errors.Is(err, model.ErrBadRef) {
+		t.Errorf("bad ref: %v", err)
+	}
+	if r, err := h.Nudge(ctx, "o/r#7"); err != nil || r.State != slacknotify.Sent {
+		t.Fatalf("Nudge = %+v, %v", r, err)
+	}
+	if got := strings.Join(n.refs, ","); got != "status o/r#7,nudge o/r#7" {
+		t.Errorf("calls = %q", got)
+	}
+	select {
+	case e := <-events:
+		if e.Kind != EventNotice || e.Text != "nudged the maintainers about o/r#7 (webhook:x)" {
+			t.Errorf("event = %+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no notice")
+	}
+
+	// A reload that turns it off says so in the snapshot.
+	next := testCfg()
+	h.ApplyConfig(next)
+	if h.Snapshot().Nudge {
+		t.Error("reloaded without [slack_notify]: off")
 	}
 }

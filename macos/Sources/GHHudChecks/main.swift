@@ -1322,6 +1322,58 @@ do {
     check(StatusHelp.review(" ") == "", "no reviews, no help")
 }
 
+// MARK: nudging maintainers
+
+do {
+    check(Nudge.ref(url: "https://github.com/fullsend-ai/fullsend/pull/10249") == "fullsend-ai/fullsend#10249", "nudge: a PR's ref")
+    check(Nudge.ref(url: "https://github.com/o/r/pull/7/files") == "o/r#7", "nudge: a PR's files tab")
+    check(Nudge.ref(url: "https://github.com/o/r/issues/7") == nil, "nudge: not an issue")
+    check(Nudge.ref(url: "https://github.com/o/r/actions/runs/9") == nil, "nudge: not a run")
+
+    let utc = TimeZone(identifier: "UTC")!
+    let now = Date(timeIntervalSince1970: 1_797_000_000) // Fri Dec 11 2026 14:40 UTC
+    var st = Ghhud_V1_NudgeStatusResponse()
+    st.ref = "o/r#7"
+    st.historyDays = 30
+    st.routes = ["webhook:fullsend"]
+    st.remindAfter = "24h0m0s"
+    let never = Nudge.Ask(ref: "o/r#7", status: st, error: nil)
+    check(never.canSend && never.title == "Nudge the maintainers about o/r#7?", "nudge: never nudged can send")
+    check(never.message(now: now, timeZone: utc) == "Not nudged in the last 30 days.\n\nIt goes to webhook:fullsend, pinging the maintainers.",
+          "nudge: never nudged: \(never.message(now: now, timeZone: utc))")
+
+    st.lastNudged = .init(date: now.addingTimeInterval(-3 * 3600))
+    st.lastRoutes = ["webhook:fullsend"]
+    st.lastByHand = true
+    st.nudges = 2
+    st.nextReminder = .init(date: now.addingTimeInterval(21 * 3600))
+    let m = Nudge.Ask(ref: "o/r#7", status: st, error: nil).message(now: now, timeZone: utc)
+    check(m.hasPrefix("Last nudged 3 hours ago (Fri Dec 11 at 11:40 AM) in webhook:fullsend, by you. 2 nudges in the last 30 days."),
+          "nudge: last nudged first: \(m)")
+    check(m.hasSuffix("The next automatic reminder could come Sat Dec 12 at 11:40 AM if it still waits only on an approval; nudging now moves that to 24h from now."),
+          "nudge: the reminder: \(m)")
+
+    var off = Ghhud_V1_NudgeStatusResponse()
+    off.historyDays = 30
+    off.unrouted = "no rule turns needs_maintainer on for jflowers/gh-hud"
+    let no = Nudge.Ask(ref: "jflowers/gh-hud#294", status: off, error: nil)
+    check(!no.canSend && no.title == "Can't nudge the maintainers about jflowers/gh-hud#294", "nudge: unrouted can't send")
+    check(no.message(now: now).hasSuffix("Can't: no rule turns needs_maintainer on for jflowers/gh-hud."), "nudge: says why not")
+
+    let blind = Nudge.Ask(ref: "o/r#7", status: nil, error: "gh-slack-notify on mini1 didn't answer in time")
+    check(blind.canSend && blind.message().hasPrefix("Can't tell when it was last nudged: gh-slack-notify on mini1"), "nudge: no status still asks")
+
+    var r = Ghhud_V1_NudgeResponse()
+    r.state = "sent"
+    r.routes = ["webhook:fullsend"]
+    check(Nudge.outcome(r, ref: "o/r#7") == ("Nudged the maintainers about o/r#7 in webhook:fullsend", false), "nudge: sent")
+    r.state = "failed"
+    r.error = "o/r#7 is a draft"
+    check(Nudge.outcome(r, ref: "o/r#7") == ("Can't nudge the maintainers about o/r#7: o/r#7 is a draft", true), "nudge: failed")
+    r.state = "open"
+    check(Nudge.outcome(r, ref: "o/r#7").bad, "nudge: not picked up is bad news")
+}
+
 // MARK: shared fixtures (testdata/clients)
 
 checkFixtures()
