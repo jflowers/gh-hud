@@ -288,6 +288,27 @@ wrong, the change wanted), then the checks to run, under 10,000 bytes.
 When it doesn't fit, the lowest severities go first, and the instruction
 says what it left out.
 
+### As built (gh-hud, `internal/dispatch/fullsend_gate.go`)
+
+- **Scope:** coder-bot PRs of approved fullsend epic pieces (`gatePiece`).
+- **The review run:** `ready-for-merge` with no gate review on the head
+  starts `review` with `--body-only --result /tmp/gh-hud-gate-…json`.
+  The file is outside the checkout, so it isn't left work. When the run
+  ends, `finishRecord` reads it from the run's machine and removes it.
+  - A run that posted nothing, failed or left no file needs you.
+  - A cancelled run is forgotten, so the gate starts again.
+- **Changes requested:** `/fs-fix` from the findings (`gateInstruction`).
+  Each round waits `fullsendFixWait` for the head to move. After
+  `gateRounds` (3) the PR needs you. The plan said "propose" after 3; it
+  needs you instead, with the review's link.
+- **Advisories (decided):** one `/fs-fix` round per PR for an approval
+  with findings; the review after it decides.
+- **fullsend's findings (decided):** kept apart; the council doesn't see
+  fullsend's review.
+- **Merge:** `gatePassed` makes auto-merge treat the PR as yours.
+  Unresolved conversations show as needs-you rather than a supervisor
+  case.
+
 ### Changes to `/uf.review-pr` (unbound-force/unbound-force)
 
 These are product features of the command, useful to anyone running it

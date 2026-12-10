@@ -970,6 +970,7 @@ func (d *Dispatcher) fetchEpicIssue(ctx context.Context, ref string) (epicIssue,
 func (d *Dispatcher) loadEpicsLocked() {
 	d.loadFullsendLocked()
 	d.loadFixesLocked()
+	d.loadGateLocked()
 	path := filepath.Join(d.o().StateDir, epicsName)
 	if st, err := os.Stat(path); err == nil {
 		d.epicsMod = st.ModTime()

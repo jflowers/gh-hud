@@ -503,12 +503,18 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 		_, _ = herdrRun(ctx, m, "pane", "close", r.PaneID)
 	}
 	discard := ""
-	if cancelled, moot := d.cancelledRecord(r); cancelled {
+	cancelled, moot := d.cancelledRecord(r)
+	if cancelled {
 		o = cancelOutcome(o, moot)
 		discard = d.discardCancelled(ctx, m, r)
 	} else {
 		d.checkReviewPosted(ctx, r, &o)
 	}
+	failed := ""
+	if o.code != nil && *o.code != 0 {
+		failed = o.reason
+	}
+	d.readGateResult(ctx, m, r, cancelled, failed)
 	insp := d.inspect(ctx, m, r)
 	if discard != "" {
 		insp.err = strings.TrimPrefix(insp.err+"; "+discard, "; ")
