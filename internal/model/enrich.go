@@ -164,6 +164,83 @@ func CIEmoji(checks []checkContext) CIState {
 	}
 }
 
+// requiredCI sums up the checks the base branch's rules require, as a
+// merge does: CIFail if one failed, CIPending if one is running or hasn't
+// reported yet, CIOK once all passed, CINone when none is required.
+// missing lists the required checks with nothing on the head yet (a job
+// GitHub creates only once the jobs it needs have finished leaves no
+// trace until then); it is only worked out when complete says every check
+// was read.
+func requiredCI(checks []checkContext, required map[string]bool, complete bool) (CIState, []string) {
+	if len(required) == 0 {
+		return CINone, nil
+	}
+	seen := map[string]bool{}
+	var fail, pending bool
+	for _, c := range checks {
+		if !required[c.label()] || (c.Status == "" && c.State == "") {
+			continue
+		}
+		seen[c.label()] = true
+		switch c.verdict() {
+		case "fail":
+			fail = true
+		case "pending":
+			pending = true
+		}
+	}
+	var missing []string
+	if complete {
+		for name := range required {
+			if !seen[name] {
+				missing = append(missing, name)
+			}
+		}
+		slices.Sort(missing)
+	}
+	switch {
+	case fail:
+		return CIFail, missing
+	case pending || len(missing) > 0:
+		return CIPending, missing
+	}
+	return CIOK, missing
+}
+
+// runningChecks counts the checks of any kind, required or not, still
+// queued or running, skipping the same checks CIEmoji skips.
+func runningChecks(checks []checkContext) int {
+	n := 0
+	for _, c := range checks {
+		if c.label() == "dispatch / dispatch" || (c.Status == "" && c.State == "") {
+			continue
+		}
+		if c.verdict() == "pending" {
+			n++
+		}
+	}
+	return n
+}
+
+// myStandingChanges is the commit my latest approve-or-request review was
+// on when it requests changes, "" when it doesn't (or I haven't reviewed).
+func myStandingChanges(reviews []reviewNode, me string) string {
+	if me == "" {
+		return ""
+	}
+	at := ""
+	for _, r := range reviews {
+		if !strings.EqualFold(r.Author.Login, me) || (r.State != "APPROVED" && r.State != "CHANGES_REQUESTED") {
+			continue
+		}
+		at = ""
+		if r.State == "CHANGES_REQUESTED" && r.Commit != nil {
+			at = r.Commit.Oid
+		}
+	}
+	return at
+}
+
 // CCEmoji ports the codecov/patch column: ✅ only on SUCCESS, ❌ otherwise,
 // blank when absent (matching pr-list, NEUTRAL/SKIPPED still show ❌).
 func CCEmoji(checks []checkContext) CIState {

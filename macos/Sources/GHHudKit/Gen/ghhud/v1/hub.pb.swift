@@ -2472,6 +2472,31 @@ public nonisolated struct Ghhud_V1_Item: @unchecked Sendable {
     set {_uniqueStorage()._comments = newValue}
   }
 
+  /// The required checks alone, as a merge counts them (none required:
+  /// CI_STATE_NONE); those with nothing on the head yet; and how many
+  /// checks of any kind are still queued or running.
+  public var requiredCi: Ghhud_V1_CIState {
+    get {_storage._requiredCi}
+    set {_uniqueStorage()._requiredCi = newValue}
+  }
+
+  public var missingChecks: [String] {
+    get {_storage._missingChecks}
+    set {_uniqueStorage()._missingChecks = newValue}
+  }
+
+  public var checksRunning: Int64 {
+    get {_storage._checksRunning}
+    set {_uniqueStorage()._checksRunning = newValue}
+  }
+
+  /// The commit your standing change request was made on: your latest
+  /// approve-or-request review requests changes. "" when it doesn't.
+  public var myChangesAt: String {
+    get {_storage._myChangesAt}
+    set {_uniqueStorage()._myChangesAt = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8237,7 +8262,7 @@ nonisolated extension Ghhud_V1_SectionError: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0")
 
   fileprivate class _StorageClass {
     var _kind: Ghhud_V1_ItemKind = .unspecified
@@ -8300,6 +8325,10 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _ranChecks: [String] = []
     var _reviews: [Ghhud_V1_ItemReview] = []
     var _comments: [Ghhud_V1_ItemComment] = []
+    var _requiredCi: Ghhud_V1_CIState = .unspecified
+    var _missingChecks: [String] = []
+    var _checksRunning: Int64 = 0
+    var _myChangesAt: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8370,6 +8399,10 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _ranChecks = source._ranChecks
       _reviews = source._reviews
       _comments = source._comments
+      _requiredCi = source._requiredCi
+      _missingChecks = source._missingChecks
+      _checksRunning = source._checksRunning
+      _myChangesAt = source._myChangesAt
     }
   }
 
@@ -8448,6 +8481,10 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 58: try { try decoder.decodeRepeatedStringField(value: &_storage._ranChecks) }()
         case 59: try { try decoder.decodeRepeatedMessageField(value: &_storage._reviews) }()
         case 60: try { try decoder.decodeRepeatedMessageField(value: &_storage._comments) }()
+        case 61: try { try decoder.decodeSingularEnumField(value: &_storage._requiredCi) }()
+        case 62: try { try decoder.decodeRepeatedStringField(value: &_storage._missingChecks) }()
+        case 63: try { try decoder.decodeSingularInt64Field(value: &_storage._checksRunning) }()
+        case 64: try { try decoder.decodeSingularStringField(value: &_storage._myChangesAt) }()
         default: break
         }
       }
@@ -8640,6 +8677,18 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._comments.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._comments, fieldNumber: 60)
       }
+      if _storage._requiredCi != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._requiredCi, fieldNumber: 61)
+      }
+      if !_storage._missingChecks.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._missingChecks, fieldNumber: 62)
+      }
+      if _storage._checksRunning != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._checksRunning, fieldNumber: 63)
+      }
+      if !_storage._myChangesAt.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._myChangesAt, fieldNumber: 64)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8709,6 +8758,10 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._ranChecks != rhs_storage._ranChecks {return false}
         if _storage._reviews != rhs_storage._reviews {return false}
         if _storage._comments != rhs_storage._comments {return false}
+        if _storage._requiredCi != rhs_storage._requiredCi {return false}
+        if _storage._missingChecks != rhs_storage._missingChecks {return false}
+        if _storage._checksRunning != rhs_storage._checksRunning {return false}
+        if _storage._myChangesAt != rhs_storage._myChangesAt {return false}
         return true
       }
       if !storagesAreEqual {return false}

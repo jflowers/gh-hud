@@ -167,7 +167,11 @@ type Item struct {
 	WaitingOn string
 	Tagged    bool // I am a requested reviewer or assignee
 	OtherAppr bool // a human maintainer other than me approved
-	MyAppr    bool // my latest review is an approval
+	// MyChangesAt is the commit my standing change request was made on: my
+	// latest approve-or-request review requests changes. "" when it
+	// doesn't, or I haven't reviewed.
+	MyChangesAt string
+	MyAppr      bool // my latest review is an approval
 	// BotReviewDue is true while BotLogin hasn't reviewed the head commit,
 	// or its review there asked for changes and I've answered since.
 	BotReviewDue bool
@@ -203,9 +207,16 @@ type Item struct {
 	CancelledChecks []string
 	ChecksRequired  bool     // the base branch requires some checks
 	RequiredFails   []string // the failing checks that are required
-	BaseFailing     []string // failing checks on the base branch's latest commit
-	BasePassing     []string // passing checks on the base branch's latest commit
-	BaseOID         string   // the base branch's latest commit
+	// RequiredCI is the required checks alone, as a merge counts them:
+	// CINone when the base branch requires none (see requiredCI).
+	RequiredCI CIState
+	// MissingChecks are required checks with nothing on the head yet.
+	MissingChecks []string
+	// ChecksRunning counts checks of any kind still queued or running.
+	ChecksRunning int
+	BaseFailing   []string // failing checks on the base branch's latest commit
+	BasePassing   []string // passing checks on the base branch's latest commit
+	BaseOID       string   // the base branch's latest commit
 
 	// What the merge train orders on (see dispatch/train.go).
 	Size  int      // lines added plus removed
@@ -251,18 +262,33 @@ func (i Item) Ref() string {
 // checks mean the PR is not ready for review yet.
 func ciSettled(ci CIState) bool { return ci == CIOK || ci == CINone }
 
-// MyMaintainerReady reports whether one of my PRs is done on my side — not
-// draft, checks green or absent, no merge conflict, no unresolved human
-// review threads, I acted last — and the only thing left is a human approval.
+// MyMaintainerReady reports whether the only thing between one of my PRs
+// and a merge is a maintainer's approval: not a draft, checks settled
+// (ChecksSettled), no merge conflict, no unresolved human review threads,
+// and GitHub blocking it for a required review. Without required reviews
+// GitHub has no decision to read, so it is ready when nobody has approved
+// and I acted last.
 func (i Item) MyMaintainerReady() bool {
-	return i.Kind == KindPR &&
-		i.Cats&CatMy != 0 &&
-		!i.Draft &&
-		ciSettled(i.CI) &&
-		i.Merge != "⚠️" &&
-		i.ThreadsClear() &&
-		i.Review != "✅" &&
-		i.WaitingOn == "them"
+	if i.Kind != KindPR || i.Cats&CatMy == 0 || i.Draft || i.Merge == "⚠️" || !i.ThreadsClear() || !i.ChecksSettled() {
+		return false
+	}
+	switch i.ReviewDecision {
+	case "REVIEW_REQUIRED":
+		return i.MergeState == "BLOCKED"
+	case "":
+		return i.Review != "✅" && i.WaitingOn == "them"
+	}
+	return false // approved, or changes requested
+}
+
+// MyChangesDue reports whether my change request is what holds up someone
+// else's PR and it has new commits since: GitHub's decision is changes
+// requested, my latest verdict requests changes, and the head moved on
+// from the commit I reviewed. My review is then the next step, whoever
+// acted last.
+func (i Item) MyChangesDue() bool {
+	return i.ReviewDecision == "CHANGES_REQUESTED" && i.MyChangesAt != "" &&
+		i.HeadOID != "" && i.HeadOID != i.MyChangesAt
 }
 
 // InBotOrg reports whether BotLogin reviews my PRs in the item's repo: one
@@ -338,10 +364,11 @@ func (i Item) Dependabot() bool {
 }
 
 // ReviewQueueReady reports whether a PR is ready for an agent review: not
-// a chore, not draft, checks green or absent, no conflict, and updated
-// within window.
+// a chore, not draft, checks settled (ChecksRule), no conflict, and
+// updated within window.
 // Someone else's PR also needs a human author who acted last (so I have not
-// reviewed since their latest activity). My own PR only qualifies in
+// reviewed since their latest activity), or my change request holding it
+// up with new commits since (MyChangesDue). My own PR only qualifies in
 // BotOrgs, where BotLogin can review it, until BotLogin has reviewed the
 // head commit (again, when it asked for changes and I've answered since).
 // A Dependabot PR is treated like my own once ship has armed it: in

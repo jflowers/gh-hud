@@ -72,6 +72,7 @@ const prFields = `
             commit {
               statusCheckRollup {
                 contexts(first: 100) {
+                  pageInfo { hasNextPage }
                   nodes {
                     ... on CheckRun { name status conclusion }
                     ... on StatusContext { context state }
@@ -200,6 +201,9 @@ type prNode struct {
 			Commit struct {
 				StatusCheckRollup *struct {
 					Contexts struct {
+						PageInfo struct {
+							HasNextPage bool `json:"hasNextPage"`
+						} `json:"pageInfo"`
 						Nodes []checkContext `json:"nodes"`
 					} `json:"contexts"`
 				} `json:"statusCheckRollup"`
@@ -518,6 +522,10 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 			it.RequiredFails = append(it.RequiredFails, name)
 		}
 	}
+	complete := len(n.Commits.Nodes) == 0 || n.Commits.Nodes[0].Commit.StatusCheckRollup == nil ||
+		!n.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.PageInfo.HasNextPage
+	it.RequiredCI, it.MissingChecks = requiredCI(checks, required, complete)
+	it.ChecksRunning = runningChecks(checks)
 
 	// Human vs bot reviews (review_emoji in pr-list).
 	var human, bot []reviewNode
@@ -531,6 +539,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.Review = ReviewEmoji(human, me)
 	it.MyAppr = myLatestApproves(human, me)
 	it.OtherAppr = me != "" && n.Author.Login != me && anyApprove(human, me)
+	it.MyChangesAt = myStandingChanges(n.Reviews.Nodes, me)
 	it.Bot = botReviewCell(ReviewEmoji(bot, ""), n.UpdatedAt)
 	it.BotReviewDue = botReviewDue(n, me)
 	it.BotChanges = botChangesOpen(n, bot, me)

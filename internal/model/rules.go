@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -35,7 +36,7 @@ func (i Item) ReviewQueueRules(me string, window time.Duration, bots *BotFilter,
 	rs := []Rule{
 		{Text: "Your GitHub login is known", Met: me != "", Detail: whenNot(me == "", "the hub hasn't read it yet")},
 		{Text: "Not a draft", Met: !i.Draft, Detail: whenNot(i.Draft, "it's a draft")},
-		{Text: "CI passed, or it has no checks", Met: ciSettled(i.CI), Detail: CIWords(i.CI)},
+		i.ChecksRule(),
 		{Text: "Not a chore (chore: title or distill branch)", Met: !i.IsChore(), Detail: whenNot(i.IsChore(), "it's a chore")},
 		{Text: "No merge conflict", Met: i.Merge != "⚠️", Detail: whenNot(i.Merge == "⚠️", "it has a merge conflict")},
 		{Text: fmt.Sprintf("Updated in the last %s", hours(window)), Met: now.Sub(i.UpdatedAt) <= window,
@@ -60,12 +61,65 @@ func (i Item) ReviewQueueRules(me string, window time.Duration, bots *BotFilter,
 		if last == "" {
 			last = "nobody yet"
 		}
+		turn := Rule{Text: "Its author acted last, or it has new commits since your change request",
+			Met: i.WaitingOn == "them", Detail: "last: " + last}
+		if i.MyChangesDue() {
+			turn.Met = true
+			turn.Detail = fmt.Sprintf("your change request on %s holds it up; head is %s", short(i.MyChangesAt), short(i.HeadOID))
+		}
 		rs = append(rs,
 			Rule{Text: "Its author isn't a bot", Met: !bot, Detail: whenNot(bot, i.Author+" is a bot")},
-			Rule{Text: "Its author acted last", Met: i.WaitingOn == "them", Detail: "last: " + last},
+			turn,
 		)
 	}
 	return rs
+}
+
+// ChecksRule is the checks condition for reviewing a PR and for marking
+// mine ready for a maintainer. When the base branch requires checks
+// (rulesets or classic protection) only they hold up a merge, so only they
+// count, as GitHub counts them: all passed, none yet to report. A check of
+// any kind still running holds it too, so nobody is asked while CI is
+// under way. Without required checks every check counts.
+func (i Item) ChecksRule() Rule {
+	if !i.ChecksRequired {
+		return Rule{Text: "CI passed, or it has no checks", Met: ciSettled(i.CI), Detail: CIWords(i.CI)}
+	}
+	r := Rule{Text: "Required checks passed and nothing is still running", Met: i.ChecksSettled()}
+	switch {
+	case i.RequiredCI == CIFail:
+		r.Detail = "required check failed"
+		if len(i.RequiredFails) > 0 {
+			r.Detail += ": " + strings.Join(i.RequiredFails, ", ")
+		}
+	case len(i.MissingChecks) > 0:
+		r.Detail = "required check not started yet: " + strings.Join(i.MissingChecks, ", ")
+	case i.RequiredCI == CIPending:
+		r.Detail = "a required check is running"
+	case i.ChecksRunning > 0:
+		r.Detail = fmt.Sprintf("%d check(s) still running", i.ChecksRunning)
+	case i.CI == CIFail:
+		r.Detail = "required checks passed; others failed: " + strings.Join(i.FailingChecks, ", ")
+	default:
+		r.Detail = "required checks passed"
+	}
+	return r
+}
+
+// ChecksSettled is ChecksRule's test (see there).
+func (i Item) ChecksSettled() bool {
+	if !i.ChecksRequired {
+		return ciSettled(i.CI)
+	}
+	return i.RequiredCI == CIOK && len(i.MissingChecks) == 0 && i.ChecksRunning == 0
+}
+
+// short is a commit's first seven characters.
+func short(oid string) string {
+	if len(oid) > 7 {
+		return oid[:7]
+	}
+	return oid
 }
 
 func whenNot(failed bool, why string) string {

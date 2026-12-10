@@ -52,6 +52,8 @@ public  final class Item extends
     ranChecks_ = emptyProtobufList();
     reviews_ = emptyProtobufList();
     comments_ = emptyProtobufList();
+    missingChecks_ = emptyProtobufList();
+    myChangesAt_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -3301,6 +3303,270 @@ public  final class Item extends
   private void removeComments(int index) {
     ensureCommentsIsMutable();
     comments_.remove(index);
+  }
+
+  public static final int REQUIRED_CI_FIELD_NUMBER = 61;
+  private int requiredCi_;
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @return The enum numeric value on the wire for requiredCi.
+   */
+  @java.lang.Override
+  public int getRequiredCiValue() {
+    return requiredCi_;
+  }
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @return The requiredCi.
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CIState getRequiredCi() {
+    io.github.jflowers.ghhud.api.v1.CIState result = io.github.jflowers.ghhud.api.v1.CIState.forNumber(requiredCi_);
+    return result == null ? io.github.jflowers.ghhud.api.v1.CIState.UNRECOGNIZED : result;
+  }
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @param value The enum numeric value on the wire for requiredCi to set.
+   */
+  private void setRequiredCiValue(int value) {
+      requiredCi_ = value;
+  }
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   * @param value The requiredCi to set.
+   * @throws IllegalArgumentException if UNRECOGNIZED is provided.
+   */
+  private void setRequiredCi(io.github.jflowers.ghhud.api.v1.CIState value) {
+    requiredCi_ = value.getNumber();
+
+  }
+  /**
+   * <pre>
+   * The required checks alone, as a merge counts them (none required:
+   * CI_STATE_NONE); those with nothing on the head yet; and how many
+   * checks of any kind are still queued or running.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+   */
+  private void clearRequiredCi() {
+
+    requiredCi_ = 0;
+  }
+
+  public static final int MISSING_CHECKS_FIELD_NUMBER = 62;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> missingChecks_;
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @return A list containing the missingChecks.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getMissingChecksList() {
+    return missingChecks_;
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @return The count of missingChecks.
+   */
+  @java.lang.Override
+  public int getMissingChecksCount() {
+    return missingChecks_.size();
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param index The index of the element to return.
+   * @return The missingChecks at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getMissingChecks(int index) {
+    return missingChecks_.get(index);
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the missingChecks at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMissingChecksBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        missingChecks_.get(index));
+  }
+  private void ensureMissingChecksIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        missingChecks_;  if (!tmp.isModifiable()) {
+      missingChecks_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param index The index to set the value at.
+   * @param value The missingChecks to set.
+   */
+  private void setMissingChecks(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureMissingChecksIsMutable();
+    missingChecks_.set(index, value);
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param value The missingChecks to add.
+   */
+  private void addMissingChecks(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureMissingChecksIsMutable();
+    missingChecks_.add(value);
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param values The missingChecks to add.
+   */
+  private void addAllMissingChecks(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureMissingChecksIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, missingChecks_);
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   */
+  private void clearMissingChecks() {
+    missingChecks_ = emptyProtobufList();
+  }
+  /**
+   * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+   * @param value The bytes of the missingChecks to add.
+   */
+  private void addMissingChecksBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureMissingChecksIsMutable();
+    missingChecks_.add(value.toStringUtf8());
+  }
+
+  public static final int CHECKS_RUNNING_FIELD_NUMBER = 63;
+  private long checksRunning_;
+  /**
+   * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+   * @return The checksRunning.
+   */
+  @java.lang.Override
+  public long getChecksRunning() {
+    return checksRunning_;
+  }
+  /**
+   * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+   * @param value The checksRunning to set.
+   */
+  private void setChecksRunning(long value) {
+    
+    checksRunning_ = value;
+  }
+  /**
+   * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+   */
+  private void clearChecksRunning() {
+
+    checksRunning_ = 0L;
+  }
+
+  public static final int MY_CHANGES_AT_FIELD_NUMBER = 64;
+  private java.lang.String myChangesAt_;
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @return The myChangesAt.
+   */
+  @java.lang.Override
+  public java.lang.String getMyChangesAt() {
+    return myChangesAt_;
+  }
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @return The bytes for myChangesAt.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMyChangesAtBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(myChangesAt_);
+  }
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @param value The myChangesAt to set.
+   */
+  private void setMyChangesAt(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    myChangesAt_ = value;
+  }
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   */
+  private void clearMyChangesAt() {
+
+    myChangesAt_ = getDefaultInstance().getMyChangesAt();
+  }
+  /**
+   * <pre>
+   * The commit your standing change request was made on: your latest
+   * approve-or-request review requests changes. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+   * @param value The bytes for myChangesAt to set.
+   */
+  private void setMyChangesAtBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    myChangesAt_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.Item parseFrom(
@@ -6761,6 +7027,277 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+     * @return The enum numeric value on the wire for requiredCi.
+     */
+    @java.lang.Override
+    public int getRequiredCiValue() {
+      return instance.getRequiredCiValue();
+    }
+    /**
+     * <pre>
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+     * @param value The requiredCi to set.
+     * @throws IllegalArgumentException if UNRECOGNIZED is provided.
+     * @return This builder for chaining.
+     */
+    public Builder setRequiredCiValue(int value) {
+      copyOnWrite();
+      instance.setRequiredCiValue(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+     * @return The requiredCi.
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CIState getRequiredCi() {
+      return instance.getRequiredCi();
+    }
+    /**
+     * <pre>
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+     * @param value The enum numeric value on the wire for requiredCi to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRequiredCi(io.github.jflowers.ghhud.api.v1.CIState value) {
+      copyOnWrite();
+      instance.setRequiredCi(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The required checks alone, as a merge counts them (none required:
+     * CI_STATE_NONE); those with nothing on the head yet; and how many
+     * checks of any kind are still queued or running.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CIState required_ci = 61 [json_name = "requiredCi"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRequiredCi() {
+      copyOnWrite();
+      instance.clearRequiredCi();
+      return this;
+    }
+
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @return A list containing the missingChecks.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getMissingChecksList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getMissingChecksList());
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @return The count of missingChecks.
+     */
+    @java.lang.Override
+    public int getMissingChecksCount() {
+      return instance.getMissingChecksCount();
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param index The index of the element to return.
+     * @return The missingChecks at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getMissingChecks(int index) {
+      return instance.getMissingChecks(index);
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the missingChecks at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMissingChecksBytes(int index) {
+      return instance.getMissingChecksBytes(index);
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param index The index to set the value at.
+     * @param value The missingChecks to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMissingChecks(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setMissingChecks(index, value);
+      return this;
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param value The missingChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addMissingChecks(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addMissingChecks(value);
+      return this;
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param values The missingChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllMissingChecks(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllMissingChecks(values);
+      return this;
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMissingChecks() {
+      copyOnWrite();
+      instance.clearMissingChecks();
+      return this;
+    }
+    /**
+     * <code>repeated string missing_checks = 62 [json_name = "missingChecks"];</code>
+     * @param value The bytes of the missingChecks to add.
+     * @return This builder for chaining.
+     */
+    public Builder addMissingChecksBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addMissingChecksBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+     * @return The checksRunning.
+     */
+    @java.lang.Override
+    public long getChecksRunning() {
+      return instance.getChecksRunning();
+    }
+    /**
+     * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+     * @param value The checksRunning to set.
+     * @return This builder for chaining.
+     */
+    public Builder setChecksRunning(long value) {
+      copyOnWrite();
+      instance.setChecksRunning(value);
+      return this;
+    }
+    /**
+     * <code>int64 checks_running = 63 [json_name = "checksRunning"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearChecksRunning() {
+      copyOnWrite();
+      instance.clearChecksRunning();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+     * @return The myChangesAt.
+     */
+    @java.lang.Override
+    public java.lang.String getMyChangesAt() {
+      return instance.getMyChangesAt();
+    }
+    /**
+     * <pre>
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+     * @return The bytes for myChangesAt.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMyChangesAtBytes() {
+      return instance.getMyChangesAtBytes();
+    }
+    /**
+     * <pre>
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+     * @param value The myChangesAt to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMyChangesAt(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setMyChangesAt(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMyChangesAt() {
+      copyOnWrite();
+      instance.clearMyChangesAt();
+      return this;
+    }
+    /**
+     * <pre>
+     * The commit your standing change request was made on: your latest
+     * approve-or-request review requests changes. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_changes_at = 64 [json_name = "myChangesAt"];</code>
+     * @param value The bytes for myChangesAt to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMyChangesAtBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setMyChangesAtBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -6840,16 +7377,20 @@ public  final class Item extends
             io.github.jflowers.ghhud.api.v1.ItemReview.class,
             "comments_",
             io.github.jflowers.ghhud.api.v1.ItemComment.class,
+            "requiredCi_",
+            "missingChecks_",
+            "checksRunning_",
+            "myChangesAt_",
           };
           java.lang.String info =
-              "\u0000<\u0000\u0001\u0001<<\u0000\u000b\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
-              "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
-              "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
-              "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
-              "\u0208\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a" +
-              "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
-              "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
-              "9\u0208:\u021a;\u001b<\u001b";
+              "\u0000@\u0000\u0001\u0001@@\u0000\f\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
+              "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
+              "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
+              "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
+              "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
+              "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
+              "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u00079\u0208:\u021a" +
+              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
