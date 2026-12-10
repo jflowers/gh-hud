@@ -187,6 +187,11 @@ func (d *Dispatcher) superviseRuns() []string {
 			}
 			d.supRunning[c.ID] = true
 			changed = true
+			if c.Kind == CaseFullsend {
+				notes = append(notes, fmt.Sprintf("supervisor: looking at %s#%d (%s)", c.Repo, c.PR, c.Check))
+				go d.runFullsendCase(c)
+				continue
+			}
 			if c.Kind == CaseReviewReply {
 				notes = append(notes, fmt.Sprintf("supervisor: drafting replies on %s#%d", c.Repo, c.PR))
 				go d.runReviewCase(c)
@@ -249,6 +254,18 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 
 func proposalNote(p Proposal, c Case) string {
 	what := fmt.Sprintf("%s %s", c.Repo, c.Check)
+	if c.Kind == CaseFullsend {
+		what = fmt.Sprintf("%s#%d (%s)", c.Repo, c.PR, c.Check)
+		switch {
+		case p.Decision.Kind == DecideEscalate:
+			return fmt.Sprintf("supervisor on %s: yours: %s", what, p.Decision.Summary)
+		case p.Status == ProposalPending:
+			return fmt.Sprintf("supervisor proposes %s on %s: approve or reject in the Plan tab", clip(p.Decision.Command, 80), what)
+		case p.Status == ProposalRefused:
+			return fmt.Sprintf("supervisor's %s on %s wasn't posted: %s", clip(p.Decision.Command, 80), what, p.Note)
+		}
+		return fmt.Sprintf("supervisor posted %s on %s", clip(p.Decision.Command, 80), what)
+	}
 	if c.Kind == CaseReviewReply {
 		what = fmt.Sprintf("%s#%d", c.Repo, c.PR)
 		if p.Status == ProposalPending {
@@ -306,7 +323,17 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 	}
 	status := ProposalRejected
 	var err error
-	if approve && p.Decision.Kind == DecideAnswer {
+	switch {
+	case !approve:
+	case p.Decision.Kind == DecideCommand:
+		status = ProposalApproved
+		ctx, cancel := context.WithTimeout(context.Background(), replyPostTimeout)
+		err = d.postCaseCommand(ctx, p.Decision)
+		cancel()
+		if err != nil {
+			status = ProposalRefused
+		}
+	case p.Decision.Kind == DecideAnswer:
 		status = ProposalApproved
 		var what string
 		if what, err = d.postReplies(p.Decision); err != nil {
@@ -314,7 +341,7 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		} else {
 			p.Note = what
 		}
-	} else if approve {
+	default:
 		status = ProposalApproved
 		dec := p.Decision
 		dec.By = supervisorAgentName + ", approved"

@@ -7148,16 +7148,19 @@ func (x *CaseFacts) GetStamp() string {
 
 // Decision settles a case (dispatch.Decision).
 type Decision struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CaseId        string                 `protobuf:"bytes,1,opt,name=case_id,json=caseId,proto3" json:"case_id,omitempty"`
-	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"` // open set: link_fix, escalate, answer
-	FixPr         int64                  `protobuf:"varint,3,opt,name=fix_pr,json=fixPr,proto3" json:"fix_pr,omitempty"`
-	Summary       string                 `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
-	Options       []string               `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
-	By            string                 `protobuf:"bytes,6,opt,name=by,proto3" json:"by,omitempty"`
-	Facts         *CaseFacts             `protobuf:"bytes,7,opt,name=facts,proto3" json:"facts,omitempty"`
-	Decided       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=decided,proto3" json:"decided,omitempty"`
-	Replies       []*ReviewReply         `protobuf:"bytes,9,rep,name=replies,proto3" json:"replies,omitempty"` // answer: the drafted replies
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	CaseId  string                 `protobuf:"bytes,1,opt,name=case_id,json=caseId,proto3" json:"case_id,omitempty"`
+	Kind    string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"` // open set: link_fix, escalate, answer, command
+	FixPr   int64                  `protobuf:"varint,3,opt,name=fix_pr,json=fixPr,proto3" json:"fix_pr,omitempty"`
+	Summary string                 `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	Options []string               `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	By      string                 `protobuf:"bytes,6,opt,name=by,proto3" json:"by,omitempty"`
+	Facts   *CaseFacts             `protobuf:"bytes,7,opt,name=facts,proto3" json:"facts,omitempty"`
+	Decided *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=decided,proto3" json:"decided,omitempty"`
+	Replies []*ReviewReply         `protobuf:"bytes,9,rep,name=replies,proto3" json:"replies,omitempty"` // answer: the drafted replies
+	// command: the comment it posts on the case's PR, as you, e.g.
+	// "/fs-review" or "/fs-fix <instruction>".
+	Command       string `protobuf:"bytes,10,opt,name=command,proto3" json:"command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7253,6 +7256,13 @@ func (x *Decision) GetReplies() []*ReviewReply {
 		return x.Replies
 	}
 	return nil
+}
+
+func (x *Decision) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
 }
 
 // ReviewReply is a reply the supervisor drafted to a review thread; it's
@@ -11499,7 +11509,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x03prs\x18\x01 \x03(\x03R\x03prs\x12\x17\n" +
 	"\aon_base\x18\x02 \x01(\bR\x06onBase\x12\x19\n" +
 	"\bbase_oid\x18\x03 \x01(\tR\abaseOid\x12\x14\n" +
-	"\x05stamp\x18\x04 \x01(\tR\x05stamp\"\xa4\x02\n" +
+	"\x05stamp\x18\x04 \x01(\tR\x05stamp\"\xbe\x02\n" +
 	"\bDecision\x12\x17\n" +
 	"\acase_id\x18\x01 \x01(\tR\x06caseId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x15\n" +
@@ -11509,7 +11519,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x02by\x18\x06 \x01(\tR\x02by\x12)\n" +
 	"\x05facts\x18\a \x01(\v2\x13.ghhud.v1.CaseFactsR\x05facts\x124\n" +
 	"\adecided\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\adecided\x12/\n" +
-	"\areplies\x18\t \x03(\v2\x15.ghhud.v1.ReviewReplyR\areplies\"\xc4\x01\n" +
+	"\areplies\x18\t \x03(\v2\x15.ghhud.v1.ReviewReplyR\areplies\x12\x18\n" +
+	"\acommand\x18\n" +
+	" \x01(\tR\acommand\"\xc4\x01\n" +
 	"\vReviewReply\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\tR\x06thread\x12!\n" +
 	"\flast_comment\x18\x02 \x01(\tR\vlastComment\x12\x12\n" +

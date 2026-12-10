@@ -177,6 +177,8 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: n.Note}
 			case n.State != epic.NodeReady:
 				continue // done, dropped, in progress (its PR has rows), waiting
+			case viaFullsend && pieceTriageHold(it) != "":
+				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "epic: " + pieceTriageHold(it)}
 			case d.holdLabel(it.Labels) != "":
 				// A person holds this piece; Dispatch would refuse a
 				// human-gated one anyway.

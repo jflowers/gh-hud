@@ -1,0 +1,517 @@
+package dispatch
+
+// Keeping fullsend's PRs moving (PLAN-fullsend.md, phase 3). In an org
+// whose epic pieces run through fullsend (epic_fullsend.go), gh-hud's own
+// agents don't push to the coder bot's PRs. Where fullsend stops on its
+// own, gh-hud answers with a slash command, posted as you:
+//
+//   - A merge conflict or a red required check is the rule's to answer:
+//     where gh-hud's rebase or ci step would start, it posts /fs-fix with
+//     the instruction ("fix merge conflicts", or the checks failing on the
+//     head) instead. fullsend's fix agent reads the CI logs itself. One
+//     post per head and step; it waits fullsendFixWait for the fix, and
+//     after fullsendFixRounds posts on a PR the PR is yours. Nothing posts
+//     while fullsend's fix agent is answering its own review.
+//   - requires-manual-review (fullsend's reviewers disagreed) and
+//     needs-human (its fix loop is near its cap) need judgment: on an epic
+//     piece's PR each opens a fullsend_pr case for the supervisor. It
+//     answers with a command (/fs-review, or /fs-fix with an instruction)
+//     or escalates to you. A command waits for your approval, except
+//     /fs-review in act mode; approving posts it.
+//
+// A posted command is a comment command in History, with its epic.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/model"
+)
+
+const (
+	CaseFullsend  CaseKind     = "fullsend_pr"
+	DecideCommand DecisionKind = "command"
+
+	fullsendFixesName = "fullsend-fixes.json"
+	// fullsendFixRounds is how many /fs-fix posts gh-hud makes on one PR
+	// by rule before the PR is yours.
+	fullsendFixRounds = 3
+	// fullsendFixWait is how long a /fs-fix post waits for the PR's head
+	// to move before the PR is yours.
+	fullsendFixWait = time.Hour
+	// fullsendInstructionMax is fullsend's limit on a /fs-fix instruction.
+	fullsendInstructionMax = 10000
+
+	labelNeedsHuman    = "needs-human"
+	labelManualReview  = "requires-manual-review"
+	labelNeedsInfo     = "needs-info"
+	labelTriageBlocked = "blocked"
+)
+
+// ---------------------------------------------------------------------------
+// /fs-fix by rule
+
+// fixPost is one /fs-fix gh-hud posted on a PR by rule.
+type fixPost struct {
+	Ref  string    `json:"ref"`
+	Task Task      `json:"task"` // the step it stands in for: rebase or ci
+	Head string    `json:"head"` // the PR's head when it posted
+	At   time.Time `json:"at"`
+	URL  string    `json:"url,omitempty"`
+}
+
+// fixInstruction is what /fs-fix asks for in place of a step.
+func fixInstruction(task Task, it model.Item) string {
+	if task == TaskRebase {
+		return "fix merge conflicts"
+	}
+	checks := mattering(it)
+	what := "the failing checks"
+	if len(checks) > 0 {
+		what = strings.Join(checks, ", ")
+	}
+	return fmt.Sprintf("the required checks fail on %s: %s. Fix the failures this PR causes; for a flaky or unrelated one, say so instead of changing code.", short(it.HeadOID), what)
+}
+
+// fixStage is the stage of a step on a PR fullsend keeps going: the rebase
+// and ci steps post /fs-fix; the feedback step is fullsend's.
+func (d *Dispatcher) fixStage(it model.Item, st Stage) Stage {
+	if st.Task != TaskRebase && st.Task != TaskCI {
+		return Stage{Kind: StageWait, Task: st.Task, Reason: fullsendOwnsWhy}
+	}
+	if why, ok := fixLoopLive(it); ok {
+		return Stage{Kind: StageWait, Task: st.Task, Reason: "fullsend: " + why}
+	}
+	posts := d.fixPostsOn(it.Ref())
+	for _, p := range posts {
+		if p.Head != it.HeadOID || p.Task != st.Task {
+			continue
+		}
+		if since := time.Since(p.At); since < fullsendFixWait {
+			return Stage{Kind: StageWait, Task: st.Task, Reason: fmt.Sprintf("posted /fs-fix %s ago; fullsend is on it", since.Round(time.Minute))}
+		}
+		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: fmt.Sprintf("fullsend's /fs-fix left the PR at %s", short(it.HeadOID))}
+	}
+	if len(posts) >= fullsendFixRounds {
+		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: fmt.Sprintf("%d /fs-fix posts on this PR; it's yours now", len(posts))}
+	}
+	return Stage{Kind: StageNext, Task: st.Task, Reason: "/fs-fix " + clip(fixInstruction(st.Task, it), 80)}
+}
+
+// fixPostsOn are the rule's /fs-fix posts on a PR, oldest first.
+func (d *Dispatcher) fixPostsOn(ref string) []fixPost {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []fixPost
+	for _, p := range d.fixes {
+		if p.Ref == ref {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// postFix posts /fs-fix in place of a rebase or ci step, as you, and
+// records it.
+func (d *Dispatcher) postFix(ctx context.Context, task Task, it model.Item) (Record, error) {
+	if st := d.fixStage(it, Stage{Kind: StageNext, Task: task}); st.Kind != StageNext {
+		return Record{}, fmt.Errorf("%s: %s", it.Ref(), st.Reason)
+	}
+	body := "/fs-fix " + fixInstruction(task, it)
+	ev, err := d.postCommand(ctx, it, "fs-fix", body)
+	if err != nil {
+		return Record{}, err
+	}
+	d.mu.Lock()
+	d.fixes = append(d.fixes, fixPost{Ref: it.Ref(), Task: task, Head: it.HeadOID, At: ev.At, URL: ev.URL})
+	d.saveFixesLocked()
+	d.mu.Unlock()
+	return Record{Task: task, Ref: it.Ref(), Repo: it.Repo, Num: it.Num, Machine: fullsendMachine, StartedAt: ev.At}, nil
+}
+
+// postCommand posts a command's comment on an item, as you, and records it
+// in History with the epic the item is a piece PR of.
+func (d *Dispatcher) postCommand(ctx context.Context, it model.Item, name, body string) (CommentEvent, error) {
+	d.mu.Lock()
+	ep := d.pieceEpicLocked(it)
+	d.mu.Unlock()
+	url, err := d.addComment(ctx, it, body)
+	ev := CommentEvent{Name: name, Ref: it.Ref(), Text: body, URL: url, At: time.Now(), Epic: ep}
+	if err != nil {
+		ev.Err = err.Error()
+	}
+	d.recordCommentEvent(ev)
+	if err != nil {
+		return ev, fmt.Errorf("post %s on %s: %w", name, it.Ref(), err)
+	}
+	return ev, nil
+}
+
+// pieceEpicLocked is the approved epic whose fullsend piece the PR works
+// on, or "". mu held.
+func (d *Dispatcher) pieceEpicLocked(it model.Item) string {
+	if it.Kind != model.KindPR || d.pieceRunner(it.Repo) != config.RunnerFullsend {
+		return ""
+	}
+	for _, e := range d.epics {
+		if e.State != epic.StateApproved || e.Plan == nil {
+			continue
+		}
+		for _, n := range e.Plan.Nodes {
+			if repo, _, _ := epic.ParseRef(n.Ref); n.PR == it.Num && repo == it.Repo {
+				return e.Ref
+			}
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// fullsend_pr cases
+
+// fullsendCase is an epic piece's coder-bot PR that fullsend left waiting
+// for a maintainer.
+type fullsendCase struct {
+	Repo  string
+	Num   int
+	Label string // needs-human or requires-manual-review
+	Epic  string
+	Stamp string
+}
+
+func fullsendCaseID(repo string, num int) string {
+	return caseID(CaseFullsend, repo, fmt.Sprintf("#%d", num))
+}
+
+// fullsendWaiting is the label a coder-bot PR waits on a maintainer for.
+func fullsendWaiting(it model.Item) string {
+	switch {
+	case hasLabel(it, labelNeedsHuman):
+		return labelNeedsHuman
+	case hasLabel(it, labelManualReview):
+		return labelManualReview
+	}
+	return ""
+}
+
+// fullsendCasesLocked finds the epic pieces' PRs fullsend left to a
+// maintainer. mu held.
+func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsendCase {
+	out := map[string]fullsendCase{}
+	if !d.o().Supervisor.Enabled {
+		return out
+	}
+	for _, it := range items {
+		if !d.fullsendOwnsPR(it) {
+			continue
+		}
+		label := fullsendWaiting(it)
+		ep := d.pieceEpicLocked(it)
+		if label == "" || ep == "" {
+			continue
+		}
+		// Not the updated time: posting the answer updates it, and the case
+		// would open again on its own comment.
+		out[fullsendCaseID(it.Repo, it.Num)] = fullsendCase{Repo: it.Repo, Num: it.Num, Label: label, Epic: ep,
+			Stamp: it.HeadOID + "|" + label}
+	}
+	return out
+}
+
+// caseAnswer is the supervisor's answer on a fullsend_pr case.
+type caseAnswer struct {
+	Kind        string   `json:"kind"`    // command or escalate
+	Command     string   `json:"command"` // fs-review or fs-fix
+	Instruction string   `json:"instruction"`
+	Summary     string   `json:"summary"`
+	Options     []string `json:"options"`
+}
+
+// decision checks the answer against the case and turns it into one.
+func (a caseAnswer) decision(c Case) (Decision, error) {
+	sum := strings.TrimSpace(a.Summary)
+	switch {
+	case sum == "":
+		return Decision{}, errors.New("summary is empty")
+	case len(sum) > 300:
+		return Decision{}, fmt.Errorf("the summary is %d characters; keep it under 300", len(sum))
+	}
+	dec := Decision{Case: c.ID, By: supervisorAgentName, Facts: c.CaseFacts, Summary: oneLine(sum)}
+	switch a.Kind {
+	case string(DecideEscalate):
+		if len(a.Options) > 5 {
+			return Decision{}, errors.New("give at most 5 options")
+		}
+		dec.Kind, dec.Options = DecideEscalate, a.Options
+		return dec, nil
+	case string(DecideCommand):
+	default:
+		return Decision{}, fmt.Errorf("kind %q isn't command or escalate", a.Kind)
+	}
+	ins := strings.TrimSpace(a.Instruction)
+	dec.Kind = DecideCommand
+	switch strings.TrimPrefix(a.Command, "/") {
+	case "fs-review":
+		if c.Check != labelManualReview {
+			return Decision{}, errors.New("fs-review only answers requires-manual-review")
+		}
+		if ins != "" {
+			return Decision{}, errors.New("fs-review takes no instruction")
+		}
+		dec.Command = "/fs-review"
+	case "fs-fix":
+		if len(ins) > fullsendInstructionMax {
+			return Decision{}, fmt.Errorf("the instruction is %d bytes; fullsend takes up to %d", len(ins), fullsendInstructionMax)
+		}
+		dec.Command = strings.TrimSpace("/fs-fix " + ins)
+	default:
+		return Decision{}, fmt.Errorf("command %q isn't fs-review or fs-fix", a.Command)
+	}
+	return dec, nil
+}
+
+// actsAlone reports whether a command answer posts without you in act
+// mode: only /fs-review, which asks fullsend's reviewers again.
+func actsAlone(dec Decision) bool { return dec.Kind == DecideCommand && dec.Command == "/fs-review" }
+
+// runFullsendCase asks the supervisor about a fullsend_pr case and files
+// its answer: an escalation applies at once; a command waits for you, or
+// posts in act mode when it may.
+func (d *Dispatcher) runFullsendCase(c Case) {
+	timeout := time.Duration(d.o().Supervisor.TimeoutSecs) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
+	var dec Decision
+	tp := d.trainSnapshot()
+	it, ok := caseItem(tp, c)
+	if !ok {
+		p.NoAnswer, p.Note = true, "the PR isn't in the latest refresh"
+		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Summary: "the supervisor found no answer: " + p.Note}
+	} else {
+		var err error
+		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref()))), "fullsend-"+shortHash(c.ID), func(out []byte) error {
+			block, err := agentJSON(out)
+			if err != nil {
+				return err
+			}
+			var a caseAnswer
+			if err := json.Unmarshal([]byte(block), &a); err != nil {
+				return fmt.Errorf("the json block doesn't parse: %w", err)
+			}
+			dec, err = a.decision(c)
+			return err
+		})
+		if err != nil {
+			p.NoAnswer, p.Note = true, err.Error()
+			dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
+				Summary: "the supervisor found no answer: " + clip(err.Error(), 200)}
+		}
+	}
+	p.Decision = dec
+	p.Status = ProposalPending
+	switch {
+	case dec.Kind == DecideEscalate:
+		p.Status = ProposalApplied // it only says so
+	case d.o().Supervisor.Mode == "act" && actsAlone(dec):
+		p.Status = ProposalApplied
+		if err := d.postCaseCommand(ctx, dec); err != nil {
+			p.Status, p.Note = ProposalRefused, err.Error()
+		}
+	}
+
+	d.mu.Lock()
+	delete(d.supRunning, c.ID)
+	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
+	d.proposals = append(d.proposals, p)
+	d.supNotes = append(d.supNotes, proposalNote(p, c))
+	d.saveProposalsLocked()
+	d.resupLocked()
+	d.mu.Unlock()
+}
+
+// caseItem is a fullsend_pr case's PR as the latest refresh has it.
+func caseItem(tp *trainPlan, c Case) (model.Item, bool) {
+	if tp == nil {
+		return model.Item{}, false
+	}
+	it, ok := tp.open[fmt.Sprintf("%s#%d", c.Repo, c.PR)]
+	return it, ok
+}
+
+// postCaseCommand posts a command answer, when its case is still open
+// with the facts it was given for.
+func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
+	tp := d.trainSnapshot()
+	if tp == nil {
+		return errors.New("no refresh yet")
+	}
+	fc, ok := tp.fullsend[dec.Case]
+	if !ok {
+		return fmt.Errorf("case %q is closed", dec.Case)
+	}
+	if fc.Stamp != dec.Facts.Stamp {
+		return errors.New("the PR changed since the supervisor looked")
+	}
+	it, ok := tp.open[fmt.Sprintf("%s#%d", fc.Repo, fc.Num)]
+	if !ok {
+		return errors.New("the PR isn't in the latest refresh")
+	}
+	name := strings.TrimPrefix(strings.Fields(dec.Command)[0], "/")
+	_, err := d.postCommand(ctx, it, name, dec.Command)
+	return err
+}
+
+// fullsendCaseStage is what an epic piece's PR in a fullsend_pr case shows.
+func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
+	tp := d.trainSnapshot()
+	if tp == nil {
+		return Stage{}, false
+	}
+	id := fullsendCaseID(it.Repo, it.Num)
+	fc, ok := tp.fullsend[id]
+	if !ok {
+		return Stage{}, false
+	}
+	if st, ok := tp.sup[id]; ok {
+		switch {
+		case st.pending != nil:
+			return Stage{Kind: StageNeedsYou, Reason: "approve: " + clip(st.pending.Decision.Command, 120) + "?"}, true
+		case st.running:
+			return Stage{Kind: StageWait, Reason: "supervisor looking (" + fc.Label + ")"}, true
+		}
+	}
+	d.mu.Lock()
+	var last *Proposal
+	for i := range d.proposals {
+		if p := d.proposals[i]; p.Decision.Case == id && p.Decision.Facts.Stamp == fc.Stamp {
+			last = &p
+		}
+	}
+	d.mu.Unlock()
+	switch {
+	case last == nil:
+		return Stage{Kind: StageNeedsYou, Reason: "fullsend waits for a maintainer (" + fc.Label + ")"}, true
+	case last.Decision.Kind == DecideEscalate:
+		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
+	case last.Status == ProposalApplied || last.Status == ProposalApproved:
+		return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}, true
+	case last.Status == ProposalRejected:
+		return Stage{Kind: StageNeedsYou, Reason: fc.Label + ": yours (you rejected the supervisor's answer)"}, true
+	}
+	return Stage{Kind: StageNeedsYou, Reason: fc.Label + ": " + last.Note}, true
+}
+
+// fullsendBrief is the supervisor's prompt for a fullsend_pr case.
+func fullsendBrief(c Case, it model.Item, epicRef string, fixes int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# fullsend waits for a maintainer on %s#%d\n\n", c.Repo, c.PR)
+	fmt.Fprintf(&b, "%s#%d (%s, %s) is a PR by fullsend's coder bot for a piece of the epic\n", c.Repo, c.PR, oneLine(it.Title), it.URL)
+	fmt.Fprintf(&b, "%s. Its head is %s. gh-hud runs the epic; the owner is a maintainer of\n", epicRef, short(it.HeadOID))
+	b.WriteString("the repo, and whatever you answer is posted as the owner.\n\n")
+	b.WriteString("fullsend runs agents on its own PRs: a review agent, and a fix agent that answers\n" +
+		"the review bot's changes-requested review. It stopped, and labelled the PR:\n\n")
+	switch c.Check {
+	case labelManualReview:
+		b.WriteString("- requires-manual-review: fullsend's review agents disagreed and it won't decide.\n")
+	case labelNeedsHuman:
+		b.WriteString("- needs-human: the fix loop is near its cap (5 runs it starts, 10 in all) and\n" +
+			"  stopped for a person.\n")
+	}
+	fmt.Fprintf(&b, "\ngh-hud has posted /fs-fix on this PR %d time(s) by rule (conflicts, red checks).\n", fixes)
+	fmt.Fprintf(&b, `
+## How to look
+- gh pr view %[1]d -R %[2]s --comments, gh pr diff %[1]d -R %[2]s, gh pr checks %[1]d -R %[2]s.
+- The review bot's reviews say what it found; read the latest ones and what the
+  fix agent did since.
+- If one of fullsend's agents is running on the PR now (a status comment that
+  says Started and hasn't finished), escalate: nothing should be posted over it.
+
+## Allowed answers (pick exactly one)
+1. command fs-review (only for requires-manual-review): ask fullsend's
+   reviewers again, when the disagreement looks settled by the latest commits.
+   {"kind": "command", "command": "fs-review", "summary": "<why>"}
+2. command fs-fix: give fullsend's fix agent one instruction. It reads only the
+   review bot's latest changes-requested review and this instruction, not other
+   comments or threads: restate what to change, with file:line where you can,
+   and what to run to check it. Under 10000 bytes.
+   {"kind": "command", "command": "fs-fix", "instruction": "<what to change>", "summary": "<why>"}
+3. escalate: the owner has to decide (a design choice, a disagreement that
+   isn't technical, a cap the fix loop will hit again, an agent still running).
+   {"kind": "escalate", "summary": "<what and why, under 300 characters>", "options": ["<option>", "<option>"]}
+
+Nothing is posted until the owner approves, except fs-review when the owner
+lets the supervisor act. Keep the summary under 300 characters.
+End with exactly one fenced json block.
+`, c.PR, c.Repo)
+	return b.String()
+}
+
+// ---------------------------------------------------------------------------
+// the fixes file
+
+// saveFixesLocked writes the rule's /fs-fix posts, owner only. mu held.
+func (d *Dispatcher) saveFixesLocked() {
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return
+	}
+	if n := len(d.fixes); n > fullsendRunsCap {
+		d.fixes = slices.Clone(d.fixes[n-fullsendRunsCap:])
+	}
+	data, err := json.MarshalIndent(d.fixes, "", "  ")
+	if err != nil {
+		return
+	}
+	path := filepath.Join(d.o().StateDir, fullsendFixesName)
+	if writeAtomic(path, data) {
+		if st, err := os.Stat(path); err == nil {
+			d.fixesMod = st.ModTime()
+		}
+	}
+}
+
+// loadFixesLocked reads them when the file changed. mu held.
+func (d *Dispatcher) loadFixesLocked() {
+	path := filepath.Join(d.o().StateDir, fullsendFixesName)
+	st, err := os.Stat(path)
+	if err != nil || st.ModTime().Equal(d.fixesMod) {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var fs []fixPost
+	if json.Unmarshal(data, &fs) == nil {
+		d.fixes, d.fixesMod = fs, st.ModTime()
+	}
+}
+
+// pieceTriageHold is why a fullsend piece's issue waits on a person:
+// fullsend's triage asked for information or found it blocked. "" when it
+// doesn't.
+func pieceTriageHold(it model.Item) string {
+	switch {
+	case hasLabel(it, labelNeedsInfo):
+		return "fullsend's triage asked for information (needs-info): answer on the issue, then /fs-triage"
+	case hasLabel(it, labelTriageBlocked):
+		return "fullsend's triage found it blocked (blocked)"
+	}
+	return ""
+}
