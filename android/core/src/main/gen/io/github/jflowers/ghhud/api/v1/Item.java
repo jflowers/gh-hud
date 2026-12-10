@@ -27,6 +27,7 @@ public  final class Item extends
     review_ = "";
     botReview_ = "";
     merge_ = "";
+    doneThreads_ = emptyProtobufList();
     lastActor_ = "";
     waitingOn_ = "";
     reasons_ = emptyProtobufList();
@@ -1061,6 +1062,173 @@ public  final class Item extends
   private void clearBotChanges() {
 
     botChanges_ = false;
+  }
+
+  public static final int THREADS_REQUIRED_FIELD_NUMBER = 66;
+  private boolean threadsRequired_;
+  /**
+   * <pre>
+   * the base branch's rules hold a merge until every review thread is resolved
+   * </pre>
+   *
+   * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+   * @return The threadsRequired.
+   */
+  @java.lang.Override
+  public boolean getThreadsRequired() {
+    return threadsRequired_;
+  }
+  /**
+   * <pre>
+   * the base branch's rules hold a merge until every review thread is resolved
+   * </pre>
+   *
+   * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+   * @param value The threadsRequired to set.
+   */
+  private void setThreadsRequired(boolean value) {
+    
+    threadsRequired_ = value;
+  }
+  /**
+   * <pre>
+   * the base branch's rules hold a merge until every review thread is resolved
+   * </pre>
+   *
+   * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+   */
+  private void clearThreadsRequired() {
+
+    threadsRequired_ = false;
+  }
+
+  public static final int DONE_THREADS_FIELD_NUMBER = 67;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> doneThreads_;
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @return A list containing the doneThreads.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getDoneThreadsList() {
+    return doneThreads_;
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @return The count of doneThreads.
+   */
+  @java.lang.Override
+  public int getDoneThreadsCount() {
+    return doneThreads_.size();
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The doneThreads at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getDoneThreads(int index) {
+    return doneThreads_.get(index);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the doneThreads at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDoneThreadsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        doneThreads_.get(index));
+  }
+  private void ensureDoneThreadsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        doneThreads_;  if (!tmp.isModifiable()) {
+      doneThreads_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param index The index to set the value at.
+   * @param value The doneThreads to set.
+   */
+  private void setDoneThreads(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDoneThreadsIsMutable();
+    doneThreads_.set(index, value);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param value The doneThreads to add.
+   */
+  private void addDoneThreads(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDoneThreadsIsMutable();
+    doneThreads_.add(value);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param values The doneThreads to add.
+   */
+  private void addAllDoneThreads(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureDoneThreadsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, doneThreads_);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   */
+  private void clearDoneThreads() {
+    doneThreads_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * node ids of unresolved threads with nothing left but the resolve
+   * </pre>
+   *
+   * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+   * @param value The bytes of the doneThreads to add.
+   */
+  private void addDoneThreadsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureDoneThreadsIsMutable();
+    doneThreads_.add(value.toStringUtf8());
   }
 
   public static final int LAST_ACTOR_FIELD_NUMBER = 18;
@@ -4766,6 +4934,174 @@ public  final class Item extends
     }
 
     /**
+     * <pre>
+     * the base branch's rules hold a merge until every review thread is resolved
+     * </pre>
+     *
+     * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+     * @return The threadsRequired.
+     */
+    @java.lang.Override
+    public boolean getThreadsRequired() {
+      return instance.getThreadsRequired();
+    }
+    /**
+     * <pre>
+     * the base branch's rules hold a merge until every review thread is resolved
+     * </pre>
+     *
+     * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+     * @param value The threadsRequired to set.
+     * @return This builder for chaining.
+     */
+    public Builder setThreadsRequired(boolean value) {
+      copyOnWrite();
+      instance.setThreadsRequired(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * the base branch's rules hold a merge until every review thread is resolved
+     * </pre>
+     *
+     * <code>bool threads_required = 66 [json_name = "threadsRequired"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearThreadsRequired() {
+      copyOnWrite();
+      instance.clearThreadsRequired();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @return A list containing the doneThreads.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getDoneThreadsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getDoneThreadsList());
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @return The count of doneThreads.
+     */
+    @java.lang.Override
+    public int getDoneThreadsCount() {
+      return instance.getDoneThreadsCount();
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param index The index of the element to return.
+     * @return The doneThreads at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getDoneThreads(int index) {
+      return instance.getDoneThreads(index);
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the doneThreads at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDoneThreadsBytes(int index) {
+      return instance.getDoneThreadsBytes(index);
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param index The index to set the value at.
+     * @param value The doneThreads to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDoneThreads(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setDoneThreads(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param value The doneThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addDoneThreads(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addDoneThreads(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param values The doneThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllDoneThreads(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllDoneThreads(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDoneThreads() {
+      copyOnWrite();
+      instance.clearDoneThreads();
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved threads with nothing left but the resolve
+     * </pre>
+     *
+     * <code>repeated string done_threads = 67 [json_name = "doneThreads"];</code>
+     * @param value The bytes of the doneThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addDoneThreadsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addDoneThreadsBytes(value);
+      return this;
+    }
+
+    /**
      * <code>string last_actor = 18 [json_name = "lastActor"];</code>
      * @return The lastActor.
      */
@@ -7466,16 +7802,18 @@ public  final class Item extends
             "checksRunning_",
             "myChangesAt_",
             "rebaseConflict_",
+            "threadsRequired_",
+            "doneThreads_",
           };
           java.lang.String info =
-              "\u0000A\u0000\u0001\u0001AA\u0000\f\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
+              "\u0000C\u0000\u0001\u0001CC\u0000\r\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
               "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
               "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
               "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
               "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
               "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
               "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u00079\u0208:\u021a" +
-              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007";
+              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

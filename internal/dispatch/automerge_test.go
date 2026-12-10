@@ -61,8 +61,10 @@ func TestAutoMergeAction(t *testing.T) {
 		{"approved and clean, no checks", func(i *model.Item) { approved(i); i.CI = model.CINone }, mergeNow},
 		{"approved, not clean", func(i *model.Item) { approved(i); i.MergeState = "BLOCKED" }, mergeEnable},
 		{"approved, checks failing", func(i *model.Item) { approved(i); i.CI = model.CIFail }, mergeEnable},
-		{"approved, open thread", func(i *model.Item) { approved(i); i.Thread = 1 }, mergeEnable},
-		{"approved, threads past what's read", func(i *model.Item) { approved(i); i.ThreadsMore = true }, mergeEnable},
+		{"approved, open thread", func(i *model.Item) { approved(i); i.Thread, i.ThreadsRequired = 1, true }, mergeEnable},
+		{"approved, open bot thread", func(i *model.Item) { approved(i); i.BotThread, i.ThreadsRequired = 1, true }, mergeEnable},
+		{"approved, open thread the rules don't hold on", func(i *model.Item) { approved(i); i.Thread = 1 }, mergeNow},
+		{"approved, threads past what's read", func(i *model.Item) { approved(i); i.ThreadsMore, i.ThreadsRequired = true, true }, mergeEnable},
 		{"clean, not approved", func(i *model.Item) { i.MergeState = "CLEAN" }, mergeEnable},
 		{"approved and held", func(i *model.Item) { approved(i); i.Labels = []string{"hold"} }, mergeNone},
 		{"approved, unstable, only unrequired checks failing", unstable, mergeNow},
@@ -76,7 +78,7 @@ func TestAutoMergeAction(t *testing.T) {
 			unstable(i)
 			i.CancelledChecks = []string{"Build and Test"}
 		}, mergeEnable},
-		{"approved, unstable, open thread", func(i *model.Item) { unstable(i); i.Thread = 1 }, mergeEnable},
+		{"approved, unstable, open thread", func(i *model.Item) { unstable(i); i.Thread, i.ThreadsRequired = 1, true }, mergeEnable},
 		{"unstable, not approved", func(i *model.Item) { unstable(i); i.ReviewDecision = "REVIEW_REQUIRED" }, mergeEnable},
 		{"unstable and held", func(i *model.Item) { unstable(i); i.Labels = []string{"hold"} }, mergeNone},
 		// fullsend-ai's main: a merge queue is required, so nothing merges directly.
@@ -346,5 +348,38 @@ func TestAutoMergeWaitsOnALeftWorkRun(t *testing.T) {
 	}
 	if len(calls) != 1 || calls[0] != disableAutoMergeMutation {
 		t.Errorf("calls = %v", calls)
+	}
+}
+
+// On my PRs whose base requires resolved threads, the done threads are
+// resolved once each; a PR elsewhere, or someone else's, is left alone.
+func TestResolveDoneThreads(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	var ids []string
+	d.graphql = func(_ context.Context, query string, vars map[string]any) error {
+		if query != resolveThreadMutation {
+			t.Errorf("query = %s", query)
+		}
+		ids = append(ids, vars["id"].(string))
+		return nil
+	}
+	mine := mergeablePR()
+	mine.ThreadsRequired, mine.DoneThreads = true, []string{"T1", "T2"}
+	notRequired := mergeablePR()
+	notRequired.Num, notRequired.DoneThreads = 8, []string{"T3"}
+	theirs := mergeablePR()
+	theirs.Num, theirs.Cats, theirs.ThreadsRequired, theirs.DoneThreads = 9, model.CatRQ, true, []string{"T4"}
+	items := []model.Item{mine, notRequired, theirs}
+
+	msgs := d.resolveDone(context.Background(), items)
+	if strings.Join(ids, ",") != "T1,T2" {
+		t.Errorf("resolved %v, want T1,T2", ids)
+	}
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "resolved 2") {
+		t.Errorf("msgs = %v", msgs)
+	}
+	ids = nil
+	if msgs := d.resolveDone(context.Background(), items); len(ids) != 0 || len(msgs) != 0 {
+		t.Errorf("second pass resolved %v (%v); want nothing", ids, msgs)
 	}
 }

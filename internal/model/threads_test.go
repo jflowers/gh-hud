@@ -28,10 +28,12 @@ func TestThreadsAnswered(t *testing.T) {
 }
 
 // More threads than the query reads: the count may be short, so the item
-// says so and doesn't look clear to merge.
+// says so and, where the rules require resolved threads, doesn't look
+// clear to merge.
 func TestThreadsMore(t *testing.T) {
 	n := prNodeFromJSON(t, `{
 		"number": 206, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+		"baseRef": {"rules": {"nodes": [{"type": "PULL_REQUEST", "parameters": {"requiredReviewThreadResolution": true}}]}},
 		"reviewThreads": {"pageInfo": {"hasPreviousPage": true}, "nodes": [
 			{"isResolved": true, "comments": {"nodes": [{"author": {"login": "reviewer"}}]},
 				"last": {"nodes": [{"author": {"login": "reviewer"}}]}}
@@ -98,12 +100,14 @@ func TestThreadsQueryReadsLastBody(t *testing.T) {
 }
 
 // A bot's changes-requested on the head is open until I answer it; one on
-// an older commit is left to the bot's re-review.
+// an older commit is left to the bot's re-review. One GitHub doesn't count
+// (its decision isn't changes requested) holds nothing, so it isn't open.
 func TestBotChanges(t *testing.T) {
+	decision := "CHANGES_REQUESTED"
 	build := func(reviewOID, extra string) Item {
 		n := prNodeFromJSON(t, `{
 			"number": 208, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
-			"headRefOid": "head",
+			"headRefOid": "head", "reviewDecision": "`+decision+`",
 			"reviews": {"nodes": [
 				{"state": "CHANGES_REQUESTED", "author": {"login": "qodo-merge[bot]"}, "submittedAt": "2026-12-07T10:00:00Z", "commit": {"oid": "`+reviewOID+`"}}
 				`+extra+`
@@ -123,6 +127,10 @@ func TestBotChanges(t *testing.T) {
 	if build("head", `,{"state": "APPROVED", "author": {"login": "qodo-merge[bot]"}, "submittedAt": "2026-12-07T11:00:00Z", "commit": {"oid": "head"}}`).BotChanges {
 		t.Error("bot approved since: want no BotChanges")
 	}
+	decision = "REVIEW_REQUIRED"
+	if build("head", "").BotChanges {
+		t.Error("GitHub doesn't count the bot's verdict: want no BotChanges")
+	}
 }
 
 // A long-lived PR's open findings are its newest threads: the query reads
@@ -133,5 +141,57 @@ func TestThreadsQueryReadsNewest(t *testing.T) {
 		if !strings.Contains(prFields, want) {
 			t.Errorf("prFields lacks %q", want)
 		}
+	}
+}
+
+// Where the base branch's rules require resolved threads, every unresolved
+// thread holds the merge, a bot's or an answered one too; elsewhere none
+// does (fullsend-ai/experiments#72). The done ones are left to resolve.
+func TestThreadsHoldTheMergeAsGitHubDoes(t *testing.T) {
+	const threads = `"reviewThreads": {"nodes": [
+			{"id": "T_answered", "isResolved": false, "comments": {"nodes": [{"author": {"login": "reviewer"}}]},
+				"last": {"nodes": [{"author": {"login": "me"}, "body": "Fixed in abc."}]}},
+			{"id": "T_botfixed", "isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "<!-- fullsend:review-resolve finding=f_1 head=abc -->"}]}},
+			{"id": "T_botoutdated", "isResolved": true, "isOutdated": true, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "finding"}]}},
+			{"id": "T_stale", "isResolved": false, "isOutdated": true, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "finding"}]}},
+			{"id": "T_botopen", "isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "finding"}]}},
+			{"id": "T_humanopen", "isResolved": false, "isOutdated": true, "comments": {"nodes": [{"author": {"login": "reviewer"}}]},
+				"last": {"nodes": [{"author": {"login": "reviewer"}, "body": "why?"}]}}
+		]}`
+	bots := NewBotFilter([]string{"fullsend-ai-review"})
+	for _, tc := range []struct {
+		name, base string
+		required   bool
+	}{
+		{"ruleset", `"baseRef": {"rules": {"nodes": [{"type": "PULL_REQUEST", "parameters": {"requiredApprovingReviewCount": 1, "requiredReviewThreadResolution": true}}]}}`, true},
+		{"classic protection", `"baseRef": {"branchProtectionRule": {"requiresApprovingReviews": true, "requiredApprovingReviewCount": 1, "requiresConversationResolution": true}}`, true},
+		{"not required", `"baseRef": {"rules": {"nodes": [{"type": "PULL_REQUEST", "parameters": {"requiredApprovingReviewCount": 1}}]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := prNodeFromJSON(t, `{"number": 72, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"}, `+tc.base+`, `+threads+`}`)
+			it := BuildPRItem(n, "me", bots)
+			if it.ThreadsRequired != tc.required || it.ThreadsClear() == tc.required {
+				t.Errorf("required %v clear %v; want required %v", it.ThreadsRequired, it.ThreadsClear(), tc.required)
+			}
+			if got := strings.Join(it.DoneThreads, ","); got != "T_answered,T_botfixed,T_stale" {
+				t.Errorf("DoneThreads %s", got)
+			}
+		})
+	}
+}
+
+// With every thread resolved, a base that requires it is clear.
+func TestThreadsClearWhenAllResolved(t *testing.T) {
+	it := Item{ThreadsRequired: true}
+	if !it.ThreadsClear() {
+		t.Error("no threads: not clear")
+	}
+	it.BotThread = 1
+	if it.ThreadsClear() {
+		t.Error("a bot thread holds a merge that requires resolved threads")
 	}
 }

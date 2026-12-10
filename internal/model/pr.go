@@ -50,12 +50,12 @@ const prFields = `
         changedFiles
         files(first: 100) { nodes { path } }
         baseRef {
-          branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiredStatusCheckContexts }
+          branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiredStatusCheckContexts requiresConversationResolution }
           rules(first: 30) {
             nodes {
               type
               parameters {
-                ... on PullRequestParameters { requiredApprovingReviewCount }
+                ... on PullRequestParameters { requiredApprovingReviewCount requiredReviewThreadResolution }
                 ... on RequiredStatusChecksParameters { requiredStatusChecks { context } }
                 ... on MergeQueueParameters { mergeMethod }
               }
@@ -99,7 +99,7 @@ const prFields = `
         }
         reviewThreads(last: 50) {
           pageInfo { hasPreviousPage }
-          nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } body } } }
+          nodes { id isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } body } } }
         }
         reviewRequests(first: 10) {
           nodes {
@@ -163,13 +163,15 @@ type prNode struct {
 			RequiresReviews bool     `json:"requiresApprovingReviews"`
 			Count           int      `json:"requiredApprovingReviewCount"`
 			Checks          []string `json:"requiredStatusCheckContexts"`
+			Threads         bool     `json:"requiresConversationResolution"`
 		} `json:"branchProtectionRule"`
 		Rules struct {
 			Nodes []struct {
 				Type       string `json:"type"`
 				Parameters *struct {
-					Count  int `json:"requiredApprovingReviewCount"`
-					Checks []struct {
+					Count   int  `json:"requiredApprovingReviewCount"`
+					Threads bool `json:"requiredReviewThreadResolution"`
+					Checks  []struct {
 						Context string `json:"context"`
 					} `json:"requiredStatusChecks"`
 					MergeMethod string `json:"mergeMethod"`
@@ -241,8 +243,9 @@ type prNode struct {
 			HasPreviousPage bool `json:"hasPreviousPage"`
 		} `json:"pageInfo"`
 		Nodes []struct {
-			IsResolved bool `json:"isResolved"`
-			IsOutdated bool `json:"isOutdated"`
+			ID         string `json:"id"`
+			IsResolved bool   `json:"isResolved"`
+			IsOutdated bool   `json:"isOutdated"`
 			Comments   struct {
 				Nodes []struct {
 					Author author `json:"author"`
@@ -545,7 +548,10 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.MyChangesAt = myStandingChanges(n.Reviews.Nodes, me)
 	it.Bot = botReviewCell(ReviewEmoji(bot, ""), n.UpdatedAt)
 	it.BotReviewDue = botReviewDue(n, me)
-	it.BotChanges = botChangesOpen(n, bot, me)
+	// GitHub counts a bot's change request only when its verdict holds the
+	// PR (a reviewer with write access, under rules that require reviews);
+	// otherwise the merge doesn't wait on it, and neither does gh-hud.
+	it.BotChanges = n.Decision == "CHANGES_REQUESTED" && botChangesOpen(n, bot, me)
 	it.Reviews = latestReviews(n.Reviews.Nodes)
 
 	// Merge state.
@@ -570,6 +576,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// so a long-lived PR's fresh findings aren't hidden behind its resolved
 	// history. Older ones past that may go uncounted.
 	it.ThreadsMore = n.Threads.PageInfo.HasPreviousPage
+	it.ThreadsRequired = threadsRequired(n)
 	for _, t := range n.Threads.Nodes {
 		if t.IsResolved {
 			continue
@@ -577,6 +584,14 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		opener := ""
 		if len(t.Comments.Nodes) > 0 {
 			opener = t.Comments.Nodes[0].Author.Login
+		}
+		// Done: nothing left in it but the resolve. Its last word is mine
+		// (answered), a review bot declared its own finding fixed, or it is
+		// a bot's finding on code that has since changed.
+		if lw := t.Last.Nodes; t.ID != "" && ((me != "" && len(lw) > 0 && lw[0].Author.Login == me) ||
+			(len(lw) > 0 && botResolved(lw[0].Author.Login, lw[0].Body, bots)) ||
+			(t.IsOutdated && opener != "" && bots.IsBot(opener))) {
+			it.DoneThreads = append(it.DoneThreads, t.ID)
 		}
 		if opener != "" && bots.IsBot(opener) {
 			it.BotThread++
@@ -678,4 +693,22 @@ const reviewResolveMarker = "<!-- fullsend:review-resolve "
 // its own finding.
 func botResolved(login, body string, bots *BotFilter) bool {
 	return bots.IsBot(login) && strings.HasPrefix(strings.TrimSpace(body), reviewResolveMarker)
+}
+
+// threadsRequired reports whether the base branch's rules hold a merge
+// until every review thread is resolved, from classic protection or
+// rulesets.
+func threadsRequired(n prNode) bool {
+	if n.BaseRef == nil {
+		return false
+	}
+	if p := n.BaseRef.Protection; p != nil && p.Threads {
+		return true
+	}
+	for _, r := range n.BaseRef.Rules.Nodes {
+		if r.Type == "PULL_REQUEST" && r.Parameters != nil && r.Parameters.Threads {
+			return true
+		}
+	}
+	return false
 }

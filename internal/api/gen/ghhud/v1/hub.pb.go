@@ -5359,12 +5359,14 @@ type Item struct {
 	// merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
 	// can't rebase it, though it would merge cleanly.
 	RebaseConflict   bool     `protobuf:"varint,65,opt,name=rebase_conflict,json=rebaseConflict,proto3" json:"rebase_conflict,omitempty"`
-	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                       // unresolved review threads opened by humans
-	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`               // ... and by bots
-	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`            // the human ones whose last comment isn't mine
-	ThreadsMore      bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"`            // more threads than the dashboard reads; threads may undercount
-	BotThreadsOpen   int64    `protobuf:"varint,53,opt,name=bot_threads_open,json=botThreadsOpen,proto3" json:"bot_threads_open,omitempty"` // the bot ones on current code whose last comment isn't mine
-	BotChanges       bool     `protobuf:"varint,54,opt,name=bot_changes,json=botChanges,proto3" json:"bot_changes,omitempty"`               // a bot's latest verdict asks for changes on the head, unanswered
+	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                        // unresolved review threads opened by humans
+	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`                // ... and by bots
+	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`             // the human ones whose last comment isn't mine
+	ThreadsMore      bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"`             // more threads than the dashboard reads; threads may undercount
+	BotThreadsOpen   int64    `protobuf:"varint,53,opt,name=bot_threads_open,json=botThreadsOpen,proto3" json:"bot_threads_open,omitempty"`  // the bot ones on current code whose last comment isn't mine
+	BotChanges       bool     `protobuf:"varint,54,opt,name=bot_changes,json=botChanges,proto3" json:"bot_changes,omitempty"`                // a bot's latest verdict asks for changes on the head, unanswered
+	ThreadsRequired  bool     `protobuf:"varint,66,opt,name=threads_required,json=threadsRequired,proto3" json:"threads_required,omitempty"` // the base branch's rules hold a merge until every review thread is resolved
+	DoneThreads      []string `protobuf:"bytes,67,rep,name=done_threads,json=doneThreads,proto3" json:"done_threads,omitempty"`              // node ids of unresolved threads with nothing left but the resolve
 	LastActor        string   `protobuf:"bytes,18,opt,name=last_actor,json=lastActor,proto3" json:"last_actor,omitempty"`
 	WaitingOn        string   `protobuf:"bytes,19,opt,name=waiting_on,json=waitingOn,proto3" json:"waiting_on,omitempty"`              // "me", "them" or ""
 	Tagged           bool     `protobuf:"varint,20,opt,name=tagged,proto3" json:"tagged,omitempty"`                                    // you are a requested reviewer or assignee
@@ -5611,6 +5613,20 @@ func (x *Item) GetBotChanges() bool {
 		return x.BotChanges
 	}
 	return false
+}
+
+func (x *Item) GetThreadsRequired() bool {
+	if x != nil {
+		return x.ThreadsRequired
+	}
+	return false
+}
+
+func (x *Item) GetDoneThreads() []string {
+	if x != nil {
+		return x.DoneThreads
+	}
+	return nil
 }
 
 func (x *Item) GetLastActor() string {
@@ -11304,7 +11320,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xab\x11\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xf9\x11\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -11335,7 +11351,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\fthreads_more\x18- \x01(\bR\vthreadsMore\x12(\n" +
 	"\x10bot_threads_open\x185 \x01(\x03R\x0ebotThreadsOpen\x12\x1f\n" +
 	"\vbot_changes\x186 \x01(\bR\n" +
-	"botChanges\x12\x1d\n" +
+	"botChanges\x12)\n" +
+	"\x10threads_required\x18B \x01(\bR\x0fthreadsRequired\x12!\n" +
+	"\fdone_threads\x18C \x03(\tR\vdoneThreads\x12\x1d\n" +
 	"\n" +
 	"last_actor\x18\x12 \x01(\tR\tlastActor\x12\x1d\n" +
 	"\n" +

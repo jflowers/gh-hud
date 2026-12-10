@@ -150,11 +150,15 @@ func unstableReady(it model.Item) bool {
 // every refresh.
 func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string {
 	d.updateTrain(items)
-	cfg := d.o().AutoMerge
-	if !cfg.Enabled || !d.owns() {
+	if !d.owns() {
 		return nil
 	}
-	sup := d.superviseAndRebuild(items)
+	resolved := d.resolveDone(ctx, items)
+	cfg := d.o().AutoMerge
+	if !cfg.Enabled {
+		return resolved
+	}
+	sup := append(resolved, d.superviseAndRebuild(items)...)
 	var runs []Run
 	allRuns := func() []Run {
 		if runs == nil {
