@@ -34,6 +34,9 @@ type Dispatcher interface {
 	Queue() []dispatch.QueueEntry
 	Cases() []dispatch.Case
 	Epics() []epic.Epic
+	// EpicsWithRuns is Epics with the pieces that have a run on them
+	// marked running (dispatch.EpicsWithRuns), fullsend's runs included.
+	EpicsWithRuns(runs []dispatch.Run) []epic.Epic
 	EnrollEpic(target string) (string, error)
 	ApproveEpic(ref, planID string) error
 	DropEpic(ref string) error
@@ -823,7 +826,7 @@ func (h *Hub) publish() {
 	if d := h.opts.Dispatcher; d != nil {
 		queue = d.Queue()
 		cases = d.Cases()
-		epics = dispatch.EpicsWithRuns(d.Epics(), cur.Runs)
+		epics = d.EpicsWithRuns(cur.Runs)
 		if cur.Res != nil {
 			stages = make(map[string]dispatch.Stage, len(cur.Res.Items))
 			for _, it := range cur.Res.Items {

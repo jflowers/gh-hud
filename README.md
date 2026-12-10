@@ -1596,15 +1596,42 @@ summary twice. An epic closed on GitHub stops the same way, without a
 summary (`closed on GitHub`). A closed epic stays listed, starts nothing
 and isn't checked again; `gh-hud epic drop` removes it.
 
+**Through fullsend.** In an org that runs fullsend's agents, gh-hud can
+hand an epic's pieces to fullsend instead of starting its own agents:
+`runner = { "fullsend-ai" = "fullsend" }` under `[epics]`, by org. Every
+other org keeps the default, `"agent"`.
+
+- **Start.** A piece that's next posts `/fs-code` on its issue, as you,
+  and fullsend's code agent writes the PR. The comment's first line is the
+  command; below it is the epic's context for the code agent, which reads
+  the issue's comments: what the piece is part of, its phase, the epic's
+  rules, and the supervisor's hint on a retry. The post needs no machine,
+  checkout or slot, and placement labels don't apply. It's still a run:
+  `max_active`, `max_runs` and the run budget count it, the piece shows
+  `running` `on fullsend`, and History lists the post under Comments.
+- **The run.** It lasts until a PR closes the issue. After each status
+  check, gh-hud reads the code agent's status comment on the issue. A
+  failure or a cancelled run ends it as failed. A success with no PR an
+  hour later ends it too, as does no status comment 30 minutes after the
+  post, or none finished after 4 hours. A run that ends without a PR gets
+  the same report and supervisor verdict as an agent run: retry posts
+  `/fs-code` again, human hands the piece to you, drop proposes dropping it.
+- **The PR.** fullsend's review and fix agents take it from there. gh-hud's
+  rebase, ci and feedback agents leave the coder bot's PRs alone in that
+  org (`fullsend's PR: its fix agent answers its review, …`): fullsend's
+  code agent won't push over anyone else's commits.
+
 ```toml
 [epics]
 max_active = 2   # pieces of one epic active at once
 max_runs = 2     # runs per piece before it's left to you
 max_total_runs = 20  # runs for all of an epic's pieces; then approve again (negative: no limit)
 status_comment = true  # keep an approved epic's progress in a comment on it
+runner = { "fullsend-ai" = "fullsend" }  # by org: "agent" (default) or "fullsend"
 ```
 
-Epics are kept in `epics.json` in the state dir.
+Epics are kept in `epics.json` in the state dir, and fullsend's runs on
+their pieces in `fullsend-runs.json`.
 
 ### Pruning branches
 

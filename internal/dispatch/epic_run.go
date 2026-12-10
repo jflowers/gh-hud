@@ -37,6 +37,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -123,6 +124,7 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 	}
 	sup := d.o().Supervisor.Enabled
 	budget := ep.RunBudget()
+	runs = d.withFullsendRuns(runs)
 	var rows []PlanRow
 	for _, e := range d.approvedEpics() {
 		used := 0 // runs started since approval, and the ones about to
@@ -155,6 +157,9 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 			}
 			other, shared := claims.overlap(n)
 			it, known := pieceItem(n, byRef)
+			// A piece fullsend runs isn't placed on a machine: its labels
+			// don't matter here.
+			viaFullsend := d.pieceRunner(it.Repo) == config.RunnerFullsend
 			row := PlanRow{Item: it, Task: TaskIssue, Epic: e.Ref, labelsUnknown: !known}
 			var last *Run
 			if len(p.runs) > 0 {
@@ -207,9 +212,9 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 				row.Stage = Stage{Kind: StageWait, Task: TaskIssue, Reason: fmt.Sprintf("epic: same area as %s (%s)", epic.Short(repo, other), shared)}
 			case active >= maxActive:
 				row.Stage = Stage{Kind: StageWait, Task: TaskIssue, Reason: fmt.Sprintf("epic: %d active (max %d)", active, maxActive)}
-			case !known && d.placesByLabel():
+			case !viaFullsend && !known && d.placesByLabel():
 				row.Stage = Stage{Kind: StageWait, Task: TaskIssue, Reason: labelsUnknownWhy}
-			case d.labelWhy(it) != "":
+			case !viaFullsend && d.labelWhy(it) != "":
 				row.Stage = Stage{Kind: StageWait, Task: TaskIssue, Reason: d.labelWhy(it)}
 			default:
 				row.Stage = Stage{Kind: StageNext, Task: TaskIssue}
@@ -324,6 +329,9 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 	if e == nil {
 		return Record{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
 	}
+	if d.pieceRunner(row.Item.Repo) == config.RunnerFullsend {
+		return d.startFullsendPiece(ctx, *e, node, row.Item)
+	}
 	// Placement goes by the item's labels: unread ones aren't "none".
 	if row.labelsUnknown && d.placesByLabel() {
 		return Record{}, fmt.Errorf("%s: %s", row.Item.Ref(), labelsUnknownWhy)
@@ -429,6 +437,12 @@ func piecePlan(e epic.Epic, n epic.Node, resume string) string {
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// EpicsWithRuns is Epics through EpicsWithRuns, with fullsend's runs on
+// the pieces added to runs.
+func (d *Dispatcher) EpicsWithRuns(runs []Run) []epic.Epic {
+	return EpicsWithRuns(d.Epics(), d.withFullsendRuns(runs))
+}
 
 // EpicsWithRuns marks the pieces of approved epics that have an agent on
 // them as running (a waiting one too: it was started before a re-read plan

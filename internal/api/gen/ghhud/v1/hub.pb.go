@@ -1406,14 +1406,17 @@ func (x *PostCommentResponse) GetEvent() *CommentEvent {
 
 // CommentEvent is one comment command gh-hud posted, or failed to.
 type CommentEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Ref           string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"` // owner/repo#N
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"` // the posted comment's; "" when the post failed
-	At            *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
-	Suggested     bool                   `protobuf:"varint,6,opt,name=suggested,proto3" json:"suggested,omitempty"` // its rule held when it was posted
-	Error         string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Ref       string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"` // owner/repo#N
+	Text      string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Url       string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"` // the posted comment's; "" when the post failed
+	At        *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
+	Suggested bool                   `protobuf:"varint,6,opt,name=suggested,proto3" json:"suggested,omitempty"` // its rule held when it was posted
+	Error     string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	// The epic gh-hud posted it for, running a piece through fullsend; ""
+	// for one you posted.
+	Epic          string `protobuf:"bytes,8,opt,name=epic,proto3" json:"epic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1493,6 +1496,13 @@ func (x *CommentEvent) GetSuggested() bool {
 func (x *CommentEvent) GetError() string {
 	if x != nil {
 		return x.Error
+	}
+	return ""
+}
+
+func (x *CommentEvent) GetEpic() string {
+	if x != nil {
+		return x.Epic
 	}
 	return ""
 }
@@ -11034,7 +11044,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\"C\n" +
 	"\x13PostCommentResponse\x12,\n" +
-	"\x05event\x18\x01 \x01(\v2\x16.ghhud.v1.CommentEventR\x05event\"\xba\x01\n" +
+	"\x05event\x18\x01 \x01(\v2\x16.ghhud.v1.CommentEventR\x05event\"\xce\x01\n" +
 	"\fCommentEvent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x12\n" +
@@ -11042,7 +11052,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x03url\x18\x04 \x01(\tR\x03url\x12*\n" +
 	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x1c\n" +
 	"\tsuggested\x18\x06 \x01(\bR\tsuggested\x12\x14\n" +
-	"\x05error\x18\a \x01(\tR\x05error\"&\n" +
+	"\x05error\x18\a \x01(\tR\x05error\x12\x12\n" +
+	"\x04epic\x18\b \x01(\tR\x04epic\"&\n" +
 	"\x12ExplainItemRequest\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\"\xa7\x01\n" +
 	"\x13ExplainItemResponse\x12\"\n" +

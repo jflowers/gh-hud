@@ -825,6 +825,10 @@ public nonisolated struct Ghhud_V1_CommentEvent: Sendable {
 
   public var error: String = String()
 
+  /// The epic gh-hud posted it for, running a piece through fullsend; ""
+  /// for one you posted.
+  public var epic: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5649,7 +5653,7 @@ nonisolated extension Ghhud_V1_PostCommentResponse: SwiftProtobuf.Message, Swift
 
 nonisolated extension Ghhud_V1_CommentEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CommentEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}ref\0\u{1}text\0\u{1}url\0\u{1}at\0\u{1}suggested\0\u{1}error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}ref\0\u{1}text\0\u{1}url\0\u{1}at\0\u{1}suggested\0\u{1}error\0\u{1}epic\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5664,6 +5668,7 @@ nonisolated extension Ghhud_V1_CommentEvent: SwiftProtobuf.Message, SwiftProtobu
       case 5: try { try decoder.decodeSingularMessageField(value: &self._at) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.suggested) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.epic) }()
       default: break
       }
     }
@@ -5695,6 +5700,9 @@ nonisolated extension Ghhud_V1_CommentEvent: SwiftProtobuf.Message, SwiftProtobu
     if !self.error.isEmpty {
       try visitor.visitSingularStringField(value: self.error, fieldNumber: 7)
     }
+    if !self.epic.isEmpty {
+      try visitor.visitSingularStringField(value: self.epic, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5706,6 +5714,7 @@ nonisolated extension Ghhud_V1_CommentEvent: SwiftProtobuf.Message, SwiftProtobu
     if lhs._at != rhs._at {return false}
     if lhs.suggested != rhs.suggested {return false}
     if lhs.error != rhs.error {return false}
+    if lhs.epic != rhs.epic {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

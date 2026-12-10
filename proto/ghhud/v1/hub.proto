@@ -292,6 +292,9 @@ message CommentEvent {
   google.protobuf.Timestamp at = 5;
   bool suggested = 6; // its rule held when it was posted
   string error = 7;
+  // The epic gh-hud posted it for, running a piece through fullsend; ""
+  // for one you posted.
+  string epic = 8;
 }
 
 message ExplainItemRequest {

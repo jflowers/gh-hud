@@ -68,7 +68,7 @@ func (d *Dispatcher) epicReviewsLocked() {
 			if n.State != epic.NodeReady || d.epicReviewing[n.Ref] {
 				continue
 			}
-			rec, ok := lastPieceRecord(d.records, n.Ref, *e.Approved)
+			rec, ok := lastPieceRecord(d.pieceRecordsLocked(), n.Ref, *e.Approved)
 			if !ok || rec.FinishedAt == nil && rec.ExitCode == nil {
 				continue // never ran, or still running
 			}
@@ -108,15 +108,29 @@ func (d *Dispatcher) epicReviewsLocked() {
 	}
 }
 
+// pieceRecordsLocked are the dispatch records and fullsend's runs as
+// records. mu held.
+func (d *Dispatcher) pieceRecordsLocked() []Record {
+	if len(d.fullsend) == 0 {
+		return d.records
+	}
+	out := slices.Clone(d.records)
+	for _, f := range d.fullsend {
+		out = append(out, f.record())
+	}
+	return out
+}
+
 // lastPieceRecord is the newest issue run on a piece since since.
 func lastPieceRecord(recs []Record, ref string, since time.Time) (Record, bool) {
-	for i := len(recs) - 1; i >= 0; i-- {
-		r := recs[i]
-		if r.Ref == ref && r.Task == TaskIssue && !r.StartedAt.Before(since) {
-			return r, true
+	var last Record
+	found := false
+	for _, r := range recs {
+		if r.Ref == ref && r.Task == TaskIssue && !r.StartedAt.Before(since) && (!found || !r.StartedAt.Before(last.StartedAt)) {
+			last, found = r, true
 		}
 	}
-	return Record{}, false
+	return last, found
 }
 
 func recordEnd(r Record) time.Time {
@@ -244,9 +258,17 @@ func pieceBrief(e epic.Epic, n epic.Node, rec Record, rep epic.Report) string {
 		fmt.Fprintf(&b, ", %s", oneLine(n.Phase))
 	}
 	fmt.Fprintf(&b, ". Its title: %s\n\n", oneLine(n.Title))
-	b.WriteString("gh-hud started an agent on it (the issue task, with a one-item plan file) and\n" +
-		"the run ended, but no open or merged PR closes the issue. Say whether another\n" +
-		"run can get it done, or whether a person has to act first.\n\n")
+	if rec.Runner == fullsendMachine {
+		b.WriteString("gh-hud posted /fs-code on the issue, as its owner, and fullsend's code agent\n" +
+			"(a GitHub workflow in the repo) ran on it; it reports its start and end in a\n" +
+			"status comment on the issue, and any no-PR or failure notice in another. The run\n" +
+			"ended, but no open or merged PR closes the issue. Say whether another /fs-code\n" +
+			"can get it done, or whether a person has to act first.\n\n")
+	} else {
+		b.WriteString("gh-hud started an agent on it (the issue task, with a one-item plan file) and\n" +
+			"the run ended, but no open or merged PR closes the issue. Say whether another\n" +
+			"run can get it done, or whether a person has to act first.\n\n")
+	}
 	fmt.Fprintf(&b, "## The run\n- on: %s\n- status: %s\n- started: %s, ended: %s\n",
 		rep.On, rep.Status, rec.StartedAt.UTC().Format(time.RFC3339), rep.Finished.UTC().Format(time.RFC3339))
 	if rep.Reason != "" {

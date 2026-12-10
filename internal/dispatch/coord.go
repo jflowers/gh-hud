@@ -148,6 +148,7 @@ func (d *Dispatcher) refreshFollowerLocked() {
 	if st, err := os.Stat(filepath.Join(d.o().StateDir, epicsName)); err == nil && !st.ModTime().Equal(d.epicsMod) {
 		d.loadEpicsLocked()
 	}
+	d.loadFullsendLocked()
 	st, err := os.Stat(filepath.Join(d.o().StateDir, "state.json"))
 	if err != nil || st.ModTime().Equal(d.stateMod) {
 		return
@@ -402,6 +403,9 @@ func (d *Dispatcher) Stage(it model.Item, runs []Run) Stage {
 	st := tp.reviewOverlay(it, stageOf(it, runs, d.o().Tasks, d.o().AutoMerge, tp, time.Now()))
 	if humanGated(it, d.o().HumanGate) && st.Kind != StageRunning && (it.Kind == model.KindPR || it.Kind == model.KindIssue) {
 		return Stage{Kind: StageNeedsYou, Reason: "human gate"}
+	}
+	if st.Kind == StageNext && st.Task.onPRHead() && d.fullsendOwnsPR(it) {
+		return Stage{Kind: StageWait, Task: st.Task, Reason: fullsendOwnsWhy}
 	}
 	if st.Kind == StageNext && d.skipped(st.Task, it) {
 		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: SkippedReason}

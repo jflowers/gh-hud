@@ -182,23 +182,37 @@ menus stay as they are. The agent token may call `CommentChoices`, not
 runner = { "fullsend-ai" = "fullsend" }   # by org; default "agent"
 ```
 
-- **Start:** a ready piece in a fullsend org starts by posting
-  `/fs-code` on its issue, as you, instead of an `issue` agent. It takes
-  no slot or checkout. `max_active`, `max_runs` and the run budget still
-  apply; each post is a run. gh-hud's plan file can't reach fullsend's
-  code agent, so the epic's rules and the piece's phase go in a comment
-  just before, if the code agent reads it (to check: the guide says it
-  reads the issue and triage's comments).
-- **Running:** from the post until a PR by the coder bot closes the
-  issue. fullsend's code agent reports its start, end and failure in a
-  status comment on the issue (`fullsend:agent-status`, `terminal`);
-  gh-hud reads it on the epic's status check.
-- **No PR:** a terminal failure, or no PR an hour after a success,
-  becomes the run report the supervisor reads today: retry posts
-  `/fs-code` again, human hands it to you, drop proposes dropping.
-- **The PR:** fullsend reviews and fixes it on its own. gh-hud's
-  `rebase`, `ci` and `feedback` agents don't touch an epic piece's PR in
-  a fullsend org; phase 3 cases take their place.
+As built (`internal/dispatch/epic_fullsend.go`):
+
+- **Start:** a ready piece in a fullsend org starts by posting `/fs-code`
+  on its issue, as you, instead of an `issue` agent. It takes no slot or
+  checkout, and placement labels don't apply. `max_active`, `max_runs` and
+  the run budget still apply; each post is a run. The epic's context goes
+  in the same comment, below the command: fullsend takes the command from
+  the first word of the first line (`reusable-dispatch.yml`), and the code
+  agent reads every comment on the issue (`gh issue view --json
+  ...,comments` in its skill). The post is a `CommentEvent` with `epic`
+  set, so it shows in History.
+- **Running:** from the post until a PR closes the issue. fullsend's code
+  agent reports its start and end in a status comment on the issue
+  (`<!-- fullsend:agent-status:<run> -->`, `<!-- fullsend:status:terminal
+  -->` when final, a visible `🤖 Code · Started …` or `🤖 Finished Code ·
+  ✅ Success · …` line). gh-hud reads the issue's latest comments after each
+  epic status check. The runs are kept apart from dispatch records, in
+  `fullsend-runs.json`; the epic rows, run counts, budgets and reports see
+  them as runs on machine `fullsend`.
+- **No PR:** a failed or interrupted run, a success with no PR an hour on,
+  no status comment 30 minutes after the post, or no end 4 hours on, ends
+  the run. It gets the run report the supervisor reads today: retry posts
+  `/fs-code` again with the hint in the context, human hands it to you,
+  drop proposes dropping.
+- **The PR:** fullsend reviews and fixes it on its own. gh-hud's `rebase`,
+  `ci` and `feedback` steps wait on any coder-bot PR in an org whose
+  pieces run through fullsend: fullsend's code agent refuses to push over
+  anyone else's commits. Phase 3 cases take their place.
+
+Left for later: the Mac and Android History rows don't show a post's
+epic yet.
 
 ## Phase 3: supervisor cases answered with commands
 
