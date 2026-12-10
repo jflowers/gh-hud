@@ -158,7 +158,8 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 	if !cfg.Enabled {
 		return resolved
 	}
-	sup := append(resolved, d.superviseAndRebuild(items)...)
+	sup := resolved
+	sup = append(sup, d.superviseAndRebuild(items)...)
 	var runs []Run
 	allRuns := func() []Run {
 		if runs == nil {
