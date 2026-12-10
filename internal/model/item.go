@@ -411,6 +411,12 @@ func (i Item) Score() int {
 	return s
 }
 
+// NoteOnly reports a PR or issue row built from a notification alone: no
+// search found it, so it has no head, checks, reviews or merge state.
+func (i Item) NoteOnly() bool {
+	return i.Cats == CatNT && (i.Kind == KindPR || i.Kind == KindIssue)
+}
+
 // Quiet reports backlog issues: nobody waiting on you, no notification that
 // asks for you, and untouched for a day. They stay listed but sink and dim
 // so a big assigned backlog doesn't drown out live work.
