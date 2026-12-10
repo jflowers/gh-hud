@@ -304,6 +304,21 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
         default: return "?"
         }
     }
+
+    /// What a piece mark means, for its tooltip.
+    public static func markHelp(_ state: String) -> String {
+        switch state {
+        case "done": return "Done: closed as completed, or merged"
+        case "dropped": return "Dropped: closed without being completed"
+        case "in_progress": return "In progress: an open PR closes it"
+        case "running": return "Running: an agent is on it, no PR yet"
+        case "ready": return "Ready: nothing it waits on is left; the next pass can start it"
+        case "waiting": return "Waiting: it waits on another piece"
+        case "gated": return "Gated: it waits on a condition only you can clear"
+        case "blocked": return "Blocked: it waits on a piece that was dropped"
+        default: return "Unknown: GitHub didn't answer for it"
+        }
+    }
 }
 
 public enum PlanList {

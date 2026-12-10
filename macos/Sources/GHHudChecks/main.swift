@@ -765,6 +765,7 @@ do {
     e.error = "no such issue"
     check(EpicRow(e).status == "can't read it: no such issue" && EpicRow(e).tone == .bad, "epic error")
     check(EpicRow.mark("gated") == "⏸" && EpicRow.mark("in_progress") == "▸", "piece marks")
+    check(EpicRow.markHelp("waiting").hasPrefix("Waiting") && EpicRow.markHelp("nonsense").hasPrefix("Unknown"), "piece mark tooltips")
 }
 
 // MARK: fleet
