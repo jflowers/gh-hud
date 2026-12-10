@@ -126,6 +126,7 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	h.alerter.SetConfig(next)
 	h.alertMu.Unlock()
 	model.SetBotRepos(next.BotReviewRepos)
+	model.SetAutoMerge(next.AutoMerge)
 	h.cfg.Store(next)
 
 	warn := slices.Clip(next.Warnings)
