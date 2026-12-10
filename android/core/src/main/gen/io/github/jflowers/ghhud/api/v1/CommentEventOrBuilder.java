@@ -106,4 +106,26 @@ public interface CommentEventOrBuilder extends
    */
   com.google.protobuf.ByteString
       getErrorBytes();
+
+  /**
+   * <pre>
+   * The epic gh-hud posted it for, running a piece through fullsend; ""
+   * for one you posted.
+   * </pre>
+   *
+   * <code>string epic = 8 [json_name = "epic"];</code>
+   * @return The epic.
+   */
+  java.lang.String getEpic();
+  /**
+   * <pre>
+   * The epic gh-hud posted it for, running a piece through fullsend; ""
+   * for one you posted.
+   * </pre>
+   *
+   * <code>string epic = 8 [json_name = "epic"];</code>
+   * @return The bytes for epic.
+   */
+  com.google.protobuf.ByteString
+      getEpicBytes();
 }

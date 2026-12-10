@@ -185,6 +185,33 @@ public object CommentEventKt {
     public fun clearError() {
       _builder.clearError()
     }
+
+    /**
+     * ```
+     * The epic gh-hud posted it for, running a piece through fullsend; ""
+     * for one you posted.
+     * ```
+     *
+     * `string epic = 8 [json_name = "epic"];`
+     */
+    public var epic: kotlin.String
+      @kotlin.jvm.JvmName("getEpic")
+        get() = _builder.epic
+      @kotlin.jvm.JvmName("setEpic")
+        set(value) {
+        _builder.epic = value
+      }
+    /**
+     * ```
+     * The epic gh-hud posted it for, running a piece through fullsend; ""
+     * for one you posted.
+     * ```
+     *
+     * `string epic = 8 [json_name = "epic"];`
+     */
+    public fun clearEpic() {
+      _builder.clearEpic()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CommentEvent.copy(block: `io.github.jflowers.ghhud.api.v1`.CommentEventKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CommentEvent =

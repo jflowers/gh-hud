@@ -134,3 +134,22 @@ func TestCommentsNowhere(t *testing.T) {
 		t.Errorf("warnings %q", w)
 	}
 }
+
+// [epics] runner picks fullsend by org, any case; anything else is the
+// agent, and a value that isn't a runner is a warning.
+func TestEpicsRunner(t *testing.T) {
+	cfg := loadTOML(t, "[epics]\nrunner = { \"fullsend-ai\" = \"fullsend\", \"acme\" = \"robots\" }\n")
+	for repo, want := range map[string]string{
+		"fullsend-ai/agents": RunnerFullsend,
+		"Fullsend-AI/x":      RunnerFullsend,
+		"acme/app":           RunnerAgent,
+		"jflowers/gh-hud":    RunnerAgent,
+	} {
+		if got := cfg.Epics.PieceRunner(repo); got != want {
+			t.Errorf("PieceRunner(%s) = %q, want %q", repo, got, want)
+		}
+	}
+	if w := strings.Join(cfg.Warnings, "\n"); !strings.Contains(w, `[epics] runner for "acme" is "robots"`) {
+		t.Errorf("warnings %q", w)
+	}
+}

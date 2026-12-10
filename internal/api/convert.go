@@ -1349,12 +1349,12 @@ func CommentChoiceFromPB(p *pb.CommentChoice) dispatch.CommentChoice {
 
 // CommentEventToPB converts a posted comment command for the wire.
 func CommentEventToPB(e dispatch.CommentEvent) *pb.CommentEvent {
-	return &pb.CommentEvent{Name: e.Name, Ref: e.Ref, Text: e.Text, Url: e.URL, At: ts(e.At), Suggested: e.Suggested, Error: e.Err}
+	return &pb.CommentEvent{Name: e.Name, Ref: e.Ref, Text: e.Text, Url: e.URL, At: ts(e.At), Suggested: e.Suggested, Error: e.Err, Epic: e.Epic}
 }
 
 // CommentEventFromPB converts a wire comment event back.
 func CommentEventFromPB(p *pb.CommentEvent) dispatch.CommentEvent {
-	return dispatch.CommentEvent{Name: p.GetName(), Ref: p.GetRef(), Text: p.GetText(), URL: p.GetUrl(), At: fromTS(p.GetAt()), Suggested: p.GetSuggested(), Err: p.GetError()}
+	return dispatch.CommentEvent{Name: p.GetName(), Ref: p.GetRef(), Text: p.GetText(), URL: p.GetUrl(), At: fromTS(p.GetAt()), Suggested: p.GetSuggested(), Err: p.GetError(), Epic: p.GetEpic()}
 }
 
 // ---------------------------------------------------------------------------

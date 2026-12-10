@@ -84,7 +84,7 @@ func (d *Dispatcher) epicBudgetLocked(e epic.Epic) (used, budget int) {
 	for _, n := range e.Plan.Nodes {
 		refs[n.Ref] = true
 	}
-	for _, r := range d.records {
+	for _, r := range d.pieceRecordsLocked() {
 		if r.Task == TaskIssue && refs[r.Ref] && !r.StartedAt.Before(*e.Approved) {
 			used++
 		}
@@ -379,6 +379,7 @@ func (d *Dispatcher) epicPass() []string {
 		d.epicChecking = true
 		d.goEpic(func() {
 			d.checkEpics()
+			d.followFullsend()
 			d.writeEpicStatus()
 		})
 	}
@@ -967,6 +968,7 @@ func (d *Dispatcher) fetchEpicIssue(ctx context.Context, ref string) (epicIssue,
 // epics.json
 
 func (d *Dispatcher) loadEpicsLocked() {
+	d.loadFullsendLocked()
 	path := filepath.Join(d.o().StateDir, epicsName)
 	if st, err := os.Stat(path); err == nil {
 		d.epicsMod = st.ModTime()

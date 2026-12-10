@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -273,6 +274,40 @@ type EpicsConfig struct {
 	// StatusComment keeps an approved epic's progress in one comment on
 	// the epic, edited in place (gh-hud#118; default on).
 	StatusComment *bool `toml:"status_comment"`
+	// Runner picks, by org, who works an approved epic's pieces: "agent"
+	// (the default: a gh-hud issue agent in a checkout) or "fullsend"
+	// (gh-hud posts /fs-code on the piece's issue, as you, and fullsend's
+	// code agent writes the PR).
+	Runner map[string]string `toml:"runner"`
+}
+
+// Epic piece runners.
+const (
+	RunnerAgent    = "agent"
+	RunnerFullsend = "fullsend"
+)
+
+// PieceRunner is who works a piece in repo (owner/name): RunnerAgent
+// unless [epics] runner names the repo's org.
+func (c EpicsConfig) PieceRunner(repo string) string {
+	owner, _, _ := strings.Cut(repo, "/")
+	for org, r := range c.Runner {
+		if strings.EqualFold(org, owner) && r == RunnerFullsend {
+			return RunnerFullsend
+		}
+	}
+	return RunnerAgent
+}
+
+// checkRunners reports [epics] runner values that aren't a runner.
+func checkRunners(rs map[string]string) []string {
+	var out []string
+	for _, org := range slices.Sorted(maps.Keys(rs)) {
+		if r := rs[org]; r != RunnerAgent && r != RunnerFullsend {
+			out = append(out, fmt.Sprintf("config: [epics] runner for %q is %q; use %q or %q", org, r, RunnerAgent, RunnerFullsend))
+		}
+	}
+	return out
 }
 
 // RunBudget is the runs one epic gets after approval; 0 means no limit.
@@ -825,6 +860,7 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	cfg.Warnings = append(cfg.Warnings, checkComments(cfg.Comments)...)
+	cfg.Warnings = append(cfg.Warnings, checkRunners(cfg.Epics.Runner)...)
 	if !cfg.DispatchInstancesOnly {
 		cfg.Warnings = append(cfg.Warnings, "config: dispatch_instances_only = false does nothing: gh-hud only uses the fleet's org@label instances (#157)")
 	}

@@ -55,6 +55,9 @@ type CommentEvent struct {
 	// Suggested: its rule held when it was posted.
 	Suggested bool   `json:"suggested,omitempty"`
 	Err       string `json:"error,omitempty"`
+	// Epic is the epic gh-hud posted it for, running a piece through
+	// fullsend (epic_fullsend.go); "" for one you posted.
+	Epic string `json:"epic,omitempty"`
 }
 
 // The comment history: the file the owner keeps it in, and how many

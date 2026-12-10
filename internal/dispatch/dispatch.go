@@ -430,8 +430,12 @@ type Dispatcher struct {
 	epicNotes     []string
 	epicFailed    map[string]string // piece ref → the start error last announced
 	epicReviewing map[string]bool   // pieces whose last run the supervisor is reviewing
-	budgetNoted   map[string]bool   // epic|approval whose spent run budget was noted
-	replanBusy    map[string]bool   // replans being settled (epic_replan.go)
+	// fullsend are the /fs-code runs on epic pieces (epic_fullsend.go),
+	// guarded by mu; fullsendMod is fullsend-runs.json's mtime.
+	fullsend    []fullsendRun
+	fullsendMod time.Time
+	budgetNoted map[string]bool // epic|approval whose spent run budget was noted
+	replanBusy  map[string]bool // replans being settled (epic_replan.go)
 	// ghQuery runs a GraphQL query and decodes its data (a hook for tests;
 	// nil uses gh).
 	ghQuery func(ctx context.Context, query string, out any) error
@@ -1606,8 +1610,11 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 
 // recordTarget renders a dispatch record's target for messages.
 func recordTarget(rec Record) string {
-	if rec.Machine == "" {
+	switch {
+	case rec.Machine == "":
 		return rec.Workspace
+	case rec.Workspace == "":
+		return rec.Machine
 	}
 	return rec.Machine + ":" + rec.Workspace
 }
