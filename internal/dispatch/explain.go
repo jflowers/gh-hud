@@ -89,7 +89,7 @@ func taskRules(it model.Item, task Task, reviewQueue []model.Rule, reviewCovers 
 	}
 	switch task {
 	case TaskRebase:
-		return []model.Rule{{Text: "Has a merge conflict", Met: it.Merge == "⚠️", Detail: mergeWords(it.Merge)}}
+		return []model.Rule{{Text: "Has a merge conflict", Met: it.Merge == "⚠️", Detail: mergeWords(it)}}
 	case TaskCI:
 		r := model.Rule{Text: "A check failed", Met: it.CI == model.CIFail, Detail: model.CIWords(it.CI)}
 		if len(it.FailingChecks) > 0 {
@@ -159,8 +159,11 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 	return rs
 }
 
-func mergeWords(m string) string {
-	switch m {
+func mergeWords(it model.Item) string {
+	if it.RebaseConflict {
+		return "can't be rebased: it lands by rebase, and its commits conflict with the base"
+	}
+	switch it.Merge {
 	case "⚠️":
 		return "merge conflict"
 	case "?":

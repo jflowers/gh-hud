@@ -38,6 +38,7 @@ const prFields = `
         createdAt
         isDraft
         mergeable
+        canBeRebased
         mergeStateStatus
         reviewDecision
         autoMergeRequest { enabledAt enabledBy { login } }
@@ -133,6 +134,7 @@ type prNode struct {
 	CreatedAt   time.Time
 	IsDraft     bool   `json:"isDraft"`
 	Mergeable   string `json:"mergeable"`
+	CanRebase   bool   `json:"canBeRebased"`
 	MergeState  string `json:"mergeStateStatus"`
 	Decision    string `json:"reviewDecision"`
 	AutoMerge   *struct {
@@ -546,8 +548,14 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.Reviews = latestReviews(n.Reviews.Nodes)
 
 	// Merge state.
+	// mergeable is about a merge commit: a PR that lands by rebase can
+	// merge cleanly and still not rebase (each commit replayed on the
+	// base conflicts), and then it's as stuck as a conflicting one.
 	if n.Mergeable == "CONFLICTING" {
 		it.Merge = "⚠️"
+	} else if n.Mergeable == "MERGEABLE" && !n.CanRebase && it.MergesByRebase() {
+		it.Merge = "⚠️"
+		it.RebaseConflict = true
 	} else if n.Mergeable != "MERGEABLE" && n.Mergeable != "" {
 		it.Merge = "?"
 	}

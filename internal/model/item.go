@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
 
 // BotLogin is the machine account that reviews my PRs in BotOrgs.
@@ -34,6 +36,26 @@ var botRepos atomic.Pointer[[]string]
 func SetBotRepos(repos []string) {
 	r := slices.Clone(repos)
 	botRepos.Store(&r)
+}
+
+// autoMerge is the [auto_merge] config, for the merge method a PR lands
+// by. Like botRepos it's set at startup and on each hub config reload.
+var autoMerge atomic.Pointer[config.AutoMergeConfig]
+
+// SetAutoMerge replaces the [auto_merge] config MergesByRebase reads.
+func SetAutoMerge(c config.AutoMergeConfig) {
+	autoMerge.Store(&c)
+}
+
+// MergesByRebase reports whether the PR lands by rebase: its base
+// branch's merge queue rebases, or, with no queue, [auto_merge] covers the
+// repo with method = "rebase".
+func (i Item) MergesByRebase() bool {
+	if i.MergeQueue {
+		return strings.EqualFold(i.QueueMethod, "REBASE")
+	}
+	c := autoMerge.Load()
+	return c != nil && c.Covers(i.Repo) && strings.EqualFold(c.Method, "rebase")
 }
 
 // Kind identifies what an item is.
@@ -160,6 +182,10 @@ type Item struct {
 	// ThreadsMore means the PR has more review threads than the dashboard
 	// reads, so Thread may undercount; merge gates treat it as unresolved.
 	ThreadsMore bool
+	// RebaseConflict means Merge's "⚠️" is a rebase conflict: the PR lands by
+	// rebase (MergesByRebase) and GitHub can't rebase it, though it would
+	// merge cleanly.
+	RebaseConflict bool
 
 	LastActor string // last non-bot human to act
 	// WaitingOn is "me" when the ball is in my court, "them" when the

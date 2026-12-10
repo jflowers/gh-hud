@@ -132,6 +132,7 @@ func run() int {
 		return 1
 	}
 	model.SetBotRepos(cfg.BotReviewRepos)
+	model.SetAutoMerge(cfg.AutoMerge)
 	client := gh.New()
 
 	if *snapshot != "" {
