@@ -506,6 +506,8 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	if cancelled, moot := d.cancelledRecord(r); cancelled {
 		o = cancelOutcome(o, moot)
 		discard = d.discardCancelled(ctx, m, r)
+	} else {
+		d.checkReviewPosted(ctx, r, &o)
 	}
 	insp := d.inspect(ctx, m, r)
 	if discard != "" {
