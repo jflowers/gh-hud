@@ -442,6 +442,7 @@ struct EpicView: View {
             ForEach(row.open.prefix(shown)) { p in
                 HStack(spacing: 6) {
                     Text(EpicRow.mark(p.state)).frame(width: 14)
+                        .help(EpicRow.markHelp(p.state))
                     Text(p.short).foregroundStyle(.secondary)
                     Text(p.title).lineLimit(1)
                     if !p.note.isEmpty {
