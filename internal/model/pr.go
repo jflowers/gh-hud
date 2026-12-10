@@ -99,7 +99,7 @@ const prFields = `
         }
         reviewThreads(last: 50) {
           pageInfo { hasPreviousPage }
-          nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } } } }
+          nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } body } } }
         }
         reviewRequests(first: 10) {
           nodes {
@@ -251,6 +251,7 @@ type prNode struct {
 			Last struct {
 				Nodes []struct {
 					Author author `json:"author"`
+					Body   string `json:"body"`
 				} `json:"nodes"`
 			} `json:"last"`
 		} `json:"nodes"`
@@ -579,9 +580,12 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		}
 		if opener != "" && bots.IsBot(opener) {
 			it.BotThread++
-			// One on code that has since changed, or whose last word is
-			// mine, has been dealt with; the rest are for feedback to answer.
-			if last := t.Last.Nodes; !t.IsOutdated && (me == "" || len(last) == 0 || last[0].Author.Login != me) {
+			// One on code that has since changed, whose last word is mine,
+			// or that a review bot has since declared resolved, has been
+			// dealt with; the rest are for feedback to answer.
+			last := t.Last.Nodes
+			answered := me != "" && len(last) > 0 && last[0].Author.Login == me
+			if !t.IsOutdated && !answered && !(len(last) > 0 && botResolved(last[0].Author.Login, last[0].Body, bots)) {
 				it.BotThreadOpen++
 			}
 			continue
@@ -662,4 +666,15 @@ func latestReviews(nodes []reviewNode) []Review {
 		out = append(out, rv)
 	}
 	return out
+}
+
+// reviewResolveMarker opens the comment fullsend-ai-review leaves when it
+// finds one of its own findings fixed. It means to resolve the thread, but
+// the thread can stay unresolved on GitHub.
+const reviewResolveMarker = "<!-- fullsend:review-resolve "
+
+// botResolved says whether a thread's last comment is a review bot closing
+// its own finding.
+func botResolved(login, body string, bots *BotFilter) bool {
+	return bots.IsBot(login) && strings.HasPrefix(strings.TrimSpace(body), reviewResolveMarker)
 }

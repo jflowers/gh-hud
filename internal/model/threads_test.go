@@ -69,6 +69,34 @@ func TestBotThreadsOpen(t *testing.T) {
 	}
 }
 
+// A review bot that posts its review-resolve marker as a thread's last word
+// has closed its own finding, even if the thread stays unresolved on GitHub
+// (fullsend-ai/experiments#72). The marker from anyone else doesn't count.
+func TestBotThreadResolvedByBot(t *testing.T) {
+	n := prNodeFromJSON(t, `{
+		"number": 209, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+		"reviewThreads": {"nodes": [
+			{"isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "<!-- fullsend:review-resolve finding=f_573c800d head=abc123 -->\nResolved by the review agent. Resolving this thread."}]}},
+			{"isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}, "body": "Still an issue: the loop never exits."}]}},
+			{"isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "someone"}, "body": "<!-- fullsend:review-resolve finding=f_1 head=abc123 -->"}]}}
+		]}
+	}`)
+	it := BuildPRItem(n, "me", NewBotFilter([]string{"fullsend-ai-review"}))
+	if it.BotThread != 3 || it.BotThreadOpen != 2 {
+		t.Errorf("BotThread %d, BotThreadOpen %d; want 3, 2", it.BotThread, it.BotThreadOpen)
+	}
+}
+
+// The query reads the last comment's body, for the review-resolve marker.
+func TestThreadsQueryReadsLastBody(t *testing.T) {
+	if !strings.Contains(prFields, "last: comments(last: 1) { nodes { author { login } body } }") {
+		t.Error("prFields doesn't read the last thread comment's body")
+	}
+}
+
 // A bot's changes-requested on the head is open until I answer it; one on
 // an older commit is left to the bot's re-review.
 func TestBotChanges(t *testing.T) {
