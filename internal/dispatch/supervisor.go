@@ -101,6 +101,9 @@ type Decision struct {
 	By      string       `json:"by,omitempty"`
 	// Replies are an answer's drafted review replies (replies.go).
 	Replies []Reply `json:"replies,omitempty"`
+	// Command is a command answer's comment, posted on the case's PR as
+	// you (fullsend_cases.go).
+	Command string `json:"command,omitempty"`
 	// Facts and Decided are set when the decision is accepted.
 	Facts   CaseFacts `json:"facts"`
 	Decided time.Time `json:"decided"`
@@ -272,6 +275,13 @@ func (tp *trainPlan) openCases() []Case {
 	}
 	for id, r := range tp.review {
 		c := Case{ID: id, Kind: CaseReviewReply, Repo: r.Repo, PR: r.Num, CaseFacts: CaseFacts{PRs: []int{r.Num}, Stamp: r.Stamp}}
+		if st, ok := tp.sup[id]; ok {
+			c.Supervising, c.Proposal = st.running, st.pending
+		}
+		out = append(out, c)
+	}
+	for id, f := range tp.fullsend {
+		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
 		if st, ok := tp.sup[id]; ok {
 			c.Supervising, c.Proposal = st.running, st.pending
 		}

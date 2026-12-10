@@ -63,3 +63,15 @@ func TestAgentMenuPostsCommentAfterConfirm(t *testing.T) {
 		t.Errorf("status = %q", m.statusMsg)
 	}
 }
+
+// A fullsend_pr case names its PR and label, and says the command it posts.
+func TestFullsendCaseLine(t *testing.T) {
+	c := dispatch.Case{Kind: dispatch.CaseFullsend, Repo: "acme/app", PR: 40, Check: "needs-human",
+		Proposal: &dispatch.Proposal{Decision: dispatch.Decision{Kind: dispatch.DecideCommand, Command: "/fs-fix drop\nthe retry"}}}
+	if got := caseTitle(c); got != "acme/app#40 needs-human" {
+		t.Errorf("title = %q", got)
+	}
+	if got, _ := caseStatus(c); got != "supervisor proposes posting /fs-fix drop the retry as you: Y approve · N reject" {
+		t.Errorf("status = %q", got)
+	}
+}

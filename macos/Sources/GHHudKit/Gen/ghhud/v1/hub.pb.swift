@@ -3164,7 +3164,7 @@ public nonisolated struct Ghhud_V1_Decision: Sendable {
 
   public var caseID: String = String()
 
-  /// open set: link_fix, escalate, answer
+  /// open set: link_fix, escalate, answer, command
   public var kind: String = String()
 
   public var fixPr: Int64 = 0
@@ -3195,6 +3195,10 @@ public nonisolated struct Ghhud_V1_Decision: Sendable {
 
   /// answer: the drafted replies
   public var replies: [Ghhud_V1_ReviewReply] = []
+
+  /// command: the comment it posts on the case's PR, as you, e.g.
+  /// "/fs-review" or "/fs-fix <instruction>".
+  public var command: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9839,7 +9843,7 @@ nonisolated extension Ghhud_V1_CaseFacts: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Decision"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{1}kind\0\u{3}fix_pr\0\u{1}summary\0\u{1}options\0\u{1}by\0\u{1}facts\0\u{1}decided\0\u{1}replies\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{1}kind\0\u{3}fix_pr\0\u{1}summary\0\u{1}options\0\u{1}by\0\u{1}facts\0\u{1}decided\0\u{1}replies\0\u{1}command\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9856,6 +9860,7 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
       case 7: try { try decoder.decodeSingularMessageField(value: &self._facts) }()
       case 8: try { try decoder.decodeSingularMessageField(value: &self._decided) }()
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.replies) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.command) }()
       default: break
       }
     }
@@ -9893,6 +9898,9 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.replies.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.replies, fieldNumber: 9)
     }
+    if !self.command.isEmpty {
+      try visitor.visitSingularStringField(value: self.command, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9906,6 +9914,7 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs._facts != rhs._facts {return false}
     if lhs._decided != rhs._decided {return false}
     if lhs.replies != rhs.replies {return false}
+    if lhs.command != rhs.command {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

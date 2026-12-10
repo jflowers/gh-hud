@@ -52,7 +52,7 @@ public object DecisionKt {
 
     /**
      * ```
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * ```
      *
      * `string kind = 2 [json_name = "kind"];`
@@ -66,7 +66,7 @@ public object DecisionKt {
       }
     /**
      * ```
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * ```
      *
      * `string kind = 2 [json_name = "kind"];`
@@ -347,6 +347,33 @@ public object DecisionKt {
 @kotlin.jvm.JvmName("clearReplies")
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReviewReply, RepliesProxy>.clear() {
       _builder.clearReplies()
+    }
+
+    /**
+     * ```
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix <instruction>".
+     * ```
+     *
+     * `string command = 10 [json_name = "command"];`
+     */
+    public var command: kotlin.String
+      @kotlin.jvm.JvmName("getCommand")
+        get() = _builder.command
+      @kotlin.jvm.JvmName("setCommand")
+        set(value) {
+        _builder.command = value
+      }
+    /**
+     * ```
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix <instruction>".
+     * ```
+     *
+     * `string command = 10 [json_name = "command"];`
+     */
+    public fun clearCommand() {
+      _builder.clearCommand()
     }
   }
 }

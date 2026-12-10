@@ -25,6 +25,7 @@ public  final class Decision extends
     options_ = emptyProtobufList();
     by_ = "";
     replies_ = emptyProtobufList();
+    command_ = "";
   }
   private int bitField0_;
   public static final int CASE_ID_FIELD_NUMBER = 1;
@@ -78,7 +79,7 @@ public  final class Decision extends
   private java.lang.String kind_;
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -90,7 +91,7 @@ public  final class Decision extends
   }
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -103,7 +104,7 @@ public  final class Decision extends
   }
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -117,7 +118,7 @@ public  final class Decision extends
   }
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -128,7 +129,7 @@ public  final class Decision extends
   }
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -586,6 +587,78 @@ public  final class Decision extends
     replies_.remove(index);
   }
 
+  public static final int COMMAND_FIELD_NUMBER = 10;
+  private java.lang.String command_;
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @return The command.
+   */
+  @java.lang.Override
+  public java.lang.String getCommand() {
+    return command_;
+  }
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @return The bytes for command.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCommandBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(command_);
+  }
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @param value The command to set.
+   */
+  private void setCommand(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    command_ = value;
+  }
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   */
+  private void clearCommand() {
+
+    command_ = getDefaultInstance().getCommand();
+  }
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @param value The bytes for command to set.
+   */
+  private void setCommandBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    command_ = value.toStringUtf8();
+
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Decision parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -738,7 +811,7 @@ public  final class Decision extends
 
     /**
      * <pre>
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -750,7 +823,7 @@ public  final class Decision extends
     }
     /**
      * <pre>
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -763,7 +836,7 @@ public  final class Decision extends
     }
     /**
      * <pre>
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -778,7 +851,7 @@ public  final class Decision extends
     }
     /**
      * <pre>
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -791,7 +864,7 @@ public  final class Decision extends
     }
     /**
      * <pre>
-     * open set: link_fix, escalate, answer
+     * open set: link_fix, escalate, answer, command
      * </pre>
      *
      * <code>string kind = 2 [json_name = "kind"];</code>
@@ -1267,6 +1340,80 @@ public  final class Decision extends
       return this;
     }
 
+    /**
+     * <pre>
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+     * </pre>
+     *
+     * <code>string command = 10 [json_name = "command"];</code>
+     * @return The command.
+     */
+    @java.lang.Override
+    public java.lang.String getCommand() {
+      return instance.getCommand();
+    }
+    /**
+     * <pre>
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+     * </pre>
+     *
+     * <code>string command = 10 [json_name = "command"];</code>
+     * @return The bytes for command.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCommandBytes() {
+      return instance.getCommandBytes();
+    }
+    /**
+     * <pre>
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+     * </pre>
+     *
+     * <code>string command = 10 [json_name = "command"];</code>
+     * @param value The command to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommand(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCommand(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+     * </pre>
+     *
+     * <code>string command = 10 [json_name = "command"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCommand() {
+      copyOnWrite();
+      instance.clearCommand();
+      return this;
+    }
+    /**
+     * <pre>
+     * command: the comment it posts on the case's PR, as you, e.g.
+     * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+     * </pre>
+     *
+     * <code>string command = 10 [json_name = "command"];</code>
+     * @param value The bytes for command to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommandBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCommandBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Decision)
   }
   @java.lang.Override
@@ -1294,10 +1441,12 @@ public  final class Decision extends
             "decided_",
             "replies_",
             io.github.jflowers.ghhud.api.v1.ReviewReply.class,
+            "command_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
-              "\u0004\u0208\u0005\u021a\u0006\u0208\u0007\u1009\u0000\b\u1009\u0001\t\u001b";
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
+              "\u0004\u0208\u0005\u021a\u0006\u0208\u0007\u1009\u0000\b\u1009\u0001\t\u001b\n\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
