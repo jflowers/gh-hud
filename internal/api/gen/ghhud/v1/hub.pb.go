@@ -5353,9 +5353,12 @@ type Item struct {
 	// review, bot_review and merge are the TUI's glyphs for now: the
 	// human and bot review states, and the merge state ("⚠️" conflict,
 	// " " ok, "?" unknown).
-	Review           string   `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
-	BotReview        string   `protobuf:"bytes,14,opt,name=bot_review,json=botReview,proto3" json:"bot_review,omitempty"`
-	Merge            string   `protobuf:"bytes,15,opt,name=merge,proto3" json:"merge,omitempty"`
+	Review    string `protobuf:"bytes,13,opt,name=review,proto3" json:"review,omitempty"`
+	BotReview string `protobuf:"bytes,14,opt,name=bot_review,json=botReview,proto3" json:"bot_review,omitempty"`
+	Merge     string `protobuf:"bytes,15,opt,name=merge,proto3" json:"merge,omitempty"`
+	// merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+	// can't rebase it, though it would merge cleanly.
+	RebaseConflict   bool     `protobuf:"varint,65,opt,name=rebase_conflict,json=rebaseConflict,proto3" json:"rebase_conflict,omitempty"`
 	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                       // unresolved review threads opened by humans
 	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`               // ... and by bots
 	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`            // the human ones whose last comment isn't mine
@@ -5559,6 +5562,13 @@ func (x *Item) GetMerge() string {
 		return x.Merge
 	}
 	return ""
+}
+
+func (x *Item) GetRebaseConflict() bool {
+	if x != nil {
+		return x.RebaseConflict
+	}
+	return false
 }
 
 func (x *Item) GetThreads() int64 {
@@ -11284,7 +11294,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\x82\x11\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xab\x11\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -11306,7 +11316,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x06review\x18\r \x01(\tR\x06review\x12\x1d\n" +
 	"\n" +
 	"bot_review\x18\x0e \x01(\tR\tbotReview\x12\x14\n" +
-	"\x05merge\x18\x0f \x01(\tR\x05merge\x12\x18\n" +
+	"\x05merge\x18\x0f \x01(\tR\x05merge\x12'\n" +
+	"\x0frebase_conflict\x18A \x01(\bR\x0erebaseConflict\x12\x18\n" +
 	"\athreads\x18\x10 \x01(\x03R\athreads\x12\x1f\n" +
 	"\vbot_threads\x18\x11 \x01(\x03R\n" +
 	"botThreads\x12!\n" +

@@ -380,6 +380,33 @@ public object ItemKt {
 
     /**
      * ```
+     * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+     * can't rebase it, though it would merge cleanly.
+     * ```
+     *
+     * `bool rebase_conflict = 65 [json_name = "rebaseConflict"];`
+     */
+    public var rebaseConflict: kotlin.Boolean
+      @kotlin.jvm.JvmName("getRebaseConflict")
+        get() = _builder.rebaseConflict
+      @kotlin.jvm.JvmName("setRebaseConflict")
+        set(value) {
+        _builder.rebaseConflict = value
+      }
+    /**
+     * ```
+     * merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
+     * can't rebase it, though it would merge cleanly.
+     * ```
+     *
+     * `bool rebase_conflict = 65 [json_name = "rebaseConflict"];`
+     */
+    public fun clearRebaseConflict() {
+      _builder.clearRebaseConflict()
+    }
+
+    /**
+     * ```
      * unresolved review threads opened by humans
      * ```
      *
