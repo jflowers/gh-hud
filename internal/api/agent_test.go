@@ -39,6 +39,8 @@ var agentDenied = map[string]bool{
 	ghhudv1connect.HubServiceToolkitFixDriftProcedure: true,
 	// It stops the hub, and with now cuts a rollout step short.
 	ghhudv1connect.HubServiceRestartHubProcedure: true,
+	// It pings maintainers in Slack, in your name.
+	ghhudv1connect.HubServiceNudgeProcedure: true,
 }
 
 func TestEveryProcedureIsDecidedForTheAgent(t *testing.T) {

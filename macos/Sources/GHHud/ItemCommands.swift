@@ -123,6 +123,42 @@ struct ItemCommands {
         }
     }
 
+    /// Why Nudge Maintainers… is off for a URL, if it is: nil when it's on.
+    func nudgeOff(url: String) -> String? {
+        if let off { return off }
+        if Nudge.ref(url: url) == nil { return "Only a pull request can be nudged" }
+        return conn.snapshot.nudge ? nil : "The hub has no [slack_notify] machine"
+    }
+
+    /// Asks gh-slack-notify when the PR was last nudged, then asks you to
+    /// confirm the nudge (the window's dialog says when).
+    func askNudge(url: String) {
+        guard let ref = Nudge.ref(url: url) else { return }
+        ui.say("Asking gh-slack-notify when \(ref) was last nudged…")
+        Task {
+            let ask: Nudge.Ask
+            switch await conn.nudgeStatus(ref: ref) {
+            case .success(let st): ask = Nudge.Ask(ref: ref, status: st, error: nil)
+            case .failure(let why): ask = Nudge.Ask(ref: ref, status: nil, error: why.description)
+            }
+            ui.notice = nil
+            ui.nudging = ask
+        }
+    }
+
+    func nudge(_ a: Nudge.Ask) {
+        ui.say("Nudging the maintainers about \(a.ref)…")
+        Task {
+            switch await conn.nudge(ref: a.ref) {
+            case .success(let r):
+                let (text, bad) = Nudge.outcome(r, ref: a.ref)
+                ui.say(text, bad: bad)
+            case .failure(let why):
+                ui.say("Can't nudge the maintainers about \(a.ref): \(why)", bad: true)
+            }
+        }
+    }
+
     static func outcome(_ r: Ghhud_V1_Run) -> String {
         let words = RunTag.words(r.status)
         return r.summary.isEmpty ? words : "\(words) — \(r.summary)"
@@ -136,6 +172,10 @@ struct ItemCommands {
             .disabled(off != nil)
         Button("Add to Queue…") { queue(r) }
             .disabled(off != nil)
+        if Nudge.ref(url: r.id) != nil {
+            Button("Nudge Maintainers…") { askNudge(url: r.id) }
+                .disabled(nudgeOff(url: r.id) != nil)
+        }
         if let run = r.latestRun {
             Divider()
             Button("Watch \(run.task) Run") { watch(r) }

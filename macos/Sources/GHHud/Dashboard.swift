@@ -34,6 +34,8 @@ final class DashboardState: ObservableObject {
     @Published var finishing: EpicRow?
     /// The live run waiting for you to confirm its cancel.
     @Published var cancelling: CancelAsk?
+    /// The PR waiting for you to confirm a nudge of its maintainers.
+    @Published var nudging: Nudge.Ask?
     @Published var enrolling = false
     @Published var confirmSkipWait = false
     @Published var toolSelection: ToolRow.ID?
@@ -274,6 +276,20 @@ struct DashboardView: View {
                     Button("Keep Running", role: .cancel) {}
                 } message: { _ in
                     Text("The agent is stopped and its checkout's uncommitted changes are thrown away. Commits it made stay on its branch. The run counts as failed, so auto-dispatch waits until the PR changes.")
+                }
+                .confirmationDialog(
+                    ui.nudging?.title ?? "",
+                    isPresented: Binding(get: { ui.nudging != nil }, set: { if !$0 { ui.nudging = nil } }),
+                    presenting: ui.nudging
+                ) { a in
+                    if a.canSend {
+                        Button("Nudge Maintainers") { ItemCommands(conn: conn, ui: ui).nudge(a) }
+                        Button("Cancel", role: .cancel) {}
+                    } else {
+                        Button("OK", role: .cancel) {}
+                    }
+                } message: { a in
+                    Text(a.message())
                 }
         }
     }

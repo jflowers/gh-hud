@@ -134,6 +134,7 @@ func (h *Hub) ApplyConfig(next *config.Config) (changes, restart []string) {
 	}
 	h.mu.Lock()
 	h.snap.ConfigWarnings = warn
+	h.snap.Nudge = h.nudger(next) != nil
 	h.mu.Unlock()
 	h.publish()
 	poke(h.fetchReq) // orgs, repos and limits apply on the next fetch

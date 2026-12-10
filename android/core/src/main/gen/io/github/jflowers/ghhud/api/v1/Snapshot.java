@@ -2251,6 +2251,47 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
     commentHistory_.remove(index);
   }
 
+  public static final int NUDGE_FIELD_NUMBER = 26;
+  private boolean nudge_;
+  /**
+   * <pre>
+   * nudge is true when the hub can nudge a PR's maintainers through
+   * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+   * </pre>
+   *
+   * <code>bool nudge = 26 [json_name = "nudge"];</code>
+   * @return The nudge.
+   */
+  @java.lang.Override
+  public boolean getNudge() {
+    return nudge_;
+  }
+  /**
+   * <pre>
+   * nudge is true when the hub can nudge a PR's maintainers through
+   * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+   * </pre>
+   *
+   * <code>bool nudge = 26 [json_name = "nudge"];</code>
+   * @param value The nudge to set.
+   */
+  private void setNudge(boolean value) {
+    
+    nudge_ = value;
+  }
+  /**
+   * <pre>
+   * nudge is true when the hub can nudge a PR's maintainers through
+   * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+   * </pre>
+   *
+   * <code>bool nudge = 26 [json_name = "nudge"];</code>
+   */
+  private void clearNudge() {
+
+    nudge_ = false;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -4719,6 +4760,49 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * nudge is true when the hub can nudge a PR's maintainers through
+     * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+     * </pre>
+     *
+     * <code>bool nudge = 26 [json_name = "nudge"];</code>
+     * @return The nudge.
+     */
+    @java.lang.Override
+    public boolean getNudge() {
+      return instance.getNudge();
+    }
+    /**
+     * <pre>
+     * nudge is true when the hub can nudge a PR's maintainers through
+     * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+     * </pre>
+     *
+     * <code>bool nudge = 26 [json_name = "nudge"];</code>
+     * @param value The nudge to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNudge(boolean value) {
+      copyOnWrite();
+      instance.setNudge(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * nudge is true when the hub can nudge a PR's maintainers through
+     * gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+     * </pre>
+     *
+     * <code>bool nudge = 26 [json_name = "nudge"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNudge() {
+      copyOnWrite();
+      instance.clearNudge();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -4772,13 +4856,14 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             io.github.jflowers.ghhud.api.v1.CheckoutEvent.class,
             "commentHistory_",
             io.github.jflowers.ghhud.api.v1.CommentEvent.class,
+            "nudge_",
           };
           java.lang.String info =
-              "\u0000\u0019\u0000\u0001\u0001\u0019\u0019\u0001\u000b\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u001a\u0000\u0001\u0001\u001a\u001a\u0001\u000b\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
-              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b";
+              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

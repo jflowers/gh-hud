@@ -2035,6 +2035,13 @@ public nonisolated struct Ghhud_V1_Snapshot: @unchecked Sendable {
     set {_uniqueStorage()._commentHistory = newValue}
   }
 
+  /// nudge is true when the hub can nudge a PR's maintainers through
+  /// gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
+  public var nudge: Bool {
+    get {_storage._nudge}
+    set {_uniqueStorage()._nudge = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4828,6 +4835,137 @@ public nonisolated struct Ghhud_V1_ReleaseRun: Sendable {
   public init() {}
 
   fileprivate var _at: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+}
+
+public nonisolated struct Ghhud_V1_NudgeStatusRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// A GitHub pull request URL, or "owner/repo#123".
+  public var ref: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_NudgeStatusResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// owner/repo#N
+  public var ref: String = String()
+
+  /// routes are where a nudge would go now (Slack routes as
+  /// gh-slack-notify names them); unrouted says why there are none, and
+  /// then Nudge fails.
+  public var routes: [String] = []
+
+  public var unrouted: String = String()
+
+  /// last_nudged is when a nudge last reached a route, within the
+  /// history_days gh-slack-notify keeps; unset if none.
+  public var lastNudged: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_lastNudged ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_lastNudged = newValue}
+  }
+  /// Returns true if `lastNudged` has been explicitly set.
+  public var hasLastNudged: Bool {self._lastNudged != nil}
+  /// Clears the value of `lastNudged`. Subsequent reads from it will return its default value.
+  public mutating func clearLastNudged() {self._lastNudged = nil}
+
+  public var lastRoutes: [String] = []
+
+  /// asked for with Nudge (or gh-slack-notify nudge)
+  public var lastByHand: Bool = false
+
+  /// nudges that reached a route within history_days
+  public var nudges: Int32 = 0
+
+  public var historyDays: Int32 = 0
+
+  /// requested: a nudge asked for by hand waits for the notifier's
+  /// daemon. queued: one waits in its outbox, Slack failing
+  /// (queued_error).
+  public var requested: Bool = false
+
+  public var queued: Bool = false
+
+  public var queuedError: String = String()
+
+  /// next_reminder is the soonest the notifier nudges again on its own,
+  /// and then only while the PR waits on nothing but an approval; unset
+  /// when it won't.
+  public var nextReminder: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_nextReminder ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_nextReminder = newValue}
+  }
+  /// Returns true if `nextReminder` has been explicitly set.
+  public var hasNextReminder: Bool {self._nextReminder != nil}
+  /// Clears the value of `nextReminder`. Subsequent reads from it will return its default value.
+  public mutating func clearNextReminder() {self._nextReminder = nil}
+
+  /// its reminder interval, as Go writes it ("24h0m0s")
+  public var remindAfter: String = String()
+
+  /// config_error is set when the notifier couldn't read its config, so
+  /// routes and next_reminder are unknown.
+  public var configError: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _lastNudged: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _nextReminder: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+}
+
+public nonisolated struct Ghhud_V1_NudgeRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// A GitHub pull request URL, or "owner/repo#123".
+  public var ref: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_NudgeResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// owner/repo#N
+  public var ref: String = String()
+
+  /// state is "sent" (Slack took it), "queued" (in the notifier's outbox,
+  /// Slack failing; it retries), "open" (its daemon hasn't picked it up
+  /// yet) or "failed" (error says why).
+  public var state: String = String()
+
+  public var error: String = String()
+
+  public var sentAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_sentAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_sentAt = newValue}
+  }
+  /// Returns true if `sentAt` has been explicitly set.
+  public var hasSentAt: Bool {self._sentAt != nil}
+  /// Clears the value of `sentAt`. Subsequent reads from it will return its default value.
+  public mutating func clearSentAt() {self._sentAt = nil}
+
+  public var routes: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _sentAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
@@ -7720,7 +7858,7 @@ nonisolated extension Ghhud_V1_ToolkitFixDriftResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -7748,6 +7886,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
     var _releases: Ghhud_V1_ReleasesSnapshot? = nil
     var _checkoutHistory: [Ghhud_V1_CheckoutEvent] = []
     var _commentHistory: [Ghhud_V1_CommentEvent] = []
+    var _nudge: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -7783,6 +7922,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       _releases = source._releases
       _checkoutHistory = source._checkoutHistory
       _commentHistory = source._commentHistory
+      _nudge = source._nudge
     }
   }
 
@@ -7826,6 +7966,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         case 23: try { try decoder.decodeSingularMessageField(value: &_storage._releases) }()
         case 24: try { try decoder.decodeRepeatedMessageField(value: &_storage._checkoutHistory) }()
         case 25: try { try decoder.decodeRepeatedMessageField(value: &_storage._commentHistory) }()
+        case 26: try { try decoder.decodeSingularBoolField(value: &_storage._nudge) }()
         default: break
         }
       }
@@ -7913,6 +8054,9 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       if !_storage._commentHistory.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._commentHistory, fieldNumber: 25)
       }
+      if _storage._nudge != false {
+        try visitor.visitSingularBoolField(value: _storage._nudge, fieldNumber: 26)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -7947,6 +8091,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._releases != rhs_storage._releases {return false}
         if _storage._checkoutHistory != rhs_storage._checkoutHistory {return false}
         if _storage._commentHistory != rhs_storage._commentHistory {return false}
+        if _storage._nudge != rhs_storage._nudge {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -12349,6 +12494,219 @@ nonisolated extension Ghhud_V1_ReleaseRun: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.conclusion != rhs.conclusion {return false}
     if lhs.url != rhs.url {return false}
     if lhs._at != rhs._at {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_NudgeStatusRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NudgeStatusRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_NudgeStatusRequest, rhs: Ghhud_V1_NudgeStatusRequest) -> Bool {
+    if lhs.ref != rhs.ref {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_NudgeStatusResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NudgeStatusResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}routes\0\u{1}unrouted\0\u{3}last_nudged\0\u{3}last_routes\0\u{3}last_by_hand\0\u{1}nudges\0\u{3}history_days\0\u{1}requested\0\u{1}queued\0\u{3}queued_error\0\u{3}next_reminder\0\u{3}remind_after\0\u{3}config_error\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.routes) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.unrouted) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._lastNudged) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.lastRoutes) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.lastByHand) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.nudges) }()
+      case 8: try { try decoder.decodeSingularInt32Field(value: &self.historyDays) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.requested) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.queued) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.queuedError) }()
+      case 12: try { try decoder.decodeSingularMessageField(value: &self._nextReminder) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self.remindAfter) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self.configError) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 1)
+    }
+    if !self.routes.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.routes, fieldNumber: 2)
+    }
+    if !self.unrouted.isEmpty {
+      try visitor.visitSingularStringField(value: self.unrouted, fieldNumber: 3)
+    }
+    try { if let v = self._lastNudged {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if !self.lastRoutes.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.lastRoutes, fieldNumber: 5)
+    }
+    if self.lastByHand != false {
+      try visitor.visitSingularBoolField(value: self.lastByHand, fieldNumber: 6)
+    }
+    if self.nudges != 0 {
+      try visitor.visitSingularInt32Field(value: self.nudges, fieldNumber: 7)
+    }
+    if self.historyDays != 0 {
+      try visitor.visitSingularInt32Field(value: self.historyDays, fieldNumber: 8)
+    }
+    if self.requested != false {
+      try visitor.visitSingularBoolField(value: self.requested, fieldNumber: 9)
+    }
+    if self.queued != false {
+      try visitor.visitSingularBoolField(value: self.queued, fieldNumber: 10)
+    }
+    if !self.queuedError.isEmpty {
+      try visitor.visitSingularStringField(value: self.queuedError, fieldNumber: 11)
+    }
+    try { if let v = self._nextReminder {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+    } }()
+    if !self.remindAfter.isEmpty {
+      try visitor.visitSingularStringField(value: self.remindAfter, fieldNumber: 13)
+    }
+    if !self.configError.isEmpty {
+      try visitor.visitSingularStringField(value: self.configError, fieldNumber: 14)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_NudgeStatusResponse, rhs: Ghhud_V1_NudgeStatusResponse) -> Bool {
+    if lhs.ref != rhs.ref {return false}
+    if lhs.routes != rhs.routes {return false}
+    if lhs.unrouted != rhs.unrouted {return false}
+    if lhs._lastNudged != rhs._lastNudged {return false}
+    if lhs.lastRoutes != rhs.lastRoutes {return false}
+    if lhs.lastByHand != rhs.lastByHand {return false}
+    if lhs.nudges != rhs.nudges {return false}
+    if lhs.historyDays != rhs.historyDays {return false}
+    if lhs.requested != rhs.requested {return false}
+    if lhs.queued != rhs.queued {return false}
+    if lhs.queuedError != rhs.queuedError {return false}
+    if lhs._nextReminder != rhs._nextReminder {return false}
+    if lhs.remindAfter != rhs.remindAfter {return false}
+    if lhs.configError != rhs.configError {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_NudgeRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NudgeRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_NudgeRequest, rhs: Ghhud_V1_NudgeRequest) -> Bool {
+    if lhs.ref != rhs.ref {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_NudgeResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".NudgeResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}state\0\u{1}error\0\u{3}sent_at\0\u{1}routes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._sentAt) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.routes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 1)
+    }
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 2)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 3)
+    }
+    try { if let v = self._sentAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if !self.routes.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.routes, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_NudgeResponse, rhs: Ghhud_V1_NudgeResponse) -> Bool {
+    if lhs.ref != rhs.ref {return false}
+    if lhs.state != rhs.state {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs._sentAt != rhs._sentAt {return false}
+    if lhs.routes != rhs.routes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

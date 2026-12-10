@@ -218,4 +218,15 @@ public interface HubServiceClientInterface {
    *  gh-hud serve; the agent token can't call it.
    */
   public suspend fun restartHub(request: RestartHubRequest, headers: Headers = emptyMap()): ResponseMessage<RestartHubResponse>
+
+  /**
+   *  Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+   *  &#91;slack_notify&#93; says it runs (Snapshot.nudge). NudgeStatus says when
+   *  it last nudged them and where a nudge would go; Nudge has it nudge
+   *  them now and answers with how that went. FAILED_PRECONDITION when
+   *  &#91;slack_notify&#93; is off; the agent token can't call Nudge.
+   */
+  public suspend fun nudgeStatus(request: NudgeStatusRequest, headers: Headers = emptyMap()): ResponseMessage<NudgeStatusResponse>
+
+  public suspend fun nudge(request: NudgeRequest, headers: Headers = emptyMap()): ResponseMessage<NudgeResponse>
 }

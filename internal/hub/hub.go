@@ -15,6 +15,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/model"
 	"github.com/jflowers/gh-hud/internal/notify"
 	"github.com/jflowers/gh-hud/internal/releases"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -91,6 +92,12 @@ type Fleet interface {
 	// Dewey reindex passes by fleet machine, "" for every one (#139).
 	StartDeweyReindex(machine string, force bool) (fleet.PassStart, error)
 	CancelDeweyReindex(machine string) ([]string, error)
+}
+
+// Nudger is the part of *slacknotify.Client the hub uses.
+type Nudger interface {
+	Status(ctx context.Context, ref string) (slacknotify.Status, error)
+	Nudge(ctx context.Context, ref string) (slacknotify.Result, error)
 }
 
 // Toolkit is the part of *toolkit.Coordinator the hub drives.
@@ -243,6 +250,11 @@ type Backend interface {
 	// It returns what the hub will do; it fails when the hub isn't
 	// gh-hud serve.
 	RestartHub(ctx context.Context, now bool) (string, error)
+	// NudgeStatus says when gh-slack-notify last nudged a PR's
+	// maintainers, and where a nudge would go; Nudge has it nudge them
+	// now ([slack_notify]). ref is a PR URL or owner/repo#N.
+	NudgeStatus(ctx context.Context, ref string) (slacknotify.Status, error)
+	Nudge(ctx context.Context, ref string) (slacknotify.Result, error)
 }
 
 // Options configures a Hub.
@@ -282,6 +294,9 @@ type Options struct {
 	// waiting for rollout steps) and says what it will do; nil when the
 	// hub can't restart itself (it isn't gh-hud serve).
 	Restart func(now bool) (string, error)
+	// Nudger is gh-slack-notify where cfg's [slack_notify] says it runs,
+	// nil when that is off (or when Nudger is).
+	Nudger func(cfg *config.Config) Nudger
 	// Notifier delivers alerts (nil drops them).
 	Notifier notify.Notifier
 	// Now is the clock (time.Now when nil).
@@ -372,6 +387,9 @@ type Snapshot struct {
 	// ConfigWarnings are problems with config.toml that didn't stop it
 	// loading (config.Config.Warnings).
 	ConfigWarnings []string
+	// Nudge is true when the hub can nudge a PR's maintainers through
+	// gh-slack-notify ([slack_notify] is set).
+	Nudge bool
 }
 
 // EventKind says what an Event carries.
@@ -484,6 +502,7 @@ func New(opts Options) *Hub {
 	}
 	h.snap.Dispatch = opts.Dispatcher != nil
 	h.snap.ConfigWarnings = opts.Config.Warnings
+	h.snap.Nudge = h.nudger(opts.Config) != nil
 	if opts.Fleet != nil {
 		fs := opts.Fleet.Snapshot()
 		h.snap.Fleet = &fs

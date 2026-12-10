@@ -30,6 +30,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/notify"
 	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/selfrestart"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 	"github.com/jflowers/gh-hud/internal/ui"
 )
@@ -508,6 +509,12 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		},
 		Notifier: notify.OSAScript{},
 		Restart:  restart,
+		Nudger: func(cfg *config.Config) hub.Nudger {
+			if c := slacknotify.New(cfg.SlackNotify); c != nil {
+				return c // a nil *Client is not a nil Nudger
+			}
+			return nil
+		},
 	}
 	if tk == nil && !toolkitOff(cfg) {
 		hopts.LateToolkit = func(cfg *config.Config) hub.Toolkit {

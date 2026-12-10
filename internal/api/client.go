@@ -15,6 +15,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
 // Deadlines for calls made without one (the TUI calls with
@@ -596,4 +597,24 @@ func (c *Client) RestartHub(ctx context.Context, now bool) (string, error) {
 		return "", fromConnect(err)
 	}
 	return resp.Msg.GetMessage(), nil
+}
+
+func (c *Client) NudgeStatus(ctx context.Context, ref string) (slacknotify.Status, error) {
+	ctx, cancel := withDeadline(ctx, slacknotify.StatusTimeout+10*time.Second)
+	defer cancel()
+	resp, err := c.rpc.NudgeStatus(ctx, connect.NewRequest(&pb.NudgeStatusRequest{Ref: ref}))
+	if err != nil {
+		return slacknotify.Status{}, fromConnect(err)
+	}
+	return NudgeStatusFromPB(resp.Msg), nil
+}
+
+func (c *Client) Nudge(ctx context.Context, ref string) (slacknotify.Result, error) {
+	ctx, cancel := withDeadline(ctx, slacknotify.Wait+time.Minute) // the notifier waits for its daemon
+	defer cancel()
+	resp, err := c.rpc.Nudge(ctx, connect.NewRequest(&pb.NudgeRequest{Ref: ref}))
+	if err != nil {
+		return slacknotify.Result{}, fromConnect(err)
+	}
+	return NudgeResultFromPB(resp.Msg), nil
 }

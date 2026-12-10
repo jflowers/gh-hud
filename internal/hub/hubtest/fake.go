@@ -12,6 +12,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
 // Fake is a hub.Backend that serves Snap and records every command as a
@@ -40,6 +41,9 @@ type Fake struct {
 	// Pass is what DeweyReindex returns; DeweyReindexCancel returns its
 	// Started.
 	Pass fleet.PassStart
+	// NudgeSt and Nudged are what NudgeStatus and Nudge return.
+	NudgeSt slacknotify.Status
+	Nudged  slacknotify.Result
 
 	// Snaps and Events, when set, are what Subscribe returns, so a test
 	// can stream; otherwise Subscribe's channels never deliver.
@@ -303,4 +307,18 @@ func (f *Fake) ToolkitControl(_ context.Context, action hub.ToolkitAction, id st
 
 func (f *Fake) ToolkitFixDrift(_ context.Context, target string) error {
 	return f.call("ToolkitFixDrift %s", target)
+}
+
+func (f *Fake) NudgeStatus(_ context.Context, ref string) (slacknotify.Status, error) {
+	if err := f.call("NudgeStatus %s", ref); err != nil {
+		return slacknotify.Status{}, err
+	}
+	return f.NudgeSt, nil
+}
+
+func (f *Fake) Nudge(_ context.Context, ref string) (slacknotify.Result, error) {
+	if err := f.call("Nudge %s", ref); err != nil {
+		return slacknotify.Result{}, err
+	}
+	return f.Nudged, nil
 }

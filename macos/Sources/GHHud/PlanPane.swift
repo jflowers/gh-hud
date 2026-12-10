@@ -161,6 +161,11 @@ struct PlanCommands {
         } else {
             Button("Add to Queue…") { ui.sheet = AgentRequest(row: row(r), queue: true) }.disabled(off != nil)
         }
+        if Nudge.ref(url: r.item.url) != nil {
+            let cmds = ItemCommands(conn: conn, ui: ui)
+            Button("Nudge Maintainers…") { cmds.askNudge(url: r.item.url) }
+                .disabled(cmds.nudgeOff(url: r.item.url) != nil)
+        }
         if let run = liveRun(r) {
             Divider()
             Button("Cancel \(run.task) Run…") {

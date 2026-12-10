@@ -131,6 +131,10 @@ const (
 	HubServiceToolkitFixDriftProcedure = "/ghhud.v1.HubService/ToolkitFixDrift"
 	// HubServiceRestartHubProcedure is the fully-qualified name of the HubService's RestartHub RPC.
 	HubServiceRestartHubProcedure = "/ghhud.v1.HubService/RestartHub"
+	// HubServiceNudgeStatusProcedure is the fully-qualified name of the HubService's NudgeStatus RPC.
+	HubServiceNudgeStatusProcedure = "/ghhud.v1.HubService/NudgeStatus"
+	// HubServiceNudgeProcedure is the fully-qualified name of the HubService's Nudge RPC.
+	HubServiceNudgeProcedure = "/ghhud.v1.HubService/Nudge"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -257,6 +261,13 @@ type HubServiceClient interface {
 	// restart is scheduled. FAILED_PRECONDITION when the hub isn't
 	// gh-hud serve; the agent token can't call it.
 	RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error)
+	// Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+	// [slack_notify] says it runs (Snapshot.nudge). NudgeStatus says when
+	// it last nudged them and where a nudge would go; Nudge has it nudge
+	// them now and answers with how that went. FAILED_PRECONDITION when
+	// [slack_notify] is off; the agent token can't call Nudge.
+	NudgeStatus(context.Context, *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error)
+	Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -498,6 +509,18 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("RestartHub")),
 			connect.WithClientOptions(opts...),
 		),
+		nudgeStatus: connect.NewClient[v1.NudgeStatusRequest, v1.NudgeStatusResponse](
+			httpClient,
+			baseURL+HubServiceNudgeStatusProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("NudgeStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		nudge: connect.NewClient[v1.NudgeRequest, v1.NudgeResponse](
+			httpClient,
+			baseURL+HubServiceNudgeProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("Nudge")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -541,6 +564,8 @@ type hubServiceClient struct {
 	toolkitControl  *connect.Client[v1.ToolkitControlRequest, v1.ToolkitControlResponse]
 	toolkitFixDrift *connect.Client[v1.ToolkitFixDriftRequest, v1.ToolkitFixDriftResponse]
 	restartHub      *connect.Client[v1.RestartHubRequest, v1.RestartHubResponse]
+	nudgeStatus     *connect.Client[v1.NudgeStatusRequest, v1.NudgeStatusResponse]
+	nudge           *connect.Client[v1.NudgeRequest, v1.NudgeResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -733,6 +758,16 @@ func (c *hubServiceClient) RestartHub(ctx context.Context, req *connect.Request[
 	return c.restartHub.CallUnary(ctx, req)
 }
 
+// NudgeStatus calls ghhud.v1.HubService.NudgeStatus.
+func (c *hubServiceClient) NudgeStatus(ctx context.Context, req *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error) {
+	return c.nudgeStatus.CallUnary(ctx, req)
+}
+
+// Nudge calls ghhud.v1.HubService.Nudge.
+func (c *hubServiceClient) Nudge(ctx context.Context, req *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error) {
+	return c.nudge.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -857,6 +892,13 @@ type HubServiceHandler interface {
 	// restart is scheduled. FAILED_PRECONDITION when the hub isn't
 	// gh-hud serve; the agent token can't call it.
 	RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error)
+	// Nudging a PR's maintainers through jflowers/gh-slack-notify, where
+	// [slack_notify] says it runs (Snapshot.nudge). NudgeStatus says when
+	// it last nudged them and where a nudge would go; Nudge has it nudge
+	// them now and answers with how that went. FAILED_PRECONDITION when
+	// [slack_notify] is off; the agent token can't call Nudge.
+	NudgeStatus(context.Context, *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error)
+	Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1094,6 +1136,18 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("RestartHub")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceNudgeStatusHandler := connect.NewUnaryHandler(
+		HubServiceNudgeStatusProcedure,
+		svc.NudgeStatus,
+		connect.WithSchema(hubServiceMethods.ByName("NudgeStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceNudgeHandler := connect.NewUnaryHandler(
+		HubServiceNudgeProcedure,
+		svc.Nudge,
+		connect.WithSchema(hubServiceMethods.ByName("Nudge")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -1172,6 +1226,10 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceToolkitFixDriftHandler.ServeHTTP(w, r)
 		case HubServiceRestartHubProcedure:
 			hubServiceRestartHubHandler.ServeHTTP(w, r)
+		case HubServiceNudgeStatusProcedure:
+			hubServiceNudgeStatusHandler.ServeHTTP(w, r)
+		case HubServiceNudgeProcedure:
+			hubServiceNudgeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1331,4 +1389,12 @@ func (UnimplementedHubServiceHandler) ToolkitFixDrift(context.Context, *connect.
 
 func (UnimplementedHubServiceHandler) RestartHub(context.Context, *connect.Request[v1.RestartHubRequest]) (*connect.Response[v1.RestartHubResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.RestartHub is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) NudgeStatus(context.Context, *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.NudgeStatus is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.Nudge is not implemented"))
 }
