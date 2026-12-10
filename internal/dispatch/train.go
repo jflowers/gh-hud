@@ -63,6 +63,9 @@ type trainPlan struct {
 	// changed in place: a supervisor update swaps in a copy.
 	items []model.Item
 	sup   map[string]supState
+	// fullsend is the epic pieces' PRs fullsend left to a maintainer, by
+	// case id (fullsend_cases.go).
+	fullsend map[string]fullsendCase
 }
 
 // approved reports whether a PR has the approvals its base branch needs.
@@ -226,6 +229,7 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.train.sup = d.supStatesLocked()
 	d.noteBaseLocked()
 	d.train.review = d.reviewCasesLocked(items)
+	d.train.fullsend = d.fullsendCasesLocked(items)
 	d.train.rearm = map[string][]string{}
 	cfg := d.o().AutoMerge
 	if !cfg.Enabled {

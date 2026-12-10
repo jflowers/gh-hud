@@ -215,13 +215,15 @@ func TestFullsendRunReport(t *testing.T) {
 	}
 }
 
-// gh-hud's agents leave the coder bot's PRs alone in an org whose pieces
-// run through fullsend; elsewhere they don't.
+// gh-hud's agents leave the coder bot's PRs to fullsend in an org whose
+// pieces run through fullsend; elsewhere they don't.
 func TestFullsendOwnsCoderPRs(t *testing.T) {
 	d, _ := fullsendDispatcher(t)
 	conflict := model.Item{Kind: model.KindPR, Cats: model.CatMy | model.CatQueue, Repo: "acme/app", Num: 40,
 		Merge: "⚠️", Author: "fullsend-ai-coder", UpdatedAt: time.Now().Add(-time.Hour)}
-	if st := d.Stage(conflict, nil); st.Kind != StageWait || st.Task != TaskRebase || st.Reason != fullsendOwnsWhy {
+	// fullsend fixes it: /fs-fix stands in for the rebase agent
+	// (fullsend_cases.go).
+	if st := d.Stage(conflict, nil); st.Kind != StageNext || st.Task != TaskRebase || st.Reason != "/fs-fix fix merge conflicts" {
 		t.Errorf("coder PR: %+v", st)
 	}
 	mine := conflict

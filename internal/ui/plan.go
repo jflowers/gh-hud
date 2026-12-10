@@ -529,10 +529,14 @@ func (m *Model) caseLines(w int) []string {
 	return out
 }
 
-// caseTitle names a case: "acme/r lint", or "acme/r#12 review threads".
+// caseTitle names a case: "acme/r lint", "acme/r#12 review threads", or
+// "acme/r#40 needs-human".
 func caseTitle(c dispatch.Case) string {
-	if c.Kind == dispatch.CaseReviewReply {
+	switch c.Kind {
+	case dispatch.CaseReviewReply:
 		return fmt.Sprintf("%s#%d review threads", c.Repo, c.PR)
+	case dispatch.CaseFullsend:
+		return fmt.Sprintf("%s#%d %s", c.Repo, c.PR, c.Check)
 	}
 	return c.Repo + " " + c.Check
 }
@@ -586,6 +590,9 @@ func caseReason(d dispatch.Decision) string {
 	}
 	if d.Kind == dispatch.DecideLinkFix {
 		return fmt.Sprintf("fix in #%d", d.FixPR)
+	}
+	if d.Kind == dispatch.DecideCommand {
+		return "posting " + strings.Join(strings.Fields(d.Command), " ") + " as you"
 	}
 	return "escalated: " + strings.Join(strings.Fields(d.Summary), " ")
 }

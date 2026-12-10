@@ -1617,9 +1617,34 @@ other org keeps the default, `"agent"`.
   the same report and supervisor verdict as an agent run: retry posts
   `/fs-code` again, human hands the piece to you, drop proposes dropping it.
 - **The PR.** fullsend's review and fix agents take it from there. gh-hud's
-  rebase, ci and feedback agents leave the coder bot's PRs alone in that
-  org (`fullsend's PR: its fix agent answers its review, …`): fullsend's
-  code agent won't push over anyone else's commits.
+  agents never push to the coder bot's PRs in that org, because fullsend's
+  code agent won't push over anyone else's commits. Where gh-hud's rebase
+  or ci step would start, gh-hud posts `/fs-fix` instead, as you:
+  `/fs-fix fix merge conflicts`, or the required checks failing on the
+  head. fullsend's fix agent reads the CI logs itself.
+  - It posts once per head and step, then waits an hour for the fix
+    (`posted /fs-fix 5m ago; fullsend is on it`). A head that hasn't moved
+    after that needs you.
+  - After 3 posts on a PR, the PR is yours.
+  - Nothing posts while fullsend's fix agent is answering its own review.
+  - The feedback step waits: fullsend's fix agent answers its review
+    (`fullsend's PR: its fix agent answers its review, …`).
+- **When fullsend stops.** With the supervisor on, a piece's PR labelled
+  `needs-human` (the fix loop is near its cap) or `requires-manual-review`
+  (fullsend's reviewers disagreed) opens a `fullsend_pr` case. The
+  supervisor reads the PR and answers in one of three ways:
+  - `/fs-review` (only for requires-manual-review);
+  - `/fs-fix` with one instruction, written for a fix agent that reads
+    only its review and that instruction;
+  - or it hands the PR to you.
+
+  A command waits for your approval: `Y` in the Plan tab, or Approve in
+  the Mac and Android apps. Approving posts it as you, and `N` posts nothing. In act mode `/fs-review` posts on
+  its own; `/fs-fix` always waits. An answer holds for the PR's head and
+  label: a new commit or a new label opens the case again.
+- **Triage holds.** A piece whose issue fullsend's triage labelled
+  `needs-info` or `blocked` needs you, rather than spend a run on
+  `/fs-code`.
 
 ```toml
 [epics]
@@ -1630,8 +1655,9 @@ status_comment = true  # keep an approved epic's progress in a comment on it
 runner = { "fullsend-ai" = "fullsend" }  # by org: "agent" (default) or "fullsend"
 ```
 
-Epics are kept in `epics.json` in the state dir, and fullsend's runs on
-their pieces in `fullsend-runs.json`.
+Epics are kept in `epics.json` in the state dir. fullsend's runs on their
+pieces are in `fullsend-runs.json`, and the rule's `/fs-fix` posts in
+`fullsend-fixes.json`.
 
 ### Pruning branches
 

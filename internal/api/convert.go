@@ -616,7 +616,7 @@ func factsFromPB(p *pb.CaseFacts) dispatch.CaseFacts {
 
 func decisionToPB(d dispatch.Decision) *pb.Decision {
 	return &pb.Decision{CaseId: d.Case, Kind: string(d.Kind), FixPr: int64(d.FixPR), Summary: d.Summary,
-		Options: d.Options, By: d.By, Facts: factsToPB(d.Facts), Decided: ts(d.Decided), Replies: mapSlice(d.Replies, replyToPB)}
+		Options: d.Options, By: d.By, Facts: factsToPB(d.Facts), Decided: ts(d.Decided), Replies: mapSlice(d.Replies, replyToPB), Command: d.Command}
 }
 
 func replyToPB(r dispatch.Reply) *pb.ReviewReply {
@@ -632,7 +632,7 @@ func replyFromPB(p *pb.ReviewReply) dispatch.Reply {
 func decisionFromPB(p *pb.Decision) dispatch.Decision {
 	return dispatch.Decision{Case: p.GetCaseId(), Kind: dispatch.DecisionKind(p.GetKind()), FixPR: int(p.GetFixPr()),
 		Summary: p.GetSummary(), Options: p.GetOptions(), By: p.GetBy(), Facts: factsFromPB(p.GetFacts()), Decided: fromTS(p.GetDecided()),
-		Replies: mapSlice(p.GetReplies(), replyFromPB)}
+		Replies: mapSlice(p.GetReplies(), replyFromPB), Command: p.GetCommand()}
 }
 
 func proposalToPB(p dispatch.Proposal) *pb.Proposal {
