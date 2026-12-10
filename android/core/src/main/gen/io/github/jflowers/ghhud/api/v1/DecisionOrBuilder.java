@@ -24,7 +24,7 @@ public interface DecisionOrBuilder extends
 
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -33,7 +33,7 @@ public interface DecisionOrBuilder extends
   java.lang.String getKind();
   /**
    * <pre>
-   * open set: link_fix, escalate, answer
+   * open set: link_fix, escalate, answer, command
    * </pre>
    *
    * <code>string kind = 2 [json_name = "kind"];</code>
@@ -144,4 +144,26 @@ public interface DecisionOrBuilder extends
    * <code>repeated .ghhud.v1.ReviewReply replies = 9 [json_name = "replies"];</code>
    */
   int getRepliesCount();
+
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @return The command.
+   */
+  java.lang.String getCommand();
+  /**
+   * <pre>
+   * command: the comment it posts on the case's PR, as you, e.g.
+   * "/fs-review" or "/fs-fix &lt;instruction&gt;".
+   * </pre>
+   *
+   * <code>string command = 10 [json_name = "command"];</code>
+   * @return The bytes for command.
+   */
+  com.google.protobuf.ByteString
+      getCommandBytes();
 }

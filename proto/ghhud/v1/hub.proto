@@ -1022,7 +1022,7 @@ message CaseFacts {
 // Decision settles a case (dispatch.Decision).
 message Decision {
   string case_id = 1;
-  string kind = 2; // open set: link_fix, escalate, answer
+  string kind = 2; // open set: link_fix, escalate, answer, command
   int64 fix_pr = 3;
   string summary = 4;
   repeated string options = 5;
@@ -1030,6 +1030,9 @@ message Decision {
   CaseFacts facts = 7;
   google.protobuf.Timestamp decided = 8;
   repeated ReviewReply replies = 9; // answer: the drafted replies
+  // command: the comment it posts on the case's PR, as you, e.g.
+  // "/fs-review" or "/fs-fix <instruction>".
+  string command = 10;
 }
 
 // ReviewReply is a reply the supervisor drafted to a review thread; it's

@@ -706,6 +706,20 @@ do {
           && drafted.replies == [CaseRow.Reply(place: "index/cache.go:42", author: "alice", quote: "Why a map and not an LRU?", body: "Per run.")],
           "drafted replies \(drafted.status) \(drafted.replies)")
 
+    var fc = Ghhud_V1_Case()
+    fc.id = "fullsend_pr|acme/app|#40"
+    fc.kind = "fullsend_pr"
+    fc.repo = "acme/app"
+    fc.check = "needs-human"
+    fc.pr = 40
+    fc.facts.prs = [40]
+    fc.proposal.id = "p3"
+    fc.proposal.decision.kind = "command"
+    fc.proposal.decision.command = "/fs-fix drop the retry\nin sync.go:40"
+    let fs = CaseRow(fc)
+    check(fs.title == "acme/app#40 needs-human" && fs.scope.isEmpty && fs.proposal == "p3"
+          && fs.status == "supervisor proposes posting /fs-fix drop the retry in sync.go:40 as you", "fullsend case \(fs.title) \(fs.status)")
+
     func node(_ ref: String, _ state: String, gate: String = "") -> Ghhud_V1_EpicNode {
         var n = Ghhud_V1_EpicNode()
         n.ref = ref

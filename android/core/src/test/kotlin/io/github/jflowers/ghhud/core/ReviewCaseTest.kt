@@ -48,4 +48,29 @@ class ReviewCaseTest {
         assertEquals("p2", r.proposal)
         assertEquals(listOf(CaseRow.Reply("index/cache.go:42", "alice", "Why a map and not an LRU?", "Per run.")), r.replies)
     }
+
+    @Test
+    fun aFullsendCaseShowsTheCommandItPosts() {
+        val c = case {
+            id = "fullsend_pr|acme/app|#40"
+            kind = "fullsend_pr"
+            repo = "acme/app"
+            check = "needs-human"
+            pr = 40
+            facts = caseFacts { prs += 40 }
+            proposal = proposal {
+                id = "p3"
+                status = "pending"
+                decision = decision {
+                    kind = "command"
+                    command = "/fs-fix drop the retry\nin sync.go:40"
+                }
+            }
+        }
+        val row = CaseRow.of(c)
+        assertEquals("acme/app#40 needs-human", row.title)
+        assertEquals("", row.scope)
+        assertEquals("p3", row.proposal)
+        assertEquals("supervisor proposes posting /fs-fix drop the retry in sync.go:40 as you", row.status)
+    }
 }

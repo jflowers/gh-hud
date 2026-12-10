@@ -216,21 +216,55 @@ epic yet.
 
 ## Phase 3: supervisor cases answered with commands
 
-New case kinds on epic pieces, each with the answers allowed. A
-decision posts its command as you; `act` mode posts the ones marked
-act, `propose` posts nothing without your approval.
+As built (`internal/dispatch/fullsend_cases.go`). The plan's table split in
+two: what a rule can settle, and what needs the supervisor.
 
-| Case | Answers | Act? |
-|---|---|---|
-| code run failed, or no PR | `/fs-code` again (retry), human, drop | retry within the run budget |
-| piece issue `needs-info`, `triaged`, `feature` | `/fs-code`, `/fs-triage`, human | propose |
-| PR `requires-manual-review` | `/fs-review`, `/fs-fix <instruction>`, human | `/fs-review` act; fix propose |
-| PR `needs-human`, or fix cap near | `/fs-fix <instruction>`, human | propose |
-| PR merge conflict, or a required check red | `/fs-fix <instruction>` (rebase, or the failure and its log excerpt) | act, up to 3 rounds per PR, then propose |
-| review-bot thread left `needs_human` | `/fs-fix <instruction>` quoting it; resolve as you with a reason | fix act within rounds; resolve propose |
+**By rule, no supervisor.** On a coder-bot PR in an org whose pieces run
+through fullsend, the rebase and ci steps post `/fs-fix` as you instead of
+starting an agent:
+- `/fs-fix fix merge conflicts` for a conflict (fullsend's documented phrase);
+- `/fs-fix the required checks fail on <head>: a, b. …` for a red required
+  check. The fix agent reads the CI logs itself, so no excerpt is needed.
 
-gh-hud counts `/fs-fix` posts and fix commits on the PR against
-fullsend's caps (5 bot, 10 in all) and escalates before the last one.
+The posts follow these rules:
+- One post per head and step. It waits `fullsendFixWait` (1h) for the head
+  to move, then needs you.
+- After 3 posts on a PR (`fullsendFixRounds`), the PR is yours.
+- Nothing posts while `fixLoopLive` (fullsend's fix agent is answering its
+  review).
+
+The posts count only gh-hud's own. fullsend's `needs-human` label covers
+its cap, so gh-hud doesn't count fix commits.
+
+**Supervisor cases.** A `fullsend_pr` case opens on an approved fullsend
+piece's coder-bot PR labelled `needs-human` or `requires-manual-review`,
+when the supervisor is on. Case.Check is the label; the facts stamp is
+head|label, not the updated time, so posting the answer doesn't reopen the
+case.
+
+The supervisor answers in one of three ways:
+- `command fs-review` (manual review only);
+- `command fs-fix` with an instruction (≤10,000 bytes);
+- `escalate`.
+
+What happens to the answer:
+- **Command answers** are proposals (`Decision.command`, a new wire field).
+  Approving posts them as you, after checking the case still has the same
+  facts.
+- **In act mode**, only `/fs-review` posts without you.
+- **Escalations** apply at once: the PR needs you, with the summary.
+
+The Mac and Android apps title the case `owner/repo#N <label>`, and show
+the command as `posting /fs-fix … as you`.
+
+**Issue holds.** A fullsend piece's issue labelled `needs-info` or
+`blocked` needs you, instead of getting `/fs-code`. The plan's
+`triaged`/`feature` row is left out: `/fs-code` from a maintainer runs the
+code agent anyway.
+
+Left for later:
+- review-bot threads left `needs_human`, and resolving a thread as you;
+- counting fullsend's fix commits against its caps.
 
 ## Phase 4: uf review as the gate, then auto-merge
 

@@ -134,8 +134,10 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
     public init(_ c: Ghhud_V1_Case) {
         id = c.id
         let review = c.kind == "review_reply"
-        title = review ? "\(c.repo)#\(c.pr) review threads" : "\(c.repo) \(c.check)"
-        scope = review ? "" : "\(c.facts.prs.count) PR\(c.facts.prs.count == 1 ? "" : "s")" + (c.facts.onBase ? ", main too" : "")
+        let fullsend = c.kind == "fullsend_pr"
+        title = review ? "\(c.repo)#\(c.pr) review threads"
+            : fullsend ? "\(c.repo)#\(c.pr) \(c.check)" : "\(c.repo) \(c.check)"
+        scope = review || fullsend ? "" : "\(c.facts.prs.count) PR\(c.facts.prs.count == 1 ? "" : "s")" + (c.facts.onBase ? ", main too" : "")
         let waiting = c.hasProposal && !c.proposal.id.isEmpty
             && (c.proposal.status.isEmpty || c.proposal.status == "pending")
         if waiting {
@@ -158,6 +160,7 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
     static func reason(_ d: Ghhud_V1_Decision) -> String {
         if d.kind == "answer" { return d.replies.count == 1 ? "1 reply" : "\(d.replies.count) replies" }
         if d.kind == "link_fix" { return "fix in #\(d.fixPr)" }
+        if d.kind == "command" { return "posting \(d.command.split(whereSeparator: \.isWhitespace).joined(separator: " ")) as you" }
         return "escalated: " + d.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

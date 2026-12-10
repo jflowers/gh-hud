@@ -128,6 +128,7 @@ public data class CaseRow(
         public fun of(c: Case): CaseRow {
             val prs = c.facts.prsCount
             val review = c.kind == "review_reply"
+            val fullsend = c.kind == "fullsend_pr"
             val waiting = c.hasProposal() && c.proposal.id.isNotEmpty() &&
                 (c.proposal.status.isEmpty() || c.proposal.status == "pending")
             val (status, tone) = when {
@@ -139,8 +140,12 @@ public data class CaseRow(
             }
             return CaseRow(
                 id = c.id,
-                title = if (review) "${c.repo}#${c.pr} review threads" else "${c.repo} ${c.check}",
-                scope = if (review) "" else "$prs PR${if (prs == 1) "" else "s"}" + if (c.facts.onBase) ", main too" else "",
+                title = when {
+                    review -> "${c.repo}#${c.pr} review threads"
+                    fullsend -> "${c.repo}#${c.pr} ${c.check}"
+                    else -> "${c.repo} ${c.check}"
+                },
+                scope = if (review || fullsend) "" else "$prs PR${if (prs == 1) "" else "s"}" + if (c.facts.onBase) ", main too" else "",
                 status = status,
                 tone = tone,
                 summary = if (waiting) oneLine(c.proposal.decision.summary) else "",
@@ -158,6 +163,7 @@ public data class CaseRow(
         internal fun reason(d: Decision): String = when (d.kind) {
             "answer" -> if (d.repliesCount == 1) "1 reply" else "${d.repliesCount} replies"
             "link_fix" -> "fix in #${d.fixPr}"
+            "command" -> "posting ${oneLine(d.command)} as you"
             else -> "escalated: " + oneLine(d.summary)
         }
     }
