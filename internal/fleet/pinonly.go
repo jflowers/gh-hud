@@ -10,11 +10,12 @@ package fleet
 // range that changes nothing but [tools] pins in the mise config, and
 // none of the pins whose change restarts something agents run in, needs
 // none of that, so the machine applies with its agents still running.
+// So does a range that also, or only, changes a file in drainFreeFiles.
 //
 // The range is the machine's applied sha to the target, read from GitHub
 // (compare, then the mise config at both ends). Anything the check can't
 // establish drains: an unknown applied sha, a target that doesn't descend
-// from it, another file, a change outside [tools], a herdr pin, a GitHub
+// from it, a file that is neither the mise config nor drain-free, a change outside [tools], a herdr pin, a GitHub
 // error. An undrained apply runs fleet-apply with FLEET_APPLY_UNDRAINED=1,
 // which keeps chezmoi from refreshing its externals (the opencode plugin
 // checkouts a refresh would rebuild); a machine whose applied fleet-apply
@@ -28,6 +29,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,13 +47,25 @@ const (
 	undrainedEnv = "FLEET_APPLY_UNDRAINED"
 )
 
+// drainFreeFiles are dotfiles an apply rewrites without anything agents
+// run in noticing: nothing agents run reads them, and no chezmoi run
+// script hashes them, so changing one restarts nothing. gh-hud's config
+// is read by the hub, which reloads it live (and says when a setting
+// waits for a restart); gh-hud's other commands read it once at start.
+// A file joins this list only while that holds: a run_onchange script
+// that hashes it, or an agent that reads it, takes it off.
+var drainFreeFiles = []string{
+	"dot_config/gh-hud/config.toml",
+}
+
 // restartPins are the mise tools whose pin change restarts something
 // agents run inside: the herdr server (run_onchange_after_30 restarts it,
 // and every pane with it).
 var restartPins = []string{"herdr"}
 
 // drainReason says why rolling the machine from applied to target needs a
-// drain, or "" when the range only bumps pins and it can apply undrained.
+// drain, or "" when the range only bumps pins or changes drain-free
+// files, and it can apply undrained.
 func (c *Coordinator) drainReason(ctx context.Context, applied, target string) string {
 	if c.opts.Config.Drain == config.FleetDrainAlways {
 		return "drain = \"always\""
@@ -70,19 +84,21 @@ func (c *Coordinator) drainReason(ctx context.Context, applied, target string) s
 	if cmp.Truncated {
 		return "too many changed files"
 	}
-	if len(cmp.Files) != 1 || cmp.Files[0] != misePinFile {
-		return changedFilesReason(cmp.Files)
-	}
-	before, err := c.opts.GH.FileAt(ctx, repo, applied, misePinFile)
-	if err != nil {
-		return "mise config at the applied commit: " + err.Error()
-	}
-	after, err := c.opts.GH.FileAt(ctx, repo, target, misePinFile)
-	if err != nil {
-		return "mise config at the target: " + err.Error()
-	}
-	if why := pinOnlyChange(before, after); why != "" {
+	if why := changedFilesReason(cmp.Files); why != "" {
 		return why
+	}
+	if slices.Contains(cmp.Files, misePinFile) {
+		before, err := c.opts.GH.FileAt(ctx, repo, applied, misePinFile)
+		if err != nil {
+			return "mise config at the applied commit: " + err.Error()
+		}
+		after, err := c.opts.GH.FileAt(ctx, repo, target, misePinFile)
+		if err != nil {
+			return "mise config at the target: " + err.Error()
+		}
+		if why := pinOnlyChange(before, after); why != "" {
+			return why
+		}
 	}
 	script, err := c.opts.GH.FileAt(ctx, repo, applied, fleetApplyFile)
 	if err != nil {
@@ -94,17 +110,21 @@ func (c *Coordinator) drainReason(ctx context.Context, applied, target string) s
 	return ""
 }
 
-// changedFilesReason names the files that make a range more than pins.
+// changedFilesReason names the files that make a range need a drain: any
+// but the mise config and drainFreeFiles. "" when there are none.
 func changedFilesReason(files []string) string {
+	if len(files) == 0 {
+		return "no files changed"
+	}
 	var other []string
 	for _, f := range files {
-		if f != misePinFile {
+		if f != misePinFile && !slices.Contains(drainFreeFiles, f) {
 			other = append(other, f)
 		}
 	}
 	switch {
 	case len(other) == 0:
-		return "no files changed"
+		return ""
 	case len(other) == 1:
 		return "changes " + other[0]
 	}

@@ -128,6 +128,29 @@ func TestDrainReason(t *testing.T) {
 			g.files[oldSHA+":"+fleetApplyFile] = "#!/bin/bash\nchezmoi apply\n"
 		}, oldSHA, "the machine's fleet-apply predates undrained applies"},
 		{"compare fails", func(g *fakeGH, _ *Options) { g.compare = nil }, oldSHA, "compare: compare: not found"},
+		{"gh-hud config only", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead", Files: []string{"dot_config/gh-hud/config.toml"}}
+			delete(g.files, oldSHA+":"+misePinFile) // not read: the range doesn't touch it
+			delete(g.files, targetSHA+":"+misePinFile)
+		}, oldSHA, ""},
+		{"gh-hud config and pins", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead", Files: []string{"dot_config/gh-hud/config.toml", misePinFile}}
+		}, oldSHA, ""},
+		{"gh-hud config and herdr", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead", Files: []string{"dot_config/gh-hud/config.toml", misePinFile}}
+			g.files[targetSHA+":"+misePinFile] = strings.Replace(miseBefore, `"0.9.5"`, `"0.9.6"`, 1)
+		}, oldSHA, "herdr pin changed (restarts its server)"},
+		{"gh-hud config and another file", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead",
+				Files: []string{"dot_config/gh-hud/config.toml", "run_after_40-opencode-plugins.sh.tmpl"}}
+		}, oldSHA, "changes run_after_40-opencode-plugins.sh.tmpl"},
+		{"gh-hud config, old fleet-apply", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead", Files: []string{"dot_config/gh-hud/config.toml"}}
+			g.files[oldSHA+":"+fleetApplyFile] = "#!/bin/bash\nchezmoi apply\n"
+		}, oldSHA, "the machine's fleet-apply predates undrained applies"},
+		{"no files", func(g *fakeGH, _ *Options) {
+			g.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead"}
+		}, oldSHA, "no files changed"},
 		{"herdr", func(g *fakeGH, _ *Options) {
 			g.files[targetSHA+":"+misePinFile] = strings.Replace(miseBefore, `"0.9.5"`, `"0.9.6"`, 1)
 		}, oldSHA, "herdr pin changed (restarts its server)"},
