@@ -19,8 +19,20 @@ env:
   GOVULNCHECK_VERSION: v1.9.0
 
 jobs:
+  # Decides whether the gated jobs must run. Pull requests whose files are
+  # all Dewey learnings (.uf/dewey/learnings/*.md), or gh-hud toolkit
+  # rollouts (jflowers, chore/toolkit-*, all under .opencode/), skip them;
+  # pushes and everything else run them. Fails closed. See jflowers/ship's
+  # README, "pr-scope.yml".
+  scope:
+    uses: jflowers/ship/.github/workflows/pr-scope.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
+    permissions:
+      contents: read
+
   lint:
     name: Lint
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -52,6 +64,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +97,14 @@ jobs:
             go tool cover -func=coverage.out | tail -n 1
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage for the gaze job
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 7
       - name: Smoke test
         run: |
           go build -o gh-hud ./cmd/gh-hud
@@ -90,6 +112,8 @@ jobs:
 
   vuln:
     name: Vulnerabilities
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -101,3 +125,56 @@ jobs:
           go-version-file: go.mod
       - name: govulncheck
         run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  # Gaze's AI quality report over the Linux test's coverage, after merge
+  # only. The opencode config arrives via OPENCODE_CONFIG_CONTENT; without
+  # that secret the reusable workflow skips the report with a notice, so
+  # the wiring still validates. No thresholds yet: the report only reports
+  # until gh-hud's numbers are known. Bump the SHA and gaze-version together.
+  gaze-ai-report:
+    name: Gaze AI Report
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+    uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@2f75152ccafe997649fa788a3e7e0a34d74effd5 # v2.8.0
+    with:
+      coverage-artifact: coverage
+      coverprofile: coverage.out
+      gaze-version: v2.8.0
+      go-version: "1.27"
+    secrets:
+      opencode-config: ${{ secrets.OPENCODE_CONFIG_CONTENT }}
+
+  # The one check master should require: a skipped matrix job reports no
+  # per-leg check, so this always runs and fails unless scope succeeded and
+  # lint, test and vuln all passed (code PRs) or were all skipped (chore
+  # PRs). See jflowers/ship's README, "pr-scope.yml".
+  ci-ok:
+    name: CI OK
+    needs: [scope, lint, test, vuln]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify scope passed and the jobs it chose ran
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          VULN: ${{ needs.vuln.result }}
+        run: |
+          [ "$SCOPE" = success ] || { echo "::error::scope: $SCOPE"; exit 1; }
+          case "$CODE" in
+            true) want=success ;;
+            false) want=skipped ;;
+            *) echo "::error::scope code '$CODE'"; exit 1 ;;
+          esac
+          for pair in "lint=$LINT" "test=$TEST" "vuln=$VULN"; do
+            if [ "${pair#*=}" != "$want" ]; then
+              echo "::error::${pair%%=*} is ${pair#*=}, expected $want (code=$CODE)"
+              exit 1
+            fi
+          done
+          echo "CI OK passed (code=$CODE)."

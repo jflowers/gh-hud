@@ -1,0 +1,39 @@
+# vibe-check structural gate
+# ==========================
+# vibe-check's structural-entropy gate on pull requests to master: it
+# analyzes the Go module at the base and the head and fails when package
+# instability, distance from the main sequence or LCOM cohesion get worse
+# past vibe-check's protected defaults. It needs no secrets.
+#
+# Advisory for now: not part of ci.yml's CI OK, so it can't block a merge
+# until its signal on gh-hud is known. Written by hand from the caller
+# `vibe-check init --ci` scaffolds (which targets main). Bump the SHA and
+# version together. Chore PRs (see ci.yml's scope job) skip it.
+
+name: vibe-check structural gate
+
+on:
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: vibe-check-structural-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    uses: jflowers/ship/.github/workflows/pr-scope.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
+    permissions:
+      contents: read
+
+  structural-gate:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@7a2d9852eeb768f47dd59581802dc9ca72fecf95 # v0.4.0
+    permissions:
+      contents: read
+    with:
+      version: "v0.4.0"
