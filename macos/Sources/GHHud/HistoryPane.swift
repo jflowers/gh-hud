@@ -123,6 +123,9 @@ struct HistoryPane: View {
             if let url = Links.forRef(c.ref) {
                 Button("Open \(c.ref) on GitHub") { NSWorkspace.shared.open(url) }
             }
+            if !c.epic.isEmpty, let url = Links.forRef(c.epic) {
+                Button("Open Epic \(c.epic) on GitHub") { NSWorkspace.shared.open(url) }
+            }
             Button("Copy Comment") { copy(c.text) }
         }
         Button("Copy Detail") { copy(r.detail) }
@@ -194,6 +197,7 @@ struct HistoryDetail: View {
                 lines("Posted", [c.text])
                 lines("Error", c.error.isEmpty ? [] : [c.error], tone: .red)
                 if !c.url.isEmpty { lines("Comment", [c.url]) }
+                if !c.epic.isEmpty { lines("Epic", ["\(c.epic): gh-hud posted it, running a piece through fullsend"]) }
                 if c.suggested { lines("Suggested", ["its rule held when it was posted"]) }
             }
         }

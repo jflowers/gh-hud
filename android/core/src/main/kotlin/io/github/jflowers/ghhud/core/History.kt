@@ -120,7 +120,8 @@ public data class HistoryRow(
                 what = c.name,
                 target = c.ref,
                 machine = "hub", // posted through the hub's gh, as you
-                by = "you",
+                // gh-hud posted it itself when it ran an epic's piece through fullsend.
+                by = if (c.epic.isEmpty()) "you" else "auto",
                 at = at,
                 took = null,
                 status = if (ok) "posted" else "failed",
@@ -215,6 +216,7 @@ public object HistoryDetail {
             return listOfNotNull(
                 Fact("what", "${c.name}, posted as you"),
                 Fact("on", c.ref),
+                if (c.epic.isNotEmpty()) Fact("for", "epic ${c.epic}, by gh-hud") else null,
                 r.at?.let { Fact("posted", AgentDetail.whenText(it, now, zone)) },
                 if (c.suggested) Fact("suggested", "its rule held when it was posted") else null,
             )

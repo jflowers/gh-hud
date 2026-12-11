@@ -56,6 +56,14 @@
       "suggested": true
     },
     {
+      "name": "fs-code",
+      "ref": "fullsend-ai/agents#30",
+      "text": "/fs-code",
+      "url": "https://github.com/fullsend-ai/agents/issues/30#issuecomment-4",
+      "at": "2026-11-15T11:20:00Z",
+      "epic": "fullsend-ai/agents#29"
+    },
+    {
       "name": "fs-review",
       "ref": "fullsend-ai/agents#12",
       "text": "/fs-review",
