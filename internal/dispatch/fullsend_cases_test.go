@@ -115,7 +115,7 @@ func TestFullsendCase(t *testing.T) {
 	if st := d.Stage(stuck, nil); st.Kind != StageNeedsYou || st.Reason != "fullsend waits for a maintainer (needs-human)" {
 		t.Errorf("open case: %+v", st)
 	}
-	if !strings.Contains(fullsendBrief(cs[0], stuck, "acme/app#100", 1), "a piece of the epic\nacme/app#100") {
+	if !strings.Contains(fullsendBrief(cs[0], stuck, "acme/app#100", 1, ""), "a piece of the epic\nacme/app#100") {
 		t.Errorf("brief doesn't name the epic")
 	}
 

@@ -440,8 +440,11 @@ type Dispatcher struct {
 	fixesMod time.Time
 	// gate are the uf reviews gating fullsend's PRs (fullsend_gate.go),
 	// guarded by mu; gateMod is fullsend-gate.json's mtime.
-	gate        []gateReview
-	gateMod     time.Time
+	gate    []gateReview
+	gateMod time.Time
+	// fixCounts are fullsend PRs' fix runs at their head, by ref
+	// (fullsend_runs.go); guarded by mu, owner only, not saved.
+	fixCounts   map[string]fixRuns
 	budgetNoted map[string]bool // epic|approval whose spent run budget was noted
 	replanBusy  map[string]bool // replans being settled (epic_replan.go)
 	// ghQuery runs a GraphQL query and decodes its data (a hook for tests;
@@ -1232,6 +1235,7 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 	if !d.owns() {
 		return nil
 	}
+	d.countFixRuns(ctx, items)
 	msgs := d.superviseAndRebuild(items)
 	runs := d.Runs(ctx)
 	if moot := d.cancelMoot(ctx, items, runs); len(moot) > 0 {

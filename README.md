@@ -1670,6 +1670,15 @@ other org keeps the default, `"agent"`.
 
   The council reviews the diff on its own, without fullsend's review. The
   gate needs a `/uf.review-pr` with `--body-only` and `--result`.
+- **fullsend's fix runs.** fullsend numbers a fix run by the PR's commits
+  from its fix agent (author `fullsend-fix`). The runs it starts itself
+  stop past 5, or a `fullsend-fix-budget/N` label's N, and a `/fs-fix`
+  run stops past 10 counting both. gh-hud counts the same commits when a
+  piece's PR head moves. Its waits say how many runs are spent
+  (`fix runs: 3 of 10; automatic stop past 5`), and the supervisor's brief
+  gives them. With 10 spent, gh-hud posts no `/fs-fix`: the rule, the
+  gate and an approved proposal leave the PR to you, and uf review's
+  advisories no longer hold the merge.
 
 ```toml
 [epics]
