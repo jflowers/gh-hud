@@ -1644,6 +1644,19 @@ other org keeps the default, `"agent"`.
   the Mac and Android apps. Approving posts it as you, and `N` posts nothing. In act mode `/fs-review` posts on
   its own; `/fs-fix` always waits. An answer holds for the PR's head and
   label: a new commit or a new label opens the case again.
+- **Findings fullsend leaves to you.** fullsend's fix agent settles each
+  review-bot finding as fixed, declined or needs_human. It resolves the
+  first two, and leaves a needs_human thread open, which holds the merge
+  where conversations must be resolved. With the supervisor on, those
+  threads on a piece's PR open a `fullsend_pr` case (`needs_human
+  threads`). The supervisor answers each thread one of two ways:
+  - resolve: a reply, as you, saying why the finding needs no change;
+  - fix: one line for a `/fs-fix` that names the findings to change.
+
+  It may leave a thread out, or hand the PR to you. The answer always
+  waits for your approval, in any mode. Approving posts the replies,
+  resolves their threads, then posts the `/fs-fix`. A thread that moved
+  since the draft is left alone.
 - **Triage holds.** A piece whose issue fullsend's triage labelled
   `needs-info` or `blocked` needs you, rather than spend a run on
   `/fs-code`.

@@ -158,7 +158,12 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
     }
 
     static func reason(_ d: Ghhud_V1_Decision) -> String {
-        if d.kind == "answer" { return d.replies.count == 1 ? "1 reply" : "\(d.replies.count) replies" }
+        if d.kind == "answer" {
+            var r = d.replies.count == 1 ? "1 reply" : "\(d.replies.count) replies"
+            if d.replies.first?.resolve == true { r += ", resolving their threads" }
+            if !d.command.isEmpty { r += ", then /fs-fix for the rest" }
+            return r
+        }
         if d.kind == "link_fix" { return "fix in #\(d.fixPr)" }
         if d.kind == "command" { return "posting \(d.command.split(whereSeparator: \.isWhitespace).joined(separator: " ")) as you" }
         return "escalated: " + d.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")

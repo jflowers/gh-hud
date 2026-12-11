@@ -263,8 +263,17 @@ the command as `posting /fs-fix … as you`.
 `triaged`/`feature` row is left out: `/fs-code` from a maintainer runs the
 code agent anyway.
 
-Left for later:
-- review-bot threads left `needs_human`, and resolving a thread as you.
+**needs_human threads (added 2026-12-11, `fullsend_threads.go`).** The
+refresh marks a bot-opened thread whose last comment carries fullsend's
+`fullsend:fix-reply … disposition=needs_human` marker
+(`Item.NeedsHumanThreads`). With the supervisor on and no label case, a
+piece PR with such threads opens a fullsend_pr case, `needs_human
+threads`, stamped by head and thread ids. The supervisor answers per
+thread: resolve (a reply as you, then resolve) or fix (a line collected
+into one `/fs-fix`). The answer is an `answer` decision whose replies
+carry `resolve`. It always waits for approval. Approving re-reads the
+threads, posts the unmoved replies, resolves them, then posts the
+`/fs-fix` unless fix runs are spent.
 
 **Fix runs (added 2026-12-11, `fullsend_runs.go`).** fullsend numbers a
 fix run by the PR's `fullsend-fix` commits plus one (its pre-script, and

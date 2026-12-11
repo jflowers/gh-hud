@@ -5439,41 +5439,44 @@ type Item struct {
 	Merge     string `protobuf:"bytes,15,opt,name=merge,proto3" json:"merge,omitempty"`
 	// merge's "⚠️" is a rebase conflict: the PR lands by rebase and GitHub
 	// can't rebase it, though it would merge cleanly.
-	RebaseConflict   bool     `protobuf:"varint,65,opt,name=rebase_conflict,json=rebaseConflict,proto3" json:"rebase_conflict,omitempty"`
-	Threads          int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                        // unresolved review threads opened by humans
-	BotThreads       int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`                // ... and by bots
-	ThreadsOpen      int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`             // the human ones whose last comment isn't mine
-	ThreadsMore      bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"`             // more threads than the dashboard reads; threads may undercount
-	BotThreadsOpen   int64    `protobuf:"varint,53,opt,name=bot_threads_open,json=botThreadsOpen,proto3" json:"bot_threads_open,omitempty"`  // the bot ones on current code whose last comment isn't mine
-	BotChanges       bool     `protobuf:"varint,54,opt,name=bot_changes,json=botChanges,proto3" json:"bot_changes,omitempty"`                // a bot's latest verdict asks for changes on the head, unanswered
-	ThreadsRequired  bool     `protobuf:"varint,66,opt,name=threads_required,json=threadsRequired,proto3" json:"threads_required,omitempty"` // the base branch's rules hold a merge until every review thread is resolved
-	DoneThreads      []string `protobuf:"bytes,67,rep,name=done_threads,json=doneThreads,proto3" json:"done_threads,omitempty"`              // node ids of unresolved threads with nothing left but the resolve
-	LastActor        string   `protobuf:"bytes,18,opt,name=last_actor,json=lastActor,proto3" json:"last_actor,omitempty"`
-	WaitingOn        string   `protobuf:"bytes,19,opt,name=waiting_on,json=waitingOn,proto3" json:"waiting_on,omitempty"`              // "me", "them" or ""
-	Tagged           bool     `protobuf:"varint,20,opt,name=tagged,proto3" json:"tagged,omitempty"`                                    // you are a requested reviewer or assignee
-	OtherApproved    bool     `protobuf:"varint,21,opt,name=other_approved,json=otherApproved,proto3" json:"other_approved,omitempty"` // a maintainer other than you approved
-	MyApproval       bool     `protobuf:"varint,22,opt,name=my_approval,json=myApproval,proto3" json:"my_approval,omitempty"`          // your latest review is an approval
-	BotReviewDue     bool     `protobuf:"varint,23,opt,name=bot_review_due,json=botReviewDue,proto3" json:"bot_review_due,omitempty"`
-	Reasons          []string `protobuf:"bytes,24,rep,name=reasons,proto3" json:"reasons,omitempty"` // notification reasons
-	NodeId           string   `protobuf:"bytes,25,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	HeadOid          string   `protobuf:"bytes,26,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
-	MergeState       string   `protobuf:"bytes,27,opt,name=merge_state,json=mergeState,proto3" json:"merge_state,omitempty"` // GitHub mergeStateStatus
-	ReviewDecision   string   `protobuf:"bytes,28,opt,name=review_decision,json=reviewDecision,proto3" json:"review_decision,omitempty"`
-	RequiredReviews  int64    `protobuf:"varint,29,opt,name=required_reviews,json=requiredReviews,proto3" json:"required_reviews,omitempty"`
-	AutoMergeOn      bool     `protobuf:"varint,30,opt,name=auto_merge_on,json=autoMergeOn,proto3" json:"auto_merge_on,omitempty"`
-	AutoMergeAllowed bool     `protobuf:"varint,31,opt,name=auto_merge_allowed,json=autoMergeAllowed,proto3" json:"auto_merge_allowed,omitempty"`
-	Labels           []string `protobuf:"bytes,32,rep,name=labels,proto3" json:"labels,omitempty"`
-	FailingChecks    []string `protobuf:"bytes,33,rep,name=failing_checks,json=failingChecks,proto3" json:"failing_checks,omitempty"`
-	ChecksRequired   bool     `protobuf:"varint,34,opt,name=checks_required,json=checksRequired,proto3" json:"checks_required,omitempty"`
-	RequiredFails    []string `protobuf:"bytes,35,rep,name=required_fails,json=requiredFails,proto3" json:"required_fails,omitempty"`
-	BaseFailing      []string `protobuf:"bytes,36,rep,name=base_failing,json=baseFailing,proto3" json:"base_failing,omitempty"`
-	BasePassing      []string `protobuf:"bytes,37,rep,name=base_passing,json=basePassing,proto3" json:"base_passing,omitempty"`
-	BaseOid          string   `protobuf:"bytes,38,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
-	Size             int64    `protobuf:"varint,39,opt,name=size,proto3" json:"size,omitempty"` // lines added plus removed
-	Files            []string `protobuf:"bytes,40,rep,name=files,proto3" json:"files,omitempty"`
-	HeadBranch       string   `protobuf:"bytes,41,opt,name=head_branch,json=headBranch,proto3" json:"head_branch,omitempty"`
-	RunBranch        string   `protobuf:"bytes,42,opt,name=run_branch,json=runBranch,proto3" json:"run_branch,omitempty"`
-	RunEvent         string   `protobuf:"bytes,43,opt,name=run_event,json=runEvent,proto3" json:"run_event,omitempty"`
+	RebaseConflict  bool     `protobuf:"varint,65,opt,name=rebase_conflict,json=rebaseConflict,proto3" json:"rebase_conflict,omitempty"`
+	Threads         int64    `protobuf:"varint,16,opt,name=threads,proto3" json:"threads,omitempty"`                                        // unresolved review threads opened by humans
+	BotThreads      int64    `protobuf:"varint,17,opt,name=bot_threads,json=botThreads,proto3" json:"bot_threads,omitempty"`                // ... and by bots
+	ThreadsOpen     int64    `protobuf:"varint,44,opt,name=threads_open,json=threadsOpen,proto3" json:"threads_open,omitempty"`             // the human ones whose last comment isn't mine
+	ThreadsMore     bool     `protobuf:"varint,45,opt,name=threads_more,json=threadsMore,proto3" json:"threads_more,omitempty"`             // more threads than the dashboard reads; threads may undercount
+	BotThreadsOpen  int64    `protobuf:"varint,53,opt,name=bot_threads_open,json=botThreadsOpen,proto3" json:"bot_threads_open,omitempty"`  // the bot ones on current code whose last comment isn't mine
+	BotChanges      bool     `protobuf:"varint,54,opt,name=bot_changes,json=botChanges,proto3" json:"bot_changes,omitempty"`                // a bot's latest verdict asks for changes on the head, unanswered
+	ThreadsRequired bool     `protobuf:"varint,66,opt,name=threads_required,json=threadsRequired,proto3" json:"threads_required,omitempty"` // the base branch's rules hold a merge until every review thread is resolved
+	DoneThreads     []string `protobuf:"bytes,67,rep,name=done_threads,json=doneThreads,proto3" json:"done_threads,omitempty"`              // node ids of unresolved threads with nothing left but the resolve
+	// node ids of unresolved review-bot threads fullsend's fix agent left
+	// open with a needs_human reply
+	NeedsHumanThreads []string `protobuf:"bytes,68,rep,name=needs_human_threads,json=needsHumanThreads,proto3" json:"needs_human_threads,omitempty"`
+	LastActor         string   `protobuf:"bytes,18,opt,name=last_actor,json=lastActor,proto3" json:"last_actor,omitempty"`
+	WaitingOn         string   `protobuf:"bytes,19,opt,name=waiting_on,json=waitingOn,proto3" json:"waiting_on,omitempty"`              // "me", "them" or ""
+	Tagged            bool     `protobuf:"varint,20,opt,name=tagged,proto3" json:"tagged,omitempty"`                                    // you are a requested reviewer or assignee
+	OtherApproved     bool     `protobuf:"varint,21,opt,name=other_approved,json=otherApproved,proto3" json:"other_approved,omitempty"` // a maintainer other than you approved
+	MyApproval        bool     `protobuf:"varint,22,opt,name=my_approval,json=myApproval,proto3" json:"my_approval,omitempty"`          // your latest review is an approval
+	BotReviewDue      bool     `protobuf:"varint,23,opt,name=bot_review_due,json=botReviewDue,proto3" json:"bot_review_due,omitempty"`
+	Reasons           []string `protobuf:"bytes,24,rep,name=reasons,proto3" json:"reasons,omitempty"` // notification reasons
+	NodeId            string   `protobuf:"bytes,25,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	HeadOid           string   `protobuf:"bytes,26,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
+	MergeState        string   `protobuf:"bytes,27,opt,name=merge_state,json=mergeState,proto3" json:"merge_state,omitempty"` // GitHub mergeStateStatus
+	ReviewDecision    string   `protobuf:"bytes,28,opt,name=review_decision,json=reviewDecision,proto3" json:"review_decision,omitempty"`
+	RequiredReviews   int64    `protobuf:"varint,29,opt,name=required_reviews,json=requiredReviews,proto3" json:"required_reviews,omitempty"`
+	AutoMergeOn       bool     `protobuf:"varint,30,opt,name=auto_merge_on,json=autoMergeOn,proto3" json:"auto_merge_on,omitempty"`
+	AutoMergeAllowed  bool     `protobuf:"varint,31,opt,name=auto_merge_allowed,json=autoMergeAllowed,proto3" json:"auto_merge_allowed,omitempty"`
+	Labels            []string `protobuf:"bytes,32,rep,name=labels,proto3" json:"labels,omitempty"`
+	FailingChecks     []string `protobuf:"bytes,33,rep,name=failing_checks,json=failingChecks,proto3" json:"failing_checks,omitempty"`
+	ChecksRequired    bool     `protobuf:"varint,34,opt,name=checks_required,json=checksRequired,proto3" json:"checks_required,omitempty"`
+	RequiredFails     []string `protobuf:"bytes,35,rep,name=required_fails,json=requiredFails,proto3" json:"required_fails,omitempty"`
+	BaseFailing       []string `protobuf:"bytes,36,rep,name=base_failing,json=baseFailing,proto3" json:"base_failing,omitempty"`
+	BasePassing       []string `protobuf:"bytes,37,rep,name=base_passing,json=basePassing,proto3" json:"base_passing,omitempty"`
+	BaseOid           string   `protobuf:"bytes,38,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
+	Size              int64    `protobuf:"varint,39,opt,name=size,proto3" json:"size,omitempty"` // lines added plus removed
+	Files             []string `protobuf:"bytes,40,rep,name=files,proto3" json:"files,omitempty"`
+	HeadBranch        string   `protobuf:"bytes,41,opt,name=head_branch,json=headBranch,proto3" json:"head_branch,omitempty"`
+	RunBranch         string   `protobuf:"bytes,42,opt,name=run_branch,json=runBranch,proto3" json:"run_branch,omitempty"`
+	RunEvent          string   `protobuf:"bytes,43,opt,name=run_event,json=runEvent,proto3" json:"run_event,omitempty"`
 	// The head's cancelled check runs: CI shows them as passing, but GitHub
 	// blocks the merge on them (#186).
 	CancelledChecks []string `protobuf:"bytes,46,rep,name=cancelled_checks,json=cancelledChecks,proto3" json:"cancelled_checks,omitempty"`
@@ -5706,6 +5709,13 @@ func (x *Item) GetThreadsRequired() bool {
 func (x *Item) GetDoneThreads() []string {
 	if x != nil {
 		return x.DoneThreads
+	}
+	return nil
+}
+
+func (x *Item) GetNeedsHumanThreads() []string {
+	if x != nil {
+		return x.NeedsHumanThreads
 	}
 	return nil
 }
@@ -7365,15 +7375,18 @@ func (x *Decision) GetCommand() string {
 // ReviewReply is a reply the supervisor drafted to a review thread; it's
 // posted as you only when you approve the proposal.
 type ReviewReply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Thread        string                 `protobuf:"bytes,1,opt,name=thread,proto3" json:"thread,omitempty"`                              // the review thread's node id
-	LastComment   string                 `protobuf:"bytes,2,opt,name=last_comment,json=lastComment,proto3" json:"last_comment,omitempty"` // the comment it answers
-	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	Line          int64                  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
-	Author        string                 `protobuf:"bytes,5,opt,name=author,proto3" json:"author,omitempty"` // who wrote that comment
-	Quote         string                 `protobuf:"bytes,6,opt,name=quote,proto3" json:"quote,omitempty"`   // that comment, clipped
-	Url           string                 `protobuf:"bytes,7,opt,name=url,proto3" json:"url,omitempty"`       // that comment's URL
-	Body          string                 `protobuf:"bytes,8,opt,name=body,proto3" json:"body,omitempty"`     // the draft
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Thread      string                 `protobuf:"bytes,1,opt,name=thread,proto3" json:"thread,omitempty"`                              // the review thread's node id
+	LastComment string                 `protobuf:"bytes,2,opt,name=last_comment,json=lastComment,proto3" json:"last_comment,omitempty"` // the comment it answers
+	Path        string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Line        int64                  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	Author      string                 `protobuf:"bytes,5,opt,name=author,proto3" json:"author,omitempty"` // who wrote that comment
+	Quote       string                 `protobuf:"bytes,6,opt,name=quote,proto3" json:"quote,omitempty"`   // that comment, clipped
+	Url         string                 `protobuf:"bytes,7,opt,name=url,proto3" json:"url,omitempty"`       // that comment's URL
+	Body        string                 `protobuf:"bytes,8,opt,name=body,proto3" json:"body,omitempty"`     // the draft
+	// resolve: approving also resolves the thread once the reply posts (an
+	// answer to a fullsend finding its fix agent left needs_human)
+	Resolve       bool `protobuf:"varint,9,opt,name=resolve,proto3" json:"resolve,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7462,6 +7475,13 @@ func (x *ReviewReply) GetBody() string {
 		return x.Body
 	}
 	return ""
+}
+
+func (x *ReviewReply) GetResolve() bool {
+	if x != nil {
+		return x.Resolve
+	}
+	return false
 }
 
 // Proposal is the supervisor agent's answer to a case.
@@ -11407,7 +11427,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf9\x11\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xa9\x12\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -11440,7 +11460,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\vbot_changes\x186 \x01(\bR\n" +
 	"botChanges\x12)\n" +
 	"\x10threads_required\x18B \x01(\bR\x0fthreadsRequired\x12!\n" +
-	"\fdone_threads\x18C \x03(\tR\vdoneThreads\x12\x1d\n" +
+	"\fdone_threads\x18C \x03(\tR\vdoneThreads\x12.\n" +
+	"\x13needs_human_threads\x18D \x03(\tR\x11needsHumanThreads\x12\x1d\n" +
 	"\n" +
 	"last_actor\x18\x12 \x01(\tR\tlastActor\x12\x1d\n" +
 	"\n" +
@@ -11626,7 +11647,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\adecided\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\adecided\x12/\n" +
 	"\areplies\x18\t \x03(\v2\x15.ghhud.v1.ReviewReplyR\areplies\x12\x18\n" +
 	"\acommand\x18\n" +
-	" \x01(\tR\acommand\"\xc4\x01\n" +
+	" \x01(\tR\acommand\"\xde\x01\n" +
 	"\vReviewReply\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\tR\x06thread\x12!\n" +
 	"\flast_comment\x18\x02 \x01(\tR\vlastComment\x12\x12\n" +
@@ -11635,7 +11656,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x06author\x18\x05 \x01(\tR\x06author\x12\x14\n" +
 	"\x05quote\x18\x06 \x01(\tR\x05quote\x12\x10\n" +
 	"\x03url\x18\a \x01(\tR\x03url\x12\x12\n" +
-	"\x04body\x18\b \x01(\tR\x04body\"\xdb\x01\n" +
+	"\x04body\x18\b \x01(\tR\x04body\x12\x18\n" +
+	"\aresolve\x18\t \x01(\bR\aresolve\"\xdb\x01\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\bdecision\x18\x02 \x01(\v2\x12.ghhud.v1.DecisionR\bdecision\x12\x16\n" +

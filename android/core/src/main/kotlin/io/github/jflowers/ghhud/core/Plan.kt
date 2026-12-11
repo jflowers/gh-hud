@@ -161,7 +161,9 @@ public data class CaseRow(
         }
 
         internal fun reason(d: Decision): String = when (d.kind) {
-            "answer" -> if (d.repliesCount == 1) "1 reply" else "${d.repliesCount} replies"
+            "answer" -> (if (d.repliesCount == 1) "1 reply" else "${d.repliesCount} replies") +
+                (if (d.repliesList.firstOrNull()?.resolve == true) ", resolving their threads" else "") +
+                (if (d.command.isNotEmpty()) ", then /fs-fix for the rest" else "")
             "link_fix" -> "fix in #${d.fixPr}"
             "command" -> "posting ${oneLine(d.command)} as you"
             else -> "escalated: " + oneLine(d.summary)

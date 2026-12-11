@@ -503,6 +503,47 @@ public  final class ReviewReply extends
 
   }
 
+  public static final int RESOLVE_FIELD_NUMBER = 9;
+  private boolean resolve_;
+  /**
+   * <pre>
+   * resolve: approving also resolves the thread once the reply posts (an
+   * answer to a fullsend finding its fix agent left needs_human)
+   * </pre>
+   *
+   * <code>bool resolve = 9 [json_name = "resolve"];</code>
+   * @return The resolve.
+   */
+  @java.lang.Override
+  public boolean getResolve() {
+    return resolve_;
+  }
+  /**
+   * <pre>
+   * resolve: approving also resolves the thread once the reply posts (an
+   * answer to a fullsend finding its fix agent left needs_human)
+   * </pre>
+   *
+   * <code>bool resolve = 9 [json_name = "resolve"];</code>
+   * @param value The resolve to set.
+   */
+  private void setResolve(boolean value) {
+    
+    resolve_ = value;
+  }
+  /**
+   * <pre>
+   * resolve: approving also resolves the thread once the reply posts (an
+   * answer to a fullsend finding its fix agent left needs_human)
+   * </pre>
+   *
+   * <code>bool resolve = 9 [json_name = "resolve"];</code>
+   */
+  private void clearResolve() {
+
+    resolve_ = false;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.ReviewReply parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1096,6 +1137,49 @@ public  final class ReviewReply extends
       return this;
     }
 
+    /**
+     * <pre>
+     * resolve: approving also resolves the thread once the reply posts (an
+     * answer to a fullsend finding its fix agent left needs_human)
+     * </pre>
+     *
+     * <code>bool resolve = 9 [json_name = "resolve"];</code>
+     * @return The resolve.
+     */
+    @java.lang.Override
+    public boolean getResolve() {
+      return instance.getResolve();
+    }
+    /**
+     * <pre>
+     * resolve: approving also resolves the thread once the reply posts (an
+     * answer to a fullsend finding its fix agent left needs_human)
+     * </pre>
+     *
+     * <code>bool resolve = 9 [json_name = "resolve"];</code>
+     * @param value The resolve to set.
+     * @return This builder for chaining.
+     */
+    public Builder setResolve(boolean value) {
+      copyOnWrite();
+      instance.setResolve(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * resolve: approving also resolves the thread once the reply posts (an
+     * answer to a fullsend finding its fix agent left needs_human)
+     * </pre>
+     *
+     * <code>bool resolve = 9 [json_name = "resolve"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearResolve() {
+      copyOnWrite();
+      instance.clearResolve();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ReviewReply)
   }
   @java.lang.Override
@@ -1120,10 +1204,11 @@ public  final class ReviewReply extends
             "quote_",
             "url_",
             "body_",
+            "resolve_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0002\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0002\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

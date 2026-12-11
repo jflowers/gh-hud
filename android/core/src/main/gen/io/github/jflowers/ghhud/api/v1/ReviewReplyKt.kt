@@ -217,6 +217,33 @@ public object ReviewReplyKt {
     public fun clearBody() {
       _builder.clearBody()
     }
+
+    /**
+     * ```
+     * resolve: approving also resolves the thread once the reply posts (an
+     * answer to a fullsend finding its fix agent left needs_human)
+     * ```
+     *
+     * `bool resolve = 9 [json_name = "resolve"];`
+     */
+    public var resolve: kotlin.Boolean
+      @kotlin.jvm.JvmName("getResolve")
+        get() = _builder.resolve
+      @kotlin.jvm.JvmName("setResolve")
+        set(value) {
+        _builder.resolve = value
+      }
+    /**
+     * ```
+     * resolve: approving also resolves the thread once the reply posts (an
+     * answer to a fullsend finding its fix agent left needs_human)
+     * ```
+     *
+     * `bool resolve = 9 [json_name = "resolve"];`
+     */
+    public fun clearResolve() {
+      _builder.clearResolve()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ReviewReply.copy(block: `io.github.jflowers.ghhud.api.v1`.ReviewReplyKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ReviewReply =

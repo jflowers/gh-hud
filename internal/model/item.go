@@ -185,6 +185,10 @@ type Item struct {
 	// DoneThreads are the node ids of unresolved threads with nothing left
 	// but the resolve (see BuildPRItem).
 	DoneThreads []string
+	// NeedsHumanThreads are the node ids of unresolved review-bot threads
+	// whose last comment is fullsend's fix agent leaving the finding to a
+	// person (a needs_human reply). They count in BotThread too.
+	NeedsHumanThreads []string
 	// ThreadsMore means the PR has more review threads than the dashboard
 	// reads, so Thread may undercount; merge gates treat it as unresolved.
 	ThreadsMore bool
