@@ -3,6 +3,7 @@ package io.github.jflowers.ghhud.core
 import com.google.protobuf.Timestamp
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
 import io.github.jflowers.ghhud.api.v1.checkoutEvent
+import io.github.jflowers.ghhud.api.v1.commentEvent
 import io.github.jflowers.ghhud.api.v1.run as runPb
 import io.github.jflowers.ghhud.api.v1.snapshot
 import org.junit.Assert.assertEquals
@@ -66,5 +67,18 @@ class HistoryTest {
         assertEquals(listOf("Error", "Outcome", "Left"), HistoryDetail.lists(upkeep).map { it.title })
         assertEquals(listOf("Why"), HistoryDetail.lists(ci).map { it.title })
         assertNull(save.run)
+    }
+
+    @Test
+    fun aCommentPostedForAnEpicIsGhHuds() {
+        val s = snapshot {
+            commentHistory += commentEvent { name = "fs-code"; ref = "acme/r#30"; text = "/fs-code"; at = ts(3_000); epic = "acme/r#29" }
+            commentHistory += commentEvent { name = "fs-review"; ref = "acme/r#31"; text = "/fs-review"; at = ts(2_000) }
+        }
+        val (forEpic, mine) = HistoryList.rows(s, now = now)
+        assertEquals("auto" to "you", forEpic.by to mine.by)
+        val facts = HistoryDetail.facts(forEpic, now, ZoneOffset.UTC).associate { it.label to it.value }
+        assertEquals("epic acme/r#29, by gh-hud", facts["for"])
+        assertNull(HistoryDetail.facts(mine, now, ZoneOffset.UTC).firstOrNull { it.label == "for" })
     }
 }

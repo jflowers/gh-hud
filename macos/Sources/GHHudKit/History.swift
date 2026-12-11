@@ -37,7 +37,8 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
     /// The run's ref ("acme/r#12"), or the checkout ("acme@oak/r").
     public let target: String
     public let machine: String // "hub" for the hub's machine
-    /// "you" (a dispatch or action you asked for) or "auto".
+    /// "you" (a dispatch, action or comment you asked for) or "auto"
+    /// (one gh-hud started, such as a comment it posted for an epic).
     public let by: String
     public let at: Date?
     /// How long it took (or has taken so far), in seconds.
@@ -98,7 +99,8 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         what = c.name
         target = c.ref
         machine = "hub" // posted through the hub's gh, as you
-        by = "you"
+        // gh-hud posted it itself when it ran an epic's piece through fullsend.
+        by = c.epic.isEmpty ? "you" : "auto"
         self.at = at
         took = nil
         status = c.error.isEmpty ? "posted" : "failed"
