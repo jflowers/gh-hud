@@ -147,6 +147,7 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 			if err != nil {
 				return err
 			}
+			olderThreads(ctx, c, nodes, timeout)
 			mu.Lock()
 			defer mu.Unlock()
 			cut(name, len(nodes), total)

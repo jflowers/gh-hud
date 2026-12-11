@@ -98,8 +98,8 @@ const prFields = `
           nodes { author { login } createdAt }
         }
         reviewThreads(last: 50) {
-          pageInfo { hasPreviousPage }
-          nodes { id isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } body } } }
+          pageInfo { hasPreviousPage startCursor }
+          nodes { ` + threadFields + ` }
         }
         reviewRequests(first: 10) {
           nodes {
@@ -238,27 +238,7 @@ type prNode struct {
 			CreatedAt time.Time `json:"createdAt"`
 		} `json:"nodes"`
 	} `json:"comments"`
-	Threads struct {
-		PageInfo struct {
-			HasPreviousPage bool `json:"hasPreviousPage"`
-		} `json:"pageInfo"`
-		Nodes []struct {
-			ID         string `json:"id"`
-			IsResolved bool   `json:"isResolved"`
-			IsOutdated bool   `json:"isOutdated"`
-			Comments   struct {
-				Nodes []struct {
-					Author author `json:"author"`
-				} `json:"nodes"`
-			} `json:"comments"`
-			Last struct {
-				Nodes []struct {
-					Author author `json:"author"`
-					Body   string `json:"body"`
-				} `json:"nodes"`
-			} `json:"last"`
-		} `json:"nodes"`
-	} `json:"reviewThreads"`
+	Threads  threadPage `json:"reviewThreads"`
 	Requests struct {
 		Nodes []struct {
 			RequestedReviewer *struct {
@@ -574,7 +554,8 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// The query reads the newest 50 threads (100 cost twice the GraphQL
 	// points on every refresh): open ones are almost always the recent ones,
 	// so a long-lived PR's fresh findings aren't hidden behind its resolved
-	// history. Older ones past that may go uncounted.
+	// history. A PR with more is read back further (olderThreads); one
+	// that couldn't be read all the way stays ThreadsMore.
 	it.ThreadsMore = n.Threads.PageInfo.HasPreviousPage
 	it.ThreadsRequired = threadsRequired(n)
 	for _, t := range n.Threads.Nodes {

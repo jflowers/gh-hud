@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -138,7 +139,7 @@ func TestBotChanges(t *testing.T) {
 // the newest 50 and says when older ones are left out, so 137 resolved
 // threads can't hide the 3 open ones behind them.
 func TestThreadsQueryReadsNewest(t *testing.T) {
-	for _, want := range []string{"reviewThreads(last: 50)", "pageInfo { hasPreviousPage }"} {
+	for _, want := range []string{"reviewThreads(last: 50)", "pageInfo { hasPreviousPage startCursor }"} {
 		if !strings.Contains(prFields, want) {
 			t.Errorf("prFields lacks %q", want)
 		}
@@ -227,4 +228,71 @@ func TestNeedsHumanThreads(t *testing.T) {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// A PR with more threads than the query reads is read back to its oldest:
+// all resolved, it reads clear; an open one back there holds it; a page
+// that fails leaves it ThreadsMore.
+func TestOlderThreads(t *testing.T) {
+	build := func() prNode {
+		return prNodeFromJSON(t, `{
+			"number": 1677, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+			"baseRef": {"rules": {"nodes": [{"type": "PULL_REQUEST", "parameters": {"requiredReviewThreadResolution": true}}]}},
+			"reviewThreads": {"pageInfo": {"hasPreviousPage": true, "startCursor": "c50"}, "nodes": [
+				{"id": "new", "isResolved": true, "comments": {"nodes": [{"author": {"login": "reviewer"}}]}}
+			]}
+		}`)
+	}
+	thread := func(id string, resolved bool) threadNode {
+		var th threadNode
+		th.ID, th.IsResolved = id, resolved
+		th.Comments.Nodes = append(th.Comments.Nodes, struct {
+			Author author `json:"author"`
+		}{author{Login: "reviewer"}})
+		return th
+	}
+	pages := func(oldOpen bool) func(owner, name string, num int, before string) (threadPage, error) {
+		return func(owner, name string, num int, before string) (threadPage, error) {
+			var pg threadPage
+			if owner != "acme" || name != "r" || num != 1677 {
+				t.Errorf("read %s/%s#%d", owner, name, num)
+			}
+			switch before {
+			case "c50":
+				pg.Nodes = []threadNode{thread("mid", true)}
+				pg.PageInfo.HasPreviousPage, pg.PageInfo.StartCursor = true, "c150"
+			case "c150":
+				pg.Nodes = []threadNode{thread("old", !oldOpen)}
+			default:
+				t.Errorf("read before %q", before)
+			}
+			return pg, nil
+		}
+	}
+
+	nodes := []prNode{build()}
+	readOlderThreads(nodes, pages(false))
+	it := BuildPRItem(nodes[0], "me", NewBotFilter(nil))
+	if it.ThreadsMore || !it.ThreadsClear() {
+		t.Errorf("all resolved: ThreadsMore %v, ThreadsClear %v; want false, true", it.ThreadsMore, it.ThreadsClear())
+	}
+	var ids []string
+	for _, th := range nodes[0].Threads.Nodes {
+		ids = append(ids, th.ID)
+	}
+	if got := strings.Join(ids, ","); got != "old,mid,new" {
+		t.Errorf("threads %s; want old,mid,new", got)
+	}
+
+	nodes = []prNode{build()}
+	readOlderThreads(nodes, pages(true))
+	if it := BuildPRItem(nodes[0], "me", NewBotFilter(nil)); it.Thread != 1 || it.ThreadsClear() {
+		t.Errorf("an old one open: Thread %d, ThreadsClear %v; want 1, false", it.Thread, it.ThreadsClear())
+	}
+
+	nodes = []prNode{build()}
+	readOlderThreads(nodes, func(string, string, int, string) (threadPage, error) { return threadPage{}, errors.New("boom") })
+	if it := BuildPRItem(nodes[0], "me", NewBotFilter(nil)); !it.ThreadsMore || it.ThreadsClear() {
+		t.Errorf("page failed: ThreadsMore %v, ThreadsClear %v; want true, false", it.ThreadsMore, it.ThreadsClear())
+	}
 }
