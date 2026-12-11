@@ -257,3 +257,100 @@ func TestGateReviewStartFails(t *testing.T) {
 		t.Errorf("path = %q", p)
 	}
 }
+
+// outOfRounds has three changes-requested rounds on old heads and a
+// fourth review asking for changes on the head.
+func outOfRounds(d *Dispatcher) {
+	at := time.Now().Add(-3 * time.Hour)
+	for i := range gateRounds {
+		addGate(d, "0ld"+string(rune('a'+i))+strings.Repeat("0", 36), "REQUEST_CHANGES", 1, &at, false)
+	}
+	addGate(d, coderHead, "REQUEST_CHANGES", 2, nil, false)
+}
+
+// Past the rounds, the next /fs-fix is a proposal gh-hud files itself, with
+// no supervisor: approving posts it as you and counts as a round.
+func TestGateProposal(t *testing.T) {
+	d, g := gateDispatcher(t)
+	outOfRounds(d)
+	it := readyPR()
+	d.updateTrain([]model.Item{it})
+	cs := d.Cases()
+	if len(cs) != 1 || cs[0].Kind != CaseFullsend || cs[0].Check != gateCaseCheck || cs[0].PR != 40 {
+		t.Fatalf("cases = %+v", cs)
+	}
+	if st := d.Stage(it, nil); st.Kind != StageNeedsYou || st.Reason != "uf review still asks for changes after 3 /fs-fix rounds" {
+		t.Errorf("before the proposal: %+v", st)
+	}
+
+	notes := d.superviseRuns()
+	ps := d.Proposals()
+	if len(ps) != 1 || ps[0].Status != ProposalPending || ps[0].Decision.By != gateProposer ||
+		!strings.HasPrefix(ps[0].Decision.Command, "/fs-fix uf review requested changes (") {
+		t.Fatalf("proposals = %+v", ps)
+	}
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "gh-hud proposes /fs-fix") {
+		t.Errorf("notes = %q", notes)
+	}
+	if d.supRunning[cs[0].ID] {
+		t.Error("the supervisor looks at the gate's case")
+	}
+	if st := d.Stage(it, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "approve: /fs-fix uf review") {
+		t.Errorf("pending: %+v", st)
+	}
+	if again := d.superviseRuns(); len(again) != 0 || len(d.Proposals()) != 1 {
+		t.Errorf("filed twice: %q", again)
+	}
+
+	if err := d.Approve(ps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.bodies) != 1 || g.bodies[0] != ps[0].Decision.Command {
+		t.Fatalf("posted %q", g.bodies)
+	}
+	gs := d.gateReviewsOn("acme/app#40")
+	if last := gs[len(gs)-1]; last.Fix == nil || last.Advisory {
+		t.Errorf("the round isn't recorded: %+v", last)
+	}
+	// The case closes with the post; the gate waits for fullsend.
+	d.updateTrain([]model.Item{it})
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Errorf("cases after the post = %+v", cs)
+	}
+	if st := d.Stage(it, nil); st.Kind != StageWait || !strings.HasPrefix(st.Reason, "posted /fs-fix from uf review") {
+		t.Errorf("after approval: %+v", st)
+	}
+}
+
+// Rejecting leaves the PR to you, and nothing is posted.
+func TestGateProposalRejected(t *testing.T) {
+	d, g := gateDispatcher(t)
+	outOfRounds(d)
+	it := readyPR()
+	d.updateTrain([]model.Item{it})
+	d.superviseRuns()
+	ps := d.Proposals()
+	if len(ps) != 1 {
+		t.Fatalf("proposals = %+v", ps)
+	}
+	if err := d.Reject(ps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	d.superviseRuns()
+	if len(g.bodies) != 0 || len(d.Proposals()) != 1 {
+		t.Errorf("posted %q; proposals %+v", g.bodies, d.Proposals())
+	}
+	if st := d.Stage(it, nil); st.Kind != StageNeedsYou || st.Reason != "uf review: yours (you rejected another /fs-fix)" {
+		t.Errorf("rejected: %+v", st)
+	}
+}
+
+// Within the rounds there is no case: the gate posts by rule.
+func TestGateNoCaseWithinRounds(t *testing.T) {
+	d, _ := gateDispatcher(t)
+	addGate(d, coderHead, "REQUEST_CHANGES", 1, nil, false)
+	d.updateTrain([]model.Item{readyPR()})
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Errorf("cases = %+v", cs)
+	}
+}

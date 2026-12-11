@@ -174,10 +174,16 @@ func (d *Dispatcher) superviseRuns() []string {
 		return !ok || !p.Decision.Facts.equal(c.CaseFacts)
 	})
 	changed := len(d.proposals) != n
+	if gn := d.fileGateProposalsLocked(cases, time.Now()); len(gn) > 0 {
+		notes, changed = append(notes, gn...), true
+	}
 	if d.o().Supervisor.Enabled {
 		for _, c := range cases {
 			if len(d.supRunning) >= supervisorMaxRunning {
 				break
+			}
+			if c.Check == gateCaseCheck && c.Kind == CaseFullsend {
+				continue // gh-hud's own proposal, never the supervisor's
 			}
 			if c.Decision != nil || d.supRunning[c.ID] || slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
 				continue
@@ -256,15 +262,19 @@ func proposalNote(p Proposal, c Case) string {
 	what := fmt.Sprintf("%s %s", c.Repo, c.Check)
 	if c.Kind == CaseFullsend {
 		what = fmt.Sprintf("%s#%d (%s)", c.Repo, c.PR, c.Check)
+		who := "supervisor"
+		if p.Decision.By == gateProposer {
+			who = "gh-hud"
+		}
 		switch {
 		case p.Decision.Kind == DecideEscalate:
 			return fmt.Sprintf("supervisor on %s: yours: %s", what, p.Decision.Summary)
 		case p.Status == ProposalPending:
-			return fmt.Sprintf("supervisor proposes %s on %s: approve or reject in the Plan tab", clip(p.Decision.Command, 80), what)
+			return fmt.Sprintf("%s proposes %s on %s: approve or reject in the Plan tab", who, clip(p.Decision.Command, 80), what)
 		case p.Status == ProposalRefused:
-			return fmt.Sprintf("supervisor's %s on %s wasn't posted: %s", clip(p.Decision.Command, 80), what, p.Note)
+			return fmt.Sprintf("%s's %s on %s wasn't posted: %s", who, clip(p.Decision.Command, 80), what, p.Note)
 		}
-		return fmt.Sprintf("supervisor posted %s on %s", clip(p.Decision.Command, 80), what)
+		return fmt.Sprintf("%s posted %s on %s", who, clip(p.Decision.Command, 80), what)
 	}
 	if c.Kind == CaseReviewReply {
 		what = fmt.Sprintf("%s#%d", c.Repo, c.PR)

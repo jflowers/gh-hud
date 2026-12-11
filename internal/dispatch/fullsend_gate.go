@@ -174,7 +174,7 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 				rounds++
 			}
 		}
-		if rounds >= gateRounds {
+		if rounds >= gateRounds { // the uf-review case's stage, once it opens
 			return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds: %s", rounds, last.Result.ReviewURL)}, gateNone, true
 		}
 		return Stage{Kind: StageNext, Task: TaskReview, Reason: fmt.Sprintf("/fs-fix: %d finding(s) from uf review", n)}, gateFix, true
@@ -276,16 +276,101 @@ func (d *Dispatcher) postGateFix(ctx context.Context, it model.Item) (Record, er
 	if err != nil {
 		return Record{}, err
 	}
+	d.recordGateFix(last, ev, advisory)
+	return Record{Task: TaskReview, Ref: it.Ref(), Repo: it.Repo, Num: it.Num, Machine: fullsendMachine, StartedAt: ev.At}, nil
+}
+
+// recordGateFix notes the /fs-fix posted for a gate review.
+func (d *Dispatcher) recordGateFix(r gateReview, ev CommentEvent, advisory bool) {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	for i := range d.gate {
-		if d.gate[i].Ref == last.Ref && d.gate[i].Started.Equal(last.Started) {
+		if d.gate[i].Ref == r.Ref && d.gate[i].Started.Equal(r.Started) {
 			at := ev.At
 			d.gate[i].Fix, d.gate[i].FixURL, d.gate[i].Advisory = &at, ev.URL, advisory
 		}
 	}
 	d.saveGateLocked()
-	d.mu.Unlock()
-	return Record{Task: TaskReview, Ref: it.Ref(), Repo: it.Repo, Num: it.Num, Machine: fullsendMachine, StartedAt: ev.At}, nil
+}
+
+// ---------------------------------------------------------------------------
+// past the rounds: a proposal
+//
+// After gateRounds changes-requested /fs-fix posts, the next one is yours
+// to approve: the PR opens a fullsend_pr case (Check gateCaseCheck), and
+// gh-hud files the /fs-fix it would post as a proposal, without asking the
+// supervisor. Approving posts it as you and counts as a round; rejecting
+// leaves the PR to you until uf review looks at a new head.
+
+const (
+	gateCaseCheck = "uf-review"
+	// gateProposer is a gate proposal's Decision.By.
+	gateProposer = "gh-hud"
+)
+
+// gateOverLocked is the PR's latest gate review when it asks for changes
+// on the head, no /fs-fix posted for it, after gateRounds rounds; and the
+// rounds. mu held.
+func (d *Dispatcher) gateOverLocked(it model.Item) (gateReview, int, bool) {
+	var last *gateReview
+	rounds := 0
+	for i := range d.gate {
+		g := &d.gate[i]
+		if g.Ref != it.Ref() {
+			continue
+		}
+		if g.Fix != nil && !g.Advisory {
+			rounds++
+		}
+		if g.Head == it.HeadOID {
+			last = g
+		}
+	}
+	if last == nil || last.Read == nil || last.Err != "" || last.Result == nil || last.Fix != nil ||
+		!last.changesRequested() || rounds < gateRounds {
+		return gateReview{}, rounds, false
+	}
+	return *last, rounds, true
+}
+
+// gateStamp is a uf-review case's facts: the head and the review.
+func gateStamp(it model.Item, r gateReview) string {
+	return it.HeadOID + "|" + gateCaseCheck + "|" + r.Started.UTC().Format(time.RFC3339Nano)
+}
+
+// gateProposalLocked is the proposal for a uf-review case: the /fs-fix the
+// gate would post. mu held.
+func (d *Dispatcher) gateProposalLocked(c Case, now time.Time) (Proposal, bool) {
+	it, ok := caseItem(d.train, c)
+	if !ok {
+		return Proposal{}, false
+	}
+	r, rounds, ok := d.gateOverLocked(it)
+	if !ok || gateStamp(it, r) != c.Stamp {
+		return Proposal{}, false
+	}
+	return Proposal{ID: proposalID(c, now), Created: now, Status: ProposalPending, Decision: Decision{
+		Case: c.ID, Kind: DecideCommand, By: gateProposer, Facts: c.CaseFacts,
+		Summary: oneLine(fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds (%s); post one more?", rounds, r.Result.ReviewURL)),
+		Command: "/fs-fix " + gateInstruction(*r.Result, false),
+	}}, true
+}
+
+// fileGateProposalsLocked files a proposal for each uf-review case that has
+// none, and returns their notes. mu held.
+func (d *Dispatcher) fileGateProposalsLocked(cases []Case, now time.Time) []string {
+	var notes []string
+	for _, c := range cases {
+		if c.Kind != CaseFullsend || c.Check != gateCaseCheck ||
+			slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
+			continue
+		}
+		if p, ok := d.gateProposalLocked(c, now); ok {
+			d.proposals = append(d.proposals, p)
+			notes = append(notes, proposalNote(p, c))
+		}
+	}
+	return notes
 }
 
 // severityRank orders findings: the most severe first.

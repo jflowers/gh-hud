@@ -1655,7 +1655,10 @@ other org keeps the default, `"agent"`.
     When that is over fullsend's 10,000 bytes, the least severe findings
     are left out and the instruction says so. fullsend fixes and labels
     the PR again, and the next review (light mode) checks the prior
-    findings. After 3 rounds the PR is yours.
+    findings. After 3 rounds, each further `/fs-fix` is a proposal in the
+    Plan tab (a `uf-review` case, written by gh-hud, not the supervisor;
+    no supervisor needed). Approving posts it as you; rejecting leaves the
+    PR to you.
   - **Approved with advisories:** one `/fs-fix` round for the medium and
     low findings, once per PR, before the merge. The review after it
     decides.
