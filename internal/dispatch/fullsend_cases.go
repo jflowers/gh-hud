@@ -207,22 +207,30 @@ func fullsendWaiting(it model.Item) string {
 // maintainer. mu held.
 func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsendCase {
 	out := map[string]fullsendCase{}
-	if !d.o().Supervisor.Enabled {
-		return out
-	}
+	sup := d.o().Supervisor.Enabled
 	for _, it := range items {
 		if !d.fullsendOwnsPR(it) {
 			continue
 		}
-		label := fullsendWaiting(it)
 		ep := d.pieceEpicLocked(it)
-		if label == "" || ep == "" {
+		if ep == "" {
 			continue
 		}
 		// Not the updated time: posting the answer updates it, and the case
 		// would open again on its own comment.
-		out[fullsendCaseID(it.Repo, it.Num)] = fullsendCase{Repo: it.Repo, Num: it.Num, Label: label, Epic: ep,
-			Stamp: it.HeadOID + "|" + label}
+		var label, stamp string
+		if sup {
+			label = fullsendWaiting(it)
+			stamp = it.HeadOID + "|" + label
+		}
+		// The gate's proposal needs no supervisor: gh-hud writes it.
+		if r, _, ok := d.gateOverLocked(it); label == "" && ok {
+			label, stamp = gateCaseCheck, gateStamp(it, r)
+		}
+		if label == "" {
+			continue
+		}
+		out[fullsendCaseID(it.Repo, it.Num)] = fullsendCase{Repo: it.Repo, Num: it.Num, Label: label, Epic: ep, Stamp: stamp}
 	}
 	return out
 }
@@ -370,8 +378,21 @@ func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
 	if !ok {
 		return errors.New("the PR isn't in the latest refresh")
 	}
+	var gate gateReview
+	if fc.Label == gateCaseCheck {
+		d.mu.Lock()
+		r, _, ok := d.gateOverLocked(it)
+		d.mu.Unlock()
+		if !ok || gateStamp(it, r) != fc.Stamp {
+			return errors.New("uf review's state changed since the proposal")
+		}
+		gate = r
+	}
 	name := strings.TrimPrefix(strings.Fields(dec.Command)[0], "/")
-	_, err := d.postCommand(ctx, it, name, dec.Command)
+	ev, err := d.postCommand(ctx, it, name, dec.Command)
+	if err == nil && fc.Label == gateCaseCheck {
+		d.recordGateFix(gate, ev, false) // a round, and the gate waits for fullsend
+	}
 	return err
 }
 
@@ -403,12 +424,16 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 	}
 	d.mu.Unlock()
 	switch {
+	case last == nil && fc.Label == gateCaseCheck:
+		return Stage{Kind: StageNeedsYou, Reason: fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds", gateRounds)}, true
 	case last == nil:
 		return Stage{Kind: StageNeedsYou, Reason: "fullsend waits for a maintainer (" + fc.Label + ")"}, true
 	case last.Decision.Kind == DecideEscalate:
 		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
 	case last.Status == ProposalApplied || last.Status == ProposalApproved:
 		return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}, true
+	case last.Status == ProposalRejected && last.Decision.By == gateProposer:
+		return Stage{Kind: StageNeedsYou, Reason: "uf review: yours (you rejected another /fs-fix)"}, true
 	case last.Status == ProposalRejected:
 		return Stage{Kind: StageNeedsYou, Reason: fc.Label + ": yours (you rejected the supervisor's answer)"}, true
 	}

@@ -299,8 +299,12 @@ says what it left out.
   - A cancelled run is forgotten, so the gate starts again.
 - **Changes requested:** `/fs-fix` from the findings (`gateInstruction`).
   Each round waits `fullsendFixWait` for the head to move. After
-  `gateRounds` (3) the PR needs you. The plan said "propose" after 3; it
-  needs you instead, with the review's link.
+  `gateRounds` (3), the PR opens a `fullsend_pr` case with Check
+  `uf-review`, and gh-hud files the `/fs-fix` it would post as a pending
+  proposal (`Decision.By` "gh-hud"; the supervisor never runs on it, and
+  it doesn't need the supervisor on). Approving posts it as you, after
+  checking the head and review are the same, and counts as a round;
+  rejecting leaves the PR to you until uf review looks at a new head.
 - **Advisories (decided):** one `/fs-fix` round per PR for an approval
   with findings; the review after it decides.
 - **fullsend's findings (decided):** kept apart; the council doesn't see
