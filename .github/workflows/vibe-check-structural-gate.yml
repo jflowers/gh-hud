@@ -29,9 +29,17 @@ jobs:
     permissions:
       contents: read
 
+  # Off until a vibe-check release can read Go 1.27 code. v0.4.0 is built
+  # with golang.org/x/tools v0.49.0, whose importer reads export data up to
+  # version 4; Go 1.27 (gh-hud's go.mod) writes version 5, so every package
+  # fails to type-check and the gate reports a total load failure. When a
+  # fixed vibe-check is released (x/tools v0.54.0 or newer), bump the SHA and
+  # version below, then turn it on with
+  #   gh variable set VIBE_CHECK_GATE -R jflowers/gh-hud -b on
+  # (or drop the variable check here).
   structural-gate:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: vars.VIBE_CHECK_GATE == 'on' && needs.scope.outputs.code == 'true'
     uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@7a2d9852eeb768f47dd59581802dc9ca72fecf95 # v0.4.0
     permissions:
       contents: read
