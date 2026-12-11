@@ -800,6 +800,9 @@ message Item {
   bool bot_changes = 54; // a bot's latest verdict asks for changes on the head, unanswered
   bool threads_required = 66; // the base branch's rules hold a merge until every review thread is resolved
   repeated string done_threads = 67; // node ids of unresolved threads with nothing left but the resolve
+  // node ids of unresolved review-bot threads fullsend's fix agent left
+  // open with a needs_human reply
+  repeated string needs_human_threads = 68;
 
   string last_actor = 18;
   string waiting_on = 19; // "me", "them" or ""
@@ -1064,6 +1067,9 @@ message ReviewReply {
   string quote = 6;  // that comment, clipped
   string url = 7;    // that comment's URL
   string body = 8;   // the draft
+  // resolve: approving also resolves the thread once the reply posts (an
+  // answer to a fullsend finding its fix agent left needs_human)
+  bool resolve = 9;
 }
 
 // Proposal is the supervisor agent's answer to a case.

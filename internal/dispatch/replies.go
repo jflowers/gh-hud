@@ -57,6 +57,9 @@ type Reply struct {
 	Quote       string `json:"quote,omitempty"`  // LastComment, clipped
 	URL         string `json:"url,omitempty"`    // LastComment's URL
 	Body        string `json:"body"`
+	// Resolve: approving also resolves the thread once the reply posts
+	// (an answer to a fullsend finding its fix agent left needs_human).
+	Resolve bool `json:"resolve,omitempty"`
 }
 
 // reviewCase is a PR whose review threads wait on you.
@@ -155,6 +158,14 @@ func (t reviewThread) last() threadComment { return t.Comments[len(t.Comments)-1
 // prThreads is a PR's title, URL and the review threads that wait on you:
 // unresolved, opened by a person, last comment not yours.
 func (d *Dispatcher) prThreads(ctx context.Context, repo string, num int) (title, url string, threads []reviewThread, err error) {
+	return d.readThreads(ctx, repo, num, func(t reviewThread, openerBot bool, viewer string) bool {
+		return !openerBot && !strings.EqualFold(t.last().Author, viewer)
+	})
+}
+
+// readThreads is a PR's title, URL and its unresolved review threads that
+// pick keeps, given whether a bot opened each and the login gh-hud runs as.
+func (d *Dispatcher) readThreads(ctx context.Context, repo string, num int, pick func(t reviewThread, openerBot bool, viewer string) bool) (title, url string, threads []reviewThread, err error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	q := fmt.Sprintf(`query { viewer { login } repository(owner: %q, name: %q) { pullRequest(number: %d) { title url reviewThreads(last: 50) { nodes { id isResolved isOutdated path line opener: comments(first: 1) { nodes { author { __typename login } } } comments(last: %d) { nodes { id url body createdAt author { __typename login } } } } } } } }`,
 		owner, name, num, threadCommentsRead)
@@ -208,14 +219,14 @@ func (d *Dispatcher) prThreads(ctx context.Context, repo string, num int) (title
 		return a.Login
 	}
 	for _, n := range pr.ReviewThreads.Nodes {
-		if n.IsResolved || len(n.Comments.Nodes) == 0 || len(n.Opener.Nodes) == 0 || isBot(n.Opener.Nodes[0].Author) {
+		if n.IsResolved || len(n.Comments.Nodes) == 0 || len(n.Opener.Nodes) == 0 {
 			continue
 		}
 		t := reviewThread{ID: n.ID, Path: n.Path, Line: n.Line, Outdated: n.IsOutdated}
 		for _, c := range n.Comments.Nodes {
 			t.Comments = append(t.Comments, threadComment{ID: c.ID, URL: c.URL, Author: login(c.Author), Body: c.Body, Bot: isBot(c.Author), At: c.CreatedAt})
 		}
-		if strings.EqualFold(t.last().Author, data.Viewer.Login) {
+		if !pick(t, isBot(n.Opener.Nodes[0].Author), data.Viewer.Login) {
 			continue
 		}
 		t.Label = fmt.Sprintf("T%d", len(threads)+1)
@@ -394,13 +405,30 @@ func (d *Dispatcher) postReplies(dec Decision) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("can't read the review threads again: %w", err)
 	}
+	posted, moved, errs := d.postDrafts(ctx, dec.Replies, threads)
+	what := fmt.Sprintf("posted %s on %s#%d", replyCount(len(posted), ""), repo, num)
+	if moved > 0 {
+		what += fmt.Sprintf("; %s left out: the thread moved since the draft", replyCount(moved, ""))
+	}
+	switch {
+	case len(errs) > 0:
+		return what, fmt.Errorf("%s; failed: %s", what, strings.Join(errs, "; "))
+	case len(posted) == 0:
+		return what, fmt.Errorf("nothing posted: every thread moved since the draft")
+	}
+	return what, nil
+}
+
+// postDrafts posts each reply whose thread is among threads (read again
+// just now) with the same last comment as when it was drafted. It returns
+// the replies it posted, how many it left because their thread moved, and
+// what failed.
+func (d *Dispatcher) postDrafts(ctx context.Context, replies []Reply, threads []reviewThread) (posted []Reply, moved int, errs []string) {
 	now := map[string]string{} // thread → its last comment
 	for _, t := range threads {
 		now[t.ID] = t.last().ID
 	}
-	posted, moved := 0, 0
-	var errs []string
-	for _, r := range dec.Replies {
+	for _, r := range replies {
 		if now[r.Thread] != r.LastComment {
 			moved++ // resolved, answered, or commented on since the draft
 			continue
@@ -409,19 +437,9 @@ func (d *Dispatcher) postReplies(dec Decision) (string, error) {
 			errs = append(errs, fmt.Sprintf("%s: %s", replyWhere(r), clip(err.Error(), 160)))
 			continue
 		}
-		posted++
+		posted = append(posted, r)
 	}
-	what := fmt.Sprintf("posted %s on %s#%d", replyCount(posted, ""), repo, num)
-	if moved > 0 {
-		what += fmt.Sprintf("; %s left out: the thread moved since the draft", replyCount(moved, ""))
-	}
-	switch {
-	case len(errs) > 0:
-		return what, fmt.Errorf("%s; failed: %s", what, strings.Join(errs, "; "))
-	case posted == 0:
-		return what, fmt.Errorf("nothing posted: every thread moved since the draft")
-	}
-	return what, nil
+	return posted, moved, errs
 }
 
 // replyWhere names a reply's thread: "path:line" or the path.

@@ -193,6 +193,11 @@ func (d *Dispatcher) superviseRuns() []string {
 			}
 			d.supRunning[c.ID] = true
 			changed = true
+			if c.Kind == CaseFullsend && c.Check == threadsCheck {
+				notes = append(notes, fmt.Sprintf("supervisor: answering fullsend's needs_human threads on %s#%d", c.Repo, c.PR))
+				go d.runThreadsCase(c)
+				continue
+			}
 			if c.Kind == CaseFullsend {
 				notes = append(notes, fmt.Sprintf("supervisor: looking at %s#%d (%s)", c.Repo, c.PR, c.Check))
 				go d.runFullsendCase(c)
@@ -269,6 +274,12 @@ func proposalNote(p Proposal, c Case) string {
 		switch {
 		case p.Decision.Kind == DecideEscalate:
 			return fmt.Sprintf("supervisor on %s: yours: %s", what, p.Decision.Summary)
+		case p.Decision.Kind == DecideAnswer && p.Status == ProposalPending:
+			return fmt.Sprintf("supervisor proposes %s on %s: approve or reject in the Plan tab", answerWords(p.Decision), what)
+		case p.Decision.Kind == DecideAnswer && p.Status == ProposalRefused:
+			return fmt.Sprintf("supervisor's answer on %s didn't all post: %s", what, p.Note)
+		case p.Decision.Kind == DecideAnswer:
+			return fmt.Sprintf("supervisor on %s: %s", what, p.Note)
 		case p.Status == ProposalPending:
 			return fmt.Sprintf("%s proposes %s on %s: approve or reject in the Plan tab", who, clip(p.Decision.Command, 80), what)
 		case p.Status == ProposalRefused:
@@ -345,8 +356,12 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		}
 	case p.Decision.Kind == DecideAnswer:
 		status = ProposalApproved
+		post := d.postReplies
+		if strings.HasPrefix(p.Decision.Case, string(CaseFullsend)+"|") {
+			post = d.postThreadsAnswer
+		}
 		var what string
-		if what, err = d.postReplies(p.Decision); err != nil {
+		if what, err = post(p.Decision); err != nil {
 			status = ProposalRefused
 		} else {
 			p.Note = what

@@ -583,10 +583,17 @@ func caseStatus(c dispatch.Case) (string, lipgloss.Color) {
 
 func caseReason(d dispatch.Decision) string {
 	if d.Kind == dispatch.DecideAnswer {
+		r := fmt.Sprintf("%d replies", len(d.Replies))
 		if len(d.Replies) == 1 {
-			return "1 reply"
+			r = "1 reply"
 		}
-		return fmt.Sprintf("%d replies", len(d.Replies))
+		if len(d.Replies) > 0 && d.Replies[0].Resolve {
+			r += ", resolving their threads"
+		}
+		if d.Command != "" {
+			r += ", then /fs-fix for the rest"
+		}
+		return r
 	}
 	if d.Kind == dispatch.DecideLinkFix {
 		return fmt.Sprintf("fix in #%d", d.FixPR)

@@ -679,6 +679,111 @@ public object ItemKt {
       _builder.clearDoneThreads()
     }
     /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class NeedsHumanThreadsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @return A list containing the needsHumanThreads.
+     */
+    public val needsHumanThreads: com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.needsHumanThreadsList
+      )
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @param value The needsHumanThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addNeedsHumanThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.add(value: kotlin.String) {
+      _builder.addNeedsHumanThreads(value)
+    }
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @param value The needsHumanThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignNeedsHumanThreads")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @param values The needsHumanThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllNeedsHumanThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllNeedsHumanThreads(values)
+    }
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @param values The needsHumanThreads to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllNeedsHumanThreads")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     * @param index The index to set the value at.
+     * @param value The needsHumanThreads to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setNeedsHumanThreads")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setNeedsHumanThreads(index, value)
+    }/**
+     * ```
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * ```
+     *
+     * `repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setNeedsHumanThreads")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, NeedsHumanThreadsProxy>.clear() {
+      _builder.clearNeedsHumanThreads()
+    }
+    /**
      * `string last_actor = 18 [json_name = "lastActor"];`
      */
     public var lastActor: kotlin.String

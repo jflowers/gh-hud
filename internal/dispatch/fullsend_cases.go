@@ -226,6 +226,11 @@ func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsend
 			label = fullsendWaiting(it)
 			stamp = it.HeadOID + "|" + label
 		}
+		// Findings fullsend left to a person block the merge; the supervisor
+		// answers them (fullsend_threads.go).
+		if sup && label == "" && len(it.NeedsHumanThreads) > 0 {
+			label, stamp = threadsCheck, threadsStamp(it)
+		}
 		// The gate's proposal needs no supervisor: gh-hud writes it.
 		if r, _, ok := d.gateOverLocked(it); label == "" && ok && d.fixSpentLocked(it.Ref(), it.HeadOID) == "" {
 			label, stamp = gateCaseCheck, gateStamp(it, r)
@@ -415,6 +420,8 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 	}
 	if st, ok := tp.sup[id]; ok {
 		switch {
+		case st.pending != nil && fc.Label == threadsCheck:
+			return Stage{Kind: StageNeedsYou, Reason: "approve: " + answerWords(st.pending.Decision) + "?"}, true
 		case st.pending != nil:
 			return Stage{Kind: StageNeedsYou, Reason: "approve: " + clip(st.pending.Decision.Command, 120) + "?"}, true
 		case st.running:
@@ -436,6 +443,8 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 		return Stage{Kind: StageNeedsYou, Reason: "fullsend waits for a maintainer (" + fc.Label + ")"}, true
 	case last.Decision.Kind == DecideEscalate:
 		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
+	case (last.Status == ProposalApplied || last.Status == ProposalApproved) && fc.Label == threadsCheck:
+		return Stage{Kind: StageWait, Reason: clip(last.Note, 120)}, true
 	case last.Status == ProposalApplied || last.Status == ProposalApproved:
 		return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}, true
 	case last.Status == ProposalRejected && last.Decision.By == gateProposer:

@@ -240,6 +240,9 @@ func (dec Decision) stageReason() string {
 		if len(dec.Replies) == 0 {
 			return clip(dec.Summary, 60)
 		}
+		if dec.Command != "" {
+			return answerWords(dec)
+		}
 		return replyCount(len(dec.Replies), "drafted ")
 	}
 	if dec.Kind == DecideLinkFix {

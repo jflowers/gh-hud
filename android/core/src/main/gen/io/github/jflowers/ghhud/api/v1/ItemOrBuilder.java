@@ -332,6 +332,51 @@ public interface ItemOrBuilder extends
       getDoneThreadsBytes(int index);
 
   /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @return A list containing the needsHumanThreads.
+   */
+  java.util.List<java.lang.String>
+      getNeedsHumanThreadsList();
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @return The count of needsHumanThreads.
+   */
+  int getNeedsHumanThreadsCount();
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The needsHumanThreads at the given index.
+   */
+  java.lang.String getNeedsHumanThreads(int index);
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The needsHumanThreads at the given index.
+   */
+  com.google.protobuf.ByteString
+      getNeedsHumanThreadsBytes(int index);
+
+  /**
    * <code>string last_actor = 18 [json_name = "lastActor"];</code>
    * @return The lastActor.
    */

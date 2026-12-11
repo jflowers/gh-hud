@@ -147,4 +147,15 @@ public interface ReviewReplyOrBuilder extends
    */
   com.google.protobuf.ByteString
       getBodyBytes();
+
+  /**
+   * <pre>
+   * resolve: approving also resolves the thread once the reply posts (an
+   * answer to a fullsend finding its fix agent left needs_human)
+   * </pre>
+   *
+   * <code>bool resolve = 9 [json_name = "resolve"];</code>
+   * @return The resolve.
+   */
+  boolean getResolve();
 }

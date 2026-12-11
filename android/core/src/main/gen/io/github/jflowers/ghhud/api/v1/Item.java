@@ -28,6 +28,7 @@ public  final class Item extends
     botReview_ = "";
     merge_ = "";
     doneThreads_ = emptyProtobufList();
+    needsHumanThreads_ = emptyProtobufList();
     lastActor_ = "";
     waitingOn_ = "";
     reasons_ = emptyProtobufList();
@@ -1229,6 +1230,144 @@ public  final class Item extends
     checkByteStringIsUtf8(value);
     ensureDoneThreadsIsMutable();
     doneThreads_.add(value.toStringUtf8());
+  }
+
+  public static final int NEEDS_HUMAN_THREADS_FIELD_NUMBER = 68;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> needsHumanThreads_;
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @return A list containing the needsHumanThreads.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getNeedsHumanThreadsList() {
+    return needsHumanThreads_;
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @return The count of needsHumanThreads.
+   */
+  @java.lang.Override
+  public int getNeedsHumanThreadsCount() {
+    return needsHumanThreads_.size();
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param index The index of the element to return.
+   * @return The needsHumanThreads at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getNeedsHumanThreads(int index) {
+    return needsHumanThreads_.get(index);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the needsHumanThreads at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getNeedsHumanThreadsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        needsHumanThreads_.get(index));
+  }
+  private void ensureNeedsHumanThreadsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        needsHumanThreads_;  if (!tmp.isModifiable()) {
+      needsHumanThreads_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param index The index to set the value at.
+   * @param value The needsHumanThreads to set.
+   */
+  private void setNeedsHumanThreads(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureNeedsHumanThreadsIsMutable();
+    needsHumanThreads_.set(index, value);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param value The needsHumanThreads to add.
+   */
+  private void addNeedsHumanThreads(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureNeedsHumanThreadsIsMutable();
+    needsHumanThreads_.add(value);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param values The needsHumanThreads to add.
+   */
+  private void addAllNeedsHumanThreads(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureNeedsHumanThreadsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, needsHumanThreads_);
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   */
+  private void clearNeedsHumanThreads() {
+    needsHumanThreads_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * node ids of unresolved review-bot threads fullsend's fix agent left
+   * open with a needs_human reply
+   * </pre>
+   *
+   * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+   * @param value The bytes of the needsHumanThreads to add.
+   */
+  private void addNeedsHumanThreadsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureNeedsHumanThreadsIsMutable();
+    needsHumanThreads_.add(value.toStringUtf8());
   }
 
   public static final int LAST_ACTOR_FIELD_NUMBER = 18;
@@ -5102,6 +5241,143 @@ public  final class Item extends
     }
 
     /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @return A list containing the needsHumanThreads.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getNeedsHumanThreadsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getNeedsHumanThreadsList());
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @return The count of needsHumanThreads.
+     */
+    @java.lang.Override
+    public int getNeedsHumanThreadsCount() {
+      return instance.getNeedsHumanThreadsCount();
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param index The index of the element to return.
+     * @return The needsHumanThreads at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getNeedsHumanThreads(int index) {
+      return instance.getNeedsHumanThreads(index);
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the needsHumanThreads at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getNeedsHumanThreadsBytes(int index) {
+      return instance.getNeedsHumanThreadsBytes(index);
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param index The index to set the value at.
+     * @param value The needsHumanThreads to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNeedsHumanThreads(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setNeedsHumanThreads(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param value The needsHumanThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addNeedsHumanThreads(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addNeedsHumanThreads(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param values The needsHumanThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllNeedsHumanThreads(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllNeedsHumanThreads(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNeedsHumanThreads() {
+      copyOnWrite();
+      instance.clearNeedsHumanThreads();
+      return this;
+    }
+    /**
+     * <pre>
+     * node ids of unresolved review-bot threads fullsend's fix agent left
+     * open with a needs_human reply
+     * </pre>
+     *
+     * <code>repeated string needs_human_threads = 68 [json_name = "needsHumanThreads"];</code>
+     * @param value The bytes of the needsHumanThreads to add.
+     * @return This builder for chaining.
+     */
+    public Builder addNeedsHumanThreadsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addNeedsHumanThreadsBytes(value);
+      return this;
+    }
+
+    /**
      * <code>string last_actor = 18 [json_name = "lastActor"];</code>
      * @return The lastActor.
      */
@@ -7804,16 +8080,18 @@ public  final class Item extends
             "rebaseConflict_",
             "threadsRequired_",
             "doneThreads_",
+            "needsHumanThreads_",
           };
           java.lang.String info =
-              "\u0000C\u0000\u0001\u0001CC\u0000\r\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004\u0208" +
-              "\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b\f" +
-              "\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013\u0208" +
-              "\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a\u0208" +
-              "\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a\"\u0007" +
-              "#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-\u0007.\u021a" +
-              "/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u00079\u0208:\u021a" +
-              ";\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021a";
+              "\u0000D\u0000\u0001\u0001DD\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
+              "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
+              "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
+              "\u0208\u001b\u0208\u001c\u0208\u001d\u0002\u001e\u0007\u001f\u0007 \u021a!\u021a" +
+              "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
+              "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
+              "9\u0208:\u021a;\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021aD\u021a" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

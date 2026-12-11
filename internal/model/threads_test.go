@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -194,4 +195,36 @@ func TestThreadsClearWhenAllResolved(t *testing.T) {
 	if it.ThreadsClear() {
 		t.Error("a bot thread holds a merge that requires resolved threads")
 	}
+}
+
+// A review bot's thread whose last word is fullsend's fix agent replying
+// needs_human is one fullsend left to a person: gh-hud keeps its id. Fixed
+// and declined replies, and the marker on a person's thread, aren't.
+func TestNeedsHumanThreads(t *testing.T) {
+	const nh = "<!-- fullsend:fix-reply finding=f_9 disposition=needs_human head=abc -->\nThis needs a maintainer."
+	n := prNodeFromJSON(t, `{
+		"number": 210, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "fullsend-ai-coder[bot]"},
+		"reviewThreads": {"nodes": [
+			{"id": "RT_1", "isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-coder[bot]"}, "body": `+jsonString(nh)+`}]}},
+			{"id": "RT_2", "isResolved": false, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-coder[bot]"}, "body": "<!-- fullsend:fix-reply finding=f_2 disposition=declined head=abc -->"}]}},
+			{"id": "RT_3", "isResolved": false, "comments": {"nodes": [{"author": {"login": "alice"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-coder[bot]"}, "body": `+jsonString(nh)+`}]}},
+			{"id": "RT_4", "isResolved": true, "comments": {"nodes": [{"author": {"login": "fullsend-ai-review[bot]"}}]},
+				"last": {"nodes": [{"author": {"login": "fullsend-ai-coder[bot]"}, "body": `+jsonString(nh)+`}]}}
+		]}
+	}`)
+	it := BuildPRItem(n, "me", NewBotFilter([]string{"fullsend-ai-review"}))
+	if len(it.NeedsHumanThreads) != 1 || it.NeedsHumanThreads[0] != "RT_1" {
+		t.Errorf("NeedsHumanThreads = %v; want [RT_1]", it.NeedsHumanThreads)
+	}
+	if FixReplyFinding(nh) != "f_9" || !NeedsHumanReply(nh) || NeedsHumanReply("disposition=needs_human") {
+		t.Error("fix-reply marker misread")
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

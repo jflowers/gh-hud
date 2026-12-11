@@ -595,6 +595,9 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		}
 		if opener != "" && bots.IsBot(opener) {
 			it.BotThread++
+			if lw := t.Last.Nodes; t.ID != "" && len(lw) > 0 && NeedsHumanReply(lw[0].Body) {
+				it.NeedsHumanThreads = append(it.NeedsHumanThreads, t.ID)
+			}
 			// One on code that has since changed, whose last word is mine,
 			// or that a review bot has since declared resolved, has been
 			// dealt with; the rest are for feedback to answer.
@@ -688,6 +691,36 @@ func latestReviews(nodes []reviewNode) []Review {
 // finds one of its own findings fixed. It means to resolve the thread, but
 // the thread can stay unresolved on GitHub.
 const reviewResolveMarker = "<!-- fullsend:review-resolve "
+
+// fixReplyMarker opens the hidden marker fullsend's fix agent puts on its
+// reply to a review-bot thread: "<!-- fullsend:fix-reply finding=f_…
+// disposition=fixed|declined|needs_human head=<sha> -->".
+const fixReplyMarker = "<!-- fullsend:fix-reply "
+
+// NeedsHumanReply reports whether a comment is fullsend's fix agent
+// leaving a finding to a person: its fix-reply marker says needs_human.
+func NeedsHumanReply(body string) bool {
+	m := fixReplyField(body, "disposition")
+	return m == "needs_human"
+}
+
+// FixReplyFinding is the finding id a fix-agent reply names, or "".
+func FixReplyFinding(body string) string { return fixReplyField(body, "finding") }
+
+// fixReplyField reads one key=value from a comment's fix-reply marker.
+func fixReplyField(body, key string) string {
+	_, rest, ok := strings.Cut(body, fixReplyMarker)
+	if !ok {
+		return ""
+	}
+	rest, _, _ = strings.Cut(rest, "-->")
+	for _, f := range strings.Fields(rest) {
+		if v, ok := strings.CutPrefix(f, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
 
 // botResolved says whether a thread's last comment is a review bot closing
 // its own finding.
