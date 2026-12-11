@@ -1290,6 +1290,24 @@ do {
     check(ex.task("ci")?.autoWants == false && ex.task("ci")?.whereWords == "Runs on mini2:acme@x", "ci: meets, auto off")
     check(ex.stageWords == "Auto-dispatch stopped review; it waits on you: 2/2 rounds", "stage words: \(ex.stageWords)")
 
+    // Comment commands: why one is suggested, what another misses.
+    var fsReview = Ghhud_V1_CommentRules()
+    fsReview.name = "fs-review"
+    fsReview.text = "/fs-review"
+    fsReview.suggested = true
+    fsReview.rules = [rule("[comments.fs-review] orgs/repos cover acme/r", true), rule("fullsend waits for a review", true, "the review agents disagreed")]
+    var okToTest = Ghhud_V1_CommentRules()
+    okToTest.name = "ok-to-test"
+    okToTest.text = "/ok-to-test"
+    okToTest.rules = [rule("[comments.ok-to-test] orgs/repos cover acme/r", false), rule("e2e waits", false)]
+    var withComments = resp
+    withComments.comments = [fsReview, okToTest]
+    let cx = ItemExplain(withComments).comments
+    check(cx.map(\.name) == ["fs-review", "ok-to-test"], "comment commands: \(cx.map(\.name))")
+    check(cx.first?.words == "the review agents disagreed", "suggested words: \(cx.first?.words ?? "")")
+    check(cx.last?.words == "[comments.ok-to-test] orgs/repos cover acme/r; e2e waits", "unmet words: \(cx.last?.words ?? "")")
+    check(ex.comments.isEmpty, "no comment commands from a hub without them")
+
     // An older hub's ItemChoices: every PR task, offered ones as they were.
     var old = Ghhud_V1_ItemChoicesResponse()
     old.item = resp.item

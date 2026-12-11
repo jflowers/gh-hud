@@ -881,12 +881,39 @@ public nonisolated struct Ghhud_V1_ExplainItemResponse: Sendable {
   /// already running on it.
   public var blockers: [String] = []
 
+  /// Every comment command that goes on the item's kind, by name: where it
+  /// applies and whether its rule suggests it.
+  public var comments: [Ghhud_V1_CommentRules] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _item: Ghhud_V1_Item? = nil
   fileprivate var _stage: Ghhud_V1_Stage? = nil
+}
+
+/// CommentRules is one comment command's rules for an item.
+public nonisolated struct Ghhud_V1_CommentRules: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the [comments.<name>] table
+  public var name: String = String()
+
+  /// the comment as it would post
+  public var text: String = String()
+
+  /// suggested: every rule in rules is met, so the item's state calls for
+  /// it. It can be posted by hand whenever the scope and head rules hold.
+  public var suggested: Bool = false
+
+  public var rules: [Ghhud_V1_Rule] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// TaskRules is one task's rules for an item.
@@ -5775,7 +5802,7 @@ nonisolated extension Ghhud_V1_ExplainItemRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Ghhud_V1_ExplainItemResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ExplainItemResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}item\0\u{1}tasks\0\u{1}stage\0\u{1}blockers\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}item\0\u{1}tasks\0\u{1}stage\0\u{1}blockers\0\u{1}comments\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5787,6 +5814,7 @@ nonisolated extension Ghhud_V1_ExplainItemResponse: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.tasks) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._stage) }()
       case 4: try { try decoder.decodeRepeatedStringField(value: &self.blockers) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.comments) }()
       default: break
       }
     }
@@ -5809,6 +5837,9 @@ nonisolated extension Ghhud_V1_ExplainItemResponse: SwiftProtobuf.Message, Swift
     if !self.blockers.isEmpty {
       try visitor.visitRepeatedStringField(value: self.blockers, fieldNumber: 4)
     }
+    if !self.comments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.comments, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5817,6 +5848,52 @@ nonisolated extension Ghhud_V1_ExplainItemResponse: SwiftProtobuf.Message, Swift
     if lhs.tasks != rhs.tasks {return false}
     if lhs._stage != rhs._stage {return false}
     if lhs.blockers != rhs.blockers {return false}
+    if lhs.comments != rhs.comments {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CommentRules: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CommentRules"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}text\0\u{1}suggested\0\u{1}rules\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.suggested) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.rules) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    if self.suggested != false {
+      try visitor.visitSingularBoolField(value: self.suggested, fieldNumber: 3)
+    }
+    if !self.rules.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.rules, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CommentRules, rhs: Ghhud_V1_CommentRules) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.suggested != rhs.suggested {return false}
+    if lhs.rules != rhs.rules {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -17,6 +17,7 @@ public  final class ExplainItemResponse extends
   private ExplainItemResponse() {
     tasks_ = emptyProtobufList();
     blockers_ = emptyProtobufList();
+    comments_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int ITEM_FIELD_NUMBER = 1;
@@ -412,6 +413,155 @@ public  final class ExplainItemResponse extends
     checkByteStringIsUtf8(value);
     ensureBlockersIsMutable();
     blockers_.add(value.toStringUtf8());
+  }
+
+  public static final int COMMENTS_FIELD_NUMBER = 5;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CommentRules> comments_;
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.CommentRules> getCommentsList() {
+    return comments_;
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.CommentRulesOrBuilder> 
+      getCommentsOrBuilderList() {
+    return comments_;
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public int getCommentsCount() {
+    return comments_.size();
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CommentRules getComments(int index) {
+    return comments_.get(index);
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.CommentRulesOrBuilder getCommentsOrBuilder(
+      int index) {
+    return comments_.get(index);
+  }
+  private void ensureCommentsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CommentRules> tmp = comments_;
+    if (!tmp.isModifiable()) {
+      comments_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void setComments(
+      int index, io.github.jflowers.ghhud.api.v1.CommentRules value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void addComments(io.github.jflowers.ghhud.api.v1.CommentRules value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.add(value);
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void addComments(
+      int index, io.github.jflowers.ghhud.api.v1.CommentRules value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCommentsIsMutable();
+    comments_.add(index, value);
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void addAllComments(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CommentRules> values) {
+    ensureCommentsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, comments_);
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void clearComments() {
+    comments_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  private void removeComments(int index) {
+    ensureCommentsIsMutable();
+    comments_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.ExplainItemResponse parseFrom(
@@ -922,6 +1072,168 @@ public  final class ExplainItemResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.CommentRules> getCommentsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCommentsList());
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public int getCommentsCount() {
+      return instance.getCommentsCount();
+    }/**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CommentRules getComments(int index) {
+      return instance.getComments(index);
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder setComments(
+        int index, io.github.jflowers.ghhud.api.v1.CommentRules value) {
+      copyOnWrite();
+      instance.setComments(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder setComments(
+        int index, io.github.jflowers.ghhud.api.v1.CommentRules.Builder builderForValue) {
+      copyOnWrite();
+      instance.setComments(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder addComments(io.github.jflowers.ghhud.api.v1.CommentRules value) {
+      copyOnWrite();
+      instance.addComments(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        int index, io.github.jflowers.ghhud.api.v1.CommentRules value) {
+      copyOnWrite();
+      instance.addComments(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        io.github.jflowers.ghhud.api.v1.CommentRules.Builder builderForValue) {
+      copyOnWrite();
+      instance.addComments(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder addComments(
+        int index, io.github.jflowers.ghhud.api.v1.CommentRules.Builder builderForValue) {
+      copyOnWrite();
+      instance.addComments(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder addAllComments(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CommentRules> values) {
+      copyOnWrite();
+      instance.addAllComments(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder clearComments() {
+      copyOnWrite();
+      instance.clearComments();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+     */
+    public Builder removeComments(int index) {
+      copyOnWrite();
+      instance.removeComments(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ExplainItemResponse)
   }
   @java.lang.Override
@@ -944,10 +1256,12 @@ public  final class ExplainItemResponse extends
             io.github.jflowers.ghhud.api.v1.TaskRules.class,
             "stage_",
             "blockers_",
+            "comments_",
+            io.github.jflowers.ghhud.api.v1.CommentRules.class,
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0002\u0000\u0001\u1009\u0000\u0002" +
-              "\u001b\u0003\u1009\u0001\u0004\u021a";
+              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0000\u0003\u0000\u0001\u1009\u0000\u0002" +
+              "\u001b\u0003\u1009\u0001\u0004\u021a\u0005\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

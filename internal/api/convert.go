@@ -1313,7 +1313,16 @@ func explanationToPB(it model.Item, ex dispatch.Explanation) *pb.ExplainItemResp
 		Tasks:    mapSlice(ex.Tasks, taskRulesToPB),
 		Stage:    stageToPB(ex.Stage),
 		Blockers: ex.Blockers,
+		Comments: mapSlice(ex.Comments, commentRulesToPB),
 	}
+}
+
+func commentRulesToPB(c dispatch.CommentRules) *pb.CommentRules {
+	return &pb.CommentRules{Name: c.Name, Text: c.Text, Suggested: c.Suggested, Rules: mapSlice(c.Rules, ruleToPB)}
+}
+
+func commentRulesFromPB(p *pb.CommentRules) dispatch.CommentRules {
+	return dispatch.CommentRules{Name: p.GetName(), Text: p.GetText(), Suggested: p.GetSuggested(), Rules: mapSlice(p.GetRules(), ruleFromPB)}
 }
 
 func explanationFromPB(p *pb.ExplainItemResponse) (model.Item, dispatch.Explanation, error) {
@@ -1321,6 +1330,7 @@ func explanationFromPB(p *pb.ExplainItemResponse) (model.Item, dispatch.Explanat
 		Tasks:    mapSlice(p.GetTasks(), taskRulesFromPB),
 		Stage:    stageFromPB(p.GetStage()),
 		Blockers: p.GetBlockers(),
+		Comments: mapSlice(p.GetComments(), commentRulesFromPB),
 	}, nil
 }
 

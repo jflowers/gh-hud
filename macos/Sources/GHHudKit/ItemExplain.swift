@@ -80,6 +80,37 @@ public struct TaskExplain: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One comment command's rules for an item: its scope, the PR's head when
+/// the comment names it, and its suggestion rule.
+public struct CommentExplain: Identifiable, Equatable, Sendable {
+    public var id: String { name }
+    public let name: String
+    /// The comment as it would post.
+    public let text: String
+    /// Every rule holds: the item's state calls for it.
+    public let suggested: Bool
+    public let rules: [RuleLine]
+
+    public init(name: String, text: String, suggested: Bool, rules: [RuleLine] = []) {
+        self.name = name
+        self.text = text
+        self.suggested = suggested
+        self.rules = rules
+    }
+
+    init(_ c: Ghhud_V1_CommentRules) {
+        self.init(name: c.name, text: c.text, suggested: c.suggested, rules: c.rules.map(RuleLine.init))
+    }
+
+    public var unmet: [RuleLine] { rules.filter { !$0.met } }
+
+    /// Why it's suggested (its rule's detail), or what it misses, in a line.
+    public var words: String {
+        if suggested { return rules.last.map { $0.detail.isEmpty ? $0.text : $0.detail } ?? "" }
+        return unmet.map { $0.detail.isEmpty ? $0.text : "\($0.text) (\($0.detail))" }.joined(separator: "; ")
+    }
+}
+
 /// An item, explained task by task.
 public struct ItemExplain: Equatable, Sendable {
     public let item: Ghhud_V1_Item
@@ -87,6 +118,9 @@ public struct ItemExplain: Equatable, Sendable {
     public let stage: Ghhud_V1_Stage
     /// What stops any start: the human-gate label, a live agent on it.
     public let blockers: [String]
+    /// The comment commands for the item's kind, by name (empty from a hub
+    /// older than this list).
+    public let comments: [CommentExplain]
     /// From a hub too old to explain: tasks carry no rules.
     public let fromOldHub: Bool
 
@@ -95,6 +129,7 @@ public struct ItemExplain: Equatable, Sendable {
         tasks = r.tasks.map(TaskExplain.init)
         stage = r.stage
         blockers = r.blockers
+        comments = r.comments.map(CommentExplain.init)
         fromOldHub = false
     }
 
@@ -111,14 +146,17 @@ public struct ItemExplain: Equatable, Sendable {
         self.tasks = tasks
         stage = Ghhud_V1_Stage()
         blockers = []
+        comments = []
         fromOldHub = true
     }
 
-    public init(item: Ghhud_V1_Item, tasks: [TaskExplain], stage: Ghhud_V1_Stage = .init(), blockers: [String] = []) {
+    public init(item: Ghhud_V1_Item, tasks: [TaskExplain], stage: Ghhud_V1_Stage = .init(), blockers: [String] = [],
+                comments: [CommentExplain] = []) {
         self.item = item
         self.tasks = tasks
         self.stage = stage
         self.blockers = blockers
+        self.comments = comments
         fromOldHub = false
     }
 

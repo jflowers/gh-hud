@@ -33,12 +33,14 @@ type TaskRules struct {
 	NoTarget string
 }
 
-// Explanation is an item's tasks and rules, its auto stage, and what
-// stops any start (the human-gate label, a live agent on it).
+// Explanation is an item's tasks and rules, its auto stage, what stops
+// any start (the human-gate label, a live agent on it), and its comment
+// commands' rules.
 type Explanation struct {
 	Tasks    []TaskRules
 	Stage    Stage
 	Blockers []string
+	Comments []CommentRules
 }
 
 // Explain explains it from cached state (no I/O). runs are the hub's
@@ -75,6 +77,7 @@ func (d *Dispatcher) Explain(it model.Item, runs []Run, reviewQueue []model.Rule
 		}
 		ex.Tasks = append(ex.Tasks, tr)
 	}
+	ex.Comments = commentRulesFor(o.Comments, it)
 	return ex
 }
 

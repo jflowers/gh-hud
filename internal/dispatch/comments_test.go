@@ -261,3 +261,66 @@ func TestPostComment(t *testing.T) {
 		t.Errorf("reloaded history has %d events", len(got))
 	}
 }
+
+// The explanation lists every command for the item's kind, by name, with
+// why each is or isn't suggested: its scope, the head, its rule.
+func TestCommentRulesExplained(t *testing.T) {
+	cc := fullsendComments()
+	byName := func(cs []CommentRules) map[string]CommentRules {
+		out := map[string]CommentRules{}
+		for _, c := range cs {
+			out[c.Name] = c
+		}
+		return out
+	}
+	fork := pr(func(it *model.Item) { it.Fork = true })
+	got := commentRulesFor(cc, fork)
+	var ns []string
+	for _, c := range got {
+		ns = append(ns, c.Name)
+	}
+	if strings.Join(ns, " ") != "fs-fix fs-fix-stop fs-retro fs-review fs-triage ok-to-test" {
+		t.Fatalf("names = %v", ns)
+	}
+	m := byName(got)
+	// Suggested here matches CommentChoices.
+	var sug []string
+	for _, c := range got {
+		if c.Suggested {
+			sug = append(sug, c.Name)
+		}
+	}
+	if want := suggested(commentChoices(cc, fork)); strings.Join(sug, " ") != strings.Join(want, " ") {
+		t.Errorf("suggested %v, CommentChoices %v", sug, want)
+	}
+	ok := m["ok-to-test"]
+	if len(ok.Rules) != 3 || !ok.Rules[1].Met || !strings.HasPrefix(ok.Rules[2].Detail, "e2e hasn't run on") {
+		t.Errorf("ok-to-test rules = %+v", ok.Rules)
+	}
+	if r := m["fs-retro"].Rules; len(r) != 2 || r[1].Met || r[1].Detail != "no suggest rule: offered, never suggested" {
+		t.Errorf("fs-retro rules = %+v", r)
+	}
+	if r := m["fs-fix"].Rules; r[len(r)-1].Met || r[len(r)-1].Detail != "" {
+		t.Errorf("fs-fix rule = %+v", r)
+	}
+
+	// Out of scope, or no head: listed, with the rule that fails.
+	acme := byName(commentRulesFor(cc, pr(func(it *model.Item) { it.Repo = "acme/app" })))
+	if r := acme["fs-review"].Rules[0]; r.Met || acme["fs-review"].Suggested {
+		t.Errorf("acme scope rule = %+v", r)
+	}
+	nohead := byName(commentRulesFor(cc, pr(func(it *model.Item) { it.Fork, it.HeadOID = true, "" })))
+	if r := nohead["ok-to-test"].Rules[1]; r.Met || r.Detail != "the comment names it" || nohead["ok-to-test"].Suggested {
+		t.Errorf("no head = %+v", nohead["ok-to-test"])
+	}
+	// An issue gets the issue commands only.
+	if got := commentRulesFor(cc, issue(nil)); len(got) != 3 || got[0].Name != "fs-code" {
+		t.Errorf("issue = %+v", got)
+	}
+	// Every rule gh-hud knows has words.
+	for name := range config.CommentRules {
+		if commentRuleText[name] == "" {
+			t.Errorf("rule %s has no text", name)
+		}
+	}
+}

@@ -1562,7 +1562,10 @@ type ExplainItemResponse struct {
 	Stage *Stage `protobuf:"bytes,3,opt,name=stage,proto3" json:"stage,omitempty"`
 	// What stops any start, by hand or auto: the human-gate label, an agent
 	// already running on it.
-	Blockers      []string `protobuf:"bytes,4,rep,name=blockers,proto3" json:"blockers,omitempty"`
+	Blockers []string `protobuf:"bytes,4,rep,name=blockers,proto3" json:"blockers,omitempty"`
+	// Every comment command that goes on the item's kind, by name: where it
+	// applies and whether its rule suggests it.
+	Comments      []*CommentRules `protobuf:"bytes,5,rep,name=comments,proto3" json:"comments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1625,6 +1628,84 @@ func (x *ExplainItemResponse) GetBlockers() []string {
 	return nil
 }
 
+func (x *ExplainItemResponse) GetComments() []*CommentRules {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
+// CommentRules is one comment command's rules for an item.
+type CommentRules struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // the [comments.<name>] table
+	Text  string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"` // the comment as it would post
+	// suggested: every rule in rules is met, so the item's state calls for
+	// it. It can be posted by hand whenever the scope and head rules hold.
+	Suggested     bool    `protobuf:"varint,3,opt,name=suggested,proto3" json:"suggested,omitempty"`
+	Rules         []*Rule `protobuf:"bytes,4,rep,name=rules,proto3" json:"rules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommentRules) Reset() {
+	*x = CommentRules{}
+	mi := &file_ghhud_v1_hub_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommentRules) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommentRules) ProtoMessage() {}
+
+func (x *CommentRules) ProtoReflect() protoreflect.Message {
+	mi := &file_ghhud_v1_hub_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommentRules.ProtoReflect.Descriptor instead.
+func (*CommentRules) Descriptor() ([]byte, []int) {
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *CommentRules) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CommentRules) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *CommentRules) GetSuggested() bool {
+	if x != nil {
+		return x.Suggested
+	}
+	return false
+}
+
+func (x *CommentRules) GetRules() []*Rule {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
 // TaskRules is one task's rules for an item.
 type TaskRules struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1647,7 +1728,7 @@ type TaskRules struct {
 
 func (x *TaskRules) Reset() {
 	*x = TaskRules{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[20]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1659,7 +1740,7 @@ func (x *TaskRules) String() string {
 func (*TaskRules) ProtoMessage() {}
 
 func (x *TaskRules) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[20]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1672,7 +1753,7 @@ func (x *TaskRules) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskRules.ProtoReflect.Descriptor instead.
 func (*TaskRules) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{20}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TaskRules) GetTask() string {
@@ -1736,7 +1817,7 @@ type Rule struct {
 
 func (x *Rule) Reset() {
 	*x = Rule{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[21]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1748,7 +1829,7 @@ func (x *Rule) String() string {
 func (*Rule) ProtoMessage() {}
 
 func (x *Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[21]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1761,7 +1842,7 @@ func (x *Rule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Rule.ProtoReflect.Descriptor instead.
 func (*Rule) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{21}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Rule) GetText() string {
@@ -1795,7 +1876,7 @@ type DispatchRequest struct {
 
 func (x *DispatchRequest) Reset() {
 	*x = DispatchRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[22]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +1888,7 @@ func (x *DispatchRequest) String() string {
 func (*DispatchRequest) ProtoMessage() {}
 
 func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[22]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +1901,7 @@ func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchRequest.ProtoReflect.Descriptor instead.
 func (*DispatchRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{22}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DispatchRequest) GetTask() string {
@@ -1852,7 +1933,7 @@ type DispatchResponse struct {
 
 func (x *DispatchResponse) Reset() {
 	*x = DispatchResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[23]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1864,7 +1945,7 @@ func (x *DispatchResponse) String() string {
 func (*DispatchResponse) ProtoMessage() {}
 
 func (x *DispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[23]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1877,7 +1958,7 @@ func (x *DispatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchResponse.ProtoReflect.Descriptor instead.
 func (*DispatchResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{23}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DispatchResponse) GetTask() string {
@@ -1932,7 +2013,7 @@ type StartRequest struct {
 
 func (x *StartRequest) Reset() {
 	*x = StartRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[24]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2025,7 @@ func (x *StartRequest) String() string {
 func (*StartRequest) ProtoMessage() {}
 
 func (x *StartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[24]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2038,7 @@ func (x *StartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRequest.ProtoReflect.Descriptor instead.
 func (*StartRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{24}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StartRequest) GetTask() string {
@@ -1984,7 +2065,7 @@ type StartResponse struct {
 
 func (x *StartResponse) Reset() {
 	*x = StartResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[25]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1996,7 +2077,7 @@ func (x *StartResponse) String() string {
 func (*StartResponse) ProtoMessage() {}
 
 func (x *StartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[25]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2009,7 +2090,7 @@ func (x *StartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartResponse.ProtoReflect.Descriptor instead.
 func (*StartResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{25}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StartResponse) GetExpires() *timestamppb.Timestamp {
@@ -2028,7 +2109,7 @@ type ReinspectRequest struct {
 
 func (x *ReinspectRequest) Reset() {
 	*x = ReinspectRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[26]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2040,7 +2121,7 @@ func (x *ReinspectRequest) String() string {
 func (*ReinspectRequest) ProtoMessage() {}
 
 func (x *ReinspectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[26]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2053,7 +2134,7 @@ func (x *ReinspectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReinspectRequest.ProtoReflect.Descriptor instead.
 func (*ReinspectRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{26}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ReinspectRequest) GetRunId() string {
@@ -2072,7 +2153,7 @@ type ReinspectResponse struct {
 
 func (x *ReinspectResponse) Reset() {
 	*x = ReinspectResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[27]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2084,7 +2165,7 @@ func (x *ReinspectResponse) String() string {
 func (*ReinspectResponse) ProtoMessage() {}
 
 func (x *ReinspectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[27]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2097,7 +2178,7 @@ func (x *ReinspectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReinspectResponse.ProtoReflect.Descriptor instead.
 func (*ReinspectResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{27}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ReinspectResponse) GetRun() *Run {
@@ -2116,7 +2197,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[28]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2128,7 +2209,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[28]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2141,7 +2222,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{28}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CancelRunRequest) GetRunId() string {
@@ -2159,7 +2240,7 @@ type CancelRunResponse struct {
 
 func (x *CancelRunResponse) Reset() {
 	*x = CancelRunResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[29]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2171,7 +2252,7 @@ func (x *CancelRunResponse) String() string {
 func (*CancelRunResponse) ProtoMessage() {}
 
 func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[29]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2184,7 +2265,7 @@ func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
 func (*CancelRunResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{29}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{30}
 }
 
 type PruneBranchesRequest struct {
@@ -2196,7 +2277,7 @@ type PruneBranchesRequest struct {
 
 func (x *PruneBranchesRequest) Reset() {
 	*x = PruneBranchesRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[30]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +2289,7 @@ func (x *PruneBranchesRequest) String() string {
 func (*PruneBranchesRequest) ProtoMessage() {}
 
 func (x *PruneBranchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[30]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2302,7 @@ func (x *PruneBranchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneBranchesRequest.ProtoReflect.Descriptor instead.
 func (*PruneBranchesRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{30}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PruneBranchesRequest) GetApply() bool {
@@ -2247,7 +2328,7 @@ type PruneBranchesResponse struct {
 
 func (x *PruneBranchesResponse) Reset() {
 	*x = PruneBranchesResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[31]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2259,7 +2340,7 @@ func (x *PruneBranchesResponse) String() string {
 func (*PruneBranchesResponse) ProtoMessage() {}
 
 func (x *PruneBranchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[31]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2272,7 +2353,7 @@ func (x *PruneBranchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneBranchesResponse.ProtoReflect.Descriptor instead.
 func (*PruneBranchesResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{31}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PruneBranchesResponse) GetLocal() []*BranchPrune {
@@ -2331,7 +2412,7 @@ type ForkSync struct {
 
 func (x *ForkSync) Reset() {
 	*x = ForkSync{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[32]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2343,7 +2424,7 @@ func (x *ForkSync) String() string {
 func (*ForkSync) ProtoMessage() {}
 
 func (x *ForkSync) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[32]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2356,7 +2437,7 @@ func (x *ForkSync) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkSync.ProtoReflect.Descriptor instead.
 func (*ForkSync) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{32}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ForkSync) GetRepo() string {
@@ -2410,7 +2491,7 @@ type BranchPrune struct {
 
 func (x *BranchPrune) Reset() {
 	*x = BranchPrune{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[33]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2422,7 +2503,7 @@ func (x *BranchPrune) String() string {
 func (*BranchPrune) ProtoMessage() {}
 
 func (x *BranchPrune) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[33]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2435,7 +2516,7 @@ func (x *BranchPrune) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BranchPrune.ProtoReflect.Descriptor instead.
 func (*BranchPrune) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{33}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *BranchPrune) GetMachine() string {
@@ -2496,7 +2577,7 @@ type QueueChoicesRequest struct {
 
 func (x *QueueChoicesRequest) Reset() {
 	*x = QueueChoicesRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[34]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2508,7 +2589,7 @@ func (x *QueueChoicesRequest) String() string {
 func (*QueueChoicesRequest) ProtoMessage() {}
 
 func (x *QueueChoicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[34]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2521,7 +2602,7 @@ func (x *QueueChoicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueChoicesRequest.ProtoReflect.Descriptor instead.
 func (*QueueChoicesRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{34}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *QueueChoicesRequest) GetUrl() string {
@@ -2540,7 +2621,7 @@ type QueueChoicesResponse struct {
 
 func (x *QueueChoicesResponse) Reset() {
 	*x = QueueChoicesResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[35]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2552,7 +2633,7 @@ func (x *QueueChoicesResponse) String() string {
 func (*QueueChoicesResponse) ProtoMessage() {}
 
 func (x *QueueChoicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[35]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2565,7 +2646,7 @@ func (x *QueueChoicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueChoicesResponse.ProtoReflect.Descriptor instead.
 func (*QueueChoicesResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{35}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *QueueChoicesResponse) GetTasks() []string {
@@ -2585,7 +2666,7 @@ type EnqueueRequest struct {
 
 func (x *EnqueueRequest) Reset() {
 	*x = EnqueueRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[36]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2597,7 +2678,7 @@ func (x *EnqueueRequest) String() string {
 func (*EnqueueRequest) ProtoMessage() {}
 
 func (x *EnqueueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[36]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2610,7 +2691,7 @@ func (x *EnqueueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueRequest.ProtoReflect.Descriptor instead.
 func (*EnqueueRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{36}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *EnqueueRequest) GetTask() string {
@@ -2636,7 +2717,7 @@ type EnqueueResponse struct {
 
 func (x *EnqueueResponse) Reset() {
 	*x = EnqueueResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[37]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2648,7 +2729,7 @@ func (x *EnqueueResponse) String() string {
 func (*EnqueueResponse) ProtoMessage() {}
 
 func (x *EnqueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[37]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2661,7 +2742,7 @@ func (x *EnqueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueResponse.ProtoReflect.Descriptor instead.
 func (*EnqueueResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{37}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *EnqueueResponse) GetPosition() int64 {
@@ -2681,7 +2762,7 @@ type UnqueueRequest struct {
 
 func (x *UnqueueRequest) Reset() {
 	*x = UnqueueRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[38]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2693,7 +2774,7 @@ func (x *UnqueueRequest) String() string {
 func (*UnqueueRequest) ProtoMessage() {}
 
 func (x *UnqueueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[38]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2706,7 +2787,7 @@ func (x *UnqueueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnqueueRequest.ProtoReflect.Descriptor instead.
 func (*UnqueueRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{38}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UnqueueRequest) GetTask() string {
@@ -2731,7 +2812,7 @@ type UnqueueResponse struct {
 
 func (x *UnqueueResponse) Reset() {
 	*x = UnqueueResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[39]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2743,7 +2824,7 @@ func (x *UnqueueResponse) String() string {
 func (*UnqueueResponse) ProtoMessage() {}
 
 func (x *UnqueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[39]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2756,7 +2837,7 @@ func (x *UnqueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnqueueResponse.ProtoReflect.Descriptor instead.
 func (*UnqueueResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{39}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{40}
 }
 
 type MoveQueuedRequest struct {
@@ -2770,7 +2851,7 @@ type MoveQueuedRequest struct {
 
 func (x *MoveQueuedRequest) Reset() {
 	*x = MoveQueuedRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[40]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2782,7 +2863,7 @@ func (x *MoveQueuedRequest) String() string {
 func (*MoveQueuedRequest) ProtoMessage() {}
 
 func (x *MoveQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[40]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2795,7 +2876,7 @@ func (x *MoveQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveQueuedRequest.ProtoReflect.Descriptor instead.
 func (*MoveQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{40}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *MoveQueuedRequest) GetTask() string {
@@ -2828,7 +2909,7 @@ type MoveQueuedResponse struct {
 
 func (x *MoveQueuedResponse) Reset() {
 	*x = MoveQueuedResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[41]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2840,7 +2921,7 @@ func (x *MoveQueuedResponse) String() string {
 func (*MoveQueuedResponse) ProtoMessage() {}
 
 func (x *MoveQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[41]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2853,7 +2934,7 @@ func (x *MoveQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveQueuedResponse.ProtoReflect.Descriptor instead.
 func (*MoveQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{41}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *MoveQueuedResponse) GetIndex() int64 {
@@ -2874,7 +2955,7 @@ type SkipAutoRequest struct {
 
 func (x *SkipAutoRequest) Reset() {
 	*x = SkipAutoRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[42]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2886,7 +2967,7 @@ func (x *SkipAutoRequest) String() string {
 func (*SkipAutoRequest) ProtoMessage() {}
 
 func (x *SkipAutoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[42]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2899,7 +2980,7 @@ func (x *SkipAutoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkipAutoRequest.ProtoReflect.Descriptor instead.
 func (*SkipAutoRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{42}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SkipAutoRequest) GetTask() string {
@@ -2931,7 +3012,7 @@ type SkipAutoResponse struct {
 
 func (x *SkipAutoResponse) Reset() {
 	*x = SkipAutoResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[43]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2943,7 +3024,7 @@ func (x *SkipAutoResponse) String() string {
 func (*SkipAutoResponse) ProtoMessage() {}
 
 func (x *SkipAutoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[43]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2956,7 +3037,7 @@ func (x *SkipAutoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkipAutoResponse.ProtoReflect.Descriptor instead.
 func (*SkipAutoResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{43}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{44}
 }
 
 type ApproveProposalRequest struct {
@@ -2968,7 +3049,7 @@ type ApproveProposalRequest struct {
 
 func (x *ApproveProposalRequest) Reset() {
 	*x = ApproveProposalRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[44]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2980,7 +3061,7 @@ func (x *ApproveProposalRequest) String() string {
 func (*ApproveProposalRequest) ProtoMessage() {}
 
 func (x *ApproveProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[44]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2993,7 +3074,7 @@ func (x *ApproveProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProposalRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProposalRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{44}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ApproveProposalRequest) GetId() string {
@@ -3011,7 +3092,7 @@ type ApproveProposalResponse struct {
 
 func (x *ApproveProposalResponse) Reset() {
 	*x = ApproveProposalResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[45]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3023,7 +3104,7 @@ func (x *ApproveProposalResponse) String() string {
 func (*ApproveProposalResponse) ProtoMessage() {}
 
 func (x *ApproveProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[45]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3036,7 +3117,7 @@ func (x *ApproveProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProposalResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProposalResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{45}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{46}
 }
 
 type RejectProposalRequest struct {
@@ -3048,7 +3129,7 @@ type RejectProposalRequest struct {
 
 func (x *RejectProposalRequest) Reset() {
 	*x = RejectProposalRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[46]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3060,7 +3141,7 @@ func (x *RejectProposalRequest) String() string {
 func (*RejectProposalRequest) ProtoMessage() {}
 
 func (x *RejectProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[46]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3073,7 +3154,7 @@ func (x *RejectProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProposalRequest.ProtoReflect.Descriptor instead.
 func (*RejectProposalRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{46}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RejectProposalRequest) GetId() string {
@@ -3091,7 +3172,7 @@ type RejectProposalResponse struct {
 
 func (x *RejectProposalResponse) Reset() {
 	*x = RejectProposalResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[47]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3103,7 +3184,7 @@ func (x *RejectProposalResponse) String() string {
 func (*RejectProposalResponse) ProtoMessage() {}
 
 func (x *RejectProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[47]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3116,7 +3197,7 @@ func (x *RejectProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProposalResponse.ProtoReflect.Descriptor instead.
 func (*RejectProposalResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{47}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{48}
 }
 
 type EnrollEpicRequest struct {
@@ -3128,7 +3209,7 @@ type EnrollEpicRequest struct {
 
 func (x *EnrollEpicRequest) Reset() {
 	*x = EnrollEpicRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[48]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3140,7 +3221,7 @@ func (x *EnrollEpicRequest) String() string {
 func (*EnrollEpicRequest) ProtoMessage() {}
 
 func (x *EnrollEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[48]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3153,7 +3234,7 @@ func (x *EnrollEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollEpicRequest.ProtoReflect.Descriptor instead.
 func (*EnrollEpicRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{48}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *EnrollEpicRequest) GetTarget() string {
@@ -3172,7 +3253,7 @@ type EnrollEpicResponse struct {
 
 func (x *EnrollEpicResponse) Reset() {
 	*x = EnrollEpicResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[49]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3184,7 +3265,7 @@ func (x *EnrollEpicResponse) String() string {
 func (*EnrollEpicResponse) ProtoMessage() {}
 
 func (x *EnrollEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[49]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3197,7 +3278,7 @@ func (x *EnrollEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnrollEpicResponse.ProtoReflect.Descriptor instead.
 func (*EnrollEpicResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{49}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *EnrollEpicResponse) GetRef() string {
@@ -3217,7 +3298,7 @@ type ApproveEpicRequest struct {
 
 func (x *ApproveEpicRequest) Reset() {
 	*x = ApproveEpicRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[50]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3229,7 +3310,7 @@ func (x *ApproveEpicRequest) String() string {
 func (*ApproveEpicRequest) ProtoMessage() {}
 
 func (x *ApproveEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[50]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3242,7 +3323,7 @@ func (x *ApproveEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveEpicRequest.ProtoReflect.Descriptor instead.
 func (*ApproveEpicRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{50}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ApproveEpicRequest) GetRef() string {
@@ -3267,7 +3348,7 @@ type ApproveEpicResponse struct {
 
 func (x *ApproveEpicResponse) Reset() {
 	*x = ApproveEpicResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[51]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3279,7 +3360,7 @@ func (x *ApproveEpicResponse) String() string {
 func (*ApproveEpicResponse) ProtoMessage() {}
 
 func (x *ApproveEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[51]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3292,7 +3373,7 @@ func (x *ApproveEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveEpicResponse.ProtoReflect.Descriptor instead.
 func (*ApproveEpicResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{51}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{52}
 }
 
 type DropEpicRequest struct {
@@ -3304,7 +3385,7 @@ type DropEpicRequest struct {
 
 func (x *DropEpicRequest) Reset() {
 	*x = DropEpicRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[52]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3316,7 +3397,7 @@ func (x *DropEpicRequest) String() string {
 func (*DropEpicRequest) ProtoMessage() {}
 
 func (x *DropEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[52]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3329,7 +3410,7 @@ func (x *DropEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DropEpicRequest.ProtoReflect.Descriptor instead.
 func (*DropEpicRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{52}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DropEpicRequest) GetRef() string {
@@ -3347,7 +3428,7 @@ type DropEpicResponse struct {
 
 func (x *DropEpicResponse) Reset() {
 	*x = DropEpicResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[53]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3359,7 +3440,7 @@ func (x *DropEpicResponse) String() string {
 func (*DropEpicResponse) ProtoMessage() {}
 
 func (x *DropEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[53]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3372,7 +3453,7 @@ func (x *DropEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DropEpicResponse.ProtoReflect.Descriptor instead.
 func (*DropEpicResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{53}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{54}
 }
 
 type RereadEpicRequest struct {
@@ -3384,7 +3465,7 @@ type RereadEpicRequest struct {
 
 func (x *RereadEpicRequest) Reset() {
 	*x = RereadEpicRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[54]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3396,7 +3477,7 @@ func (x *RereadEpicRequest) String() string {
 func (*RereadEpicRequest) ProtoMessage() {}
 
 func (x *RereadEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[54]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3409,7 +3490,7 @@ func (x *RereadEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RereadEpicRequest.ProtoReflect.Descriptor instead.
 func (*RereadEpicRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{54}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *RereadEpicRequest) GetRef() string {
@@ -3427,7 +3508,7 @@ type RereadEpicResponse struct {
 
 func (x *RereadEpicResponse) Reset() {
 	*x = RereadEpicResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[55]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3439,7 +3520,7 @@ func (x *RereadEpicResponse) String() string {
 func (*RereadEpicResponse) ProtoMessage() {}
 
 func (x *RereadEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[55]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3452,7 +3533,7 @@ func (x *RereadEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RereadEpicResponse.ProtoReflect.Descriptor instead.
 func (*RereadEpicResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{55}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{56}
 }
 
 type ClearEpicGateRequest struct {
@@ -3465,7 +3546,7 @@ type ClearEpicGateRequest struct {
 
 func (x *ClearEpicGateRequest) Reset() {
 	*x = ClearEpicGateRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[56]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3477,7 +3558,7 @@ func (x *ClearEpicGateRequest) String() string {
 func (*ClearEpicGateRequest) ProtoMessage() {}
 
 func (x *ClearEpicGateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[56]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3490,7 +3571,7 @@ func (x *ClearEpicGateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearEpicGateRequest.ProtoReflect.Descriptor instead.
 func (*ClearEpicGateRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{56}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ClearEpicGateRequest) GetRef() string {
@@ -3515,7 +3596,7 @@ type ClearEpicGateResponse struct {
 
 func (x *ClearEpicGateResponse) Reset() {
 	*x = ClearEpicGateResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[57]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3527,7 +3608,7 @@ func (x *ClearEpicGateResponse) String() string {
 func (*ClearEpicGateResponse) ProtoMessage() {}
 
 func (x *ClearEpicGateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[57]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3540,7 +3621,7 @@ func (x *ClearEpicGateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearEpicGateResponse.ProtoReflect.Descriptor instead.
 func (*ClearEpicGateResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{57}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{58}
 }
 
 type FinishEpicRequest struct {
@@ -3553,7 +3634,7 @@ type FinishEpicRequest struct {
 
 func (x *FinishEpicRequest) Reset() {
 	*x = FinishEpicRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[58]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3565,7 +3646,7 @@ func (x *FinishEpicRequest) String() string {
 func (*FinishEpicRequest) ProtoMessage() {}
 
 func (x *FinishEpicRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[58]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3578,7 +3659,7 @@ func (x *FinishEpicRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishEpicRequest.ProtoReflect.Descriptor instead.
 func (*FinishEpicRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{58}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *FinishEpicRequest) GetRef() string {
@@ -3603,7 +3684,7 @@ type FinishEpicResponse struct {
 
 func (x *FinishEpicResponse) Reset() {
 	*x = FinishEpicResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[59]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3615,7 +3696,7 @@ func (x *FinishEpicResponse) String() string {
 func (*FinishEpicResponse) ProtoMessage() {}
 
 func (x *FinishEpicResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[59]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3628,7 +3709,7 @@ func (x *FinishEpicResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishEpicResponse.ProtoReflect.Descriptor instead.
 func (*FinishEpicResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{59}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{60}
 }
 
 type WatchRequest struct {
@@ -3640,7 +3721,7 @@ type WatchRequest struct {
 
 func (x *WatchRequest) Reset() {
 	*x = WatchRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[60]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3652,7 +3733,7 @@ func (x *WatchRequest) String() string {
 func (*WatchRequest) ProtoMessage() {}
 
 func (x *WatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[60]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3665,7 +3746,7 @@ func (x *WatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
 func (*WatchRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{60}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *WatchRequest) GetSessionId() string {
@@ -3683,7 +3764,7 @@ type WatchResponse struct {
 
 func (x *WatchResponse) Reset() {
 	*x = WatchResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[61]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3695,7 +3776,7 @@ func (x *WatchResponse) String() string {
 func (*WatchResponse) ProtoMessage() {}
 
 func (x *WatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[61]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3708,7 +3789,7 @@ func (x *WatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
 func (*WatchResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{61}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{62}
 }
 
 type WatchRunRequest struct {
@@ -3720,7 +3801,7 @@ type WatchRunRequest struct {
 
 func (x *WatchRunRequest) Reset() {
 	*x = WatchRunRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[62]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3732,7 +3813,7 @@ func (x *WatchRunRequest) String() string {
 func (*WatchRunRequest) ProtoMessage() {}
 
 func (x *WatchRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[62]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3745,7 +3826,7 @@ func (x *WatchRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRunRequest.ProtoReflect.Descriptor instead.
 func (*WatchRunRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{62}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *WatchRunRequest) GetRunId() string {
@@ -3763,7 +3844,7 @@ type WatchRunResponse struct {
 
 func (x *WatchRunResponse) Reset() {
 	*x = WatchRunResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[63]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3775,7 +3856,7 @@ func (x *WatchRunResponse) String() string {
 func (*WatchRunResponse) ProtoMessage() {}
 
 func (x *WatchRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[63]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3788,7 +3869,7 @@ func (x *WatchRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRunResponse.ProtoReflect.Descriptor instead.
 func (*WatchRunResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{63}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{64}
 }
 
 type OpenTranscriptRequest struct {
@@ -3800,7 +3881,7 @@ type OpenTranscriptRequest struct {
 
 func (x *OpenTranscriptRequest) Reset() {
 	*x = OpenTranscriptRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[64]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3812,7 +3893,7 @@ func (x *OpenTranscriptRequest) String() string {
 func (*OpenTranscriptRequest) ProtoMessage() {}
 
 func (x *OpenTranscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[64]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3825,7 +3906,7 @@ func (x *OpenTranscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenTranscriptRequest.ProtoReflect.Descriptor instead.
 func (*OpenTranscriptRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{64}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *OpenTranscriptRequest) GetRunId() string {
@@ -3843,7 +3924,7 @@ type OpenTranscriptResponse struct {
 
 func (x *OpenTranscriptResponse) Reset() {
 	*x = OpenTranscriptResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[65]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3855,7 +3936,7 @@ func (x *OpenTranscriptResponse) String() string {
 func (*OpenTranscriptResponse) ProtoMessage() {}
 
 func (x *OpenTranscriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[65]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3868,7 +3949,7 @@ func (x *OpenTranscriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenTranscriptResponse.ProtoReflect.Descriptor instead.
 func (*OpenTranscriptResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{65}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{66}
 }
 
 type ReadPaneRequest struct {
@@ -3884,7 +3965,7 @@ type ReadPaneRequest struct {
 
 func (x *ReadPaneRequest) Reset() {
 	*x = ReadPaneRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[66]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3896,7 +3977,7 @@ func (x *ReadPaneRequest) String() string {
 func (*ReadPaneRequest) ProtoMessage() {}
 
 func (x *ReadPaneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[66]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3909,7 +3990,7 @@ func (x *ReadPaneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadPaneRequest.ProtoReflect.Descriptor instead.
 func (*ReadPaneRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{66}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ReadPaneRequest) GetRunId() string {
@@ -3942,7 +4023,7 @@ type ReadPaneResponse struct {
 
 func (x *ReadPaneResponse) Reset() {
 	*x = ReadPaneResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[67]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3954,7 +4035,7 @@ func (x *ReadPaneResponse) String() string {
 func (*ReadPaneResponse) ProtoMessage() {}
 
 func (x *ReadPaneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[67]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3967,7 +4048,7 @@ func (x *ReadPaneResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadPaneResponse.ProtoReflect.Descriptor instead.
 func (*ReadPaneResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{67}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ReadPaneResponse) GetText() string {
@@ -3987,7 +4068,7 @@ type TranscriptRequest struct {
 
 func (x *TranscriptRequest) Reset() {
 	*x = TranscriptRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[68]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3999,7 +4080,7 @@ func (x *TranscriptRequest) String() string {
 func (*TranscriptRequest) ProtoMessage() {}
 
 func (x *TranscriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[68]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4012,7 +4093,7 @@ func (x *TranscriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptRequest.ProtoReflect.Descriptor instead.
 func (*TranscriptRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{68}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *TranscriptRequest) GetRunId() string {
@@ -4039,7 +4120,7 @@ type TranscriptResponse struct {
 
 func (x *TranscriptResponse) Reset() {
 	*x = TranscriptResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[69]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4051,7 +4132,7 @@ func (x *TranscriptResponse) String() string {
 func (*TranscriptResponse) ProtoMessage() {}
 
 func (x *TranscriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[69]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4064,7 +4145,7 @@ func (x *TranscriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptResponse.ProtoReflect.Descriptor instead.
 func (*TranscriptResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{69}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *TranscriptResponse) GetMessages() []*TranscriptMessage {
@@ -4093,7 +4174,7 @@ type TranscriptMessage struct {
 
 func (x *TranscriptMessage) Reset() {
 	*x = TranscriptMessage{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[70]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4105,7 +4186,7 @@ func (x *TranscriptMessage) String() string {
 func (*TranscriptMessage) ProtoMessage() {}
 
 func (x *TranscriptMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[70]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4118,7 +4199,7 @@ func (x *TranscriptMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptMessage.ProtoReflect.Descriptor instead.
 func (*TranscriptMessage) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{70}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *TranscriptMessage) GetRole() string {
@@ -4155,7 +4236,7 @@ type TranscriptPart struct {
 
 func (x *TranscriptPart) Reset() {
 	*x = TranscriptPart{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[71]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4167,7 +4248,7 @@ func (x *TranscriptPart) String() string {
 func (*TranscriptPart) ProtoMessage() {}
 
 func (x *TranscriptPart) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[71]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4180,7 +4261,7 @@ func (x *TranscriptPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptPart.ProtoReflect.Descriptor instead.
 func (*TranscriptPart) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{71}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *TranscriptPart) GetText() string {
@@ -4213,7 +4294,7 @@ type RestartHubRequest struct {
 
 func (x *RestartHubRequest) Reset() {
 	*x = RestartHubRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[72]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4225,7 +4306,7 @@ func (x *RestartHubRequest) String() string {
 func (*RestartHubRequest) ProtoMessage() {}
 
 func (x *RestartHubRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[72]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4238,7 +4319,7 @@ func (x *RestartHubRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartHubRequest.ProtoReflect.Descriptor instead.
 func (*RestartHubRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{72}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *RestartHubRequest) GetNow() bool {
@@ -4257,7 +4338,7 @@ type RestartHubResponse struct {
 
 func (x *RestartHubResponse) Reset() {
 	*x = RestartHubResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[73]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4269,7 +4350,7 @@ func (x *RestartHubResponse) String() string {
 func (*RestartHubResponse) ProtoMessage() {}
 
 func (x *RestartHubResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[73]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4282,7 +4363,7 @@ func (x *RestartHubResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartHubResponse.ProtoReflect.Descriptor instead.
 func (*RestartHubResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{73}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *RestartHubResponse) GetMessage() string {
@@ -4301,7 +4382,7 @@ type FleetControlRequest struct {
 
 func (x *FleetControlRequest) Reset() {
 	*x = FleetControlRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[74]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4313,7 +4394,7 @@ func (x *FleetControlRequest) String() string {
 func (*FleetControlRequest) ProtoMessage() {}
 
 func (x *FleetControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[74]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4326,7 +4407,7 @@ func (x *FleetControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetControlRequest.ProtoReflect.Descriptor instead.
 func (*FleetControlRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{74}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *FleetControlRequest) GetAction() FleetAction {
@@ -4344,7 +4425,7 @@ type FleetControlResponse struct {
 
 func (x *FleetControlResponse) Reset() {
 	*x = FleetControlResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[75]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4356,7 +4437,7 @@ func (x *FleetControlResponse) String() string {
 func (*FleetControlResponse) ProtoMessage() {}
 
 func (x *FleetControlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[75]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4369,7 +4450,7 @@ func (x *FleetControlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetControlResponse.ProtoReflect.Descriptor instead.
 func (*FleetControlResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{75}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{76}
 }
 
 type DeweyReindexRequest struct {
@@ -4386,7 +4467,7 @@ type DeweyReindexRequest struct {
 
 func (x *DeweyReindexRequest) Reset() {
 	*x = DeweyReindexRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[76]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4398,7 +4479,7 @@ func (x *DeweyReindexRequest) String() string {
 func (*DeweyReindexRequest) ProtoMessage() {}
 
 func (x *DeweyReindexRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[76]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4411,7 +4492,7 @@ func (x *DeweyReindexRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeweyReindexRequest.ProtoReflect.Descriptor instead.
 func (*DeweyReindexRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{76}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *DeweyReindexRequest) GetMachine() string {
@@ -4452,7 +4533,7 @@ type DeweyReindexResponse struct {
 
 func (x *DeweyReindexResponse) Reset() {
 	*x = DeweyReindexResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[77]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4464,7 +4545,7 @@ func (x *DeweyReindexResponse) String() string {
 func (*DeweyReindexResponse) ProtoMessage() {}
 
 func (x *DeweyReindexResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[77]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4477,7 +4558,7 @@ func (x *DeweyReindexResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeweyReindexResponse.ProtoReflect.Descriptor instead.
 func (*DeweyReindexResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{77}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *DeweyReindexResponse) GetMachines() []string {
@@ -4505,7 +4586,7 @@ type CheckoutActionRequest struct {
 
 func (x *CheckoutActionRequest) Reset() {
 	*x = CheckoutActionRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[78]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4517,7 +4598,7 @@ func (x *CheckoutActionRequest) String() string {
 func (*CheckoutActionRequest) ProtoMessage() {}
 
 func (x *CheckoutActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[78]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4530,7 +4611,7 @@ func (x *CheckoutActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutActionRequest.ProtoReflect.Descriptor instead.
 func (*CheckoutActionRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{78}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *CheckoutActionRequest) GetMachine() string {
@@ -4563,7 +4644,7 @@ type CheckoutActionResponse struct {
 
 func (x *CheckoutActionResponse) Reset() {
 	*x = CheckoutActionResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[79]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4575,7 +4656,7 @@ func (x *CheckoutActionResponse) String() string {
 func (*CheckoutActionResponse) ProtoMessage() {}
 
 func (x *CheckoutActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[79]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4588,7 +4669,7 @@ func (x *CheckoutActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutActionResponse.ProtoReflect.Descriptor instead.
 func (*CheckoutActionResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{79}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *CheckoutActionResponse) GetStarted() string {
@@ -4608,7 +4689,7 @@ type ToolkitRolloutRequest struct {
 
 func (x *ToolkitRolloutRequest) Reset() {
 	*x = ToolkitRolloutRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[80]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4620,7 +4701,7 @@ func (x *ToolkitRolloutRequest) String() string {
 func (*ToolkitRolloutRequest) ProtoMessage() {}
 
 func (x *ToolkitRolloutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[80]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4633,7 +4714,7 @@ func (x *ToolkitRolloutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitRolloutRequest.ProtoReflect.Descriptor instead.
 func (*ToolkitRolloutRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{80}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ToolkitRolloutRequest) GetTool() string {
@@ -4659,7 +4740,7 @@ type ToolkitRolloutResponse struct {
 
 func (x *ToolkitRolloutResponse) Reset() {
 	*x = ToolkitRolloutResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[81]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4671,7 +4752,7 @@ func (x *ToolkitRolloutResponse) String() string {
 func (*ToolkitRolloutResponse) ProtoMessage() {}
 
 func (x *ToolkitRolloutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[81]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4684,7 +4765,7 @@ func (x *ToolkitRolloutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitRolloutResponse.ProtoReflect.Descriptor instead.
 func (*ToolkitRolloutResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{81}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ToolkitRolloutResponse) GetId() string {
@@ -4704,7 +4785,7 @@ type ToolkitControlRequest struct {
 
 func (x *ToolkitControlRequest) Reset() {
 	*x = ToolkitControlRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[82]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4716,7 +4797,7 @@ func (x *ToolkitControlRequest) String() string {
 func (*ToolkitControlRequest) ProtoMessage() {}
 
 func (x *ToolkitControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[82]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4729,7 +4810,7 @@ func (x *ToolkitControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitControlRequest.ProtoReflect.Descriptor instead.
 func (*ToolkitControlRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{82}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ToolkitControlRequest) GetAction() ToolkitAction {
@@ -4754,7 +4835,7 @@ type ToolkitControlResponse struct {
 
 func (x *ToolkitControlResponse) Reset() {
 	*x = ToolkitControlResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[83]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4766,7 +4847,7 @@ func (x *ToolkitControlResponse) String() string {
 func (*ToolkitControlResponse) ProtoMessage() {}
 
 func (x *ToolkitControlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[83]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4779,7 +4860,7 @@ func (x *ToolkitControlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitControlResponse.ProtoReflect.Descriptor instead.
 func (*ToolkitControlResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{83}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{84}
 }
 
 type ToolkitFixDriftRequest struct {
@@ -4791,7 +4872,7 @@ type ToolkitFixDriftRequest struct {
 
 func (x *ToolkitFixDriftRequest) Reset() {
 	*x = ToolkitFixDriftRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[84]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4803,7 +4884,7 @@ func (x *ToolkitFixDriftRequest) String() string {
 func (*ToolkitFixDriftRequest) ProtoMessage() {}
 
 func (x *ToolkitFixDriftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[84]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4816,7 +4897,7 @@ func (x *ToolkitFixDriftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitFixDriftRequest.ProtoReflect.Descriptor instead.
 func (*ToolkitFixDriftRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{84}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ToolkitFixDriftRequest) GetTarget() string {
@@ -4834,7 +4915,7 @@ type ToolkitFixDriftResponse struct {
 
 func (x *ToolkitFixDriftResponse) Reset() {
 	*x = ToolkitFixDriftResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[85]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4846,7 +4927,7 @@ func (x *ToolkitFixDriftResponse) String() string {
 func (*ToolkitFixDriftResponse) ProtoMessage() {}
 
 func (x *ToolkitFixDriftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[85]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4859,7 +4940,7 @@ func (x *ToolkitFixDriftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitFixDriftResponse.ProtoReflect.Descriptor instead.
 func (*ToolkitFixDriftResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{85}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{86}
 }
 
 // Snapshot is the hub's state at one moment.
@@ -4921,7 +5002,7 @@ type Snapshot struct {
 
 func (x *Snapshot) Reset() {
 	*x = Snapshot{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[86]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4933,7 +5014,7 @@ func (x *Snapshot) String() string {
 func (*Snapshot) ProtoMessage() {}
 
 func (x *Snapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[86]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4946,7 +5027,7 @@ func (x *Snapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Snapshot.ProtoReflect.Descriptor instead.
 func (*Snapshot) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{86}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *Snapshot) GetSeq() uint64 {
@@ -5147,7 +5228,7 @@ type FetchResult struct {
 
 func (x *FetchResult) Reset() {
 	*x = FetchResult{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[87]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5159,7 +5240,7 @@ func (x *FetchResult) String() string {
 func (*FetchResult) ProtoMessage() {}
 
 func (x *FetchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[87]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5172,7 +5253,7 @@ func (x *FetchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchResult.ProtoReflect.Descriptor instead.
 func (*FetchResult) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{87}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *FetchResult) GetItems() []*Item {
@@ -5229,7 +5310,7 @@ type SectionCut struct {
 
 func (x *SectionCut) Reset() {
 	*x = SectionCut{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[88]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5241,7 +5322,7 @@ func (x *SectionCut) String() string {
 func (*SectionCut) ProtoMessage() {}
 
 func (x *SectionCut) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[88]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5254,7 +5335,7 @@ func (x *SectionCut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SectionCut.ProtoReflect.Descriptor instead.
 func (*SectionCut) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{88}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *SectionCut) GetSection() string {
@@ -5289,7 +5370,7 @@ type SectionError struct {
 
 func (x *SectionError) Reset() {
 	*x = SectionError{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[89]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5301,7 +5382,7 @@ func (x *SectionError) String() string {
 func (*SectionError) ProtoMessage() {}
 
 func (x *SectionError) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[89]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5314,7 +5395,7 @@ func (x *SectionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SectionError.ProtoReflect.Descriptor instead.
 func (*SectionError) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{89}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *SectionError) GetSection() string {
@@ -5433,7 +5514,7 @@ type Item struct {
 
 func (x *Item) Reset() {
 	*x = Item{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[90]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5445,7 +5526,7 @@ func (x *Item) String() string {
 func (*Item) ProtoMessage() {}
 
 func (x *Item) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[90]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5458,7 +5539,7 @@ func (x *Item) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Item.ProtoReflect.Descriptor instead.
 func (*Item) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{90}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *Item) GetKind() ItemKind {
@@ -5942,7 +6023,7 @@ type ItemReview struct {
 
 func (x *ItemReview) Reset() {
 	*x = ItemReview{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[91]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5954,7 +6035,7 @@ func (x *ItemReview) String() string {
 func (*ItemReview) ProtoMessage() {}
 
 func (x *ItemReview) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[91]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5967,7 +6048,7 @@ func (x *ItemReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemReview.ProtoReflect.Descriptor instead.
 func (*ItemReview) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{91}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ItemReview) GetAuthor() string {
@@ -6002,7 +6083,7 @@ type ItemComment struct {
 
 func (x *ItemComment) Reset() {
 	*x = ItemComment{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[92]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6014,7 +6095,7 @@ func (x *ItemComment) String() string {
 func (*ItemComment) ProtoMessage() {}
 
 func (x *ItemComment) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[92]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6027,7 +6108,7 @@ func (x *ItemComment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemComment.ProtoReflect.Descriptor instead.
 func (*ItemComment) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{92}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *ItemComment) GetAuthor() string {
@@ -6072,7 +6153,7 @@ type Session struct {
 
 func (x *Session) Reset() {
 	*x = Session{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[93]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6084,7 +6165,7 @@ func (x *Session) String() string {
 func (*Session) ProtoMessage() {}
 
 func (x *Session) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[93]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6097,7 +6178,7 @@ func (x *Session) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Session.ProtoReflect.Descriptor instead.
 func (*Session) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{93}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *Session) GetId() string {
@@ -6287,7 +6368,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[94]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6299,7 +6380,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[94]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6312,7 +6393,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{94}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *Run) GetId() string {
@@ -6543,7 +6624,7 @@ type Finding struct {
 
 func (x *Finding) Reset() {
 	*x = Finding{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[95]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6555,7 +6636,7 @@ func (x *Finding) String() string {
 func (*Finding) ProtoMessage() {}
 
 func (x *Finding) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[95]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6568,7 +6649,7 @@ func (x *Finding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Finding.ProtoReflect.Descriptor instead.
 func (*Finding) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{95}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *Finding) GetKind() string {
@@ -6648,7 +6729,7 @@ type MachineUsage struct {
 
 func (x *MachineUsage) Reset() {
 	*x = MachineUsage{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[96]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6660,7 +6741,7 @@ func (x *MachineUsage) String() string {
 func (*MachineUsage) ProtoMessage() {}
 
 func (x *MachineUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[96]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6673,7 +6754,7 @@ func (x *MachineUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineUsage.ProtoReflect.Descriptor instead.
 func (*MachineUsage) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{96}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *MachineUsage) GetName() string {
@@ -6738,7 +6819,7 @@ type Stage struct {
 
 func (x *Stage) Reset() {
 	*x = Stage{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[97]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6750,7 +6831,7 @@ func (x *Stage) String() string {
 func (*Stage) ProtoMessage() {}
 
 func (x *Stage) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[97]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6763,7 +6844,7 @@ func (x *Stage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stage.ProtoReflect.Descriptor instead.
 func (*Stage) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{97}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *Stage) GetKind() string {
@@ -6805,7 +6886,7 @@ type PlanRow struct {
 
 func (x *PlanRow) Reset() {
 	*x = PlanRow{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[98]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6817,7 +6898,7 @@ func (x *PlanRow) String() string {
 func (*PlanRow) ProtoMessage() {}
 
 func (x *PlanRow) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[98]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6830,7 +6911,7 @@ func (x *PlanRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanRow.ProtoReflect.Descriptor instead.
 func (*PlanRow) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{98}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *PlanRow) GetItem() *Item {
@@ -6912,7 +6993,7 @@ type QueueEntry struct {
 
 func (x *QueueEntry) Reset() {
 	*x = QueueEntry{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[99]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6924,7 +7005,7 @@ func (x *QueueEntry) String() string {
 func (*QueueEntry) ProtoMessage() {}
 
 func (x *QueueEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[99]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6937,7 +7018,7 @@ func (x *QueueEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueEntry.ProtoReflect.Descriptor instead.
 func (*QueueEntry) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{99}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *QueueEntry) GetRef() string {
@@ -7002,7 +7083,7 @@ type Case struct {
 
 func (x *Case) Reset() {
 	*x = Case{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[100]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7014,7 +7095,7 @@ func (x *Case) String() string {
 func (*Case) ProtoMessage() {}
 
 func (x *Case) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[100]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7027,7 +7108,7 @@ func (x *Case) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Case.ProtoReflect.Descriptor instead.
 func (*Case) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{100}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *Case) GetId() string {
@@ -7106,7 +7187,7 @@ type CaseFacts struct {
 
 func (x *CaseFacts) Reset() {
 	*x = CaseFacts{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[101]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7118,7 +7199,7 @@ func (x *CaseFacts) String() string {
 func (*CaseFacts) ProtoMessage() {}
 
 func (x *CaseFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[101]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7131,7 +7212,7 @@ func (x *CaseFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaseFacts.ProtoReflect.Descriptor instead.
 func (*CaseFacts) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{101}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *CaseFacts) GetPrs() []int64 {
@@ -7183,7 +7264,7 @@ type Decision struct {
 
 func (x *Decision) Reset() {
 	*x = Decision{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[102]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7195,7 +7276,7 @@ func (x *Decision) String() string {
 func (*Decision) ProtoMessage() {}
 
 func (x *Decision) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[102]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7208,7 +7289,7 @@ func (x *Decision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Decision.ProtoReflect.Descriptor instead.
 func (*Decision) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{102}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *Decision) GetCaseId() string {
@@ -7299,7 +7380,7 @@ type ReviewReply struct {
 
 func (x *ReviewReply) Reset() {
 	*x = ReviewReply{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[103]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7311,7 +7392,7 @@ func (x *ReviewReply) String() string {
 func (*ReviewReply) ProtoMessage() {}
 
 func (x *ReviewReply) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[103]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7324,7 +7405,7 @@ func (x *ReviewReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewReply.ProtoReflect.Descriptor instead.
 func (*ReviewReply) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{103}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *ReviewReply) GetThread() string {
@@ -7399,7 +7480,7 @@ type Proposal struct {
 
 func (x *Proposal) Reset() {
 	*x = Proposal{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[104]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7411,7 +7492,7 @@ func (x *Proposal) String() string {
 func (*Proposal) ProtoMessage() {}
 
 func (x *Proposal) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[104]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7424,7 +7505,7 @@ func (x *Proposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Proposal.ProtoReflect.Descriptor instead.
 func (*Proposal) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{104}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *Proposal) GetId() string {
@@ -7528,7 +7609,7 @@ type Epic struct {
 
 func (x *Epic) Reset() {
 	*x = Epic{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[105]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7540,7 +7621,7 @@ func (x *Epic) String() string {
 func (*Epic) ProtoMessage() {}
 
 func (x *Epic) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[105]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7553,7 +7634,7 @@ func (x *Epic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Epic.ProtoReflect.Descriptor instead.
 func (*Epic) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{105}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *Epic) GetRef() string {
@@ -7758,7 +7839,7 @@ type EpicReplan struct {
 
 func (x *EpicReplan) Reset() {
 	*x = EpicReplan{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[106]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7770,7 +7851,7 @@ func (x *EpicReplan) String() string {
 func (*EpicReplan) ProtoMessage() {}
 
 func (x *EpicReplan) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[106]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7783,7 +7864,7 @@ func (x *EpicReplan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReplan.ProtoReflect.Descriptor instead.
 func (*EpicReplan) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{106}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *EpicReplan) GetId() string {
@@ -7877,7 +7958,7 @@ type EpicReport struct {
 
 func (x *EpicReport) Reset() {
 	*x = EpicReport{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[107]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7889,7 +7970,7 @@ func (x *EpicReport) String() string {
 func (*EpicReport) ProtoMessage() {}
 
 func (x *EpicReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[107]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7902,7 +7983,7 @@ func (x *EpicReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicReport.ProtoReflect.Descriptor instead.
 func (*EpicReport) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{107}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *EpicReport) GetPiece() string {
@@ -8002,7 +8083,7 @@ type EpicPlan struct {
 
 func (x *EpicPlan) Reset() {
 	*x = EpicPlan{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[108]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8014,7 +8095,7 @@ func (x *EpicPlan) String() string {
 func (*EpicPlan) ProtoMessage() {}
 
 func (x *EpicPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[108]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8027,7 +8108,7 @@ func (x *EpicPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicPlan.ProtoReflect.Descriptor instead.
 func (*EpicPlan) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{108}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *EpicPlan) GetId() string {
@@ -8119,7 +8200,7 @@ type EpicNode struct {
 
 func (x *EpicNode) Reset() {
 	*x = EpicNode{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[109]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8131,7 +8212,7 @@ func (x *EpicNode) String() string {
 func (*EpicNode) ProtoMessage() {}
 
 func (x *EpicNode) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[109]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8144,7 +8225,7 @@ func (x *EpicNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EpicNode.ProtoReflect.Descriptor instead.
 func (*EpicNode) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{109}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *EpicNode) GetRef() string {
@@ -8310,7 +8391,7 @@ type CheckoutHealth struct {
 
 func (x *CheckoutHealth) Reset() {
 	*x = CheckoutHealth{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[110]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8322,7 +8403,7 @@ func (x *CheckoutHealth) String() string {
 func (*CheckoutHealth) ProtoMessage() {}
 
 func (x *CheckoutHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[110]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8335,7 +8416,7 @@ func (x *CheckoutHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutHealth.ProtoReflect.Descriptor instead.
 func (*CheckoutHealth) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{110}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *CheckoutHealth) GetMachine() string {
@@ -8597,7 +8678,7 @@ type CheckoutEvent struct {
 
 func (x *CheckoutEvent) Reset() {
 	*x = CheckoutEvent{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[111]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8609,7 +8690,7 @@ func (x *CheckoutEvent) String() string {
 func (*CheckoutEvent) ProtoMessage() {}
 
 func (x *CheckoutEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[111]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8622,7 +8703,7 @@ func (x *CheckoutEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutEvent.ProtoReflect.Descriptor instead.
 func (*CheckoutEvent) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{111}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *CheckoutEvent) GetKind() string {
@@ -8729,7 +8810,7 @@ type UpkeepResult struct {
 
 func (x *UpkeepResult) Reset() {
 	*x = UpkeepResult{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[112]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8741,7 +8822,7 @@ func (x *UpkeepResult) String() string {
 func (*UpkeepResult) ProtoMessage() {}
 
 func (x *UpkeepResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[112]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8754,7 +8835,7 @@ func (x *UpkeepResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpkeepResult.ProtoReflect.Descriptor instead.
 func (*UpkeepResult) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{112}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *UpkeepResult) GetAt() *timestamppb.Timestamp {
@@ -8846,7 +8927,7 @@ type ReindexResult struct {
 
 func (x *ReindexResult) Reset() {
 	*x = ReindexResult{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[113]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8858,7 +8939,7 @@ func (x *ReindexResult) String() string {
 func (*ReindexResult) ProtoMessage() {}
 
 func (x *ReindexResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[113]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8871,7 +8952,7 @@ func (x *ReindexResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReindexResult.ProtoReflect.Descriptor instead.
 func (*ReindexResult) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{113}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ReindexResult) GetAt() *timestamppb.Timestamp {
@@ -8951,7 +9032,7 @@ type FleetSnapshot struct {
 
 func (x *FleetSnapshot) Reset() {
 	*x = FleetSnapshot{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[114]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8963,7 +9044,7 @@ func (x *FleetSnapshot) String() string {
 func (*FleetSnapshot) ProtoMessage() {}
 
 func (x *FleetSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[114]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8976,7 +9057,7 @@ func (x *FleetSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetSnapshot.ProtoReflect.Descriptor instead.
 func (*FleetSnapshot) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{114}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *FleetSnapshot) GetTarget() string {
@@ -9087,7 +9168,7 @@ type FleetRolling struct {
 
 func (x *FleetRolling) Reset() {
 	*x = FleetRolling{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[115]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9099,7 +9180,7 @@ func (x *FleetRolling) String() string {
 func (*FleetRolling) ProtoMessage() {}
 
 func (x *FleetRolling) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[115]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9112,7 +9193,7 @@ func (x *FleetRolling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetRolling.ProtoReflect.Descriptor instead.
 func (*FleetRolling) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{115}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *FleetRolling) GetBase() string {
@@ -9190,7 +9271,7 @@ type FleetCommit struct {
 
 func (x *FleetCommit) Reset() {
 	*x = FleetCommit{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[116]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9202,7 +9283,7 @@ func (x *FleetCommit) String() string {
 func (*FleetCommit) ProtoMessage() {}
 
 func (x *FleetCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[116]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9215,7 +9296,7 @@ func (x *FleetCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetCommit.ProtoReflect.Descriptor instead.
 func (*FleetCommit) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{116}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *FleetCommit) GetSha() string {
@@ -9286,7 +9367,7 @@ type FleetMachine struct {
 
 func (x *FleetMachine) Reset() {
 	*x = FleetMachine{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[117]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9298,7 +9379,7 @@ func (x *FleetMachine) String() string {
 func (*FleetMachine) ProtoMessage() {}
 
 func (x *FleetMachine) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[117]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9311,7 +9392,7 @@ func (x *FleetMachine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FleetMachine.ProtoReflect.Descriptor instead.
 func (*FleetMachine) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{117}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *FleetMachine) GetName() string {
@@ -9453,7 +9534,7 @@ type DeweyPass struct {
 
 func (x *DeweyPass) Reset() {
 	*x = DeweyPass{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[118]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9465,7 +9546,7 @@ func (x *DeweyPass) String() string {
 func (*DeweyPass) ProtoMessage() {}
 
 func (x *DeweyPass) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[118]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9478,7 +9559,7 @@ func (x *DeweyPass) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeweyPass.ProtoReflect.Descriptor instead.
 func (*DeweyPass) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{118}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *DeweyPass) GetRunning() bool {
@@ -9569,7 +9650,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[119]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9581,7 +9662,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[119]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9594,7 +9675,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{119}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *Event) GetKind() EventKind {
@@ -9631,7 +9712,7 @@ type Alert struct {
 
 func (x *Alert) Reset() {
 	*x = Alert{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[120]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9643,7 +9724,7 @@ func (x *Alert) String() string {
 func (*Alert) ProtoMessage() {}
 
 func (x *Alert) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[120]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9656,7 +9737,7 @@ func (x *Alert) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Alert.ProtoReflect.Descriptor instead.
 func (*Alert) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{120}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *Alert) GetType() AlertType {
@@ -9714,7 +9795,7 @@ type ToolkitSnapshot struct {
 
 func (x *ToolkitSnapshot) Reset() {
 	*x = ToolkitSnapshot{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[121]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9726,7 +9807,7 @@ func (x *ToolkitSnapshot) String() string {
 func (*ToolkitSnapshot) ProtoMessage() {}
 
 func (x *ToolkitSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[121]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9739,7 +9820,7 @@ func (x *ToolkitSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitSnapshot.ProtoReflect.Descriptor instead.
 func (*ToolkitSnapshot) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{121}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ToolkitSnapshot) GetTools() []*ToolkitTool {
@@ -9830,7 +9911,7 @@ type ToolkitDrift struct {
 
 func (x *ToolkitDrift) Reset() {
 	*x = ToolkitDrift{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[122]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9842,7 +9923,7 @@ func (x *ToolkitDrift) String() string {
 func (*ToolkitDrift) ProtoMessage() {}
 
 func (x *ToolkitDrift) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[122]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9855,7 +9936,7 @@ func (x *ToolkitDrift) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitDrift.ProtoReflect.Descriptor instead.
 func (*ToolkitDrift) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{122}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ToolkitDrift) GetTarget() string {
@@ -9979,7 +10060,7 @@ type ToolkitTool struct {
 
 func (x *ToolkitTool) Reset() {
 	*x = ToolkitTool{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[123]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9991,7 +10072,7 @@ func (x *ToolkitTool) String() string {
 func (*ToolkitTool) ProtoMessage() {}
 
 func (x *ToolkitTool) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[123]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10004,7 +10085,7 @@ func (x *ToolkitTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitTool.ProtoReflect.Descriptor instead.
 func (*ToolkitTool) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{123}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ToolkitTool) GetName() string {
@@ -10074,7 +10155,7 @@ type ToolkitRepo struct {
 
 func (x *ToolkitRepo) Reset() {
 	*x = ToolkitRepo{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[124]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10086,7 +10167,7 @@ func (x *ToolkitRepo) String() string {
 func (*ToolkitRepo) ProtoMessage() {}
 
 func (x *ToolkitRepo) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[124]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10099,7 +10180,7 @@ func (x *ToolkitRepo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitRepo.ProtoReflect.Descriptor instead.
 func (*ToolkitRepo) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{124}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *ToolkitRepo) GetTarget() string {
@@ -10146,7 +10227,7 @@ type ToolkitRolloutState struct {
 
 func (x *ToolkitRolloutState) Reset() {
 	*x = ToolkitRolloutState{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[125]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10158,7 +10239,7 @@ func (x *ToolkitRolloutState) String() string {
 func (*ToolkitRolloutState) ProtoMessage() {}
 
 func (x *ToolkitRolloutState) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[125]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10171,7 +10252,7 @@ func (x *ToolkitRolloutState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitRolloutState.ProtoReflect.Descriptor instead.
 func (*ToolkitRolloutState) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{125}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *ToolkitRolloutState) GetId() string {
@@ -10298,7 +10379,7 @@ type ToolkitTarget struct {
 
 func (x *ToolkitTarget) Reset() {
 	*x = ToolkitTarget{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[126]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10310,7 +10391,7 @@ func (x *ToolkitTarget) String() string {
 func (*ToolkitTarget) ProtoMessage() {}
 
 func (x *ToolkitTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[126]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10323,7 +10404,7 @@ func (x *ToolkitTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolkitTarget.ProtoReflect.Descriptor instead.
 func (*ToolkitTarget) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{126}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ToolkitTarget) GetTarget() string {
@@ -10420,7 +10501,7 @@ type ReleasesSnapshot struct {
 
 func (x *ReleasesSnapshot) Reset() {
 	*x = ReleasesSnapshot{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[127]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10432,7 +10513,7 @@ func (x *ReleasesSnapshot) String() string {
 func (*ReleasesSnapshot) ProtoMessage() {}
 
 func (x *ReleasesSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[127]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10445,7 +10526,7 @@ func (x *ReleasesSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleasesSnapshot.ProtoReflect.Descriptor instead.
 func (*ReleasesSnapshot) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{127}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *ReleasesSnapshot) GetManifest() string {
@@ -10507,7 +10588,7 @@ type ReleaseRepo struct {
 
 func (x *ReleaseRepo) Reset() {
 	*x = ReleaseRepo{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[128]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10519,7 +10600,7 @@ func (x *ReleaseRepo) String() string {
 func (*ReleaseRepo) ProtoMessage() {}
 
 func (x *ReleaseRepo) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[128]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10532,7 +10613,7 @@ func (x *ReleaseRepo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseRepo.ProtoReflect.Descriptor instead.
 func (*ReleaseRepo) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{128}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *ReleaseRepo) GetRepo() string {
@@ -10627,7 +10708,7 @@ type ReleaseRun struct {
 
 func (x *ReleaseRun) Reset() {
 	*x = ReleaseRun{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[129]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10639,7 +10720,7 @@ func (x *ReleaseRun) String() string {
 func (*ReleaseRun) ProtoMessage() {}
 
 func (x *ReleaseRun) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[129]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10652,7 +10733,7 @@ func (x *ReleaseRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseRun.ProtoReflect.Descriptor instead.
 func (*ReleaseRun) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{129}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ReleaseRun) GetWorkflow() string {
@@ -10707,7 +10788,7 @@ type NudgeStatusRequest struct {
 
 func (x *NudgeStatusRequest) Reset() {
 	*x = NudgeStatusRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[130]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10719,7 +10800,7 @@ func (x *NudgeStatusRequest) String() string {
 func (*NudgeStatusRequest) ProtoMessage() {}
 
 func (x *NudgeStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[130]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10732,7 +10813,7 @@ func (x *NudgeStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeStatusRequest.ProtoReflect.Descriptor instead.
 func (*NudgeStatusRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{130}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *NudgeStatusRequest) GetRef() string {
@@ -10777,7 +10858,7 @@ type NudgeStatusResponse struct {
 
 func (x *NudgeStatusResponse) Reset() {
 	*x = NudgeStatusResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[131]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10789,7 +10870,7 @@ func (x *NudgeStatusResponse) String() string {
 func (*NudgeStatusResponse) ProtoMessage() {}
 
 func (x *NudgeStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[131]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10802,7 +10883,7 @@ func (x *NudgeStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeStatusResponse.ProtoReflect.Descriptor instead.
 func (*NudgeStatusResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{131}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *NudgeStatusResponse) GetRef() string {
@@ -10913,7 +10994,7 @@ type NudgeRequest struct {
 
 func (x *NudgeRequest) Reset() {
 	*x = NudgeRequest{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[132]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10925,7 +11006,7 @@ func (x *NudgeRequest) String() string {
 func (*NudgeRequest) ProtoMessage() {}
 
 func (x *NudgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[132]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10938,7 +11019,7 @@ func (x *NudgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeRequest.ProtoReflect.Descriptor instead.
 func (*NudgeRequest) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{132}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *NudgeRequest) GetRef() string {
@@ -10964,7 +11045,7 @@ type NudgeResponse struct {
 
 func (x *NudgeResponse) Reset() {
 	*x = NudgeResponse{}
-	mi := &file_ghhud_v1_hub_proto_msgTypes[133]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10976,7 +11057,7 @@ func (x *NudgeResponse) String() string {
 func (*NudgeResponse) ProtoMessage() {}
 
 func (x *NudgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ghhud_v1_hub_proto_msgTypes[133]
+	mi := &file_ghhud_v1_hub_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10989,7 +11070,7 @@ func (x *NudgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NudgeResponse.ProtoReflect.Descriptor instead.
 func (*NudgeResponse) Descriptor() ([]byte, []int) {
-	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{133}
+	return file_ghhud_v1_hub_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *NudgeResponse) GetRef() string {
@@ -11091,12 +11172,18 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05error\x18\a \x01(\tR\x05error\x12\x12\n" +
 	"\x04epic\x18\b \x01(\tR\x04epic\"&\n" +
 	"\x12ExplainItemRequest\x12\x10\n" +
-	"\x03ref\x18\x01 \x01(\tR\x03ref\"\xa7\x01\n" +
+	"\x03ref\x18\x01 \x01(\tR\x03ref\"\xdb\x01\n" +
 	"\x13ExplainItemResponse\x12\"\n" +
 	"\x04item\x18\x01 \x01(\v2\x0e.ghhud.v1.ItemR\x04item\x12)\n" +
 	"\x05tasks\x18\x02 \x03(\v2\x13.ghhud.v1.TaskRulesR\x05tasks\x12%\n" +
 	"\x05stage\x18\x03 \x01(\v2\x0f.ghhud.v1.StageR\x05stage\x12\x1a\n" +
-	"\bblockers\x18\x04 \x03(\tR\bblockers\"\xc6\x01\n" +
+	"\bblockers\x18\x04 \x03(\tR\bblockers\x122\n" +
+	"\bcomments\x18\x05 \x03(\v2\x16.ghhud.v1.CommentRulesR\bcomments\"z\n" +
+	"\fCommentRules\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
+	"\tsuggested\x18\x03 \x01(\bR\tsuggested\x12$\n" +
+	"\x05rules\x18\x04 \x03(\v2\x0e.ghhud.v1.RuleR\x05rules\"\xc6\x01\n" +
 	"\tTaskRules\x12\x12\n" +
 	"\x04task\x18\x01 \x01(\tR\x04task\x12\x14\n" +
 	"\x05meets\x18\x02 \x01(\bR\x05meets\x12$\n" +
@@ -12046,7 +12133,7 @@ func file_ghhud_v1_hub_proto_rawDescGZIP() []byte {
 }
 
 var file_ghhud_v1_hub_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_ghhud_v1_hub_proto_msgTypes = make([]protoimpl.MessageInfo, 135)
+var file_ghhud_v1_hub_proto_msgTypes = make([]protoimpl.MessageInfo, 136)
 var file_ghhud_v1_hub_proto_goTypes = []any{
 	(RefreshTarget)(0),              // 0: ghhud.v1.RefreshTarget
 	(FleetAction)(0),                // 1: ghhud.v1.FleetAction
@@ -12076,344 +12163,347 @@ var file_ghhud_v1_hub_proto_goTypes = []any{
 	(*CommentEvent)(nil),            // 25: ghhud.v1.CommentEvent
 	(*ExplainItemRequest)(nil),      // 26: ghhud.v1.ExplainItemRequest
 	(*ExplainItemResponse)(nil),     // 27: ghhud.v1.ExplainItemResponse
-	(*TaskRules)(nil),               // 28: ghhud.v1.TaskRules
-	(*Rule)(nil),                    // 29: ghhud.v1.Rule
-	(*DispatchRequest)(nil),         // 30: ghhud.v1.DispatchRequest
-	(*DispatchResponse)(nil),        // 31: ghhud.v1.DispatchResponse
-	(*StartRequest)(nil),            // 32: ghhud.v1.StartRequest
-	(*StartResponse)(nil),           // 33: ghhud.v1.StartResponse
-	(*ReinspectRequest)(nil),        // 34: ghhud.v1.ReinspectRequest
-	(*ReinspectResponse)(nil),       // 35: ghhud.v1.ReinspectResponse
-	(*CancelRunRequest)(nil),        // 36: ghhud.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),       // 37: ghhud.v1.CancelRunResponse
-	(*PruneBranchesRequest)(nil),    // 38: ghhud.v1.PruneBranchesRequest
-	(*PruneBranchesResponse)(nil),   // 39: ghhud.v1.PruneBranchesResponse
-	(*ForkSync)(nil),                // 40: ghhud.v1.ForkSync
-	(*BranchPrune)(nil),             // 41: ghhud.v1.BranchPrune
-	(*QueueChoicesRequest)(nil),     // 42: ghhud.v1.QueueChoicesRequest
-	(*QueueChoicesResponse)(nil),    // 43: ghhud.v1.QueueChoicesResponse
-	(*EnqueueRequest)(nil),          // 44: ghhud.v1.EnqueueRequest
-	(*EnqueueResponse)(nil),         // 45: ghhud.v1.EnqueueResponse
-	(*UnqueueRequest)(nil),          // 46: ghhud.v1.UnqueueRequest
-	(*UnqueueResponse)(nil),         // 47: ghhud.v1.UnqueueResponse
-	(*MoveQueuedRequest)(nil),       // 48: ghhud.v1.MoveQueuedRequest
-	(*MoveQueuedResponse)(nil),      // 49: ghhud.v1.MoveQueuedResponse
-	(*SkipAutoRequest)(nil),         // 50: ghhud.v1.SkipAutoRequest
-	(*SkipAutoResponse)(nil),        // 51: ghhud.v1.SkipAutoResponse
-	(*ApproveProposalRequest)(nil),  // 52: ghhud.v1.ApproveProposalRequest
-	(*ApproveProposalResponse)(nil), // 53: ghhud.v1.ApproveProposalResponse
-	(*RejectProposalRequest)(nil),   // 54: ghhud.v1.RejectProposalRequest
-	(*RejectProposalResponse)(nil),  // 55: ghhud.v1.RejectProposalResponse
-	(*EnrollEpicRequest)(nil),       // 56: ghhud.v1.EnrollEpicRequest
-	(*EnrollEpicResponse)(nil),      // 57: ghhud.v1.EnrollEpicResponse
-	(*ApproveEpicRequest)(nil),      // 58: ghhud.v1.ApproveEpicRequest
-	(*ApproveEpicResponse)(nil),     // 59: ghhud.v1.ApproveEpicResponse
-	(*DropEpicRequest)(nil),         // 60: ghhud.v1.DropEpicRequest
-	(*DropEpicResponse)(nil),        // 61: ghhud.v1.DropEpicResponse
-	(*RereadEpicRequest)(nil),       // 62: ghhud.v1.RereadEpicRequest
-	(*RereadEpicResponse)(nil),      // 63: ghhud.v1.RereadEpicResponse
-	(*ClearEpicGateRequest)(nil),    // 64: ghhud.v1.ClearEpicGateRequest
-	(*ClearEpicGateResponse)(nil),   // 65: ghhud.v1.ClearEpicGateResponse
-	(*FinishEpicRequest)(nil),       // 66: ghhud.v1.FinishEpicRequest
-	(*FinishEpicResponse)(nil),      // 67: ghhud.v1.FinishEpicResponse
-	(*WatchRequest)(nil),            // 68: ghhud.v1.WatchRequest
-	(*WatchResponse)(nil),           // 69: ghhud.v1.WatchResponse
-	(*WatchRunRequest)(nil),         // 70: ghhud.v1.WatchRunRequest
-	(*WatchRunResponse)(nil),        // 71: ghhud.v1.WatchRunResponse
-	(*OpenTranscriptRequest)(nil),   // 72: ghhud.v1.OpenTranscriptRequest
-	(*OpenTranscriptResponse)(nil),  // 73: ghhud.v1.OpenTranscriptResponse
-	(*ReadPaneRequest)(nil),         // 74: ghhud.v1.ReadPaneRequest
-	(*ReadPaneResponse)(nil),        // 75: ghhud.v1.ReadPaneResponse
-	(*TranscriptRequest)(nil),       // 76: ghhud.v1.TranscriptRequest
-	(*TranscriptResponse)(nil),      // 77: ghhud.v1.TranscriptResponse
-	(*TranscriptMessage)(nil),       // 78: ghhud.v1.TranscriptMessage
-	(*TranscriptPart)(nil),          // 79: ghhud.v1.TranscriptPart
-	(*RestartHubRequest)(nil),       // 80: ghhud.v1.RestartHubRequest
-	(*RestartHubResponse)(nil),      // 81: ghhud.v1.RestartHubResponse
-	(*FleetControlRequest)(nil),     // 82: ghhud.v1.FleetControlRequest
-	(*FleetControlResponse)(nil),    // 83: ghhud.v1.FleetControlResponse
-	(*DeweyReindexRequest)(nil),     // 84: ghhud.v1.DeweyReindexRequest
-	(*DeweyReindexResponse)(nil),    // 85: ghhud.v1.DeweyReindexResponse
-	(*CheckoutActionRequest)(nil),   // 86: ghhud.v1.CheckoutActionRequest
-	(*CheckoutActionResponse)(nil),  // 87: ghhud.v1.CheckoutActionResponse
-	(*ToolkitRolloutRequest)(nil),   // 88: ghhud.v1.ToolkitRolloutRequest
-	(*ToolkitRolloutResponse)(nil),  // 89: ghhud.v1.ToolkitRolloutResponse
-	(*ToolkitControlRequest)(nil),   // 90: ghhud.v1.ToolkitControlRequest
-	(*ToolkitControlResponse)(nil),  // 91: ghhud.v1.ToolkitControlResponse
-	(*ToolkitFixDriftRequest)(nil),  // 92: ghhud.v1.ToolkitFixDriftRequest
-	(*ToolkitFixDriftResponse)(nil), // 93: ghhud.v1.ToolkitFixDriftResponse
-	(*Snapshot)(nil),                // 94: ghhud.v1.Snapshot
-	(*FetchResult)(nil),             // 95: ghhud.v1.FetchResult
-	(*SectionCut)(nil),              // 96: ghhud.v1.SectionCut
-	(*SectionError)(nil),            // 97: ghhud.v1.SectionError
-	(*Item)(nil),                    // 98: ghhud.v1.Item
-	(*ItemReview)(nil),              // 99: ghhud.v1.ItemReview
-	(*ItemComment)(nil),             // 100: ghhud.v1.ItemComment
-	(*Session)(nil),                 // 101: ghhud.v1.Session
-	(*Run)(nil),                     // 102: ghhud.v1.Run
-	(*Finding)(nil),                 // 103: ghhud.v1.Finding
-	(*MachineUsage)(nil),            // 104: ghhud.v1.MachineUsage
-	(*Stage)(nil),                   // 105: ghhud.v1.Stage
-	(*PlanRow)(nil),                 // 106: ghhud.v1.PlanRow
-	(*QueueEntry)(nil),              // 107: ghhud.v1.QueueEntry
-	(*Case)(nil),                    // 108: ghhud.v1.Case
-	(*CaseFacts)(nil),               // 109: ghhud.v1.CaseFacts
-	(*Decision)(nil),                // 110: ghhud.v1.Decision
-	(*ReviewReply)(nil),             // 111: ghhud.v1.ReviewReply
-	(*Proposal)(nil),                // 112: ghhud.v1.Proposal
-	(*Epic)(nil),                    // 113: ghhud.v1.Epic
-	(*EpicReplan)(nil),              // 114: ghhud.v1.EpicReplan
-	(*EpicReport)(nil),              // 115: ghhud.v1.EpicReport
-	(*EpicPlan)(nil),                // 116: ghhud.v1.EpicPlan
-	(*EpicNode)(nil),                // 117: ghhud.v1.EpicNode
-	(*CheckoutHealth)(nil),          // 118: ghhud.v1.CheckoutHealth
-	(*CheckoutEvent)(nil),           // 119: ghhud.v1.CheckoutEvent
-	(*UpkeepResult)(nil),            // 120: ghhud.v1.UpkeepResult
-	(*ReindexResult)(nil),           // 121: ghhud.v1.ReindexResult
-	(*FleetSnapshot)(nil),           // 122: ghhud.v1.FleetSnapshot
-	(*FleetRolling)(nil),            // 123: ghhud.v1.FleetRolling
-	(*FleetCommit)(nil),             // 124: ghhud.v1.FleetCommit
-	(*FleetMachine)(nil),            // 125: ghhud.v1.FleetMachine
-	(*DeweyPass)(nil),               // 126: ghhud.v1.DeweyPass
-	(*Event)(nil),                   // 127: ghhud.v1.Event
-	(*Alert)(nil),                   // 128: ghhud.v1.Alert
-	(*ToolkitSnapshot)(nil),         // 129: ghhud.v1.ToolkitSnapshot
-	(*ToolkitDrift)(nil),            // 130: ghhud.v1.ToolkitDrift
-	(*ToolkitTool)(nil),             // 131: ghhud.v1.ToolkitTool
-	(*ToolkitRepo)(nil),             // 132: ghhud.v1.ToolkitRepo
-	(*ToolkitRolloutState)(nil),     // 133: ghhud.v1.ToolkitRolloutState
-	(*ToolkitTarget)(nil),           // 134: ghhud.v1.ToolkitTarget
-	(*ReleasesSnapshot)(nil),        // 135: ghhud.v1.ReleasesSnapshot
-	(*ReleaseRepo)(nil),             // 136: ghhud.v1.ReleaseRepo
-	(*ReleaseRun)(nil),              // 137: ghhud.v1.ReleaseRun
-	(*NudgeStatusRequest)(nil),      // 138: ghhud.v1.NudgeStatusRequest
-	(*NudgeStatusResponse)(nil),     // 139: ghhud.v1.NudgeStatusResponse
-	(*NudgeRequest)(nil),            // 140: ghhud.v1.NudgeRequest
-	(*NudgeResponse)(nil),           // 141: ghhud.v1.NudgeResponse
-	nil,                             // 142: ghhud.v1.Snapshot.StagesEntry
-	(*timestamppb.Timestamp)(nil),   // 143: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),     // 144: google.protobuf.Duration
+	(*CommentRules)(nil),            // 28: ghhud.v1.CommentRules
+	(*TaskRules)(nil),               // 29: ghhud.v1.TaskRules
+	(*Rule)(nil),                    // 30: ghhud.v1.Rule
+	(*DispatchRequest)(nil),         // 31: ghhud.v1.DispatchRequest
+	(*DispatchResponse)(nil),        // 32: ghhud.v1.DispatchResponse
+	(*StartRequest)(nil),            // 33: ghhud.v1.StartRequest
+	(*StartResponse)(nil),           // 34: ghhud.v1.StartResponse
+	(*ReinspectRequest)(nil),        // 35: ghhud.v1.ReinspectRequest
+	(*ReinspectResponse)(nil),       // 36: ghhud.v1.ReinspectResponse
+	(*CancelRunRequest)(nil),        // 37: ghhud.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),       // 38: ghhud.v1.CancelRunResponse
+	(*PruneBranchesRequest)(nil),    // 39: ghhud.v1.PruneBranchesRequest
+	(*PruneBranchesResponse)(nil),   // 40: ghhud.v1.PruneBranchesResponse
+	(*ForkSync)(nil),                // 41: ghhud.v1.ForkSync
+	(*BranchPrune)(nil),             // 42: ghhud.v1.BranchPrune
+	(*QueueChoicesRequest)(nil),     // 43: ghhud.v1.QueueChoicesRequest
+	(*QueueChoicesResponse)(nil),    // 44: ghhud.v1.QueueChoicesResponse
+	(*EnqueueRequest)(nil),          // 45: ghhud.v1.EnqueueRequest
+	(*EnqueueResponse)(nil),         // 46: ghhud.v1.EnqueueResponse
+	(*UnqueueRequest)(nil),          // 47: ghhud.v1.UnqueueRequest
+	(*UnqueueResponse)(nil),         // 48: ghhud.v1.UnqueueResponse
+	(*MoveQueuedRequest)(nil),       // 49: ghhud.v1.MoveQueuedRequest
+	(*MoveQueuedResponse)(nil),      // 50: ghhud.v1.MoveQueuedResponse
+	(*SkipAutoRequest)(nil),         // 51: ghhud.v1.SkipAutoRequest
+	(*SkipAutoResponse)(nil),        // 52: ghhud.v1.SkipAutoResponse
+	(*ApproveProposalRequest)(nil),  // 53: ghhud.v1.ApproveProposalRequest
+	(*ApproveProposalResponse)(nil), // 54: ghhud.v1.ApproveProposalResponse
+	(*RejectProposalRequest)(nil),   // 55: ghhud.v1.RejectProposalRequest
+	(*RejectProposalResponse)(nil),  // 56: ghhud.v1.RejectProposalResponse
+	(*EnrollEpicRequest)(nil),       // 57: ghhud.v1.EnrollEpicRequest
+	(*EnrollEpicResponse)(nil),      // 58: ghhud.v1.EnrollEpicResponse
+	(*ApproveEpicRequest)(nil),      // 59: ghhud.v1.ApproveEpicRequest
+	(*ApproveEpicResponse)(nil),     // 60: ghhud.v1.ApproveEpicResponse
+	(*DropEpicRequest)(nil),         // 61: ghhud.v1.DropEpicRequest
+	(*DropEpicResponse)(nil),        // 62: ghhud.v1.DropEpicResponse
+	(*RereadEpicRequest)(nil),       // 63: ghhud.v1.RereadEpicRequest
+	(*RereadEpicResponse)(nil),      // 64: ghhud.v1.RereadEpicResponse
+	(*ClearEpicGateRequest)(nil),    // 65: ghhud.v1.ClearEpicGateRequest
+	(*ClearEpicGateResponse)(nil),   // 66: ghhud.v1.ClearEpicGateResponse
+	(*FinishEpicRequest)(nil),       // 67: ghhud.v1.FinishEpicRequest
+	(*FinishEpicResponse)(nil),      // 68: ghhud.v1.FinishEpicResponse
+	(*WatchRequest)(nil),            // 69: ghhud.v1.WatchRequest
+	(*WatchResponse)(nil),           // 70: ghhud.v1.WatchResponse
+	(*WatchRunRequest)(nil),         // 71: ghhud.v1.WatchRunRequest
+	(*WatchRunResponse)(nil),        // 72: ghhud.v1.WatchRunResponse
+	(*OpenTranscriptRequest)(nil),   // 73: ghhud.v1.OpenTranscriptRequest
+	(*OpenTranscriptResponse)(nil),  // 74: ghhud.v1.OpenTranscriptResponse
+	(*ReadPaneRequest)(nil),         // 75: ghhud.v1.ReadPaneRequest
+	(*ReadPaneResponse)(nil),        // 76: ghhud.v1.ReadPaneResponse
+	(*TranscriptRequest)(nil),       // 77: ghhud.v1.TranscriptRequest
+	(*TranscriptResponse)(nil),      // 78: ghhud.v1.TranscriptResponse
+	(*TranscriptMessage)(nil),       // 79: ghhud.v1.TranscriptMessage
+	(*TranscriptPart)(nil),          // 80: ghhud.v1.TranscriptPart
+	(*RestartHubRequest)(nil),       // 81: ghhud.v1.RestartHubRequest
+	(*RestartHubResponse)(nil),      // 82: ghhud.v1.RestartHubResponse
+	(*FleetControlRequest)(nil),     // 83: ghhud.v1.FleetControlRequest
+	(*FleetControlResponse)(nil),    // 84: ghhud.v1.FleetControlResponse
+	(*DeweyReindexRequest)(nil),     // 85: ghhud.v1.DeweyReindexRequest
+	(*DeweyReindexResponse)(nil),    // 86: ghhud.v1.DeweyReindexResponse
+	(*CheckoutActionRequest)(nil),   // 87: ghhud.v1.CheckoutActionRequest
+	(*CheckoutActionResponse)(nil),  // 88: ghhud.v1.CheckoutActionResponse
+	(*ToolkitRolloutRequest)(nil),   // 89: ghhud.v1.ToolkitRolloutRequest
+	(*ToolkitRolloutResponse)(nil),  // 90: ghhud.v1.ToolkitRolloutResponse
+	(*ToolkitControlRequest)(nil),   // 91: ghhud.v1.ToolkitControlRequest
+	(*ToolkitControlResponse)(nil),  // 92: ghhud.v1.ToolkitControlResponse
+	(*ToolkitFixDriftRequest)(nil),  // 93: ghhud.v1.ToolkitFixDriftRequest
+	(*ToolkitFixDriftResponse)(nil), // 94: ghhud.v1.ToolkitFixDriftResponse
+	(*Snapshot)(nil),                // 95: ghhud.v1.Snapshot
+	(*FetchResult)(nil),             // 96: ghhud.v1.FetchResult
+	(*SectionCut)(nil),              // 97: ghhud.v1.SectionCut
+	(*SectionError)(nil),            // 98: ghhud.v1.SectionError
+	(*Item)(nil),                    // 99: ghhud.v1.Item
+	(*ItemReview)(nil),              // 100: ghhud.v1.ItemReview
+	(*ItemComment)(nil),             // 101: ghhud.v1.ItemComment
+	(*Session)(nil),                 // 102: ghhud.v1.Session
+	(*Run)(nil),                     // 103: ghhud.v1.Run
+	(*Finding)(nil),                 // 104: ghhud.v1.Finding
+	(*MachineUsage)(nil),            // 105: ghhud.v1.MachineUsage
+	(*Stage)(nil),                   // 106: ghhud.v1.Stage
+	(*PlanRow)(nil),                 // 107: ghhud.v1.PlanRow
+	(*QueueEntry)(nil),              // 108: ghhud.v1.QueueEntry
+	(*Case)(nil),                    // 109: ghhud.v1.Case
+	(*CaseFacts)(nil),               // 110: ghhud.v1.CaseFacts
+	(*Decision)(nil),                // 111: ghhud.v1.Decision
+	(*ReviewReply)(nil),             // 112: ghhud.v1.ReviewReply
+	(*Proposal)(nil),                // 113: ghhud.v1.Proposal
+	(*Epic)(nil),                    // 114: ghhud.v1.Epic
+	(*EpicReplan)(nil),              // 115: ghhud.v1.EpicReplan
+	(*EpicReport)(nil),              // 116: ghhud.v1.EpicReport
+	(*EpicPlan)(nil),                // 117: ghhud.v1.EpicPlan
+	(*EpicNode)(nil),                // 118: ghhud.v1.EpicNode
+	(*CheckoutHealth)(nil),          // 119: ghhud.v1.CheckoutHealth
+	(*CheckoutEvent)(nil),           // 120: ghhud.v1.CheckoutEvent
+	(*UpkeepResult)(nil),            // 121: ghhud.v1.UpkeepResult
+	(*ReindexResult)(nil),           // 122: ghhud.v1.ReindexResult
+	(*FleetSnapshot)(nil),           // 123: ghhud.v1.FleetSnapshot
+	(*FleetRolling)(nil),            // 124: ghhud.v1.FleetRolling
+	(*FleetCommit)(nil),             // 125: ghhud.v1.FleetCommit
+	(*FleetMachine)(nil),            // 126: ghhud.v1.FleetMachine
+	(*DeweyPass)(nil),               // 127: ghhud.v1.DeweyPass
+	(*Event)(nil),                   // 128: ghhud.v1.Event
+	(*Alert)(nil),                   // 129: ghhud.v1.Alert
+	(*ToolkitSnapshot)(nil),         // 130: ghhud.v1.ToolkitSnapshot
+	(*ToolkitDrift)(nil),            // 131: ghhud.v1.ToolkitDrift
+	(*ToolkitTool)(nil),             // 132: ghhud.v1.ToolkitTool
+	(*ToolkitRepo)(nil),             // 133: ghhud.v1.ToolkitRepo
+	(*ToolkitRolloutState)(nil),     // 134: ghhud.v1.ToolkitRolloutState
+	(*ToolkitTarget)(nil),           // 135: ghhud.v1.ToolkitTarget
+	(*ReleasesSnapshot)(nil),        // 136: ghhud.v1.ReleasesSnapshot
+	(*ReleaseRepo)(nil),             // 137: ghhud.v1.ReleaseRepo
+	(*ReleaseRun)(nil),              // 138: ghhud.v1.ReleaseRun
+	(*NudgeStatusRequest)(nil),      // 139: ghhud.v1.NudgeStatusRequest
+	(*NudgeStatusResponse)(nil),     // 140: ghhud.v1.NudgeStatusResponse
+	(*NudgeRequest)(nil),            // 141: ghhud.v1.NudgeRequest
+	(*NudgeResponse)(nil),           // 142: ghhud.v1.NudgeResponse
+	nil,                             // 143: ghhud.v1.Snapshot.StagesEntry
+	(*timestamppb.Timestamp)(nil),   // 144: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),     // 145: google.protobuf.Duration
 }
 var file_ghhud_v1_hub_proto_depIdxs = []int32{
-	94,  // 0: ghhud.v1.GetSnapshotResponse.snapshot:type_name -> ghhud.v1.Snapshot
-	94,  // 1: ghhud.v1.SubscribeResponse.snapshot:type_name -> ghhud.v1.Snapshot
-	127, // 2: ghhud.v1.SubscribeResponse.event:type_name -> ghhud.v1.Event
+	95,  // 0: ghhud.v1.GetSnapshotResponse.snapshot:type_name -> ghhud.v1.Snapshot
+	95,  // 1: ghhud.v1.SubscribeResponse.snapshot:type_name -> ghhud.v1.Snapshot
+	128, // 2: ghhud.v1.SubscribeResponse.event:type_name -> ghhud.v1.Event
 	12,  // 3: ghhud.v1.SubscribeResponse.heartbeat:type_name -> ghhud.v1.Heartbeat
 	0,   // 4: ghhud.v1.RefreshRequest.target:type_name -> ghhud.v1.RefreshTarget
 	17,  // 5: ghhud.v1.MenuChoicesResponse.choices:type_name -> ghhud.v1.MenuChoice
-	98,  // 6: ghhud.v1.ItemChoicesResponse.item:type_name -> ghhud.v1.Item
+	99,  // 6: ghhud.v1.ItemChoicesResponse.item:type_name -> ghhud.v1.Item
 	17,  // 7: ghhud.v1.ItemChoicesResponse.choices:type_name -> ghhud.v1.MenuChoice
-	98,  // 8: ghhud.v1.CommentChoicesResponse.item:type_name -> ghhud.v1.Item
+	99,  // 8: ghhud.v1.CommentChoicesResponse.item:type_name -> ghhud.v1.Item
 	22,  // 9: ghhud.v1.CommentChoicesResponse.choices:type_name -> ghhud.v1.CommentChoice
 	25,  // 10: ghhud.v1.PostCommentResponse.event:type_name -> ghhud.v1.CommentEvent
-	143, // 11: ghhud.v1.CommentEvent.at:type_name -> google.protobuf.Timestamp
-	98,  // 12: ghhud.v1.ExplainItemResponse.item:type_name -> ghhud.v1.Item
-	28,  // 13: ghhud.v1.ExplainItemResponse.tasks:type_name -> ghhud.v1.TaskRules
-	105, // 14: ghhud.v1.ExplainItemResponse.stage:type_name -> ghhud.v1.Stage
-	29,  // 15: ghhud.v1.TaskRules.rules:type_name -> ghhud.v1.Rule
-	29,  // 16: ghhud.v1.TaskRules.auto:type_name -> ghhud.v1.Rule
-	143, // 17: ghhud.v1.StartResponse.expires:type_name -> google.protobuf.Timestamp
-	102, // 18: ghhud.v1.ReinspectResponse.run:type_name -> ghhud.v1.Run
-	41,  // 19: ghhud.v1.PruneBranchesResponse.local:type_name -> ghhud.v1.BranchPrune
-	41,  // 20: ghhud.v1.PruneBranchesResponse.remote:type_name -> ghhud.v1.BranchPrune
-	40,  // 21: ghhud.v1.PruneBranchesResponse.forks:type_name -> ghhud.v1.ForkSync
-	78,  // 22: ghhud.v1.TranscriptResponse.messages:type_name -> ghhud.v1.TranscriptMessage
-	143, // 23: ghhud.v1.TranscriptMessage.created:type_name -> google.protobuf.Timestamp
-	79,  // 24: ghhud.v1.TranscriptMessage.parts:type_name -> ghhud.v1.TranscriptPart
-	1,   // 25: ghhud.v1.FleetControlRequest.action:type_name -> ghhud.v1.FleetAction
-	2,   // 26: ghhud.v1.CheckoutActionRequest.action:type_name -> ghhud.v1.CheckoutActionKind
-	3,   // 27: ghhud.v1.ToolkitControlRequest.action:type_name -> ghhud.v1.ToolkitAction
-	95,  // 28: ghhud.v1.Snapshot.result:type_name -> ghhud.v1.FetchResult
-	143, // 29: ghhud.v1.Snapshot.fetched_at:type_name -> google.protobuf.Timestamp
-	101, // 30: ghhud.v1.Snapshot.sessions:type_name -> ghhud.v1.Session
-	102, // 31: ghhud.v1.Snapshot.runs:type_name -> ghhud.v1.Run
-	104, // 32: ghhud.v1.Snapshot.usage:type_name -> ghhud.v1.MachineUsage
-	143, // 33: ghhud.v1.Snapshot.agents_at:type_name -> google.protobuf.Timestamp
-	142, // 34: ghhud.v1.Snapshot.stages:type_name -> ghhud.v1.Snapshot.StagesEntry
-	106, // 35: ghhud.v1.Snapshot.plan:type_name -> ghhud.v1.PlanRow
-	107, // 36: ghhud.v1.Snapshot.queue:type_name -> ghhud.v1.QueueEntry
-	118, // 37: ghhud.v1.Snapshot.workspaces:type_name -> ghhud.v1.CheckoutHealth
-	143, // 38: ghhud.v1.Snapshot.workspaces_at:type_name -> google.protobuf.Timestamp
-	122, // 39: ghhud.v1.Snapshot.fleet:type_name -> ghhud.v1.FleetSnapshot
-	108, // 40: ghhud.v1.Snapshot.cases:type_name -> ghhud.v1.Case
-	113, // 41: ghhud.v1.Snapshot.epics:type_name -> ghhud.v1.Epic
-	129, // 42: ghhud.v1.Snapshot.toolkit:type_name -> ghhud.v1.ToolkitSnapshot
-	135, // 43: ghhud.v1.Snapshot.releases:type_name -> ghhud.v1.ReleasesSnapshot
-	119, // 44: ghhud.v1.Snapshot.checkout_history:type_name -> ghhud.v1.CheckoutEvent
-	25,  // 45: ghhud.v1.Snapshot.comment_history:type_name -> ghhud.v1.CommentEvent
-	98,  // 46: ghhud.v1.FetchResult.items:type_name -> ghhud.v1.Item
-	97,  // 47: ghhud.v1.FetchResult.errors:type_name -> ghhud.v1.SectionError
-	144, // 48: ghhud.v1.FetchResult.took:type_name -> google.protobuf.Duration
-	143, // 49: ghhud.v1.FetchResult.fetched_at:type_name -> google.protobuf.Timestamp
-	96,  // 50: ghhud.v1.FetchResult.cut_short:type_name -> ghhud.v1.SectionCut
-	4,   // 51: ghhud.v1.Item.kind:type_name -> ghhud.v1.ItemKind
-	143, // 52: ghhud.v1.Item.created_at:type_name -> google.protobuf.Timestamp
-	143, // 53: ghhud.v1.Item.updated_at:type_name -> google.protobuf.Timestamp
-	5,   // 54: ghhud.v1.Item.ci:type_name -> ghhud.v1.CIState
-	5,   // 55: ghhud.v1.Item.codecov:type_name -> ghhud.v1.CIState
-	99,  // 56: ghhud.v1.Item.reviews:type_name -> ghhud.v1.ItemReview
-	100, // 57: ghhud.v1.Item.comments:type_name -> ghhud.v1.ItemComment
-	5,   // 58: ghhud.v1.Item.required_ci:type_name -> ghhud.v1.CIState
-	143, // 59: ghhud.v1.ItemComment.at:type_name -> google.protobuf.Timestamp
-	143, // 60: ghhud.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
-	143, // 61: ghhud.v1.Session.blocked_since:type_name -> google.protobuf.Timestamp
-	143, // 62: ghhud.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	143, // 63: ghhud.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	103, // 64: ghhud.v1.Run.finding:type_name -> ghhud.v1.Finding
-	98,  // 65: ghhud.v1.PlanRow.item:type_name -> ghhud.v1.Item
-	105, // 66: ghhud.v1.PlanRow.stage:type_name -> ghhud.v1.Stage
-	143, // 67: ghhud.v1.PlanRow.expires:type_name -> google.protobuf.Timestamp
-	143, // 68: ghhud.v1.QueueEntry.added:type_name -> google.protobuf.Timestamp
-	143, // 69: ghhud.v1.QueueEntry.expires:type_name -> google.protobuf.Timestamp
-	109, // 70: ghhud.v1.Case.facts:type_name -> ghhud.v1.CaseFacts
-	110, // 71: ghhud.v1.Case.decision:type_name -> ghhud.v1.Decision
-	112, // 72: ghhud.v1.Case.proposal:type_name -> ghhud.v1.Proposal
-	109, // 73: ghhud.v1.Decision.facts:type_name -> ghhud.v1.CaseFacts
-	143, // 74: ghhud.v1.Decision.decided:type_name -> google.protobuf.Timestamp
-	111, // 75: ghhud.v1.Decision.replies:type_name -> ghhud.v1.ReviewReply
-	110, // 76: ghhud.v1.Proposal.decision:type_name -> ghhud.v1.Decision
-	143, // 77: ghhud.v1.Proposal.created:type_name -> google.protobuf.Timestamp
-	143, // 78: ghhud.v1.Epic.enrolled:type_name -> google.protobuf.Timestamp
-	116, // 79: ghhud.v1.Epic.plan:type_name -> ghhud.v1.EpicPlan
-	143, // 80: ghhud.v1.Epic.approved:type_name -> google.protobuf.Timestamp
-	143, // 81: ghhud.v1.Epic.checked_at:type_name -> google.protobuf.Timestamp
-	115, // 82: ghhud.v1.Epic.reports:type_name -> ghhud.v1.EpicReport
-	116, // 83: ghhud.v1.Epic.approved_snapshot:type_name -> ghhud.v1.EpicPlan
-	143, // 84: ghhud.v1.Epic.complete:type_name -> google.protobuf.Timestamp
-	143, // 85: ghhud.v1.Epic.closed:type_name -> google.protobuf.Timestamp
-	114, // 86: ghhud.v1.Epic.replans:type_name -> ghhud.v1.EpicReplan
-	143, // 87: ghhud.v1.EpicReplan.created:type_name -> google.protobuf.Timestamp
-	143, // 88: ghhud.v1.EpicReport.finished:type_name -> google.protobuf.Timestamp
-	117, // 89: ghhud.v1.EpicPlan.nodes:type_name -> ghhud.v1.EpicNode
-	143, // 90: ghhud.v1.EpicPlan.created:type_name -> google.protobuf.Timestamp
-	143, // 91: ghhud.v1.CheckoutHealth.index_built:type_name -> google.protobuf.Timestamp
-	143, // 92: ghhud.v1.CheckoutHealth.index_status_at:type_name -> google.protobuf.Timestamp
-	121, // 93: ghhud.v1.CheckoutHealth.last_reindex:type_name -> ghhud.v1.ReindexResult
-	120, // 94: ghhud.v1.CheckoutHealth.last_upkeep:type_name -> ghhud.v1.UpkeepResult
-	2,   // 95: ghhud.v1.CheckoutHealth.action:type_name -> ghhud.v1.CheckoutActionKind
-	143, // 96: ghhud.v1.CheckoutHealth.action_started:type_name -> google.protobuf.Timestamp
-	2,   // 97: ghhud.v1.CheckoutEvent.action:type_name -> ghhud.v1.CheckoutActionKind
-	143, // 98: ghhud.v1.CheckoutEvent.started:type_name -> google.protobuf.Timestamp
-	143, // 99: ghhud.v1.CheckoutEvent.ended:type_name -> google.protobuf.Timestamp
-	143, // 100: ghhud.v1.UpkeepResult.at:type_name -> google.protobuf.Timestamp
-	143, // 101: ghhud.v1.ReindexResult.at:type_name -> google.protobuf.Timestamp
-	144, // 102: ghhud.v1.ReindexResult.duration:type_name -> google.protobuf.Duration
-	125, // 103: ghhud.v1.FleetSnapshot.machines:type_name -> ghhud.v1.FleetMachine
-	123, // 104: ghhud.v1.FleetSnapshot.rolling:type_name -> ghhud.v1.FleetRolling
-	124, // 105: ghhud.v1.FleetRolling.commits:type_name -> ghhud.v1.FleetCommit
-	144, // 106: ghhud.v1.FleetMachine.waited:type_name -> google.protobuf.Duration
-	126, // 107: ghhud.v1.FleetMachine.dewey_pass:type_name -> ghhud.v1.DeweyPass
-	143, // 108: ghhud.v1.DeweyPass.started:type_name -> google.protobuf.Timestamp
-	143, // 109: ghhud.v1.DeweyPass.ended:type_name -> google.protobuf.Timestamp
-	6,   // 110: ghhud.v1.Event.kind:type_name -> ghhud.v1.EventKind
-	128, // 111: ghhud.v1.Event.alert:type_name -> ghhud.v1.Alert
-	7,   // 112: ghhud.v1.Alert.type:type_name -> ghhud.v1.AlertType
-	102, // 113: ghhud.v1.Alert.run:type_name -> ghhud.v1.Run
-	101, // 114: ghhud.v1.Alert.session:type_name -> ghhud.v1.Session
-	131, // 115: ghhud.v1.ToolkitSnapshot.tools:type_name -> ghhud.v1.ToolkitTool
-	133, // 116: ghhud.v1.ToolkitSnapshot.rollouts:type_name -> ghhud.v1.ToolkitRolloutState
-	143, // 117: ghhud.v1.ToolkitSnapshot.checked_at:type_name -> google.protobuf.Timestamp
-	130, // 118: ghhud.v1.ToolkitSnapshot.drift:type_name -> ghhud.v1.ToolkitDrift
-	143, // 119: ghhud.v1.ToolkitSnapshot.drift_at:type_name -> google.protobuf.Timestamp
-	143, // 120: ghhud.v1.ToolkitDrift.checked:type_name -> google.protobuf.Timestamp
-	132, // 121: ghhud.v1.ToolkitTool.repos:type_name -> ghhud.v1.ToolkitRepo
-	143, // 122: ghhud.v1.ToolkitRolloutState.started:type_name -> google.protobuf.Timestamp
-	143, // 123: ghhud.v1.ToolkitRolloutState.updated:type_name -> google.protobuf.Timestamp
-	134, // 124: ghhud.v1.ToolkitRolloutState.targets:type_name -> ghhud.v1.ToolkitTarget
-	143, // 125: ghhud.v1.ReleasesSnapshot.checked_at:type_name -> google.protobuf.Timestamp
-	136, // 126: ghhud.v1.ReleasesSnapshot.repos:type_name -> ghhud.v1.ReleaseRepo
-	143, // 127: ghhud.v1.ReleaseRepo.released_at:type_name -> google.protobuf.Timestamp
-	137, // 128: ghhud.v1.ReleaseRepo.last_run:type_name -> ghhud.v1.ReleaseRun
-	143, // 129: ghhud.v1.ReleaseRun.at:type_name -> google.protobuf.Timestamp
-	143, // 130: ghhud.v1.NudgeStatusResponse.last_nudged:type_name -> google.protobuf.Timestamp
-	143, // 131: ghhud.v1.NudgeStatusResponse.next_reminder:type_name -> google.protobuf.Timestamp
-	143, // 132: ghhud.v1.NudgeResponse.sent_at:type_name -> google.protobuf.Timestamp
-	105, // 133: ghhud.v1.Snapshot.StagesEntry.value:type_name -> ghhud.v1.Stage
-	8,   // 134: ghhud.v1.HubService.GetSnapshot:input_type -> ghhud.v1.GetSnapshotRequest
-	10,  // 135: ghhud.v1.HubService.Subscribe:input_type -> ghhud.v1.SubscribeRequest
-	13,  // 136: ghhud.v1.HubService.Refresh:input_type -> ghhud.v1.RefreshRequest
-	15,  // 137: ghhud.v1.HubService.MenuChoices:input_type -> ghhud.v1.MenuChoicesRequest
-	30,  // 138: ghhud.v1.HubService.Dispatch:input_type -> ghhud.v1.DispatchRequest
-	32,  // 139: ghhud.v1.HubService.Start:input_type -> ghhud.v1.StartRequest
-	18,  // 140: ghhud.v1.HubService.ItemChoices:input_type -> ghhud.v1.ItemChoicesRequest
-	26,  // 141: ghhud.v1.HubService.ExplainItem:input_type -> ghhud.v1.ExplainItemRequest
-	20,  // 142: ghhud.v1.HubService.CommentChoices:input_type -> ghhud.v1.CommentChoicesRequest
-	23,  // 143: ghhud.v1.HubService.PostComment:input_type -> ghhud.v1.PostCommentRequest
-	34,  // 144: ghhud.v1.HubService.Reinspect:input_type -> ghhud.v1.ReinspectRequest
-	36,  // 145: ghhud.v1.HubService.CancelRun:input_type -> ghhud.v1.CancelRunRequest
-	38,  // 146: ghhud.v1.HubService.PruneBranches:input_type -> ghhud.v1.PruneBranchesRequest
-	42,  // 147: ghhud.v1.HubService.QueueChoices:input_type -> ghhud.v1.QueueChoicesRequest
-	44,  // 148: ghhud.v1.HubService.Enqueue:input_type -> ghhud.v1.EnqueueRequest
-	46,  // 149: ghhud.v1.HubService.Unqueue:input_type -> ghhud.v1.UnqueueRequest
-	48,  // 150: ghhud.v1.HubService.MoveQueued:input_type -> ghhud.v1.MoveQueuedRequest
-	50,  // 151: ghhud.v1.HubService.SkipAuto:input_type -> ghhud.v1.SkipAutoRequest
-	52,  // 152: ghhud.v1.HubService.ApproveProposal:input_type -> ghhud.v1.ApproveProposalRequest
-	54,  // 153: ghhud.v1.HubService.RejectProposal:input_type -> ghhud.v1.RejectProposalRequest
-	56,  // 154: ghhud.v1.HubService.EnrollEpic:input_type -> ghhud.v1.EnrollEpicRequest
-	58,  // 155: ghhud.v1.HubService.ApproveEpic:input_type -> ghhud.v1.ApproveEpicRequest
-	60,  // 156: ghhud.v1.HubService.DropEpic:input_type -> ghhud.v1.DropEpicRequest
-	62,  // 157: ghhud.v1.HubService.RereadEpic:input_type -> ghhud.v1.RereadEpicRequest
-	64,  // 158: ghhud.v1.HubService.ClearEpicGate:input_type -> ghhud.v1.ClearEpicGateRequest
-	66,  // 159: ghhud.v1.HubService.FinishEpic:input_type -> ghhud.v1.FinishEpicRequest
-	68,  // 160: ghhud.v1.HubService.Watch:input_type -> ghhud.v1.WatchRequest
-	70,  // 161: ghhud.v1.HubService.WatchRun:input_type -> ghhud.v1.WatchRunRequest
-	72,  // 162: ghhud.v1.HubService.OpenTranscript:input_type -> ghhud.v1.OpenTranscriptRequest
-	74,  // 163: ghhud.v1.HubService.ReadPane:input_type -> ghhud.v1.ReadPaneRequest
-	76,  // 164: ghhud.v1.HubService.Transcript:input_type -> ghhud.v1.TranscriptRequest
-	82,  // 165: ghhud.v1.HubService.FleetControl:input_type -> ghhud.v1.FleetControlRequest
-	84,  // 166: ghhud.v1.HubService.DeweyReindex:input_type -> ghhud.v1.DeweyReindexRequest
-	86,  // 167: ghhud.v1.HubService.CheckoutAction:input_type -> ghhud.v1.CheckoutActionRequest
-	88,  // 168: ghhud.v1.HubService.ToolkitRollout:input_type -> ghhud.v1.ToolkitRolloutRequest
-	90,  // 169: ghhud.v1.HubService.ToolkitControl:input_type -> ghhud.v1.ToolkitControlRequest
-	92,  // 170: ghhud.v1.HubService.ToolkitFixDrift:input_type -> ghhud.v1.ToolkitFixDriftRequest
-	80,  // 171: ghhud.v1.HubService.RestartHub:input_type -> ghhud.v1.RestartHubRequest
-	138, // 172: ghhud.v1.HubService.NudgeStatus:input_type -> ghhud.v1.NudgeStatusRequest
-	140, // 173: ghhud.v1.HubService.Nudge:input_type -> ghhud.v1.NudgeRequest
-	9,   // 174: ghhud.v1.HubService.GetSnapshot:output_type -> ghhud.v1.GetSnapshotResponse
-	11,  // 175: ghhud.v1.HubService.Subscribe:output_type -> ghhud.v1.SubscribeResponse
-	14,  // 176: ghhud.v1.HubService.Refresh:output_type -> ghhud.v1.RefreshResponse
-	16,  // 177: ghhud.v1.HubService.MenuChoices:output_type -> ghhud.v1.MenuChoicesResponse
-	31,  // 178: ghhud.v1.HubService.Dispatch:output_type -> ghhud.v1.DispatchResponse
-	33,  // 179: ghhud.v1.HubService.Start:output_type -> ghhud.v1.StartResponse
-	19,  // 180: ghhud.v1.HubService.ItemChoices:output_type -> ghhud.v1.ItemChoicesResponse
-	27,  // 181: ghhud.v1.HubService.ExplainItem:output_type -> ghhud.v1.ExplainItemResponse
-	21,  // 182: ghhud.v1.HubService.CommentChoices:output_type -> ghhud.v1.CommentChoicesResponse
-	24,  // 183: ghhud.v1.HubService.PostComment:output_type -> ghhud.v1.PostCommentResponse
-	35,  // 184: ghhud.v1.HubService.Reinspect:output_type -> ghhud.v1.ReinspectResponse
-	37,  // 185: ghhud.v1.HubService.CancelRun:output_type -> ghhud.v1.CancelRunResponse
-	39,  // 186: ghhud.v1.HubService.PruneBranches:output_type -> ghhud.v1.PruneBranchesResponse
-	43,  // 187: ghhud.v1.HubService.QueueChoices:output_type -> ghhud.v1.QueueChoicesResponse
-	45,  // 188: ghhud.v1.HubService.Enqueue:output_type -> ghhud.v1.EnqueueResponse
-	47,  // 189: ghhud.v1.HubService.Unqueue:output_type -> ghhud.v1.UnqueueResponse
-	49,  // 190: ghhud.v1.HubService.MoveQueued:output_type -> ghhud.v1.MoveQueuedResponse
-	51,  // 191: ghhud.v1.HubService.SkipAuto:output_type -> ghhud.v1.SkipAutoResponse
-	53,  // 192: ghhud.v1.HubService.ApproveProposal:output_type -> ghhud.v1.ApproveProposalResponse
-	55,  // 193: ghhud.v1.HubService.RejectProposal:output_type -> ghhud.v1.RejectProposalResponse
-	57,  // 194: ghhud.v1.HubService.EnrollEpic:output_type -> ghhud.v1.EnrollEpicResponse
-	59,  // 195: ghhud.v1.HubService.ApproveEpic:output_type -> ghhud.v1.ApproveEpicResponse
-	61,  // 196: ghhud.v1.HubService.DropEpic:output_type -> ghhud.v1.DropEpicResponse
-	63,  // 197: ghhud.v1.HubService.RereadEpic:output_type -> ghhud.v1.RereadEpicResponse
-	65,  // 198: ghhud.v1.HubService.ClearEpicGate:output_type -> ghhud.v1.ClearEpicGateResponse
-	67,  // 199: ghhud.v1.HubService.FinishEpic:output_type -> ghhud.v1.FinishEpicResponse
-	69,  // 200: ghhud.v1.HubService.Watch:output_type -> ghhud.v1.WatchResponse
-	71,  // 201: ghhud.v1.HubService.WatchRun:output_type -> ghhud.v1.WatchRunResponse
-	73,  // 202: ghhud.v1.HubService.OpenTranscript:output_type -> ghhud.v1.OpenTranscriptResponse
-	75,  // 203: ghhud.v1.HubService.ReadPane:output_type -> ghhud.v1.ReadPaneResponse
-	77,  // 204: ghhud.v1.HubService.Transcript:output_type -> ghhud.v1.TranscriptResponse
-	83,  // 205: ghhud.v1.HubService.FleetControl:output_type -> ghhud.v1.FleetControlResponse
-	85,  // 206: ghhud.v1.HubService.DeweyReindex:output_type -> ghhud.v1.DeweyReindexResponse
-	87,  // 207: ghhud.v1.HubService.CheckoutAction:output_type -> ghhud.v1.CheckoutActionResponse
-	89,  // 208: ghhud.v1.HubService.ToolkitRollout:output_type -> ghhud.v1.ToolkitRolloutResponse
-	91,  // 209: ghhud.v1.HubService.ToolkitControl:output_type -> ghhud.v1.ToolkitControlResponse
-	93,  // 210: ghhud.v1.HubService.ToolkitFixDrift:output_type -> ghhud.v1.ToolkitFixDriftResponse
-	81,  // 211: ghhud.v1.HubService.RestartHub:output_type -> ghhud.v1.RestartHubResponse
-	139, // 212: ghhud.v1.HubService.NudgeStatus:output_type -> ghhud.v1.NudgeStatusResponse
-	141, // 213: ghhud.v1.HubService.Nudge:output_type -> ghhud.v1.NudgeResponse
-	174, // [174:214] is the sub-list for method output_type
-	134, // [134:174] is the sub-list for method input_type
-	134, // [134:134] is the sub-list for extension type_name
-	134, // [134:134] is the sub-list for extension extendee
-	0,   // [0:134] is the sub-list for field type_name
+	144, // 11: ghhud.v1.CommentEvent.at:type_name -> google.protobuf.Timestamp
+	99,  // 12: ghhud.v1.ExplainItemResponse.item:type_name -> ghhud.v1.Item
+	29,  // 13: ghhud.v1.ExplainItemResponse.tasks:type_name -> ghhud.v1.TaskRules
+	106, // 14: ghhud.v1.ExplainItemResponse.stage:type_name -> ghhud.v1.Stage
+	28,  // 15: ghhud.v1.ExplainItemResponse.comments:type_name -> ghhud.v1.CommentRules
+	30,  // 16: ghhud.v1.CommentRules.rules:type_name -> ghhud.v1.Rule
+	30,  // 17: ghhud.v1.TaskRules.rules:type_name -> ghhud.v1.Rule
+	30,  // 18: ghhud.v1.TaskRules.auto:type_name -> ghhud.v1.Rule
+	144, // 19: ghhud.v1.StartResponse.expires:type_name -> google.protobuf.Timestamp
+	103, // 20: ghhud.v1.ReinspectResponse.run:type_name -> ghhud.v1.Run
+	42,  // 21: ghhud.v1.PruneBranchesResponse.local:type_name -> ghhud.v1.BranchPrune
+	42,  // 22: ghhud.v1.PruneBranchesResponse.remote:type_name -> ghhud.v1.BranchPrune
+	41,  // 23: ghhud.v1.PruneBranchesResponse.forks:type_name -> ghhud.v1.ForkSync
+	79,  // 24: ghhud.v1.TranscriptResponse.messages:type_name -> ghhud.v1.TranscriptMessage
+	144, // 25: ghhud.v1.TranscriptMessage.created:type_name -> google.protobuf.Timestamp
+	80,  // 26: ghhud.v1.TranscriptMessage.parts:type_name -> ghhud.v1.TranscriptPart
+	1,   // 27: ghhud.v1.FleetControlRequest.action:type_name -> ghhud.v1.FleetAction
+	2,   // 28: ghhud.v1.CheckoutActionRequest.action:type_name -> ghhud.v1.CheckoutActionKind
+	3,   // 29: ghhud.v1.ToolkitControlRequest.action:type_name -> ghhud.v1.ToolkitAction
+	96,  // 30: ghhud.v1.Snapshot.result:type_name -> ghhud.v1.FetchResult
+	144, // 31: ghhud.v1.Snapshot.fetched_at:type_name -> google.protobuf.Timestamp
+	102, // 32: ghhud.v1.Snapshot.sessions:type_name -> ghhud.v1.Session
+	103, // 33: ghhud.v1.Snapshot.runs:type_name -> ghhud.v1.Run
+	105, // 34: ghhud.v1.Snapshot.usage:type_name -> ghhud.v1.MachineUsage
+	144, // 35: ghhud.v1.Snapshot.agents_at:type_name -> google.protobuf.Timestamp
+	143, // 36: ghhud.v1.Snapshot.stages:type_name -> ghhud.v1.Snapshot.StagesEntry
+	107, // 37: ghhud.v1.Snapshot.plan:type_name -> ghhud.v1.PlanRow
+	108, // 38: ghhud.v1.Snapshot.queue:type_name -> ghhud.v1.QueueEntry
+	119, // 39: ghhud.v1.Snapshot.workspaces:type_name -> ghhud.v1.CheckoutHealth
+	144, // 40: ghhud.v1.Snapshot.workspaces_at:type_name -> google.protobuf.Timestamp
+	123, // 41: ghhud.v1.Snapshot.fleet:type_name -> ghhud.v1.FleetSnapshot
+	109, // 42: ghhud.v1.Snapshot.cases:type_name -> ghhud.v1.Case
+	114, // 43: ghhud.v1.Snapshot.epics:type_name -> ghhud.v1.Epic
+	130, // 44: ghhud.v1.Snapshot.toolkit:type_name -> ghhud.v1.ToolkitSnapshot
+	136, // 45: ghhud.v1.Snapshot.releases:type_name -> ghhud.v1.ReleasesSnapshot
+	120, // 46: ghhud.v1.Snapshot.checkout_history:type_name -> ghhud.v1.CheckoutEvent
+	25,  // 47: ghhud.v1.Snapshot.comment_history:type_name -> ghhud.v1.CommentEvent
+	99,  // 48: ghhud.v1.FetchResult.items:type_name -> ghhud.v1.Item
+	98,  // 49: ghhud.v1.FetchResult.errors:type_name -> ghhud.v1.SectionError
+	145, // 50: ghhud.v1.FetchResult.took:type_name -> google.protobuf.Duration
+	144, // 51: ghhud.v1.FetchResult.fetched_at:type_name -> google.protobuf.Timestamp
+	97,  // 52: ghhud.v1.FetchResult.cut_short:type_name -> ghhud.v1.SectionCut
+	4,   // 53: ghhud.v1.Item.kind:type_name -> ghhud.v1.ItemKind
+	144, // 54: ghhud.v1.Item.created_at:type_name -> google.protobuf.Timestamp
+	144, // 55: ghhud.v1.Item.updated_at:type_name -> google.protobuf.Timestamp
+	5,   // 56: ghhud.v1.Item.ci:type_name -> ghhud.v1.CIState
+	5,   // 57: ghhud.v1.Item.codecov:type_name -> ghhud.v1.CIState
+	100, // 58: ghhud.v1.Item.reviews:type_name -> ghhud.v1.ItemReview
+	101, // 59: ghhud.v1.Item.comments:type_name -> ghhud.v1.ItemComment
+	5,   // 60: ghhud.v1.Item.required_ci:type_name -> ghhud.v1.CIState
+	144, // 61: ghhud.v1.ItemComment.at:type_name -> google.protobuf.Timestamp
+	144, // 62: ghhud.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
+	144, // 63: ghhud.v1.Session.blocked_since:type_name -> google.protobuf.Timestamp
+	144, // 64: ghhud.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	144, // 65: ghhud.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	104, // 66: ghhud.v1.Run.finding:type_name -> ghhud.v1.Finding
+	99,  // 67: ghhud.v1.PlanRow.item:type_name -> ghhud.v1.Item
+	106, // 68: ghhud.v1.PlanRow.stage:type_name -> ghhud.v1.Stage
+	144, // 69: ghhud.v1.PlanRow.expires:type_name -> google.protobuf.Timestamp
+	144, // 70: ghhud.v1.QueueEntry.added:type_name -> google.protobuf.Timestamp
+	144, // 71: ghhud.v1.QueueEntry.expires:type_name -> google.protobuf.Timestamp
+	110, // 72: ghhud.v1.Case.facts:type_name -> ghhud.v1.CaseFacts
+	111, // 73: ghhud.v1.Case.decision:type_name -> ghhud.v1.Decision
+	113, // 74: ghhud.v1.Case.proposal:type_name -> ghhud.v1.Proposal
+	110, // 75: ghhud.v1.Decision.facts:type_name -> ghhud.v1.CaseFacts
+	144, // 76: ghhud.v1.Decision.decided:type_name -> google.protobuf.Timestamp
+	112, // 77: ghhud.v1.Decision.replies:type_name -> ghhud.v1.ReviewReply
+	111, // 78: ghhud.v1.Proposal.decision:type_name -> ghhud.v1.Decision
+	144, // 79: ghhud.v1.Proposal.created:type_name -> google.protobuf.Timestamp
+	144, // 80: ghhud.v1.Epic.enrolled:type_name -> google.protobuf.Timestamp
+	117, // 81: ghhud.v1.Epic.plan:type_name -> ghhud.v1.EpicPlan
+	144, // 82: ghhud.v1.Epic.approved:type_name -> google.protobuf.Timestamp
+	144, // 83: ghhud.v1.Epic.checked_at:type_name -> google.protobuf.Timestamp
+	116, // 84: ghhud.v1.Epic.reports:type_name -> ghhud.v1.EpicReport
+	117, // 85: ghhud.v1.Epic.approved_snapshot:type_name -> ghhud.v1.EpicPlan
+	144, // 86: ghhud.v1.Epic.complete:type_name -> google.protobuf.Timestamp
+	144, // 87: ghhud.v1.Epic.closed:type_name -> google.protobuf.Timestamp
+	115, // 88: ghhud.v1.Epic.replans:type_name -> ghhud.v1.EpicReplan
+	144, // 89: ghhud.v1.EpicReplan.created:type_name -> google.protobuf.Timestamp
+	144, // 90: ghhud.v1.EpicReport.finished:type_name -> google.protobuf.Timestamp
+	118, // 91: ghhud.v1.EpicPlan.nodes:type_name -> ghhud.v1.EpicNode
+	144, // 92: ghhud.v1.EpicPlan.created:type_name -> google.protobuf.Timestamp
+	144, // 93: ghhud.v1.CheckoutHealth.index_built:type_name -> google.protobuf.Timestamp
+	144, // 94: ghhud.v1.CheckoutHealth.index_status_at:type_name -> google.protobuf.Timestamp
+	122, // 95: ghhud.v1.CheckoutHealth.last_reindex:type_name -> ghhud.v1.ReindexResult
+	121, // 96: ghhud.v1.CheckoutHealth.last_upkeep:type_name -> ghhud.v1.UpkeepResult
+	2,   // 97: ghhud.v1.CheckoutHealth.action:type_name -> ghhud.v1.CheckoutActionKind
+	144, // 98: ghhud.v1.CheckoutHealth.action_started:type_name -> google.protobuf.Timestamp
+	2,   // 99: ghhud.v1.CheckoutEvent.action:type_name -> ghhud.v1.CheckoutActionKind
+	144, // 100: ghhud.v1.CheckoutEvent.started:type_name -> google.protobuf.Timestamp
+	144, // 101: ghhud.v1.CheckoutEvent.ended:type_name -> google.protobuf.Timestamp
+	144, // 102: ghhud.v1.UpkeepResult.at:type_name -> google.protobuf.Timestamp
+	144, // 103: ghhud.v1.ReindexResult.at:type_name -> google.protobuf.Timestamp
+	145, // 104: ghhud.v1.ReindexResult.duration:type_name -> google.protobuf.Duration
+	126, // 105: ghhud.v1.FleetSnapshot.machines:type_name -> ghhud.v1.FleetMachine
+	124, // 106: ghhud.v1.FleetSnapshot.rolling:type_name -> ghhud.v1.FleetRolling
+	125, // 107: ghhud.v1.FleetRolling.commits:type_name -> ghhud.v1.FleetCommit
+	145, // 108: ghhud.v1.FleetMachine.waited:type_name -> google.protobuf.Duration
+	127, // 109: ghhud.v1.FleetMachine.dewey_pass:type_name -> ghhud.v1.DeweyPass
+	144, // 110: ghhud.v1.DeweyPass.started:type_name -> google.protobuf.Timestamp
+	144, // 111: ghhud.v1.DeweyPass.ended:type_name -> google.protobuf.Timestamp
+	6,   // 112: ghhud.v1.Event.kind:type_name -> ghhud.v1.EventKind
+	129, // 113: ghhud.v1.Event.alert:type_name -> ghhud.v1.Alert
+	7,   // 114: ghhud.v1.Alert.type:type_name -> ghhud.v1.AlertType
+	103, // 115: ghhud.v1.Alert.run:type_name -> ghhud.v1.Run
+	102, // 116: ghhud.v1.Alert.session:type_name -> ghhud.v1.Session
+	132, // 117: ghhud.v1.ToolkitSnapshot.tools:type_name -> ghhud.v1.ToolkitTool
+	134, // 118: ghhud.v1.ToolkitSnapshot.rollouts:type_name -> ghhud.v1.ToolkitRolloutState
+	144, // 119: ghhud.v1.ToolkitSnapshot.checked_at:type_name -> google.protobuf.Timestamp
+	131, // 120: ghhud.v1.ToolkitSnapshot.drift:type_name -> ghhud.v1.ToolkitDrift
+	144, // 121: ghhud.v1.ToolkitSnapshot.drift_at:type_name -> google.protobuf.Timestamp
+	144, // 122: ghhud.v1.ToolkitDrift.checked:type_name -> google.protobuf.Timestamp
+	133, // 123: ghhud.v1.ToolkitTool.repos:type_name -> ghhud.v1.ToolkitRepo
+	144, // 124: ghhud.v1.ToolkitRolloutState.started:type_name -> google.protobuf.Timestamp
+	144, // 125: ghhud.v1.ToolkitRolloutState.updated:type_name -> google.protobuf.Timestamp
+	135, // 126: ghhud.v1.ToolkitRolloutState.targets:type_name -> ghhud.v1.ToolkitTarget
+	144, // 127: ghhud.v1.ReleasesSnapshot.checked_at:type_name -> google.protobuf.Timestamp
+	137, // 128: ghhud.v1.ReleasesSnapshot.repos:type_name -> ghhud.v1.ReleaseRepo
+	144, // 129: ghhud.v1.ReleaseRepo.released_at:type_name -> google.protobuf.Timestamp
+	138, // 130: ghhud.v1.ReleaseRepo.last_run:type_name -> ghhud.v1.ReleaseRun
+	144, // 131: ghhud.v1.ReleaseRun.at:type_name -> google.protobuf.Timestamp
+	144, // 132: ghhud.v1.NudgeStatusResponse.last_nudged:type_name -> google.protobuf.Timestamp
+	144, // 133: ghhud.v1.NudgeStatusResponse.next_reminder:type_name -> google.protobuf.Timestamp
+	144, // 134: ghhud.v1.NudgeResponse.sent_at:type_name -> google.protobuf.Timestamp
+	106, // 135: ghhud.v1.Snapshot.StagesEntry.value:type_name -> ghhud.v1.Stage
+	8,   // 136: ghhud.v1.HubService.GetSnapshot:input_type -> ghhud.v1.GetSnapshotRequest
+	10,  // 137: ghhud.v1.HubService.Subscribe:input_type -> ghhud.v1.SubscribeRequest
+	13,  // 138: ghhud.v1.HubService.Refresh:input_type -> ghhud.v1.RefreshRequest
+	15,  // 139: ghhud.v1.HubService.MenuChoices:input_type -> ghhud.v1.MenuChoicesRequest
+	31,  // 140: ghhud.v1.HubService.Dispatch:input_type -> ghhud.v1.DispatchRequest
+	33,  // 141: ghhud.v1.HubService.Start:input_type -> ghhud.v1.StartRequest
+	18,  // 142: ghhud.v1.HubService.ItemChoices:input_type -> ghhud.v1.ItemChoicesRequest
+	26,  // 143: ghhud.v1.HubService.ExplainItem:input_type -> ghhud.v1.ExplainItemRequest
+	20,  // 144: ghhud.v1.HubService.CommentChoices:input_type -> ghhud.v1.CommentChoicesRequest
+	23,  // 145: ghhud.v1.HubService.PostComment:input_type -> ghhud.v1.PostCommentRequest
+	35,  // 146: ghhud.v1.HubService.Reinspect:input_type -> ghhud.v1.ReinspectRequest
+	37,  // 147: ghhud.v1.HubService.CancelRun:input_type -> ghhud.v1.CancelRunRequest
+	39,  // 148: ghhud.v1.HubService.PruneBranches:input_type -> ghhud.v1.PruneBranchesRequest
+	43,  // 149: ghhud.v1.HubService.QueueChoices:input_type -> ghhud.v1.QueueChoicesRequest
+	45,  // 150: ghhud.v1.HubService.Enqueue:input_type -> ghhud.v1.EnqueueRequest
+	47,  // 151: ghhud.v1.HubService.Unqueue:input_type -> ghhud.v1.UnqueueRequest
+	49,  // 152: ghhud.v1.HubService.MoveQueued:input_type -> ghhud.v1.MoveQueuedRequest
+	51,  // 153: ghhud.v1.HubService.SkipAuto:input_type -> ghhud.v1.SkipAutoRequest
+	53,  // 154: ghhud.v1.HubService.ApproveProposal:input_type -> ghhud.v1.ApproveProposalRequest
+	55,  // 155: ghhud.v1.HubService.RejectProposal:input_type -> ghhud.v1.RejectProposalRequest
+	57,  // 156: ghhud.v1.HubService.EnrollEpic:input_type -> ghhud.v1.EnrollEpicRequest
+	59,  // 157: ghhud.v1.HubService.ApproveEpic:input_type -> ghhud.v1.ApproveEpicRequest
+	61,  // 158: ghhud.v1.HubService.DropEpic:input_type -> ghhud.v1.DropEpicRequest
+	63,  // 159: ghhud.v1.HubService.RereadEpic:input_type -> ghhud.v1.RereadEpicRequest
+	65,  // 160: ghhud.v1.HubService.ClearEpicGate:input_type -> ghhud.v1.ClearEpicGateRequest
+	67,  // 161: ghhud.v1.HubService.FinishEpic:input_type -> ghhud.v1.FinishEpicRequest
+	69,  // 162: ghhud.v1.HubService.Watch:input_type -> ghhud.v1.WatchRequest
+	71,  // 163: ghhud.v1.HubService.WatchRun:input_type -> ghhud.v1.WatchRunRequest
+	73,  // 164: ghhud.v1.HubService.OpenTranscript:input_type -> ghhud.v1.OpenTranscriptRequest
+	75,  // 165: ghhud.v1.HubService.ReadPane:input_type -> ghhud.v1.ReadPaneRequest
+	77,  // 166: ghhud.v1.HubService.Transcript:input_type -> ghhud.v1.TranscriptRequest
+	83,  // 167: ghhud.v1.HubService.FleetControl:input_type -> ghhud.v1.FleetControlRequest
+	85,  // 168: ghhud.v1.HubService.DeweyReindex:input_type -> ghhud.v1.DeweyReindexRequest
+	87,  // 169: ghhud.v1.HubService.CheckoutAction:input_type -> ghhud.v1.CheckoutActionRequest
+	89,  // 170: ghhud.v1.HubService.ToolkitRollout:input_type -> ghhud.v1.ToolkitRolloutRequest
+	91,  // 171: ghhud.v1.HubService.ToolkitControl:input_type -> ghhud.v1.ToolkitControlRequest
+	93,  // 172: ghhud.v1.HubService.ToolkitFixDrift:input_type -> ghhud.v1.ToolkitFixDriftRequest
+	81,  // 173: ghhud.v1.HubService.RestartHub:input_type -> ghhud.v1.RestartHubRequest
+	139, // 174: ghhud.v1.HubService.NudgeStatus:input_type -> ghhud.v1.NudgeStatusRequest
+	141, // 175: ghhud.v1.HubService.Nudge:input_type -> ghhud.v1.NudgeRequest
+	9,   // 176: ghhud.v1.HubService.GetSnapshot:output_type -> ghhud.v1.GetSnapshotResponse
+	11,  // 177: ghhud.v1.HubService.Subscribe:output_type -> ghhud.v1.SubscribeResponse
+	14,  // 178: ghhud.v1.HubService.Refresh:output_type -> ghhud.v1.RefreshResponse
+	16,  // 179: ghhud.v1.HubService.MenuChoices:output_type -> ghhud.v1.MenuChoicesResponse
+	32,  // 180: ghhud.v1.HubService.Dispatch:output_type -> ghhud.v1.DispatchResponse
+	34,  // 181: ghhud.v1.HubService.Start:output_type -> ghhud.v1.StartResponse
+	19,  // 182: ghhud.v1.HubService.ItemChoices:output_type -> ghhud.v1.ItemChoicesResponse
+	27,  // 183: ghhud.v1.HubService.ExplainItem:output_type -> ghhud.v1.ExplainItemResponse
+	21,  // 184: ghhud.v1.HubService.CommentChoices:output_type -> ghhud.v1.CommentChoicesResponse
+	24,  // 185: ghhud.v1.HubService.PostComment:output_type -> ghhud.v1.PostCommentResponse
+	36,  // 186: ghhud.v1.HubService.Reinspect:output_type -> ghhud.v1.ReinspectResponse
+	38,  // 187: ghhud.v1.HubService.CancelRun:output_type -> ghhud.v1.CancelRunResponse
+	40,  // 188: ghhud.v1.HubService.PruneBranches:output_type -> ghhud.v1.PruneBranchesResponse
+	44,  // 189: ghhud.v1.HubService.QueueChoices:output_type -> ghhud.v1.QueueChoicesResponse
+	46,  // 190: ghhud.v1.HubService.Enqueue:output_type -> ghhud.v1.EnqueueResponse
+	48,  // 191: ghhud.v1.HubService.Unqueue:output_type -> ghhud.v1.UnqueueResponse
+	50,  // 192: ghhud.v1.HubService.MoveQueued:output_type -> ghhud.v1.MoveQueuedResponse
+	52,  // 193: ghhud.v1.HubService.SkipAuto:output_type -> ghhud.v1.SkipAutoResponse
+	54,  // 194: ghhud.v1.HubService.ApproveProposal:output_type -> ghhud.v1.ApproveProposalResponse
+	56,  // 195: ghhud.v1.HubService.RejectProposal:output_type -> ghhud.v1.RejectProposalResponse
+	58,  // 196: ghhud.v1.HubService.EnrollEpic:output_type -> ghhud.v1.EnrollEpicResponse
+	60,  // 197: ghhud.v1.HubService.ApproveEpic:output_type -> ghhud.v1.ApproveEpicResponse
+	62,  // 198: ghhud.v1.HubService.DropEpic:output_type -> ghhud.v1.DropEpicResponse
+	64,  // 199: ghhud.v1.HubService.RereadEpic:output_type -> ghhud.v1.RereadEpicResponse
+	66,  // 200: ghhud.v1.HubService.ClearEpicGate:output_type -> ghhud.v1.ClearEpicGateResponse
+	68,  // 201: ghhud.v1.HubService.FinishEpic:output_type -> ghhud.v1.FinishEpicResponse
+	70,  // 202: ghhud.v1.HubService.Watch:output_type -> ghhud.v1.WatchResponse
+	72,  // 203: ghhud.v1.HubService.WatchRun:output_type -> ghhud.v1.WatchRunResponse
+	74,  // 204: ghhud.v1.HubService.OpenTranscript:output_type -> ghhud.v1.OpenTranscriptResponse
+	76,  // 205: ghhud.v1.HubService.ReadPane:output_type -> ghhud.v1.ReadPaneResponse
+	78,  // 206: ghhud.v1.HubService.Transcript:output_type -> ghhud.v1.TranscriptResponse
+	84,  // 207: ghhud.v1.HubService.FleetControl:output_type -> ghhud.v1.FleetControlResponse
+	86,  // 208: ghhud.v1.HubService.DeweyReindex:output_type -> ghhud.v1.DeweyReindexResponse
+	88,  // 209: ghhud.v1.HubService.CheckoutAction:output_type -> ghhud.v1.CheckoutActionResponse
+	90,  // 210: ghhud.v1.HubService.ToolkitRollout:output_type -> ghhud.v1.ToolkitRolloutResponse
+	92,  // 211: ghhud.v1.HubService.ToolkitControl:output_type -> ghhud.v1.ToolkitControlResponse
+	94,  // 212: ghhud.v1.HubService.ToolkitFixDrift:output_type -> ghhud.v1.ToolkitFixDriftResponse
+	82,  // 213: ghhud.v1.HubService.RestartHub:output_type -> ghhud.v1.RestartHubResponse
+	140, // 214: ghhud.v1.HubService.NudgeStatus:output_type -> ghhud.v1.NudgeStatusResponse
+	142, // 215: ghhud.v1.HubService.Nudge:output_type -> ghhud.v1.NudgeResponse
+	176, // [176:216] is the sub-list for method output_type
+	136, // [136:176] is the sub-list for method input_type
+	136, // [136:136] is the sub-list for extension type_name
+	136, // [136:136] is the sub-list for extension extendee
+	0,   // [0:136] is the sub-list for field type_name
 }
 
 func init() { file_ghhud_v1_hub_proto_init() }
@@ -12432,7 +12522,7 @@ func file_ghhud_v1_hub_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ghhud_v1_hub_proto_rawDesc), len(file_ghhud_v1_hub_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   135,
+			NumMessages:   136,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

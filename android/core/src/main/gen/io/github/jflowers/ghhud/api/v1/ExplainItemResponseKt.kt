@@ -301,7 +301,113 @@ public object ExplainItemResponseKt {
 @kotlin.jvm.JvmName("setBlockers")
     public fun com.google.protobuf.kotlin.DslList<kotlin.String, BlockersProxy>.clear() {
       _builder.clearBlockers()
-    }}
+    }
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class CommentsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     */
+     public val comments: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.commentsList
+      )
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     * @param value The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.add(value: io.github.jflowers.ghhud.api.v1.CommentRules) {
+      _builder.addComments(value)
+    }
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     * @param value The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignComments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.CommentRules) {
+      add(value)
+    }
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     * @param values The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CommentRules>) {
+      _builder.addAllComments(values)
+    }
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     * @param values The comments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllComments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CommentRules>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     * @param index The index to set the value at.
+     * @param value The comments to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setComments")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.CommentRules) {
+      _builder.setComments(index, value)
+    }
+    /**
+     * ```
+     * Every comment command that goes on the item's kind, by name: where it
+     * applies and whether its rule suggests it.
+     * ```
+     *
+     * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearComments")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CommentRules, CommentsProxy>.clear() {
+      _builder.clearComments()
+    }
+  }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ExplainItemResponse.copy(block: `io.github.jflowers.ghhud.api.v1`.ExplainItemResponseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ExplainItemResponse =
   `io.github.jflowers.ghhud.api.v1`.ExplainItemResponseKt.Dsl._create(this.toBuilder()).apply { block() }._build()

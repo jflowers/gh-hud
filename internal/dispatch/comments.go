@@ -102,6 +102,68 @@ func commentChoices(comments map[string]config.CommentConfig, it model.Item) []C
 	return out
 }
 
+// CommentRules is one comment command's rules for an item: whether its
+// scope covers the item, whether the PR's head is known when the comment
+// names it, and whether its suggestion rule holds.
+type CommentRules struct {
+	Name string
+	Text string // the comment as it would post
+	// Suggested: every rule is met (CommentChoices marks it suggested).
+	Suggested bool
+	Rules     []model.Rule
+}
+
+// commentRuleText says what each suggestion rule looks for.
+var commentRuleText = map[string]string{
+	"review_waiting": "fullsend waits for a maintainer to ask for a review: requires-manual-review, or a Dependabot or fork PR with no review of the head",
+	"e2e_waiting":    "e2e waits for a maintainer's go-ahead: a fork PR, or an author without write access, with none of its checks run on the head",
+	"fix_waiting":    "fullsend's review wants changes its fix agent won't make by itself, or the fix loop is near its cap (needs-human)",
+	"fix_loop_live":  "fullsend's fix agent is answering its review on its own",
+	"triage_waiting": "Triage waits: someone answered its needs-info, or it found the issue blocked",
+	"code_waiting":   "Triage left the go-ahead to a maintainer: triaged or feature, not ready-to-code",
+}
+
+// commentRulesFor explains each comment command that goes on the item's
+// kind, by name.
+func commentRulesFor(comments map[string]config.CommentConfig, it model.Item) []CommentRules {
+	if it.Ref() == "" || (it.Kind != model.KindPR && it.Kind != model.KindIssue) {
+		return nil
+	}
+	names := make([]string, 0, len(comments))
+	for name, cc := range comments {
+		if cc.Fits(it.Kind == model.KindPR) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	out := make([]CommentRules, 0, len(names))
+	for _, name := range names {
+		cc := comments[name]
+		cr := CommentRules{Name: name, Text: fillComment(cc.Comment, it)}
+		cov := model.Rule{Text: fmt.Sprintf("[comments.%s] orgs/repos cover %s", name, it.Repo), Met: cc.Covers(it.Repo)}
+		if !cov.Met && len(cc.Orgs) == 0 && len(cc.Repos) == 0 {
+			cov.Detail = "it names no orgs or repos, so it goes nowhere"
+		}
+		cr.Rules = append(cr.Rules, cov)
+		if cc.UsesHead() {
+			r := model.Rule{Text: "The PR's head commit is known", Met: validSHA(it.HeadOID)}
+			if !r.Met {
+				r.Detail = "the comment names it"
+			}
+			cr.Rules = append(cr.Rules, r)
+		}
+		if cc.Suggest == "" {
+			cr.Rules = append(cr.Rules, model.Rule{Text: "A rule suggests it", Detail: "no suggest rule: offered, never suggested"})
+		} else {
+			why, ok := commentRule(cc, it)
+			cr.Rules = append(cr.Rules, model.Rule{Text: commentRuleText[cc.Suggest], Met: ok, Detail: why})
+		}
+		cr.Suggested = model.AllMet(cr.Rules)
+		out = append(out, cr)
+	}
+	return out
+}
+
 // fillComment fills a comment or confirm template from the item.
 func fillComment(tmpl string, it model.Item) string {
 	short := it.HeadOID
