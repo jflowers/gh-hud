@@ -1,0 +1,118 @@
+# CRAP Load Check
+# ===============
+# Gaze's CRAP load analysis on pull requests to master, posted as a PR
+# comment. Adapted from unbound-force/unbound-force's ci_crapload.yml; uses
+# complytime/org-infra's reusable workflow. With no .gaze/baseline.json yet
+# it reports and always passes; commit a baseline to make regressions fail.
+# Not a required check. Chore PRs (see ci.yml's scope job) skip it.
+
+name: CRAP Load Check
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Chore PRs (Dewey learnings, gh-hud toolkit rollouts) skip these
+  # jobs; see ci.yml.
+  scope:
+    uses: jflowers/ship/.github/workflows/pr-scope.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
+    permissions:
+      contents: read
+
+  crapload:
+    name: CRAP Load Analysis
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    uses: complytime/org-infra/.github/workflows/reusable_crapload_analysis.yml@8f347ba1aa2c7e9eb3b70e69c1709ddb456cd64a # v0.9.0
+    permissions:
+      contents: read
+    with:
+      gaze-version: v2.8.0
+
+  post-comment:
+    name: Post PR Comment
+    needs: [scope, crapload]
+    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download comment body
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crapload-analysis
+          path: artifact
+
+      - name: Post or update PR comment
+        continue-on-error: true
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- crapload-analysis-marker -->';
+            const bodyPath = 'artifact/crapload-comment-body.md';
+            const runUrl = [
+              context.serverUrl,
+              context.repo.owner,
+              context.repo.repo,
+              'actions/runs',
+              context.runId,
+            ].join('/');
+            const MAX_COMMENT_LENGTH = 60000;
+
+            let body;
+            if (fs.existsSync(bodyPath)) {
+              body = fs.readFileSync(bodyPath, 'utf8');
+              if (body.length > MAX_COMMENT_LENGTH) {
+                const lastNewline = body.lastIndexOf('\n', MAX_COMMENT_LENGTH);
+                body = body.substring(0, lastNewline > 0 ? lastNewline : MAX_COMMENT_LENGTH);
+                body += '\n\n---\n';
+                body += '> **Note:** This report was truncated due to size.';
+                body += ` [View the full analysis in the Job Summary](${runUrl}).`;
+              }
+            } else {
+              body = [
+                marker,
+                '## &#x274C; CRAP Load Analysis',
+                '',
+                'The CRAP Load analysis could not generate a detailed report.',
+                '',
+                `[View the full analysis in the Job Summary](${runUrl}).`,
+              ].join('\n');
+            }
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const existing = comments.find(c => c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

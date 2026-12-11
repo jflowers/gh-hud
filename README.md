@@ -2954,6 +2954,17 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to
 (`.golangci.yml`), runs the tests with `-race`, and scans dependencies with
 govulncheck. Pull requests test on Linux; pushes to `master` test on macOS
 too, since hosted macOS runners can queue long enough to time out a PR check.
+A `scope` job (jflowers/ship's `pr-scope.yml`) lets chore PRs skip those
+jobs: Dewey learnings, and gh-hud's own `chore/toolkit-*` rollouts that only
+touch `.opencode/`. `CI OK` always runs and fails unless every job scope
+chose passed, so it is the one check `master` should require. After merge,
+`Gaze AI Report` reports on the Linux coverage (it needs the
+`OPENCODE_CONFIG_CONTENT` secret, and skips with a notice without it).
+
+Two more workflows run on pull requests, advisory for now: `CRAP Load
+Check` (`crapload.yml`) posts gaze's CRAP load as a PR comment, and
+`vibe-check structural gate` fails when package coupling or cohesion gets
+worse.
 Run the same checks locally with:
 
 ```
