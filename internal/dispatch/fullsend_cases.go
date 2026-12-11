@@ -89,7 +89,7 @@ func (d *Dispatcher) fixStage(it model.Item, st Stage) Stage {
 		return Stage{Kind: StageWait, Task: st.Task, Reason: fullsendOwnsWhy}
 	}
 	if why, ok := fixLoopLive(it); ok {
-		return Stage{Kind: StageWait, Task: st.Task, Reason: "fullsend: " + why}
+		return Stage{Kind: StageWait, Task: st.Task, Reason: d.withFixRuns("fullsend: "+why, it.Ref(), it.HeadOID, it.Labels)}
 	}
 	posts := d.fixPostsOn(it.Ref())
 	for _, p := range posts {
@@ -97,12 +97,15 @@ func (d *Dispatcher) fixStage(it model.Item, st Stage) Stage {
 			continue
 		}
 		if since := time.Since(p.At); since < fullsendFixWait {
-			return Stage{Kind: StageWait, Task: st.Task, Reason: fmt.Sprintf("posted /fs-fix %s ago; fullsend is on it", since.Round(time.Minute))}
+			return Stage{Kind: StageWait, Task: st.Task, Reason: d.withFixRuns(fmt.Sprintf("posted /fs-fix %s ago; fullsend is on it", since.Round(time.Minute)), it.Ref(), it.HeadOID, it.Labels)}
 		}
 		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: fmt.Sprintf("fullsend's /fs-fix left the PR at %s", short(it.HeadOID))}
 	}
 	if len(posts) >= fullsendFixRounds {
 		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: fmt.Sprintf("%d /fs-fix posts on this PR; it's yours now", len(posts))}
+	}
+	if why := d.fixSpent(it.Ref(), it.HeadOID); why != "" {
+		return Stage{Kind: StageNeedsYou, Task: st.Task, Reason: why}
 	}
 	return Stage{Kind: StageNext, Task: st.Task, Reason: "/fs-fix " + clip(fixInstruction(st.Task, it), 80)}
 }
@@ -224,7 +227,7 @@ func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsend
 			stamp = it.HeadOID + "|" + label
 		}
 		// The gate's proposal needs no supervisor: gh-hud writes it.
-		if r, _, ok := d.gateOverLocked(it); label == "" && ok {
+		if r, _, ok := d.gateOverLocked(it); label == "" && ok && d.fixSpentLocked(it.Ref(), it.HeadOID) == "" {
 			label, stamp = gateCaseCheck, gateStamp(it, r)
 		}
 		if label == "" {
@@ -311,7 +314,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Summary: "the supervisor found no answer: " + p.Note}
 	} else {
 		var err error
-		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref()))), "fullsend-"+shortHash(c.ID), func(out []byte) error {
+		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), func(out []byte) error {
 			block, err := agentJSON(out)
 			if err != nil {
 				return err
@@ -389,6 +392,9 @@ func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
 		gate = r
 	}
 	name := strings.TrimPrefix(strings.Fields(dec.Command)[0], "/")
+	if why := d.fixSpent(it.Ref(), it.HeadOID); name == "fs-fix" && why != "" {
+		return errors.New(why)
+	}
 	ev, err := d.postCommand(ctx, it, name, dec.Command)
 	if err == nil && fc.Label == gateCaseCheck {
 		d.recordGateFix(gate, ev, false) // a round, and the gate waits for fullsend
@@ -441,7 +447,7 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 }
 
 // fullsendBrief is the supervisor's prompt for a fullsend_pr case.
-func fullsendBrief(c Case, it model.Item, epicRef string, fixes int) string {
+func fullsendBrief(c Case, it model.Item, epicRef string, fixes int, runs string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# fullsend waits for a maintainer on %s#%d\n\n", c.Repo, c.PR)
 	fmt.Fprintf(&b, "%s#%d (%s, %s) is a PR by fullsend's coder bot for a piece of the epic\n", c.Repo, c.PR, oneLine(it.Title), it.URL)
@@ -453,10 +459,14 @@ func fullsendBrief(c Case, it model.Item, epicRef string, fixes int) string {
 	case labelManualReview:
 		b.WriteString("- requires-manual-review: fullsend's review agents disagreed and it won't decide.\n")
 	case labelNeedsHuman:
-		b.WriteString("- needs-human: the fix loop is near its cap (5 runs it starts, 10 in all) and\n" +
+		b.WriteString("- needs-human: the fix loop is near its cap (runs it starts stop past 5, or a\n" +
+			"  fullsend-fix-budget/N label's N; /fs-fix runs stop past 10 in all) and\n" +
 			"  stopped for a person.\n")
 	}
 	fmt.Fprintf(&b, "\ngh-hud has posted /fs-fix on this PR %d time(s) by rule (conflicts, red checks).\n", fixes)
+	if runs != "" {
+		fmt.Fprintf(&b, "fullsend's %s (a /fs-fix past 10 is refused).\n", runs)
+	}
 	fmt.Fprintf(&b, `
 ## How to look
 - gh pr view %[1]d -R %[2]s --comments, gh pr diff %[1]d -R %[2]s, gh pr checks %[1]d -R %[2]s.

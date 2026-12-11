@@ -162,7 +162,7 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 	n := len(last.Result.Findings)
 	if last.Fix != nil {
 		if since := time.Since(*last.Fix); since < fullsendFixWait {
-			return Stage{Kind: StageWait, Task: TaskReview, Reason: fmt.Sprintf("posted /fs-fix from uf review %s ago; fullsend is on it", since.Round(time.Minute))}, gateNone, true
+			return Stage{Kind: StageWait, Task: TaskReview, Reason: d.withFixRuns(fmt.Sprintf("posted /fs-fix from uf review %s ago; fullsend is on it", since.Round(time.Minute)), it.Ref(), it.HeadOID, it.Labels)}, gateNone, true
 		}
 		return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: fmt.Sprintf("fullsend's fix of uf review left the PR at %s", short(it.HeadOID))}, gateNone, true
 	}
@@ -174,6 +174,9 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 				rounds++
 			}
 		}
+		if why := d.fixSpent(it.Ref(), it.HeadOID); why != "" {
+			return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "uf review asks for changes, but " + why}, gateNone, true
+		}
 		if rounds >= gateRounds { // the uf-review case's stage, once it opens
 			return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds: %s", rounds, last.Result.ReviewURL)}, gateNone, true
 		}
@@ -181,7 +184,9 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 	case last.approved():
 		advised := slices.ContainsFunc(gs, func(g gateReview) bool { return g.Advisory && g.Fix != nil })
 		if n > 0 && !advised {
-			return Stage{Kind: StageNext, Task: TaskReview, Reason: fmt.Sprintf("/fs-fix: %d advisory finding(s) before the merge", n)}, gateFix, true
+			if d.fixSpent(it.Ref(), it.HeadOID) == "" {
+				return Stage{Kind: StageNext, Task: TaskReview, Reason: fmt.Sprintf("/fs-fix: %d advisory finding(s) before the merge", n)}, gateFix, true
+			} // no runs left for them: the advisories don't hold the merge
 		}
 		if !it.ThreadsClear() {
 			return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "uf review approved; unresolved conversations block the merge"}, gateNone, true
@@ -201,7 +206,8 @@ func (d *Dispatcher) gatePassed(it model.Item) bool {
 	advised := slices.ContainsFunc(gs, func(g gateReview) bool { return g.Advisory && g.Fix != nil })
 	for i := len(gs) - 1; i >= 0; i-- {
 		if g := gs[i]; g.Head == it.HeadOID && g.Read != nil {
-			return g.Err == "" && g.approved() && g.Fix == nil && (len(g.Result.Findings) == 0 || advised)
+			return g.Err == "" && g.approved() && g.Fix == nil &&
+				(len(g.Result.Findings) == 0 || advised || d.fixSpent(it.Ref(), it.HeadOID) != "")
 		}
 	}
 	return false

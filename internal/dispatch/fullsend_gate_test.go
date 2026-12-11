@@ -2,6 +2,9 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -352,5 +355,124 @@ func TestGateNoCaseWithinRounds(t *testing.T) {
 	d.updateTrain([]model.Item{readyPR()})
 	if cs := d.Cases(); len(cs) != 0 {
 		t.Errorf("cases = %+v", cs)
+	}
+}
+
+// fixQuery answers readFixCommits with the PR's commit authors, one page.
+func fixQuery(authors ...string) func(context.Context, string, any) error {
+	return func(_ context.Context, q string, out any) error {
+		if !strings.Contains(q, "commits(first: 100") {
+			return errors.New("test: unexpected query")
+		}
+		var nodes []string
+		for _, a := range authors {
+			nodes = append(nodes, fmt.Sprintf(`{"commit":{"author":{"name":%q}}}`, a))
+		}
+		return json.Unmarshal([]byte(`{"repository":{"pullRequest":{"commits":{"pageInfo":{"hasNextPage":false},"nodes":[`+strings.Join(nodes, ",")+`]}}}}`), out)
+	}
+}
+
+func fixAuthors(n int) []string {
+	out := []string{"fullsend-code"}
+	for range n {
+		out = append(out, fixCommitAuthor)
+	}
+	return append(out, "Wayne Sun")
+}
+
+// gh-hud counts fullsend's fix commits per head, as fullsend does, and
+// says how many runs are spent on the PR's stage.
+func TestFixRunsCounted(t *testing.T) {
+	d, _ := gateDispatcher(t)
+	d.ghQuery = fixQuery(fixAuthors(3)...)
+	it := readyPR()
+	d.countFixRuns(context.Background(), []model.Item{it, coderPR(func(x *model.Item) { x.Author = "alice" })})
+	if r, ok := d.fixRunsOn(it.Ref(), coderHead); !ok || r.Done != 3 {
+		t.Fatalf("runs = %+v, %v", r, ok)
+	}
+	if len(d.fixCounts) != 1 {
+		t.Errorf("counted a PR fullsend doesn't own: %+v", d.fixCounts)
+	}
+	if w := d.fixRunWords(it.Ref(), coderHead, []string{"fullsend-fix-budget/3"}); w != "fix runs: 3 of 10; automatic stop past 3" {
+		t.Errorf("words = %q", w)
+	}
+	// A moved head is counted again; the old count doesn't stand for it.
+	if _, ok := d.fixRunsOn(it.Ref(), "d00d"); ok {
+		t.Error("count held for another head")
+	}
+	// A failed read leaves no count: fullsend decides.
+	d.ghQuery = func(context.Context, string, any) error { return errors.New("down") }
+	moved := it
+	moved.HeadOID = "d00d000000000000000000000000000000000000"
+	d.countFixRuns(context.Background(), []model.Item{moved})
+	if _, ok := d.fixRunsOn(it.Ref(), moved.HeadOID); ok || d.fixSpent(it.Ref(), moved.HeadOID) != "" {
+		t.Error("a failed read counted")
+	}
+}
+
+func TestFixBudget(t *testing.T) {
+	for _, c := range []struct {
+		labels []string
+		want   int
+	}{
+		{nil, 5},
+		{[]string{"fullsend-fix-budget/3"}, 3},
+		{[]string{"fullsend-fix-budget/4", "Fullsend-Fix-Budget/2"}, 2},
+		{[]string{"fullsend-fix-budget/7", "fullsend-fix-budget/0", "fullsend-fix-budget/03", "fullsend-fix-budget/x"}, 5},
+	} {
+		if got := fixBudget(c.labels); got != c.want {
+			t.Errorf("fixBudget(%v) = %d, want %d", c.labels, got, c.want)
+		}
+	}
+}
+
+// With fullsend's 10 fix runs spent, gh-hud posts no /fs-fix: not by rule,
+// not from uf review, not a supervisor's or gate's proposal.
+func TestFixRunsSpent(t *testing.T) {
+	d, g := gateDispatcher(t)
+	d.ghQuery = fixQuery(fixAuthors(fixHumanCap)...)
+	it := readyPR()
+	d.countFixRuns(context.Background(), []model.Item{it})
+
+	addGate(d, coderHead, "REQUEST_CHANGES", 1, nil, false)
+	if st, act, _ := d.gateStage(it); st.Kind != StageNeedsYou || act != gateNone ||
+		st.Reason != "uf review asks for changes, but fullsend's fix runs are spent: 10 of 10 on this PR" {
+		t.Errorf("gate: %+v %v", st, act)
+	}
+	conflict := coderPR(func(x *model.Item) { x.Merge = "⚠️" })
+	if st := d.fixStage(conflict, Stage{Kind: StageNext, Task: TaskRebase}); st.Kind != StageNeedsYou || !strings.Contains(st.Reason, "spent") {
+		t.Errorf("rebase by rule: %+v", st)
+	}
+	if len(g.bodies) != 0 {
+		t.Errorf("posted %q", g.bodies)
+	}
+
+	// Approved with advisories: no runs left for them, so they don't hold
+	// the merge.
+	d2, _ := gateDispatcher(t)
+	d2.ghQuery = fixQuery(fixAuthors(fixHumanCap)...)
+	d2.countFixRuns(context.Background(), []model.Item{it})
+	addGate(d2, coderHead, "APPROVE", 2, nil, false)
+	if st, act, ok := d2.gateStage(it); ok || act != gateNone {
+		t.Errorf("advisories, runs spent: %+v %v %v", st, act, ok)
+	}
+	if !d2.gatePassed(it) {
+		t.Error("the gate holds the merge for advisories it can't send")
+	}
+}
+
+// Past the gate's rounds with runs spent, no proposal: nothing to approve.
+func TestGateNoProposalWhenSpent(t *testing.T) {
+	d, _ := gateDispatcher(t)
+	outOfRounds(d)
+	d.ghQuery = fixQuery(fixAuthors(fixHumanCap)...)
+	it := readyPR()
+	d.countFixRuns(context.Background(), []model.Item{it})
+	d.updateTrain([]model.Item{it})
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Errorf("cases = %+v", cs)
+	}
+	if st := d.Stage(it, nil); st.Kind != StageNeedsYou || !strings.Contains(st.Reason, "spent") {
+		t.Errorf("stage = %+v", st)
 	}
 }

@@ -263,8 +263,15 @@ the command as `posting /fs-fix … as you`.
 code agent anyway.
 
 Left for later:
-- review-bot threads left `needs_human`, and resolving a thread as you;
-- counting fullsend's fix commits against its caps.
+- review-bot threads left `needs_human`, and resolving a thread as you.
+
+**Fix runs (added 2026-12-11, `fullsend_runs.go`).** fullsend numbers a
+fix run by the PR's `fullsend-fix` commits plus one (its pre-script, and
+the GitLab poller's `countFixCommits`, over the first 500 commits). gh-hud
+counts the same on each piece PR when its head moves. With 10 spent, it
+posts no `/fs-fix` (rule, gate, or an approved answer), opens no gate
+proposal, and lets the gate pass without the advisories' round. The
+stages and the supervisor's brief show the count.
 
 ## Phase 4: uf review as the gate, then auto-merge
 
