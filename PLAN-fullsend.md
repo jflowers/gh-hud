@@ -160,7 +160,8 @@ Wire (as built): `rpc CommentChoices(ref)` → item and `CommentChoice`s
 PostComment(name, url)` → `CommentEvent`; `Snapshot.comment_history`.
 A separate call, not a field on the task choice responses, so the task
 menus stay as they are. The agent token may call `CommentChoices`, not
-`PostComment`. `ExplainItem` listing comment rules is left for later.
+`PostComment`. `ExplainItem` lists each comment command's rules (its
+scope, the head, its suggestion rule; added 2026-12-11).
 
 ### Clients
 
@@ -211,8 +212,8 @@ As built (`internal/dispatch/epic_fullsend.go`):
   pieces run through fullsend: fullsend's code agent refuses to push over
   anyone else's commits. Phase 3 cases take their place.
 
-Left for later: the Mac and Android History rows don't show a post's
-epic yet.
+The Mac and Android History rows list a post for an epic by "auto" and
+name the epic (jflowers/gh-hud#309).
 
 ## Phase 3: supervisor cases answered with commands
 

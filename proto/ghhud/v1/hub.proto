@@ -312,6 +312,19 @@ message ExplainItemResponse {
   // What stops any start, by hand or auto: the human-gate label, an agent
   // already running on it.
   repeated string blockers = 4;
+  // Every comment command that goes on the item's kind, by name: where it
+  // applies and whether its rule suggests it.
+  repeated CommentRules comments = 5;
+}
+
+// CommentRules is one comment command's rules for an item.
+message CommentRules {
+  string name = 1; // the [comments.<name>] table
+  string text = 2; // the comment as it would post
+  // suggested: every rule in rules is met, so the item's state calls for
+  // it. It can be posted by hand whenever the scope and head rules hold.
+  bool suggested = 3;
+  repeated Rule rules = 4;
 }
 
 // TaskRules is one task's rules for an item.

@@ -193,7 +193,7 @@ func TestChoicesCarryWhyNothingCanStart(t *testing.T) {
 }
 
 // ExplainItem carries every task's rules, auto rules and placement, the
-// stage and the blockers across the wire.
+// stage, the blockers and the comment commands' rules across the wire.
 func TestExplainItemRoundTrips(t *testing.T) {
 	want := dispatch.Explanation{
 		Tasks: []dispatch.TaskRules{{
@@ -205,6 +205,8 @@ func TestExplainItemRoundTrips(t *testing.T) {
 		}, {Task: dispatch.TaskCI, Meets: true, Rules: []model.Rule{{Text: "A check failed", Met: true}}, Target: "mini2:acme@x"}},
 		Stage:    dispatch.Stage{Kind: dispatch.StageNeedsYou, Task: dispatch.TaskReview, Reason: "2/2 rounds"},
 		Blockers: []string{"an agent is already running on it (ci, lap1:acme@y)"},
+		Comments: []dispatch.CommentRules{{Name: "fs-review", Text: "/fs-review", Suggested: false,
+			Rules: []model.Rule{{Text: "[comments.fs-review] orgs/repos cover acme/r", Met: true}, {Text: "fullsend waits", Detail: ""}}}},
 	}
 	fake := &hubtest.Fake{Item: model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 9, URL: "u9"}, Explained: want}
 	c, _ := serve(t, sockPath(t), fake)

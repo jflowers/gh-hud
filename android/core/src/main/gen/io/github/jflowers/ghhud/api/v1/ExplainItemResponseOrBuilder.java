@@ -112,4 +112,33 @@ public interface ExplainItemResponseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getBlockersBytes(int index);
+
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.CommentRules> 
+      getCommentsList();
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.CommentRules getComments(int index);
+  /**
+   * <pre>
+   * Every comment command that goes on the item's kind, by name: where it
+   * applies and whether its rule suggests it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
+   */
+  int getCommentsCount();
 }

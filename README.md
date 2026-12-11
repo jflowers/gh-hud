@@ -339,7 +339,9 @@ or by hand), a start by hand the hub keeps trying, its place in your
 queue, or auto-dispatch's next step for it. With none of those it shows
 the PR's state (CI, review, merge, threads, who acted last) and, for each
 task, whether its rules are met or which ones it misses (the hub's
-`ExplainItem`). Hovering a status icon says what it means.
+`ExplainItem`). Below that, each comment command for the item: why its
+rule suggests it, or what it misses (its scope, the PR's head, its
+rule). Hovering a status icon says what it means.
 
 The agent commands work on the selected item, from the toolbar or the
 right-click menu: **Start Agent…** (⌘D, the TUI's `a`) lists every task

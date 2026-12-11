@@ -49,6 +49,9 @@ struct ItemDetail: View {
                 } else {
                     idle(ex)
                 }
+                if !ex.comments.isEmpty {
+                    CommentRulesSummary(comments: ex.comments)
+                }
                 if ex.fromOldHub {
                     Text("This hub is too old to say which rules decide each task. Update the hub to see them.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -177,6 +180,27 @@ struct TaskRulesSummary: View {
         let blocked = task.auto.filter { !$0.met }
         if blocked.isEmpty { return "meets its rules; auto-dispatch would take it" }
         return "meets its rules; auto-dispatch won't: " + blocked.map(\.text).joined(separator: ", ")
+    }
+}
+
+/// The comment commands for the item: which its state calls for and why,
+/// and what each of the others misses.
+struct CommentRulesSummary: View {
+    let comments: [CommentExplain]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Comment commands").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(comments) { c in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: c.suggested ? "text.bubble.fill" : "text.bubble")
+                        .foregroundStyle(c.suggested ? .green : .secondary)
+                    Text(c.text).font(.body.monospaced())
+                        .foregroundStyle(c.suggested ? Color.green : Color.primary)
+                    Text(c.suggested ? "suggested: \(c.words)" : c.words).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 
