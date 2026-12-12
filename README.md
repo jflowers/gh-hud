@@ -2964,8 +2964,8 @@ chose passed, so it is the one check `master` should require. After merge,
 Two more workflows run on pull requests, advisory for now: `CRAP Load
 Check` (`crapload.yml`) posts gaze's CRAP load as a PR comment, and
 `vibe-check structural gate` fails when package coupling or cohesion gets
-worse. The gate is off (repository variable `VIBE_CHECK_GATE` unset) until a
-vibe-check release can read Go 1.27 code; see the workflow's comment.
+worse. It needs a vibe-check release built with gh-hud's Go or newer;
+see the workflow's comment.
 Run the same checks locally with:
 
 ```
