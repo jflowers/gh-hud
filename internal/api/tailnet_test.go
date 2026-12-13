@@ -62,10 +62,17 @@ func TestOnlyTheOwnersDevicesGetThrough(t *testing.T) {
 		"100.64.0.5:1": connect.CodePermissionDenied, // no user
 		"100.64.0.9:1": connect.CodePermissionDenied, // WhoIs doesn't know it
 	} {
-		err := check(t.Context(), addr, nil)
+		_, err := check(t.Context(), addr, nil)
 		if got := connect.CodeOf(err); err != nil && got != want || err == nil && want != 0 {
 			t.Errorf("%s: %v, want code %v", addr, err, want)
 		}
+	}
+	// The device that got through was vouched as the owner (FR-018) —
+	// the verdict the case-action handlers gate on.
+	if ctx, err := check(t.Context(), "100.64.0.2:1", nil); err != nil {
+		t.Errorf("owner's device: %v", err)
+	} else if who := hub.Caller(ctx); who != hub.CallerOwner {
+		t.Errorf("owner's device: vouched %q, want %q", who, hub.CallerOwner)
 	}
 }
 

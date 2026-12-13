@@ -198,10 +198,16 @@ func run() int {
 func serveHub(ctx context.Context, cfg *config.Config, h *hub.Hub, dir string, l net.Listener, tcpReady func(api.Discovery)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The case-action record's durable writer (T065, FR-019): one per
+	// hub, built from the state dir and handed to every listener below
+	// — socket, TCP, LAN, tailnet — so every attempt lands in the same
+	// <dir>/actions-audit.jsonl. Construction cannot fail; from there
+	// the record is best-effort by its own policy (auditfile.go).
+	record := api.WithAuditWriter(api.NewAuditWriter(dir))
 	var others sync.WaitGroup
 	if cfg.Hub.Listen != "" {
 		others.Go(func() {
-			if err := api.ServeTCP(ctx, cfg.Hub.Listen, dir, h, os.Getpid(), tcpReady); err != nil {
+			if err := api.ServeTCP(ctx, cfg.Hub.Listen, dir, h, os.Getpid(), tcpReady, record); err != nil {
 				fmt.Fprintln(os.Stderr, "hub tcp:", err)
 			}
 		})
@@ -218,6 +224,7 @@ func serveHub(ctx context.Context, cfg *config.Config, h *hub.Hub, dir string, l
 			if cfg.Hub.AgentToken {
 				opts = append(opts, api.WithAgentToken(log.Printf))
 			}
+			opts = append(opts, api.WithServeOptions(record))
 			if err := api.ServeLAN(ctx, cfg.Hub.LAN, dir, h, ready, opts...); err != nil {
 				fmt.Fprintln(os.Stderr, "hub lan:", err)
 			}
@@ -227,12 +234,17 @@ func serveHub(ctx context.Context, cfg *config.Config, h *hub.Hub, dir string, l
 		others.Go(func() {
 			logf := func(format string, args ...any) { log.Printf("tailnet: "+format, args...) }
 			ready := func(url string) { log.Printf("the phone reaches the hub at %s (your tailnet devices only)", url) }
-			if err := api.ServeTailnet(ctx, cfg.Hub.Tailnet, dir, h, logf, ready); err != nil {
+			if err := api.ServeTailnet(ctx, cfg.Hub.Tailnet, dir, h, logf, ready, record); err != nil {
 				fmt.Fprintln(os.Stderr, "hub tailnet:", err)
 			}
 		})
 	}
-	err := api.Serve(ctx, l, h)
+	// The socket's 0700 directory is the trust boundary (transport.go);
+	// WithOwnerCaller says so on each call, which is what the
+	// case-action handlers gate on (FR-018). record wires this
+	// listener's attempts into the same case-action record as the
+	// rest (T065).
+	err := api.Serve(ctx, l, h, api.WithOwnerCaller(), record)
 	cancel() // the socket is gone: stop the others too
 	others.Wait()
 	return err

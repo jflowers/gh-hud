@@ -2,9 +2,11 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jflowers/gh-hud/internal/config"
@@ -1175,4 +1177,242 @@ func PlainTable(res *model.FetchResult, cfg *config.Config, termW int, now time.
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// actionKeyLines draws a decided case's actions as numbered keybinds under
+// its line — "[1] Re-run ci  [2] Post /ok-to-test" — packing whole entries
+// onto as few lines as the width allows (FR-012). A case with no actions
+// draws none, exactly as before actions existed (FR-003). Only the first
+// nine number: the digit keybinds span 1-9, so a decision over the ceiling
+// keeps nine (data-model.md).
+//
+// The packing is greedy entry-at-a-time rather than wrapText — a keybind
+// split across a break, "[2] Post /ok-to-\ntest", wouldn't read as one
+// pressable thing.
+func actionKeyLines(c dispatch.Case, w int) []string {
+	if c.Decision == nil || len(c.Decision.Actions) == 0 {
+		return nil
+	}
+	acts := c.Decision.Actions
+	if len(acts) > 9 {
+		acts = acts[:9]
+	}
+	room := max(w-6, 12) // the indent ("      ") spends six columns
+	var out []string
+	line, used := "", 0
+	for i, a := range acts {
+		entry := fmt.Sprintf("[%d] %s", i+1, a.Label)
+		if used > 0 && used+len("  ")+width(entry) > room {
+			out = append(out, line)
+			line, used = "", 0
+		}
+		if used == 0 {
+			entry = truncatePlain(entry, room)
+		}
+		if used > 0 {
+			line += "  "
+		}
+		line += entry
+		used += width(entry)
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	fg := lipgloss.NewStyle().Foreground(cFg)
+	for i, l := range out {
+		out[i] = fg.Render("      " + l)
+	}
+	return out
+}
+
+// caseActionForKey is the command a digit runs when it names one of the
+// keybinds a case line shows ("1" the case's first action, FR-012).
+// claimed says the digit was spent on case intent — true with a command,
+// and also when several cases show the same digit and the flash says to
+// pick one, so the digit doesn't also switch tabs behind it. An unclaimed
+// digit keeps its tab meaning.
+func (m *Model) caseActionForKey(key string, cur dispatch.PlanRow, have bool) (cmd tea.Cmd, claimed bool) {
+	if len(key) != 1 || key[0] < '1' || key[0] > '9' {
+		return nil, false // "0" and longer keys stay tab keys
+	}
+	idx := int(key[0] - '1')
+	c, ok := m.actionCaseFor(cur, have)
+	if !ok {
+		if m.anyCaseActions() {
+			m.flash("several cases have actions: select the case's PR first")
+			return nil, true
+		}
+		return nil, false
+	}
+	if idx >= len(c.Decision.Actions) {
+		return nil, false // digits past the shown keybinds keep their meaning
+	}
+	a := c.Decision.Actions[idx]
+	m.flash("running " + a.Label + "…")
+	b, caseID := m.backend, c.ID
+	return func() tea.Msg {
+		res, err := b.ExecuteCaseAction(ctx(), caseID, idx)
+		return caseActionDoneMsg{label: a.Label, caseID: caseID, index: idx, res: res, err: err}
+	}, true
+}
+
+// actionCaseFor is the case whose keybinds digits run: the selected PR's
+// case, else the only decided case with actions — the same rule Y/N use
+// for proposals, so one selection rule serves both.
+func (m *Model) actionCaseFor(cur dispatch.PlanRow, have bool) (dispatch.Case, bool) {
+	var only []dispatch.Case
+	for _, c := range m.cases {
+		if c.Decision == nil || len(c.Decision.Actions) == 0 {
+			continue
+		}
+		only = append(only, c)
+		if have && cur.Item.Repo == c.Repo && (slices.Contains(c.PRs, cur.Item.Num) ||
+			(c.Decision.Kind == dispatch.DecideLinkFix && cur.Item.Num == c.Decision.FixPR)) {
+			return c, true
+		}
+	}
+	if len(only) == 1 {
+		return only[0], true
+	}
+	return dispatch.Case{}, false
+}
+
+// anyCaseActions says whether any open case shows action keybinds.
+func (m *Model) anyCaseActions() bool {
+	for _, c := range m.cases {
+		if c.Decision != nil && len(c.Decision.Actions) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// undoWindow is how long a window stands once its answer says
+// pending_undo — FR-010's ~5 s. The hub's own window (dispatch's
+// undoWindow, never on the wire: the answer carries result and status
+// alone, FR-014) is the authority; this copy only draws the countdown
+// and decides when the line goes.
+const undoWindow = 5 * time.Second
+
+// undoKey names one window by the pair it hangs on — its case and the
+// action's index within the decision — the pair a tap addresses
+// (FR-019) and a cancel addresses back (CancelPendingAction).
+type undoKey struct {
+	caseID string
+	index  int
+}
+
+// undoEntry is one window the TUI knows is open (T043): the pair it
+// hangs on, the label it ran under, its case's repo and PRs (how a
+// cancel's selection matches it), and when it closes.
+type undoEntry struct {
+	key    undoKey
+	repo   string
+	prs    []int
+	label  string
+	closes time.Time
+}
+
+// openUndo records the window a pending_undo answer opened (FR-010).
+// Only the answer can: the tap alone can't know its claim will win
+// (FR-019) or that the action's tier opens a window at all. The repo
+// and PRs come from the case as this snapshot sees it — what a
+// cancel's selection matches by, worth holding even if a fresh
+// snapshot drops the case before the window closes.
+func (m *Model) openUndo(msg caseActionDoneMsg, now time.Time) {
+	e := undoEntry{
+		key:    undoKey{caseID: msg.caseID, index: msg.index},
+		label:  msg.label,
+		closes: now.Add(undoWindow),
+	}
+	for _, c := range m.cases {
+		if c.ID == msg.caseID {
+			e.repo, e.prs = c.Repo, append([]int(nil), c.PRs...)
+			break
+		}
+	}
+	m.undo = append(m.undo, e)
+}
+
+// undoLines draws a case's open windows (T043, FR-010, research
+// decision 7): one status line under its keybinds per pending_undo
+// answer still standing — "⏸ undo [u] Push a no-op commit · 3s" — the
+// affordance the window owes: u cancels it (through the hub, whose
+// timer is the authority), and the count is the time its window has
+// left. A closed window draws nothing — the hub's own outcome is its
+// business from there — and a case with no window draws none, exactly
+// as before (FR-003).
+func (m *Model) undoLines(c dispatch.Case, now time.Time, w int) []string {
+	st := lipgloss.NewStyle().Foreground(cYellow)
+	room := max(w-6, 12) // the indent ("      ") spends six columns
+	var out []string
+	for _, u := range m.undo {
+		if u.key.caseID != c.ID || !now.Before(u.closes) {
+			continue
+		}
+		line := fmt.Sprintf("⏸ undo [u] %s · %s", u.label, shortDur(u.closes.Sub(now)))
+		out = append(out, st.Render("      "+truncatePlain(line, room)))
+	}
+	return out
+}
+
+// cancelOpenUndo is what u runs on the Plan tab: cancel the open window
+// whose case the selection names — the same case-finding rule the
+// digits and Y/N use — else the newest standing window, the last line
+// drawn. A 5 s window can't wait on the selection round trip the digits
+// ask for, and a cancel is only ever safe: it stops a side effect, it
+// never starts one, so taking the newest costs at most another press.
+// Nothing standing, u says so and leaves the hub alone. The cancel goes
+// back through the hub (CancelPendingAction) — the window is the hub's
+// to close — and its answer lands as undoDoneMsg.
+func (m *Model) cancelOpenUndo(cur dispatch.PlanRow, have bool) tea.Cmd {
+	now := time.Now()
+	var picked *undoEntry
+	for i := range m.undo {
+		u := &m.undo[i]
+		if !now.Before(u.closes) {
+			continue // past its time: not standing, not cancellable here
+		}
+		if have && cur.Item.Repo == u.repo && slices.Contains(u.prs, cur.Item.Num) {
+			picked = u
+			break // the selection names one; it wins over the newest
+		}
+		picked = u
+	}
+	if picked == nil {
+		m.flash("no undo window to cancel")
+		return nil
+	}
+	m.flash("cancelling " + picked.label + "…")
+	b, key := m.backend, picked.key
+	return func() tea.Msg {
+		res, err := b.CancelPendingAction(ctx(), key.caseID, key.index)
+		return undoDoneMsg{key: key, res: res, err: err}
+	}
+}
+
+// dropUndo takes a window out of the list; the cancel's own answer is
+// the only caller, so the line goes exactly when the hub says the
+// window did.
+func (m *Model) dropUndo(key undoKey) {
+	kept := m.undo[:0]
+	for _, u := range m.undo {
+		if u.key != key {
+			kept = append(kept, u)
+		}
+	}
+	m.undo = kept
+}
+
+// pruneUndo sweeps the windows past their time: their lines can't draw
+// and u can't cancel them, so the list shouldn't hold them. The clock's
+// tick calls it.
+func (m *Model) pruneUndo(now time.Time) {
+	kept := m.undo[:0]
+	for _, u := range m.undo {
+		if now.Before(u.closes) {
+			kept = append(kept, u)
+		}
+	}
+	m.undo = kept
 }

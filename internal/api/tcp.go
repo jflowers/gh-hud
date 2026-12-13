@@ -39,33 +39,45 @@ type Discovery struct {
 type ServeOption func(*serveOptions)
 
 type serveOptions struct {
-	// check says why a call may not go through, or nil when it may.
-	check func(ctx context.Context, addr string, h http.Header) error
+	// check vouches for each call or refuses it: what it hands back is
+	// the context the handler runs with — the one place a listener can
+	// say who it verified (hub.WithCaller, FR-018) — or the reason the
+	// call may not go through.
+	check checkInterceptor
+	// audit is the record's durable writer (FR-019, T065): what every
+	// attempt's entry persists through, handed to a listener by
+	// WithAuditWriter. Nil is the default — a served hub handed no
+	// writer records nothing.
+	audit AuditWriter
 }
 
 // WithToken makes Serve refuse calls without "Authorization: Bearer
-// <token>".
+// <token>". Whoever passes holds hub.json — 0600 in the state
+// directory, yours alone — so the check vouches the owner (FR-018).
 func WithToken(token string) ServeOption {
 	want := []byte("Bearer " + token)
-	return withCheck(func(_ context.Context, _ string, h http.Header) error {
+	return withCheck(func(ctx context.Context, _ string, h http.Header) (context.Context, error) {
 		if subtle.ConstantTimeCompare([]byte(h.Get("Authorization")), want) != 1 {
-			return connect.NewError(connect.CodeUnauthenticated, errors.New("missing or wrong hub token (see hub.json)"))
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing or wrong hub token (see hub.json)"))
 		}
-		return nil
+		return hub.WithCaller(ctx, hub.CallerOwner), nil
 	})
 }
 
 // withCheck makes Serve ask check about every call: addr is the caller's
 // address, h its headers, and procedure(ctx) what it calls.
-func withCheck(check func(ctx context.Context, addr string, h http.Header) error) ServeOption {
+func withCheck(check checkInterceptor) ServeOption {
 	return func(o *serveOptions) { o.check = check }
 }
 
-// checkInterceptor refuses the calls check says no to. It works on calls,
-// not HTTP requests, so the refusal is a Connect error every client reads
-// on every kind of call: connect-kotlin, for one, can't read an HTTP-level
-// refusal of a stream.
-type checkInterceptor func(ctx context.Context, addr string, h http.Header) error
+// checkInterceptor refuses the calls check says no to, and returns the
+// context the handler runs with when it says yes — the one place a
+// listener can vouch for who it verified (hub.WithCaller, FR-018: the
+// case-action handlers gate on it). It works on calls, not HTTP
+// requests, so the refusal is a Connect error every client reads on
+// every kind of call: connect-kotlin, for one, can't read an
+// HTTP-level refusal of a stream.
+type checkInterceptor func(ctx context.Context, addr string, h http.Header) (context.Context, error)
 
 // procedureKey carries the called procedure in the context a check gets.
 type procedureKey struct{}
@@ -79,7 +91,8 @@ func procedure(ctx context.Context) string {
 
 func (c checkInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if err := c(context.WithValue(ctx, procedureKey{}, req.Spec().Procedure), req.Peer().Addr, req.Header()); err != nil {
+		ctx, err := c(context.WithValue(ctx, procedureKey{}, req.Spec().Procedure), req.Peer().Addr, req.Header())
+		if err != nil {
 			return nil, err
 		}
 		return next(ctx, req)
@@ -92,7 +105,8 @@ func (c checkInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) 
 
 func (c checkInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if err := c(context.WithValue(ctx, procedureKey{}, conn.Spec().Procedure), conn.Peer().Addr, conn.RequestHeader()); err != nil {
+		ctx, err := c(context.WithValue(ctx, procedureKey{}, conn.Spec().Procedure), conn.Peer().Addr, conn.RequestHeader())
+		if err != nil {
 			return err
 		}
 		return next(ctx, conn)
@@ -173,8 +187,9 @@ func ReadDiscovery(dir string) (Discovery, error) {
 
 // ServeTCP listens on addr (loopback only) and serves b with a fresh
 // token until ctx ends. Once listening it writes hub.json (with pid) to
-// dir and calls ready; on the way out it removes hub.json.
-func ServeTCP(ctx context.Context, addr, dir string, b hub.Backend, pid int, ready func(Discovery)) error {
+// dir and calls ready; on the way out it removes hub.json. opts ride
+// through to Serve (WithAuditWriter is what the hub hands it).
+func ServeTCP(ctx context.Context, addr, dir string, b hub.Backend, pid int, ready func(Discovery), opts ...ServeOption) error {
 	l, err := ListenTCP(addr)
 	if err != nil {
 		return err
@@ -193,7 +208,7 @@ func ServeTCP(ctx context.Context, addr, dir string, b hub.Backend, pid int, rea
 	if ready != nil {
 		ready(d)
 	}
-	return Serve(ctx, l, b, WithToken(token))
+	return Serve(ctx, l, b, serveOpts(WithToken(token), opts)...)
 }
 
 // tokenTransport adds the hub token to every request.

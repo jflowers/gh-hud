@@ -89,6 +89,12 @@ const (
 	// HubServiceRejectProposalProcedure is the fully-qualified name of the HubService's RejectProposal
 	// RPC.
 	HubServiceRejectProposalProcedure = "/ghhud.v1.HubService/RejectProposal"
+	// HubServiceExecuteCaseActionProcedure is the fully-qualified name of the HubService's
+	// ExecuteCaseAction RPC.
+	HubServiceExecuteCaseActionProcedure = "/ghhud.v1.HubService/ExecuteCaseAction"
+	// HubServiceCancelPendingActionProcedure is the fully-qualified name of the HubService's
+	// CancelPendingAction RPC.
+	HubServiceCancelPendingActionProcedure = "/ghhud.v1.HubService/CancelPendingAction"
 	// HubServiceEnrollEpicProcedure is the fully-qualified name of the HubService's EnrollEpic RPC.
 	HubServiceEnrollEpicProcedure = "/ghhud.v1.HubService/EnrollEpic"
 	// HubServiceApproveEpicProcedure is the fully-qualified name of the HubService's ApproveEpic RPC.
@@ -204,6 +210,18 @@ type HubServiceClient interface {
 	// Supervisor proposals (Snapshot.cases), by proposal id.
 	ApproveProposal(context.Context, *connect.Request[v1.ApproveProposalRequest]) (*connect.Response[v1.ApproveProposalResponse], error)
 	RejectProposal(context.Context, *connect.Request[v1.RejectProposalRequest]) (*connect.Response[v1.RejectProposalResponse], error)
+	// Case actions, the executable steps an escalated decision carries
+	// (Decision.actions), by case id and index (#322). ExecuteCaseAction
+	// runs one: re-runs, a comment and a reinspect at once; an
+	// empty-commit push or a task start answers "pending_undo" and
+	// commits at the end of an undo window (~5s), which CancelPendingAction
+	// stops meanwhile. The hub re-validates the decision is still live
+	// before anything runs: a case that changed answers "superseded" with
+	// nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+	// index, FAILED_PRECONDITION while that action is already in flight;
+	// both are owner-only (the agent token can't call them).
+	ExecuteCaseAction(context.Context, *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error)
+	CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error)
 	// Epics (Snapshot.epics), by ref (owner/repo#N).
 	EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error)
 	ApproveEpic(context.Context, *connect.Request[v1.ApproveEpicRequest]) (*connect.Response[v1.ApproveEpicResponse], error)
@@ -401,6 +419,18 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("RejectProposal")),
 			connect.WithClientOptions(opts...),
 		),
+		executeCaseAction: connect.NewClient[v1.ExecuteCaseActionRequest, v1.ExecuteCaseActionResponse](
+			httpClient,
+			baseURL+HubServiceExecuteCaseActionProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ExecuteCaseAction")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelPendingAction: connect.NewClient[v1.CancelPendingActionRequest, v1.CancelPendingActionResponse](
+			httpClient,
+			baseURL+HubServiceCancelPendingActionProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("CancelPendingAction")),
+			connect.WithClientOptions(opts...),
+		),
 		enrollEpic: connect.NewClient[v1.EnrollEpicRequest, v1.EnrollEpicResponse](
 			httpClient,
 			baseURL+HubServiceEnrollEpicProcedure,
@@ -526,46 +556,48 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 
 // hubServiceClient implements HubServiceClient.
 type hubServiceClient struct {
-	getSnapshot     *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
-	subscribe       *connect.Client[v1.SubscribeRequest, v1.SubscribeResponse]
-	refresh         *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
-	menuChoices     *connect.Client[v1.MenuChoicesRequest, v1.MenuChoicesResponse]
-	dispatch        *connect.Client[v1.DispatchRequest, v1.DispatchResponse]
-	start           *connect.Client[v1.StartRequest, v1.StartResponse]
-	itemChoices     *connect.Client[v1.ItemChoicesRequest, v1.ItemChoicesResponse]
-	explainItem     *connect.Client[v1.ExplainItemRequest, v1.ExplainItemResponse]
-	commentChoices  *connect.Client[v1.CommentChoicesRequest, v1.CommentChoicesResponse]
-	postComment     *connect.Client[v1.PostCommentRequest, v1.PostCommentResponse]
-	reinspect       *connect.Client[v1.ReinspectRequest, v1.ReinspectResponse]
-	cancelRun       *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	pruneBranches   *connect.Client[v1.PruneBranchesRequest, v1.PruneBranchesResponse]
-	queueChoices    *connect.Client[v1.QueueChoicesRequest, v1.QueueChoicesResponse]
-	enqueue         *connect.Client[v1.EnqueueRequest, v1.EnqueueResponse]
-	unqueue         *connect.Client[v1.UnqueueRequest, v1.UnqueueResponse]
-	moveQueued      *connect.Client[v1.MoveQueuedRequest, v1.MoveQueuedResponse]
-	skipAuto        *connect.Client[v1.SkipAutoRequest, v1.SkipAutoResponse]
-	approveProposal *connect.Client[v1.ApproveProposalRequest, v1.ApproveProposalResponse]
-	rejectProposal  *connect.Client[v1.RejectProposalRequest, v1.RejectProposalResponse]
-	enrollEpic      *connect.Client[v1.EnrollEpicRequest, v1.EnrollEpicResponse]
-	approveEpic     *connect.Client[v1.ApproveEpicRequest, v1.ApproveEpicResponse]
-	dropEpic        *connect.Client[v1.DropEpicRequest, v1.DropEpicResponse]
-	rereadEpic      *connect.Client[v1.RereadEpicRequest, v1.RereadEpicResponse]
-	clearEpicGate   *connect.Client[v1.ClearEpicGateRequest, v1.ClearEpicGateResponse]
-	finishEpic      *connect.Client[v1.FinishEpicRequest, v1.FinishEpicResponse]
-	watch           *connect.Client[v1.WatchRequest, v1.WatchResponse]
-	watchRun        *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
-	openTranscript  *connect.Client[v1.OpenTranscriptRequest, v1.OpenTranscriptResponse]
-	readPane        *connect.Client[v1.ReadPaneRequest, v1.ReadPaneResponse]
-	transcript      *connect.Client[v1.TranscriptRequest, v1.TranscriptResponse]
-	fleetControl    *connect.Client[v1.FleetControlRequest, v1.FleetControlResponse]
-	deweyReindex    *connect.Client[v1.DeweyReindexRequest, v1.DeweyReindexResponse]
-	checkoutAction  *connect.Client[v1.CheckoutActionRequest, v1.CheckoutActionResponse]
-	toolkitRollout  *connect.Client[v1.ToolkitRolloutRequest, v1.ToolkitRolloutResponse]
-	toolkitControl  *connect.Client[v1.ToolkitControlRequest, v1.ToolkitControlResponse]
-	toolkitFixDrift *connect.Client[v1.ToolkitFixDriftRequest, v1.ToolkitFixDriftResponse]
-	restartHub      *connect.Client[v1.RestartHubRequest, v1.RestartHubResponse]
-	nudgeStatus     *connect.Client[v1.NudgeStatusRequest, v1.NudgeStatusResponse]
-	nudge           *connect.Client[v1.NudgeRequest, v1.NudgeResponse]
+	getSnapshot         *connect.Client[v1.GetSnapshotRequest, v1.GetSnapshotResponse]
+	subscribe           *connect.Client[v1.SubscribeRequest, v1.SubscribeResponse]
+	refresh             *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
+	menuChoices         *connect.Client[v1.MenuChoicesRequest, v1.MenuChoicesResponse]
+	dispatch            *connect.Client[v1.DispatchRequest, v1.DispatchResponse]
+	start               *connect.Client[v1.StartRequest, v1.StartResponse]
+	itemChoices         *connect.Client[v1.ItemChoicesRequest, v1.ItemChoicesResponse]
+	explainItem         *connect.Client[v1.ExplainItemRequest, v1.ExplainItemResponse]
+	commentChoices      *connect.Client[v1.CommentChoicesRequest, v1.CommentChoicesResponse]
+	postComment         *connect.Client[v1.PostCommentRequest, v1.PostCommentResponse]
+	reinspect           *connect.Client[v1.ReinspectRequest, v1.ReinspectResponse]
+	cancelRun           *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	pruneBranches       *connect.Client[v1.PruneBranchesRequest, v1.PruneBranchesResponse]
+	queueChoices        *connect.Client[v1.QueueChoicesRequest, v1.QueueChoicesResponse]
+	enqueue             *connect.Client[v1.EnqueueRequest, v1.EnqueueResponse]
+	unqueue             *connect.Client[v1.UnqueueRequest, v1.UnqueueResponse]
+	moveQueued          *connect.Client[v1.MoveQueuedRequest, v1.MoveQueuedResponse]
+	skipAuto            *connect.Client[v1.SkipAutoRequest, v1.SkipAutoResponse]
+	approveProposal     *connect.Client[v1.ApproveProposalRequest, v1.ApproveProposalResponse]
+	rejectProposal      *connect.Client[v1.RejectProposalRequest, v1.RejectProposalResponse]
+	executeCaseAction   *connect.Client[v1.ExecuteCaseActionRequest, v1.ExecuteCaseActionResponse]
+	cancelPendingAction *connect.Client[v1.CancelPendingActionRequest, v1.CancelPendingActionResponse]
+	enrollEpic          *connect.Client[v1.EnrollEpicRequest, v1.EnrollEpicResponse]
+	approveEpic         *connect.Client[v1.ApproveEpicRequest, v1.ApproveEpicResponse]
+	dropEpic            *connect.Client[v1.DropEpicRequest, v1.DropEpicResponse]
+	rereadEpic          *connect.Client[v1.RereadEpicRequest, v1.RereadEpicResponse]
+	clearEpicGate       *connect.Client[v1.ClearEpicGateRequest, v1.ClearEpicGateResponse]
+	finishEpic          *connect.Client[v1.FinishEpicRequest, v1.FinishEpicResponse]
+	watch               *connect.Client[v1.WatchRequest, v1.WatchResponse]
+	watchRun            *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
+	openTranscript      *connect.Client[v1.OpenTranscriptRequest, v1.OpenTranscriptResponse]
+	readPane            *connect.Client[v1.ReadPaneRequest, v1.ReadPaneResponse]
+	transcript          *connect.Client[v1.TranscriptRequest, v1.TranscriptResponse]
+	fleetControl        *connect.Client[v1.FleetControlRequest, v1.FleetControlResponse]
+	deweyReindex        *connect.Client[v1.DeweyReindexRequest, v1.DeweyReindexResponse]
+	checkoutAction      *connect.Client[v1.CheckoutActionRequest, v1.CheckoutActionResponse]
+	toolkitRollout      *connect.Client[v1.ToolkitRolloutRequest, v1.ToolkitRolloutResponse]
+	toolkitControl      *connect.Client[v1.ToolkitControlRequest, v1.ToolkitControlResponse]
+	toolkitFixDrift     *connect.Client[v1.ToolkitFixDriftRequest, v1.ToolkitFixDriftResponse]
+	restartHub          *connect.Client[v1.RestartHubRequest, v1.RestartHubResponse]
+	nudgeStatus         *connect.Client[v1.NudgeStatusRequest, v1.NudgeStatusResponse]
+	nudge               *connect.Client[v1.NudgeRequest, v1.NudgeResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -666,6 +698,16 @@ func (c *hubServiceClient) ApproveProposal(ctx context.Context, req *connect.Req
 // RejectProposal calls ghhud.v1.HubService.RejectProposal.
 func (c *hubServiceClient) RejectProposal(ctx context.Context, req *connect.Request[v1.RejectProposalRequest]) (*connect.Response[v1.RejectProposalResponse], error) {
 	return c.rejectProposal.CallUnary(ctx, req)
+}
+
+// ExecuteCaseAction calls ghhud.v1.HubService.ExecuteCaseAction.
+func (c *hubServiceClient) ExecuteCaseAction(ctx context.Context, req *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error) {
+	return c.executeCaseAction.CallUnary(ctx, req)
+}
+
+// CancelPendingAction calls ghhud.v1.HubService.CancelPendingAction.
+func (c *hubServiceClient) CancelPendingAction(ctx context.Context, req *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error) {
+	return c.cancelPendingAction.CallUnary(ctx, req)
 }
 
 // EnrollEpic calls ghhud.v1.HubService.EnrollEpic.
@@ -835,6 +877,18 @@ type HubServiceHandler interface {
 	// Supervisor proposals (Snapshot.cases), by proposal id.
 	ApproveProposal(context.Context, *connect.Request[v1.ApproveProposalRequest]) (*connect.Response[v1.ApproveProposalResponse], error)
 	RejectProposal(context.Context, *connect.Request[v1.RejectProposalRequest]) (*connect.Response[v1.RejectProposalResponse], error)
+	// Case actions, the executable steps an escalated decision carries
+	// (Decision.actions), by case id and index (#322). ExecuteCaseAction
+	// runs one: re-runs, a comment and a reinspect at once; an
+	// empty-commit push or a task start answers "pending_undo" and
+	// commits at the end of an undo window (~5s), which CancelPendingAction
+	// stops meanwhile. The hub re-validates the decision is still live
+	// before anything runs: a case that changed answers "superseded" with
+	// nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+	// index, FAILED_PRECONDITION while that action is already in flight;
+	// both are owner-only (the agent token can't call them).
+	ExecuteCaseAction(context.Context, *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error)
+	CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error)
 	// Epics (Snapshot.epics), by ref (owner/repo#N).
 	EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error)
 	ApproveEpic(context.Context, *connect.Request[v1.ApproveEpicRequest]) (*connect.Response[v1.ApproveEpicResponse], error)
@@ -1028,6 +1082,18 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("RejectProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceExecuteCaseActionHandler := connect.NewUnaryHandler(
+		HubServiceExecuteCaseActionProcedure,
+		svc.ExecuteCaseAction,
+		connect.WithSchema(hubServiceMethods.ByName("ExecuteCaseAction")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceCancelPendingActionHandler := connect.NewUnaryHandler(
+		HubServiceCancelPendingActionProcedure,
+		svc.CancelPendingAction,
+		connect.WithSchema(hubServiceMethods.ByName("CancelPendingAction")),
+		connect.WithHandlerOptions(opts...),
+	)
 	hubServiceEnrollEpicHandler := connect.NewUnaryHandler(
 		HubServiceEnrollEpicProcedure,
 		svc.EnrollEpic,
@@ -1190,6 +1256,10 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceApproveProposalHandler.ServeHTTP(w, r)
 		case HubServiceRejectProposalProcedure:
 			hubServiceRejectProposalHandler.ServeHTTP(w, r)
+		case HubServiceExecuteCaseActionProcedure:
+			hubServiceExecuteCaseActionHandler.ServeHTTP(w, r)
+		case HubServiceCancelPendingActionProcedure:
+			hubServiceCancelPendingActionHandler.ServeHTTP(w, r)
 		case HubServiceEnrollEpicProcedure:
 			hubServiceEnrollEpicHandler.ServeHTTP(w, r)
 		case HubServiceApproveEpicProcedure:
@@ -1317,6 +1387,14 @@ func (UnimplementedHubServiceHandler) ApproveProposal(context.Context, *connect.
 
 func (UnimplementedHubServiceHandler) RejectProposal(context.Context, *connect.Request[v1.RejectProposalRequest]) (*connect.Response[v1.RejectProposalResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.RejectProposal is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ExecuteCaseAction(context.Context, *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ExecuteCaseAction is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.CancelPendingAction is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error) {

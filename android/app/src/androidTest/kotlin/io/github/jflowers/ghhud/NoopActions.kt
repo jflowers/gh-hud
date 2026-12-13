@@ -17,6 +17,7 @@ import io.github.jflowers.ghhud.core.ItemRow
 import io.github.jflowers.ghhud.core.PaneRead
 import io.github.jflowers.ghhud.core.PlanItem
 import io.github.jflowers.ghhud.core.RolloutRow
+import io.github.jflowers.ghhud.core.TapOutcome
 import io.github.jflowers.ghhud.core.WatchTarget
 
 /** Actions that do nothing, for tests that drive the whole app screen. */
@@ -38,6 +39,8 @@ object NoopActions : AppActions {
     override suspend fun unqueue(r: PlanItem): Answer<String> = Answer.Ok("")
     override suspend fun approve(c: CaseRow): Answer<String> = Answer.Ok("")
     override suspend fun reject(c: CaseRow): Answer<String> = Answer.Ok("")
+    override suspend fun tap(c: CaseRow, a: CaseRow.Action): Answer<TapOutcome> = Answer.Ok(TapOutcome("ok", ""))
+    override suspend fun cancel(c: CaseRow, a: CaseRow.Action): Answer<String> = Answer.Ok("")
     override suspend fun approve(e: EpicRow): Answer<String> = Answer.Ok("")
     override suspend fun reread(e: EpicRow): Answer<String> = Answer.Ok("")
     override suspend fun drop(e: EpicRow): Answer<String> = Answer.Ok("")

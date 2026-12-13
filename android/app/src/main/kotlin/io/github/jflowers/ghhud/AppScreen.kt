@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +120,20 @@ fun AppScreen(
             )
         }
     }
+    // The undo affordance a tapped undo-tier action asks for (#322,
+    // FR-011). The hub's window is the clock (~5 s, FR-010), so the
+    // button stays only while a cancel can still land; pressing it
+    // after the window closed gets the hub's own words for the miss.
+    val sayUndo: SayUndo = { words, cancel ->
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(words, actionLabel = "Undo", duration = SnackbarDuration.Short) ==
+                SnackbarResult.ActionPerformed
+            ) {
+                cancel()
+            }
+        }
+    }
     val goBack = {
         val d = detail
         detail = if (d != null && (d.startsWith("watch:") || d.startsWith("transcript:"))) under else null
@@ -212,7 +227,7 @@ fun AppScreen(
                     place = Place.TOOLS
                 })
                 place == Place.ITEMS -> ItemsScreen(ui, items, act, onOpenItem = { detail = "item:" + it.id }, onNamed = { named = "" })
-                place == Place.PLAN -> PlanScreen(ui, act, act, say, refresh = act::refresh)
+                place == Place.PLAN -> PlanScreen(ui, act, act, say, sayUndo, refresh = act::refresh)
                 place == Place.AGENTS -> AgentsScreen(
                     ui,
                     agents,

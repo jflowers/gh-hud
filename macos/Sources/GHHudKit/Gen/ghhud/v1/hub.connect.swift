@@ -116,6 +116,22 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `rejectProposal`(request: Ghhud_V1_RejectProposalRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_RejectProposalResponse>
 
+    /// Case actions, the executable steps an escalated decision carries
+    /// (Decision.actions), by case id and index (#322). ExecuteCaseAction
+    /// runs one: re-runs, a comment and a reinspect at once; an
+    /// empty-commit push or a task start answers "pending_undo" and
+    /// commits at the end of an undo window (~5s), which CancelPendingAction
+    /// stops meanwhile. The hub re-validates the decision is still live
+    /// before anything runs: a case that changed answers "superseded" with
+    /// nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+    /// index, FAILED_PRECONDITION while that action is already in flight;
+    /// both are owner-only (the agent token can't call them).
+    @available(iOS 13, *)
+    func `executeCaseAction`(request: Ghhud_V1_ExecuteCaseActionRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ExecuteCaseActionResponse>
+
+    @available(iOS 13, *)
+    func `cancelPendingAction`(request: Ghhud_V1_CancelPendingActionRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_CancelPendingActionResponse>
+
     /// Epics (Snapshot.epics), by ref (owner/repo#N).
     @available(iOS 13, *)
     func `enrollEpic`(request: Ghhud_V1_EnrollEpicRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_EnrollEpicResponse>
@@ -330,6 +346,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `executeCaseAction`(request: Ghhud_V1_ExecuteCaseActionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ExecuteCaseActionResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ExecuteCaseAction", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `cancelPendingAction`(request: Ghhud_V1_CancelPendingActionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_CancelPendingActionResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/CancelPendingAction", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `enrollEpic`(request: Ghhud_V1_EnrollEpicRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_EnrollEpicResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/EnrollEpic", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -451,6 +477,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let skipAuto = Connect.MethodSpec(name: "SkipAuto", service: "ghhud.v1.HubService", type: .unary)
             public static let approveProposal = Connect.MethodSpec(name: "ApproveProposal", service: "ghhud.v1.HubService", type: .unary)
             public static let rejectProposal = Connect.MethodSpec(name: "RejectProposal", service: "ghhud.v1.HubService", type: .unary)
+            public static let executeCaseAction = Connect.MethodSpec(name: "ExecuteCaseAction", service: "ghhud.v1.HubService", type: .unary)
+            public static let cancelPendingAction = Connect.MethodSpec(name: "CancelPendingAction", service: "ghhud.v1.HubService", type: .unary)
             public static let enrollEpic = Connect.MethodSpec(name: "EnrollEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let approveEpic = Connect.MethodSpec(name: "ApproveEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let dropEpic = Connect.MethodSpec(name: "DropEpic", service: "ghhud.v1.HubService", type: .unary)

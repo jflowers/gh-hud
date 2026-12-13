@@ -620,9 +620,85 @@ func factsFromPB(p *pb.CaseFacts) dispatch.CaseFacts {
 	return dispatch.CaseFacts{PRs: mapSlice(p.GetPrs(), func(n int64) int { return int(n) }), OnBase: p.GetOnBase(), BaseOID: p.GetBaseOid(), Stamp: p.GetStamp()}
 }
 
+// caseActionKindToPB is an action kind's wire value (contracts/hub-api.md);
+// a kind this build doesn't know rides the enum's zero, the same value the
+// package map this replaced answered on a miss — the closed enum's
+// behavior, kept. It and caseActionKindFromPB are switches, not a shared
+// table (CS-007 kept no mutable package state here), so adding a kind
+// (FR-001's open extension) is now one line in each — and
+// TestCaseActionKinds_RoundTripBothDirections pins the pair against each
+// other, failing the build that lets the two directions drift.
+func caseActionKindToPB(k dispatch.CaseActionKind) pb.CaseActionKind {
+	switch k {
+	case dispatch.CaseActionRerunWorkflow:
+		return pb.CaseActionKind_CASE_ACTION_KIND_RERUN_WORKFLOW
+	case dispatch.CaseActionRerunCheck:
+		return pb.CaseActionKind_CASE_ACTION_KIND_RERUN_CHECK
+	case dispatch.CaseActionReinspect:
+		return pb.CaseActionKind_CASE_ACTION_KIND_REINSPECT
+	case dispatch.CaseActionPostComment:
+		return pb.CaseActionKind_CASE_ACTION_KIND_POST_COMMENT
+	case dispatch.CaseActionNoopPush:
+		return pb.CaseActionKind_CASE_ACTION_KIND_NOOP_PUSH
+	case dispatch.CaseActionDispatch:
+		return pb.CaseActionKind_CASE_ACTION_KIND_DISPATCH
+	}
+	return pb.CaseActionKind(0)
+}
+
+// caseActionKindFromPB is the kind a wire value means; "" when it isn't one
+// this build knows, UNSPECIFIED included: a value ahead of this build reads
+// as a kindless action that fails Validate, never a silent kind swap.
+func caseActionKindFromPB(k pb.CaseActionKind) dispatch.CaseActionKind {
+	switch k {
+	case pb.CaseActionKind_CASE_ACTION_KIND_RERUN_WORKFLOW:
+		return dispatch.CaseActionRerunWorkflow
+	case pb.CaseActionKind_CASE_ACTION_KIND_RERUN_CHECK:
+		return dispatch.CaseActionRerunCheck
+	case pb.CaseActionKind_CASE_ACTION_KIND_REINSPECT:
+		return dispatch.CaseActionReinspect
+	case pb.CaseActionKind_CASE_ACTION_KIND_POST_COMMENT:
+		return dispatch.CaseActionPostComment
+	case pb.CaseActionKind_CASE_ACTION_KIND_NOOP_PUSH:
+		return dispatch.CaseActionNoopPush
+	case pb.CaseActionKind_CASE_ACTION_KIND_DISPATCH:
+		return dispatch.CaseActionDispatch
+	}
+	return ""
+}
+
+func caseActionToPB(a dispatch.CaseAction) *pb.CaseAction {
+	return &pb.CaseAction{
+		Kind:      caseActionKindToPB(a.Kind),
+		Label:     a.Label,
+		Repo:      a.Repo,
+		PrNumbers: a.PRNumbers, // int64 both sides, per data-model.md: no lossy conversion
+		RunId:     a.RunID,
+		JobName:   a.JobName,
+		Comment:   a.Comment,
+		Branch:    a.Branch,
+		Check:     a.Check,
+	}
+}
+
+func caseActionFromPB(p *pb.CaseAction) dispatch.CaseAction {
+	return dispatch.CaseAction{
+		Kind:      caseActionKindFromPB(p.GetKind()),
+		Label:     p.GetLabel(),
+		Repo:      p.GetRepo(),
+		PRNumbers: p.GetPrNumbers(),
+		RunID:     p.GetRunId(),
+		JobName:   p.GetJobName(),
+		Comment:   p.GetComment(),
+		Branch:    p.GetBranch(),
+		Check:     p.GetCheck(),
+	}
+}
+
 func decisionToPB(d dispatch.Decision) *pb.Decision {
 	return &pb.Decision{CaseId: d.Case, Kind: string(d.Kind), FixPr: int64(d.FixPR), Summary: d.Summary,
-		Options: d.Options, By: d.By, Facts: factsToPB(d.Facts), Decided: ts(d.Decided), Replies: mapSlice(d.Replies, replyToPB), Command: d.Command}
+		Options: d.Options, By: d.By, Facts: factsToPB(d.Facts), Decided: ts(d.Decided), Replies: mapSlice(d.Replies, replyToPB), Command: d.Command,
+		Actions: mapSlice(d.Actions, caseActionToPB)}
 }
 
 func replyToPB(r dispatch.Reply) *pb.ReviewReply {
@@ -638,7 +714,7 @@ func replyFromPB(p *pb.ReviewReply) dispatch.Reply {
 func decisionFromPB(p *pb.Decision) dispatch.Decision {
 	return dispatch.Decision{Case: p.GetCaseId(), Kind: dispatch.DecisionKind(p.GetKind()), FixPR: int(p.GetFixPr()),
 		Summary: p.GetSummary(), Options: p.GetOptions(), By: p.GetBy(), Facts: factsFromPB(p.GetFacts()), Decided: fromTS(p.GetDecided()),
-		Replies: mapSlice(p.GetReplies(), replyFromPB), Command: p.GetCommand()}
+		Replies: mapSlice(p.GetReplies(), replyFromPB), Command: p.GetCommand(), Actions: mapSlice(p.GetActions(), caseActionFromPB)}
 }
 
 func proposalToPB(p dispatch.Proposal) *pb.Proposal {

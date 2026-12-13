@@ -354,6 +354,72 @@ public nonisolated enum Ghhud_V1_CIState: SwiftProtobuf.Enum, Swift.CaseIterable
 
 }
 
+public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// re-run a failed Actions run
+  case rerunWorkflow // = 1
+
+  /// re-run one check (job_name)
+  case rerunCheck // = 2
+
+  /// read the case's PRs again
+  case reinspect // = 3
+
+  /// post a comment as you
+  case postComment // = 4
+
+  /// push an empty commit to a PR head
+  case noopPush // = 5
+
+  /// start a task on the case's PR
+  case dispatch // = 6
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .rerunWorkflow
+    case 2: self = .rerunCheck
+    case 3: self = .reinspect
+    case 4: self = .postComment
+    case 5: self = .noopPush
+    case 6: self = .dispatch
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .rerunWorkflow: return 1
+    case .rerunCheck: return 2
+    case .reinspect: return 3
+    case .postComment: return 4
+    case .noopPush: return 5
+    case .dispatch: return 6
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Ghhud_V1_CaseActionKind] = [
+    .unspecified,
+    .rerunWorkflow,
+    .rerunCheck,
+    .reinspect,
+    .postComment,
+    .noopPush,
+    .dispatch,
+  ]
+
+}
+
 public nonisolated enum Ghhud_V1_EventKind: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -1360,6 +1426,75 @@ public nonisolated struct Ghhud_V1_RejectProposalResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_ExecuteCaseActionRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The case, by id (Case.id). INVALID_ARGUMENT when empty, over 512
+  /// characters, or carrying control characters or newlines, before the
+  /// hub looks for the case at all.
+  public var caseID: String = String()
+
+  /// Which of its decision's actions runs:
+  /// Decision.actions[action_index].
+  public var actionIndex: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_ExecuteCaseActionResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// one line: what happened, or why it didn't
+  public var result: String = String()
+
+  /// status: "ok" (done), "pending_undo" (holding for its undo window;
+  /// CancelPendingAction can still stop it), "superseded" (the case
+  /// changed; nothing ran) or "error" (result says why).
+  public var status: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_CancelPendingActionRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The case and the action whose undo window to stop; the same
+  /// bounds as ExecuteCaseActionRequest.
+  public var caseID: String = String()
+
+  public var actionIndex: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_CancelPendingActionResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// one line: what was cancelled, or why nothing was
+  public var result: String = String()
+
+  /// status: "cancelled" (stopped before its side effect) or "error".
+  public var status: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3234,6 +3369,11 @@ public nonisolated struct Ghhud_V1_Decision: Sendable {
   /// "/fs-review" or "/fs-fix <instruction>".
   public var command: String = String()
 
+  /// actions: what else an escalate decision offers besides prose (#322):
+  /// the concrete steps you can run, by index, with ExecuteCaseAction.
+  /// Empty when there is nothing to run; always empty on other kinds.
+  public var actions: [Ghhud_V1_CaseAction] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3274,6 +3414,46 @@ public nonisolated struct Ghhud_V1_ReviewReply: Sendable {
   /// resolve: approving also resolves the thread once the reply posts (an
   /// answer to a fullsend finding its fix agent left needs_human)
   public var resolve: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CaseAction is one executable step an escalated decision carries
+/// (dispatch.CaseAction): what its button says, and what tapping it
+/// does through ExecuteCaseAction. Only the fields its kind uses are
+/// set; the rest stay empty.
+public nonisolated struct Ghhud_V1_CaseAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var kind: Ghhud_V1_CaseActionKind = .unspecified
+
+  /// the button's text, e.g. "Re-run ci (linux)"
+  public var label: String = String()
+
+  /// owner/name, one of the case's repos
+  public var repo: String = String()
+
+  /// the PRs it touches, to show scope before you tap
+  public var prNumbers: [Int64] = []
+
+  /// rerun_workflow: the Actions run to re-run
+  public var runID: Int64 = 0
+
+  /// rerun_check: the check to re-run
+  public var jobName: String = String()
+
+  /// post_comment: the comment exactly as it posts
+  public var comment: String = String()
+
+  /// noop_push: the PR head branch it pushes to
+  public var branch: String = String()
+
+  /// the check it's about, for display
+  public var check: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5086,6 +5266,10 @@ nonisolated extension Ghhud_V1_CIState: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CI_STATE_UNSPECIFIED\0\u{1}CI_STATE_BLANK\0\u{1}CI_STATE_NONE\0\u{1}CI_STATE_OK\0\u{1}CI_STATE_PENDING\0\u{1}CI_STATE_FAIL\0")
 }
 
+nonisolated extension Ghhud_V1_CaseActionKind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CASE_ACTION_KIND_UNSPECIFIED\0\u{1}CASE_ACTION_KIND_RERUN_WORKFLOW\0\u{1}CASE_ACTION_KIND_RERUN_CHECK\0\u{1}CASE_ACTION_KIND_REINSPECT\0\u{1}CASE_ACTION_KIND_POST_COMMENT\0\u{1}CASE_ACTION_KIND_NOOP_PUSH\0\u{1}CASE_ACTION_KIND_DISPATCH\0")
+}
+
 nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0EVENT_KIND_UNSPECIFIED\0\u{1}EVENT_KIND_NOTICE\0\u{1}EVENT_KIND_ALERT\0")
 }
@@ -6878,6 +7062,146 @@ nonisolated extension Ghhud_V1_RejectProposalResponse: SwiftProtobuf.Message, Sw
   }
 
   public static func ==(lhs: Ghhud_V1_RejectProposalResponse, rhs: Ghhud_V1_RejectProposalResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ExecuteCaseActionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ExecuteCaseActionRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{3}action_index\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.caseID) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.actionIndex) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.caseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.caseID, fieldNumber: 1)
+    }
+    if self.actionIndex != 0 {
+      try visitor.visitSingularInt32Field(value: self.actionIndex, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ExecuteCaseActionRequest, rhs: Ghhud_V1_ExecuteCaseActionRequest) -> Bool {
+    if lhs.caseID != rhs.caseID {return false}
+    if lhs.actionIndex != rhs.actionIndex {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ExecuteCaseActionResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ExecuteCaseActionResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}result\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.result) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.result.isEmpty {
+      try visitor.visitSingularStringField(value: self.result, fieldNumber: 1)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ExecuteCaseActionResponse, rhs: Ghhud_V1_ExecuteCaseActionResponse) -> Bool {
+    if lhs.result != rhs.result {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CancelPendingActionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CancelPendingActionRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{3}action_index\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.caseID) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.actionIndex) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.caseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.caseID, fieldNumber: 1)
+    }
+    if self.actionIndex != 0 {
+      try visitor.visitSingularInt32Field(value: self.actionIndex, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CancelPendingActionRequest, rhs: Ghhud_V1_CancelPendingActionRequest) -> Bool {
+    if lhs.caseID != rhs.caseID {return false}
+    if lhs.actionIndex != rhs.actionIndex {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CancelPendingActionResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CancelPendingActionResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}result\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.result) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.result.isEmpty {
+      try visitor.visitSingularStringField(value: self.result, fieldNumber: 1)
+    }
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CancelPendingActionResponse, rhs: Ghhud_V1_CancelPendingActionResponse) -> Bool {
+    if lhs.result != rhs.result {return false}
+    if lhs.status != rhs.status {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9938,7 +10262,7 @@ nonisolated extension Ghhud_V1_CaseFacts: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Decision"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{1}kind\0\u{3}fix_pr\0\u{1}summary\0\u{1}options\0\u{1}by\0\u{1}facts\0\u{1}decided\0\u{1}replies\0\u{1}command\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0\u{1}kind\0\u{3}fix_pr\0\u{1}summary\0\u{1}options\0\u{1}by\0\u{1}facts\0\u{1}decided\0\u{1}replies\0\u{1}command\0\u{1}actions\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9956,6 +10280,7 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
       case 8: try { try decoder.decodeSingularMessageField(value: &self._decided) }()
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.replies) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.command) }()
+      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.actions) }()
       default: break
       }
     }
@@ -9996,6 +10321,9 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.command.isEmpty {
       try visitor.visitSingularStringField(value: self.command, fieldNumber: 10)
     }
+    if !self.actions.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.actions, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10010,6 +10338,7 @@ nonisolated extension Ghhud_V1_Decision: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs._decided != rhs._decided {return false}
     if lhs.replies != rhs.replies {return false}
     if lhs.command != rhs.command {return false}
+    if lhs.actions != rhs.actions {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10080,6 +10409,76 @@ nonisolated extension Ghhud_V1_ReviewReply: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.url != rhs.url {return false}
     if lhs.body != rhs.body {return false}
     if lhs.resolve != rhs.resolve {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CaseAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}label\0\u{1}repo\0\u{3}pr_numbers\0\u{3}run_id\0\u{3}job_name\0\u{1}comment\0\u{1}branch\0\u{1}check\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 4: try { try decoder.decodeRepeatedInt64Field(value: &self.prNumbers) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.runID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.jobName) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.comment) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.branch) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.check) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.kind != .unspecified {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 2)
+    }
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 3)
+    }
+    if !self.prNumbers.isEmpty {
+      try visitor.visitPackedInt64Field(value: self.prNumbers, fieldNumber: 4)
+    }
+    if self.runID != 0 {
+      try visitor.visitSingularInt64Field(value: self.runID, fieldNumber: 5)
+    }
+    if !self.jobName.isEmpty {
+      try visitor.visitSingularStringField(value: self.jobName, fieldNumber: 6)
+    }
+    if !self.comment.isEmpty {
+      try visitor.visitSingularStringField(value: self.comment, fieldNumber: 7)
+    }
+    if !self.branch.isEmpty {
+      try visitor.visitSingularStringField(value: self.branch, fieldNumber: 8)
+    }
+    if !self.check.isEmpty {
+      try visitor.visitSingularStringField(value: self.check, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CaseAction, rhs: Ghhud_V1_CaseAction) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.repo != rhs.repo {return false}
+    if lhs.prNumbers != rhs.prNumbers {return false}
+    if lhs.runID != rhs.runID {return false}
+    if lhs.jobName != rhs.jobName {return false}
+    if lhs.comment != rhs.comment {return false}
+    if lhs.branch != rhs.branch {return false}
+    if lhs.check != rhs.check {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

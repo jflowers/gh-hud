@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -62,6 +63,7 @@ type fakeDisp struct {
 	sessionsErr error
 	runs        []dispatch.Run
 	history     []dispatch.CheckoutEvent
+	cases       []dispatch.Case // what Cases() serves (the train's open cases)
 	autoMerges  int
 	autoDispat  int
 	autoGate    chan struct{}
@@ -347,6 +349,176 @@ func TestStagesFollowRuns(t *testing.T) {
 	d.mu.Unlock()
 	_ = h.RefreshAgents(context.Background())
 	waitFor(t, "running stage", func() bool { return h.Snapshot().Stages["u1"].Kind == dispatch.StageRunning })
+}
+
+// escalatedCase is US1's case (#322): escalated, decided, and carrying
+// two executable actions beside the options that say the same thing in
+// prose (FR-004) — the shape a surface needs to offer a tap.
+func escalatedCase() dispatch.Case {
+	return dispatch.Case{
+		ID:        "shared_failure|acme/r|ci",
+		Kind:      dispatch.CaseSharedFailure,
+		Repo:      "acme/r",
+		Check:     "ci",
+		CaseFacts: dispatch.CaseFacts{PRs: []int{1, 2}},
+		Decision: &dispatch.Decision{
+			Case:    "shared_failure|acme/r|ci",
+			Kind:    dispatch.DecideEscalate,
+			Summary: "ci fails the same way on main and both PRs",
+			Options: []string{"Re-run ci run 42", "Post /ok-to-test on #1"},
+			Actions: []dispatch.CaseAction{
+				{Kind: dispatch.CaseActionRerunWorkflow, Label: "Re-run ci (linux)", Repo: "acme/r", RunID: 42, Check: "ci"},
+				{Kind: dispatch.CaseActionPostComment, Label: "Post /ok-to-test", Repo: "acme/r", PRNumbers: []int64{1}, Comment: "/ok-to-test"},
+			},
+			By: "hud-supervisor",
+		},
+	}
+}
+
+// TestSnapshotCasesCarryDecisionActions (#322, T017): a publish folds the
+// dispatcher's cases into the snapshot whole — the decision's summary and
+// options, and the executable actions it pairs them with — which is what
+// GetSnapshot hands its callers; nothing between Cases() and the wire
+// drops them.
+func TestSnapshotCasesCarryDecisionActions(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, cases: []dispatch.Case{escalatedCase()}}})
+	h.publish()
+	cases := h.Snapshot().Cases
+	if len(cases) != 1 {
+		t.Fatalf("cases = %d, want 1", len(cases))
+	}
+	dec := cases[0].Decision
+	if dec == nil || dec.Kind != dispatch.DecideEscalate {
+		t.Fatalf("case decision = %+v, want the escalate", dec)
+	}
+	if len(dec.Actions) != 2 {
+		t.Fatalf("decision actions = %d, want 2", len(dec.Actions))
+	}
+	if a := dec.Actions[0]; a.Kind != dispatch.CaseActionRerunWorkflow || a.Label != "Re-run ci (linux)" ||
+		a.Repo != "acme/r" || a.RunID != 42 || a.Check != "ci" {
+		t.Errorf("action 1 = %+v, want the ci re-run with its run id", a)
+	}
+	if a := dec.Actions[1]; a.Kind != dispatch.CaseActionPostComment || a.Label != "Post /ok-to-test" ||
+		a.Repo != "acme/r" || !slices.Equal(a.PRNumbers, []int64{1}) || a.Comment != "/ok-to-test" {
+		t.Errorf("action 2 = %+v, want the /ok-to-test comment on #1", a)
+	}
+	// The prose stays beside the actions, so a client that can't tap yet
+	// can still read (FR-004).
+	if len(dec.Options) != 2 || dec.Options[0] != "Re-run ci run 42" || dec.Options[1] != "Post /ok-to-test on #1" {
+		t.Errorf("options = %q, want the actions' prose alongside", dec.Options)
+	}
+}
+
+// TestSubscribeDeliversCaseDecisionActions (#322, T017): the subscription
+// — what the phone and Mac apps watch — carries the actions too. An
+// action only GetSnapshot showed would be invisible to every streaming
+// client.
+func TestSubscribeDeliversCaseDecisionActions(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, cases: []dispatch.Case{escalatedCase()}}})
+	snaps, _ := h.Subscribe(t.Context())
+	<-snaps // the initial snapshot, before any publish
+	h.publish()
+	s := <-snaps
+	if len(s.Cases) != 1 {
+		t.Fatalf("subscriber's cases = %d, want 1", len(s.Cases))
+	}
+	dec := s.Cases[0].Decision
+	if dec == nil || len(dec.Actions) != 2 {
+		t.Fatalf("subscriber's decision = %+v, want the escalate with its 2 actions", dec)
+	}
+	if a := dec.Actions[0]; a.Kind != dispatch.CaseActionRerunWorkflow || a.RunID != 42 {
+		t.Errorf("subscriber's action 1 = %+v", a)
+	}
+	if a := dec.Actions[1]; a.Kind != dispatch.CaseActionPostComment || a.Comment != "/ok-to-test" {
+		t.Errorf("subscriber's action 2 = %+v", a)
+	}
+}
+
+// optionsOnlyCases are the pre-#322 shapes FR-003 keeps alive: an escalate
+// whose actions field is absent — every decision written before the
+// feature — an escalate that names an explicitly empty list, the no-action
+// answer a supervisor emits when it can only suggest in prose (spec US3,
+// data-model.md Decision.actions), and a case no decision has answered
+// yet. All three rendered before #322 existed and must keep rendering the
+// same (SC-004).
+func optionsOnlyCases() []dispatch.Case {
+	return []dispatch.Case{
+		{ID: "shared_failure|acme/r|ci", Kind: dispatch.CaseSharedFailure, Repo: "acme/r", Check: "ci",
+			CaseFacts: dispatch.CaseFacts{PRs: []int{2}},
+			Decision: &dispatch.Decision{Case: "shared_failure|acme/r|ci", Kind: dispatch.DecideEscalate,
+				Summary: "needs a hand", Options: []string{"Re-run ci"}, By: "hud-supervisor"}},
+		{ID: "shared_failure|acme/r|build", Kind: dispatch.CaseSharedFailure, Repo: "acme/r", Check: "build",
+			CaseFacts: dispatch.CaseFacts{PRs: []int{2}},
+			Decision: &dispatch.Decision{Case: "shared_failure|acme/r|build", Kind: dispatch.DecideEscalate,
+				Summary: "can't tell a re-run from a flake yet",
+				Options: []string{"Re-run build", "Wait for the next push"},
+				Actions: []dispatch.CaseAction{}, By: "hud-supervisor"}},
+		{ID: "shared_failure|acme/r|lint", Kind: dispatch.CaseSharedFailure, Repo: "acme/r", Check: "lint"},
+	}
+}
+
+// checkOptionsOnlyCases pins what a surface renders from the
+// backward-compatible shapes, whichever path delivered them (FR-003,
+// SC-004): zero actions — the card it always drew, never an empty action
+// row — beside the summary and options standing exactly as written.
+func checkOptionsOnlyCases(t *testing.T, cases []dispatch.Case) {
+	t.Helper()
+	if len(cases) != 3 {
+		t.Fatalf("cases = %d, want 3 — one of each old shape", len(cases))
+	}
+	for _, want := range []struct {
+		shape   string
+		dec     *dispatch.Decision
+		summary string
+		options []string
+	}{
+		{"a field-absent escalate", cases[0].Decision, "needs a hand", []string{"Re-run ci"}},
+		{"an empty-list escalate", cases[1].Decision, "can't tell a re-run from a flake yet",
+			[]string{"Re-run build", "Wait for the next push"}},
+	} {
+		if want.dec == nil || want.dec.Kind != dispatch.DecideEscalate || want.dec.By != "hud-supervisor" {
+			t.Errorf("%s arrived as %+v, want the escalate as written", want.shape, want.dec)
+			continue
+		}
+		if len(want.dec.Actions) != 0 {
+			t.Errorf("%s carries %d actions, want 0: absent and empty both read as none (FR-003)",
+				want.shape, len(want.dec.Actions))
+		}
+		if want.dec.Summary != want.summary || !slices.Equal(want.dec.Options, want.options) {
+			t.Errorf("%s = %+v, want its summary and options untouched", want.shape, want.dec)
+		}
+	}
+	if cases[2].Decision != nil {
+		t.Errorf("an undecided case carries decision %+v, want none", cases[2].Decision)
+	}
+}
+
+// TestSnapshotCasesWithoutActionsStayBackwardCompatible (#322, T019,
+// FR-003): the old shapes flow unhurt through the snapshot the hub hands
+// GetSnapshot's callers — a decision's actions absent, explicitly empty,
+// or the case still waiting on one — so a client that knows nothing of
+// actions renders what it always did, with nothing invented in between.
+func TestSnapshotCasesWithoutActionsStayBackwardCompatible(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, cases: optionsOnlyCases()}})
+	h.publish()
+	checkOptionsOnlyCases(t, h.Snapshot().Cases)
+}
+
+// TestSubscribeDeliversCasesWithoutActions (#322, T019, FR-003): the
+// subscription — what the phone, the Mac app and an attached TUI watch —
+// carries the backward-compatible shapes unchanged too. A case only
+// GetSnapshot served right would still draw wrong on every networked
+// surface.
+func TestSubscribeDeliversCasesWithoutActions(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, cases: optionsOnlyCases()}})
+	snaps, _ := h.Subscribe(t.Context())
+	<-snaps // the initial snapshot, before any publish
+	h.publish()
+	checkOptionsOnlyCases(t, (<-snaps).Cases)
 }
 
 func TestWorkspacesLoadingThenLoaded(t *testing.T) {

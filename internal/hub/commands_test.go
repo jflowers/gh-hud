@@ -43,7 +43,11 @@ func (d *fakeDisp) Plan(items []model.Item, _ []dispatch.Run) []dispatch.PlanRow
 	return rows
 }
 
-func (d *fakeDisp) Cases() []dispatch.Case { return nil }
+func (d *fakeDisp) Cases() []dispatch.Case {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cases
+}
 
 func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
 	d.mu.Lock()
@@ -79,6 +83,16 @@ func (d *fakeDisp) ClearEpicGate(ref, piece string) error {
 func (d *fakeDisp) Approve(id string) error { d.record("Approve %s", id); return nil }
 
 func (d *fakeDisp) Reject(id string) error { d.record("Reject %s", id); return nil }
+
+func (d *fakeDisp) ExecuteCaseAction(_ context.Context, id string, idx int) (*dispatch.ExecutionResult, error) {
+	d.record("ExecuteCaseAction %s %d", id, idx)
+	return &dispatch.ExecutionResult{Status: dispatch.ExecutionOK, Result: "ran", CaseID: id, ActionIndex: idx}, nil
+}
+
+func (d *fakeDisp) CancelPendingAction(id string, idx int) (*dispatch.ExecutionResult, error) {
+	d.record("CancelPendingAction %s %d", id, idx)
+	return &dispatch.ExecutionResult{Status: dispatch.ExecutionCancelled, Result: "nothing ran", CaseID: id, ActionIndex: idx}, nil
+}
 
 func (d *fakeDisp) Queue() []dispatch.QueueEntry {
 	d.mu.Lock()

@@ -26,6 +26,7 @@ public  final class Decision extends
     by_ = "";
     replies_ = emptyProtobufList();
     command_ = "";
+    actions_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int CASE_ID_FIELD_NUMBER = 1;
@@ -657,6 +658,166 @@ public  final class Decision extends
     checkByteStringIsUtf8(value);
     command_ = value.toStringUtf8();
 
+  }
+
+  public static final int ACTIONS_FIELD_NUMBER = 11;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CaseAction> actions_;
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.CaseAction> getActionsList() {
+    return actions_;
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.CaseActionOrBuilder> 
+      getActionsOrBuilderList() {
+    return actions_;
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  @java.lang.Override
+  public int getActionsCount() {
+    return actions_.size();
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CaseAction getActions(int index) {
+    return actions_.get(index);
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.CaseActionOrBuilder getActionsOrBuilder(
+      int index) {
+    return actions_.get(index);
+  }
+  private void ensureActionsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.CaseAction> tmp = actions_;
+    if (!tmp.isModifiable()) {
+      actions_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void setActions(
+      int index, io.github.jflowers.ghhud.api.v1.CaseAction value) {
+    java.util.Objects.requireNonNull(value);
+    ensureActionsIsMutable();
+    actions_.set(index, value);
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void addActions(io.github.jflowers.ghhud.api.v1.CaseAction value) {
+    java.util.Objects.requireNonNull(value);
+    ensureActionsIsMutable();
+    actions_.add(value);
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void addActions(
+      int index, io.github.jflowers.ghhud.api.v1.CaseAction value) {
+    java.util.Objects.requireNonNull(value);
+    ensureActionsIsMutable();
+    actions_.add(index, value);
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void addAllActions(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CaseAction> values) {
+    ensureActionsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, actions_);
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void clearActions() {
+    actions_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  private void removeActions(int index) {
+    ensureActionsIsMutable();
+    actions_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Decision parseFrom(
@@ -1414,6 +1575,180 @@ public  final class Decision extends
       return this;
     }
 
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.CaseAction> getActionsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getActionsList());
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    @java.lang.Override
+    public int getActionsCount() {
+      return instance.getActionsCount();
+    }/**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CaseAction getActions(int index) {
+      return instance.getActions(index);
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder setActions(
+        int index, io.github.jflowers.ghhud.api.v1.CaseAction value) {
+      copyOnWrite();
+      instance.setActions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder setActions(
+        int index, io.github.jflowers.ghhud.api.v1.CaseAction.Builder builderForValue) {
+      copyOnWrite();
+      instance.setActions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder addActions(io.github.jflowers.ghhud.api.v1.CaseAction value) {
+      copyOnWrite();
+      instance.addActions(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder addActions(
+        int index, io.github.jflowers.ghhud.api.v1.CaseAction value) {
+      copyOnWrite();
+      instance.addActions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder addActions(
+        io.github.jflowers.ghhud.api.v1.CaseAction.Builder builderForValue) {
+      copyOnWrite();
+      instance.addActions(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder addActions(
+        int index, io.github.jflowers.ghhud.api.v1.CaseAction.Builder builderForValue) {
+      copyOnWrite();
+      instance.addActions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder addAllActions(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.CaseAction> values) {
+      copyOnWrite();
+      instance.addAllActions(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder clearActions() {
+      copyOnWrite();
+      instance.clearActions();
+      return this;
+    }
+    /**
+     * <pre>
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+     */
+    public Builder removeActions(int index) {
+      copyOnWrite();
+      instance.removeActions(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Decision)
   }
   @java.lang.Override
@@ -1442,11 +1777,13 @@ public  final class Decision extends
             "replies_",
             io.github.jflowers.ghhud.api.v1.ReviewReply.class,
             "command_",
+            "actions_",
+            io.github.jflowers.ghhud.api.v1.CaseAction.class,
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
-              "\u0004\u0208\u0005\u021a\u0006\u0208\u0007\u1009\u0000\b\u1009\u0001\t\u001b\n\u0208" +
-              "";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0003\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0002\u0004\u0208\u0005\u021a\u0006\u0208\u0007\u1009\u0000\b\u1009\u0001" +
+              "\t\u001b\n\u0208\u000b\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

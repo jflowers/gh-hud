@@ -4,6 +4,15 @@ package io.github.jflowers.ghhud.core
 // does the work; these say how it went, in the Mac's words
 // (macos/Sources/GHHud/PlanPane.swift). An answer of "" has nothing to say.
 
+/**
+ * What the hub answered about a tapped case action (#322, FR-014): its
+ * human-readable sentence, and its status — "ok" (it ran), "pending_undo"
+ * (the ~5 s undo window stands, FR-010), "superseded" (the case moved on;
+ * nothing ran) or "error" (it failed; the sentence says why). "cancelled"
+ * never appears here: only the cancel command answers with it.
+ */
+public data class TapOutcome(val status: String, val result: String)
+
 public class PlanCommands(private val hub: HubConnection) {
     private fun <T> say(a: Answer<T>, ok: (T) -> String, no: (String) -> String): Answer<String> = when (a) {
         is Answer.Ok -> Answer.Ok(ok(a.value))
@@ -83,4 +92,31 @@ public class PlanCommands(private val hub: HubConnection) {
     /** Enrolls an epic: an issue URL or owner/repo#N. */
     public suspend fun enroll(target: String): Answer<String> =
         say(hub.enrollEpic(target.trim()), { "Enrolled $it; its plan shows here once it's read" }, { it })
+
+    /**
+     * Runs the executable step a case's chip names, on your tap alone
+     * (#322, FR-009). The hub's sentence comes back verbatim with the
+     * status it ended on — the undo affordance hangs off "pending_undo"
+     * only, and the window it opens is the hub's alone, so no client
+     * clock ever guesses at it (FR-010).
+     */
+    public suspend fun tap(c: CaseRow, a: CaseRow.Action): Answer<TapOutcome> =
+        when (val r = hub.executeCaseAction(c.id, a.index)) {
+            is Answer.Ok -> Answer.Ok(TapOutcome(r.value.status, r.value.result))
+            is Answer.No -> Answer.No("Can't run \"${a.label}\" on ${c.title}: ${r.why}", r.unsure)
+        }
+
+    /**
+     * Cancels a tapped undo-tier action while its window stands (#322,
+     * FR-010): the hub's words for the cancelled step, or for why the
+     * cancel missed (the window had already closed, and it ran).
+     */
+    public suspend fun cancel(c: CaseRow, a: CaseRow.Action): Answer<String> =
+        when (val r = hub.cancelPendingAction(c.id, a.index)) {
+            is Answer.Ok -> when (r.value.status) {
+                "cancelled" -> Answer.Ok(r.value.result)
+                else -> Answer.No(r.value.result)
+            }
+            is Answer.No -> Answer.No("Can't cancel \"${a.label}\" on ${c.title}: ${r.why}", r.unsure)
+        }
 }

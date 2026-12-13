@@ -58,8 +58,10 @@ func TestPrivatePeer(t *testing.T) {
 func TestLANCheck(t *testing.T) {
 	check := lanCheck("tok", "", nil)
 	ok := http.Header{"Authorization": {"Bearer tok"}}
-	if err := check(t.Context(), "192.168.1.5:1", ok); err != nil {
+	if ctx, err := check(t.Context(), "192.168.1.5:1", ok); err != nil {
 		t.Errorf("private peer with the token: %v", err)
+	} else if who := hub.Caller(ctx); who != hub.CallerOwner {
+		t.Errorf("private peer with the token: vouched %q, want %q", who, hub.CallerOwner)
 	}
 	for _, tc := range []struct {
 		addr string
@@ -71,7 +73,7 @@ func TestLANCheck(t *testing.T) {
 		{"192.168.1.5:1", http.Header{"Authorization": {"Bearer tokx"}}, connect.CodeUnauthenticated},
 	} {
 		var ce *connect.Error
-		if err := check(t.Context(), tc.addr, tc.h); !errors.As(err, &ce) || ce.Code() != tc.code {
+		if _, err := check(t.Context(), tc.addr, tc.h); !errors.As(err, &ce) || ce.Code() != tc.code {
 			t.Errorf("%s %v: %v, want %v", tc.addr, tc.h, err, tc.code)
 		}
 	}
@@ -128,17 +130,17 @@ func TestLiveTokenFollowsTheFile(t *testing.T) {
 	tok := newLiveToken(path, "old", func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
 	check := lanCheckLive(tok.get, func() string { return "" }, nil)
 	bearer := func(s string) http.Header { return http.Header{"Authorization": {"Bearer " + s}} }
-	if err := check(t.Context(), "192.168.1.5:1", bearer("old")); err != nil {
+	if _, err := check(t.Context(), "192.168.1.5:1", bearer("old")); err != nil {
 		t.Fatalf("old token: %v", err)
 	}
 	// A new size, so the change shows whatever the clock's resolution.
 	if err := os.WriteFile(path, []byte("rotated\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(t.Context(), "192.168.1.5:1", bearer("rotated")); err != nil {
+	if _, err := check(t.Context(), "192.168.1.5:1", bearer("rotated")); err != nil {
 		t.Errorf("rotated token: %v", err)
 	}
-	if err := check(t.Context(), "192.168.1.5:1", bearer("old")); err == nil {
+	if _, err := check(t.Context(), "192.168.1.5:1", bearer("old")); err == nil {
 		t.Error("the old token still works after rotating")
 	}
 	if len(logged) != 1 || !strings.Contains(logged[0], LANTokenName+" changed") {

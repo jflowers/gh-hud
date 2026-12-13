@@ -45,8 +45,8 @@ type whoIser interface {
 // ownerCheck refuses calls that don't come from a device logged in as
 // owner. Tagged devices (servers, CI) are refused even when owner tagged
 // them: they act for no one.
-func ownerCheck(who whoIser, owner tailcfg.UserID) func(context.Context, string, http.Header) error {
-	return func(ctx context.Context, addr string, _ http.Header) error {
+func ownerCheck(who whoIser, owner tailcfg.UserID) checkInterceptor {
+	return func(ctx context.Context, addr string, _ http.Header) (context.Context, error) {
 		res, err := who.WhoIs(ctx, addr)
 		var why string
 		switch {
@@ -57,9 +57,11 @@ func ownerCheck(who whoIser, owner tailcfg.UserID) func(context.Context, string,
 		case res.UserProfile.ID != owner:
 			why = "only the hub's own tailnet user can use it"
 		default:
-			return nil
+			// A device logged in as the hub's own tailnet user is the
+			// owner's own hands (FR-018).
+			return hub.WithCaller(ctx, hub.CallerOwner), nil
 		}
-		return connect.NewError(connect.CodePermissionDenied, errors.New(why))
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New(why))
 	}
 }
 
@@ -85,8 +87,9 @@ func withoutRepeats(logf func(string, ...any)) func(string, ...any) {
 // for you to approve it; logf gets that and tsnet's other messages for
 // you. ready gets the URL apps use: HTTPS on the tailnet's certificate
 // when the tailnet has HTTPS on, otherwise plain HTTP (WireGuard already
-// encrypts it).
-func ServeTailnet(ctx context.Context, hostname, dir string, b hub.Backend, logf func(string, ...any), ready func(url string)) error {
+// encrypts it). opts ride through to Serve (WithAuditWriter is what the
+// hub hands it).
+func ServeTailnet(ctx context.Context, hostname, dir string, b hub.Backend, logf func(string, ...any), ready func(url string), opts ...ServeOption) error {
 	srv := &tsnet.Server{
 		Hostname: hostname,
 		Dir:      filepath.Join(dir, TailnetDir),
@@ -137,5 +140,5 @@ func ServeTailnet(ctx context.Context, hostname, dir string, b hub.Backend, logf
 	if ready != nil {
 		ready(url)
 	}
-	return Serve(ctx, l, b, withCheck(ownerCheck(lc, st.Self.UserID)))
+	return Serve(ctx, l, b, serveOpts(withCheck(ownerCheck(lc, st.Self.UserID)), opts)...)
 }

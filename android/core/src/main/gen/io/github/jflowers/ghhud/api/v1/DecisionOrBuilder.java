@@ -166,4 +166,36 @@ public interface DecisionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getCommandBytes();
+
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.CaseAction> 
+      getActionsList();
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.CaseAction getActions(int index);
+  /**
+   * <pre>
+   * actions: what else an escalate decision offers besides prose (#322):
+   * the concrete steps you can run, by index, with ExecuteCaseAction.
+   * Empty when there is nothing to run; always empty on other kinds.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];</code>
+   */
+  int getActionsCount();
 }

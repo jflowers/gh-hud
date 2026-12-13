@@ -43,6 +43,11 @@ func (f *filler) fill(v reflect.Value, path string, t *testing.T) {
 		// An enum on the wire: one of its values.
 		v.SetString(string(dispatch.CheckoutSave))
 		return
+	case v.Type() == reflect.TypeFor[dispatch.CaseActionKind]():
+		// A closed enum on the wire (convert.go's kind switches): one
+		// of its values.
+		v.SetString(string(dispatch.CaseActionRerunWorkflow))
+		return
 	}
 	switch v.Kind() {
 	case reflect.String:
@@ -236,5 +241,24 @@ func TestFleetPruneNoteRoundTrip(t *testing.T) {
 	}
 	if got := fleetFromPB(pbs).Machines[0].Pruned; got != in.Machines[0].Pruned {
 		t.Errorf("Pruned back = %q", got)
+	}
+}
+
+// The kind switches are the wire's closed pairing (FR-001): a kind must
+// ride to the wire and back as itself. They replaced a single map, so this
+// is what keeps the two directions from drifting apart when a kind is
+// added — a switch that misses one fails here.
+func TestCaseActionKinds_RoundTripBothDirections(t *testing.T) {
+	for _, kind := range []dispatch.CaseActionKind{
+		dispatch.CaseActionRerunWorkflow,
+		dispatch.CaseActionRerunCheck,
+		dispatch.CaseActionReinspect,
+		dispatch.CaseActionPostComment,
+		dispatch.CaseActionNoopPush,
+		dispatch.CaseActionDispatch,
+	} {
+		if back := caseActionKindFromPB(caseActionKindToPB(kind)); back != kind {
+			t.Errorf("kind %q did not survive the wire round trip — came back %q; the two switches have drifted", kind, back)
+		}
 	}
 }

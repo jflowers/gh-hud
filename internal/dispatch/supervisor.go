@@ -98,6 +98,10 @@ type Decision struct {
 	FixPR   int          `json:"fix_pr,omitempty"`
 	Summary string       `json:"summary,omitempty"`
 	Options []string     `json:"options,omitempty"`
+	// Actions are the executable steps an escalate adds to its options
+	// (supervisor_action.go, #322). Empty or absent is the old shape —
+	// options alone — and stays valid (FR-003, data-model.md).
+	Actions []CaseAction `json:"actions,omitempty"`
 	By      string       `json:"by,omitempty"`
 	// Replies are an answer's drafted review replies (replies.go).
 	Replies []Reply `json:"replies,omitempty"`
@@ -147,6 +151,12 @@ func baseOIDs(tp *trainPlan) map[string]string {
 	return out
 }
 
+// maxDecisionActions is the ceiling on one decision's actions: the TUI
+// gives each a keybind and stops at nine (data-model.md; FR-012), so a
+// longer list is refused whole and takes the single supervisor retry
+// (FR-005).
+const maxDecisionActions = 9
+
 // checkDecision reports why a decision doesn't fit the case as it stands,
 // or nil when it does.
 func (tp *trainPlan) checkDecision(dec Decision, open map[string]model.Item) error {
@@ -157,6 +167,12 @@ func (tp *trainPlan) checkDecision(dec Decision, open map[string]model.Item) err
 	}
 	if tp.shared[repo][check] == nil {
 		return fmt.Errorf("case %q is closed", dec.Case)
+	}
+	// Actions ride escalate decisions only (data-model.md, Decision
+	// validation): any other kind carrying them is malformed whatever
+	// they hold — the shape half of FR-008's allowlist guard.
+	if dec.Kind != DecideEscalate && len(dec.Actions) > 0 {
+		return fmt.Errorf("decision kind %q can't carry actions; only escalate does", dec.Kind)
 	}
 	switch dec.Kind {
 	case DecideLinkFix:
@@ -172,6 +188,27 @@ func (tp *trainPlan) checkDecision(dec Decision, open map[string]model.Item) err
 		}
 		if len(dec.Summary) > 300 || len(dec.Options) > 5 {
 			return errors.New("escalate: summary over 300 characters or more than 5 options")
+		}
+		if len(dec.Actions) > maxDecisionActions {
+			return fmt.Errorf("escalate: %d actions is over the %d the TUI has keybinds for", len(dec.Actions), maxDecisionActions)
+		}
+		// Actions and options pair only loosely (FR-004): every action
+		// SHOULD carry a matching option so older clients can convey it,
+		// but the pairing is advisory — neither this nor anything below
+		// checks one list against the other.
+		facts := sharedFacts(tp.shared[repo][check], baseOIDs(tp)[repo])
+		for i, a := range dec.Actions {
+			if err := a.Validate(&facts); err != nil {
+				return fmt.Errorf("action %d: %w", i+1, err)
+			}
+			// The repo half of the out-of-scope guard (FR-002): Validate
+			// checks an action's PRs against the case's live facts; the
+			// case's own repo is the only one an action may act on —
+			// CaseFacts carries PRs, not repos, so this half is
+			// checkDecision's (supervisor_action.go's contract).
+			if a.Repo != repo {
+				return fmt.Errorf("action %d: repo %q isn't the case's repo", i+1, a.Repo)
+			}
 		}
 	default:
 		return fmt.Errorf("decision kind %q isn't supported", dec.Kind)

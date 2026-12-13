@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,15 @@ func agentText(s string) []byte {
 func answer(dec map[string]any) []byte {
 	b, _ := json.Marshal(dec)
 	return agentText("Looked at the logs.\n\n```json\n" + string(b) + "\n```")
+}
+
+// inSession gives an answer stream the session line an `opencode run
+// --format json` stream carries, so agentSession finds it and the
+// refused-answer retry continues that session ("with the agent's session
+// preserved", contracts/supervisor-prompt.md).
+func inSession(out []byte, session string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "session-start", "sessionID": session})
+	return append(append(line, '\n'), out...)
 }
 
 // fakeSupervisor answers runs in order; each run waits for gate when set.
@@ -57,6 +67,13 @@ func (f *fakeSupervisor) calls() []supervisorSpec {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]supervisorSpec(nil), f.specs...)
+}
+
+// answersLeft is the queued answers no run consumed.
+func (f *fakeSupervisor) answersLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.answers)
 }
 
 func supervisedDispatcher(t *testing.T, mode string, f *fakeSupervisor) *Dispatcher {
@@ -251,6 +268,706 @@ func TestParseProposal(t *testing.T) {
 	}
 	if _, err := parseProposal(agentText("```json\n{not json\n```")); err == nil {
 		t.Error("bad json parsed")
+	}
+}
+
+// T033 (contracts/supervisor-prompt.md, "New allowed answer"): the
+// third answer format carries a typed `actions` array alongside
+// `options`, and parseProposal unmarshals it into Decision.Actions —
+// CaseAction's own tags spell the wire's keys (run_id, pr_numbers),
+// so what the agent writes is what checkDecision's per-action
+// Validate later holds to the data-model bounds.
+func TestParseProposal_UnmarshalsActions(t *testing.T) {
+	out := answer(map[string]any{
+		"case":    osvCase,
+		"kind":    "escalate",
+		"summary": "OSV is flaky on the merge base",
+		"options": []string{"Re-run the failed workflow", "Post /ok-to-test"},
+		"actions": []any{
+			map[string]any{
+				"kind":       "rerun_workflow",
+				"label":      "Re-run OSV",
+				"repo":       "acme/r",
+				"run_id":     123456789,
+				"pr_numbers": []int{1, 2},
+				"check":      "OSV",
+			},
+			map[string]any{
+				"kind":       "post_comment",
+				"label":      "Post /ok-to-test",
+				"repo":       "acme/r",
+				"pr_numbers": []int{1},
+				"comment":    "/ok-to-test",
+				"check":      "OSV",
+			},
+		},
+	})
+	dec, err := parseProposal(out)
+	if err != nil {
+		t.Fatalf("parseProposal: %v", err)
+	}
+	want := []CaseAction{
+		{Kind: CaseActionRerunWorkflow, Label: "Re-run OSV", Repo: "acme/r",
+			RunID: 123456789, PRNumbers: []int64{1, 2}, Check: "OSV"},
+		{Kind: CaseActionPostComment, Label: "Post /ok-to-test", Repo: "acme/r",
+			PRNumbers: []int64{1}, Comment: "/ok-to-test", Check: "OSV"},
+	}
+	if !caseActionsEqual(dec.Actions, want) {
+		t.Errorf("actions = %+v, want %+v", dec.Actions, want)
+	}
+	// The agent only answers; gh-hud and the case own By, Facts and
+	// Decided, whatever the agent tried to set them to.
+	if dec.By != "" || len(dec.Facts.PRs) != 0 || !dec.Decided.IsZero() {
+		t.Errorf("by/facts/decided = %q/%+v/%v", dec.By, dec.Facts, dec.Decided)
+	}
+
+	// FR-003's parse leg: an escalate without an actions key answers
+	// exactly as it did before the field existed.
+	plain, err := parseProposal(answer(map[string]any{"case": osvCase, "kind": "escalate",
+		"summary": "no concrete step to run", "options": []string{"wait"}}))
+	if err != nil || len(plain.Actions) != 0 {
+		t.Errorf("prose-only escalate: dec = %+v, err = %v", plain, err)
+	}
+
+	// FR-005's parse leg: an action a decode can't take — run_id that
+	// isn't a number — refuses the answer like any other parse failure,
+	// naming the field the agent got wrong so the retry can fix it.
+	_, err = parseProposal(answer(map[string]any{"case": osvCase, "kind": "escalate",
+		"summary": "s", "options": []string{"re-run"},
+		"actions": []any{map[string]any{"kind": "rerun_workflow", "label": "Re-run OSV",
+			"repo": "acme/r", "run_id": "not a number"}}}))
+	if err == nil || !strings.Contains(err.Error(), "doesn't parse") || !strings.Contains(err.Error(), "run_id") {
+		t.Errorf("malformed action: err = %v, want a parse refusal naming run_id", err)
+	}
+}
+
+func TestSupervisorBrief_AppendsActionsGuidance(t *testing.T) {
+	c := Case{ID: osvCase, Kind: CaseSharedFailure, Repo: "acme/r", Check: "OSV",
+		CaseFacts: CaseFacts{PRs: []int{1, 2}, BaseOID: "m1"}}
+	brief := supervisorBrief(c, nil, time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	if !strings.Contains(brief, "## Actions") {
+		t.Fatalf("the brief carries no actions guidance:\n%s", brief)
+	}
+	// The guidance contracts/supervisor-prompt.md ("Brief additions")
+	// asks for: typed actions alongside options, the closed kind set,
+	// structural operations as prose only, and the case-scope bound.
+	for _, want := range []string{
+		"`actions` array alongside `options`",
+		"rerun_workflow", "rerun_check", "reinspect", "post_comment", "noop_push", "dispatch",
+		"stays prose in `options`",
+		"validation rejects out-of-scope repos",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("brief is missing %q", want)
+		}
+	}
+	// The "stays prose in `options`" fragment above can't tell the
+	// structural exclusion (US5; the contract's "Brief additions":
+	// "anything structural stays prose-only") from any other
+	// untypeable-suggestion clause, so the sentence's subject is
+	// pinned here too — matched on the whitespace-collapsed brief,
+	// because the guidance wraps the sentence across lines.
+	joined := strings.Join(strings.Fields(brief), " ")
+	if !strings.Contains(joined, "Anything structural (merge, close, branch protection, gate rules) stays prose in `options`") {
+		t.Error("the brief no longer excludes structural operations from actions by name")
+	}
+	// The allowlist the brief shows must be the one validation enforces,
+	// so the guidance can never advertise a command the refusal rejects.
+	for _, cmd := range safeCommentCommands() {
+		if !strings.Contains(brief, cmd) {
+			t.Errorf("brief's safe-command allowlist is missing %s", cmd)
+		}
+	}
+	// The section follows the allowed answers, which keep their old
+	// prose-only shape, and the case id still ends the brief.
+	answers := strings.Index(brief, "## Allowed answers (pick exactly one)")
+	if actions := strings.Index(brief, "## Actions"); answers < 0 || actions < answers {
+		t.Error("the actions section doesn't follow the allowed answers")
+	}
+	if !strings.Contains(brief, `"kind": "escalate", "summary": "<what and why>"`) {
+		t.Error("the prose-only escalate answer lost its shape")
+	}
+	if !strings.HasSuffix(brief, "The case id is: "+osvCase+"\n") {
+		t.Errorf("the case id line no longer ends the brief: %q", brief[max(0, len(brief)-40):])
+	}
+}
+
+// escalateWithAction answers the case as an escalate with one action on
+// the wire (contracts/supervisor-prompt.md, "New allowed answer"). The
+// map is the action as the agent spells it; a nil action answers with no
+// actions at all.
+func escalateWithAction(action map[string]any) []byte {
+	dec := map[string]any{
+		"case":    osvCase,
+		"kind":    "escalate",
+		"summary": "OSV failed on both PRs; the run looks stale",
+		"options": []string{"Re-run the failed OSV workflow"},
+	}
+	if action != nil {
+		dec["actions"] = []any{action}
+	}
+	return answer(dec)
+}
+
+// T034 (FR-005, contracts/supervisor-prompt.md "Validation & retry"): an
+// answer whose action fails to parse, or fails checkDecision's
+// structural validation, is refused and the supervisor retried exactly
+// once — the retry prompt is the refused-answer heading with the error,
+// in the run's own session — and the corrected answer is accepted with
+// its actions intact. A first answer that was already valid takes no
+// retry at all: exactly one means zero when nothing was refused.
+func TestSupervisorRunRefusedActionRetriedOnce(t *testing.T) {
+	rerunWithoutRunID := map[string]any{
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "acme/r",
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	}
+	rerunWithRunID := map[string]any{
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "acme/r",
+		"run_id":     123456789,
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	}
+	rerunWithStringRunID := map[string]any{
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "acme/r",
+		"run_id":     "not a number",
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	}
+	for _, tc := range []struct {
+		name        string
+		first       []byte
+		wantCalls   int
+		wantRefusal []string
+	}{
+		{
+			// The structural leg: run_id decodes as 0 for a kind that
+			// needs a positive one, and checkDecision's per-action
+			// Validate refuses it.
+			name:        "structural validation",
+			first:       escalateWithAction(rerunWithoutRunID),
+			wantCalls:   2,
+			wantRefusal: []string{"action 1: rerun_workflow needs the run_id of the run to re-run"},
+		},
+		{
+			// The parse leg: a run_id that isn't a number fails
+			// parseProposal, and the refusal names the field.
+			name:        "parse",
+			first:       escalateWithAction(rerunWithStringRunID),
+			wantCalls:   2,
+			wantRefusal: []string{"the json block doesn't parse", "run_id"},
+		},
+		{
+			name:      "valid first answer",
+			first:     escalateWithAction(rerunWithRunID),
+			wantCalls: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answers := [][]byte{inSession(tc.first, "sess-1")}
+			if tc.wantCalls == 2 {
+				answers = append(answers, inSession(escalateWithAction(rerunWithRunID), "sess-2"))
+			}
+			f := &fakeSupervisor{answers: answers}
+			d := supervisedDispatcher(t, "act", f)
+			_, _, items := osvItems("m1")
+			d.AutoMerge(context.Background(), items)
+			p := settled(t, d)
+
+			calls := f.calls()
+			if len(calls) != tc.wantCalls {
+				t.Fatalf("%d runs, want %d", len(calls), tc.wantCalls)
+			}
+			// The first run's prompt is the brief, which carries the
+			// third answer format's guidance (FR-005's prompt half).
+			if !strings.Contains(calls[0].Prompt, "## Actions") {
+				t.Errorf("the brief the run got lacks the actions guidance:\n%s", calls[0].Prompt)
+			}
+			if len(tc.wantRefusal) > 0 {
+				refusal := calls[1].Prompt
+				if !strings.HasPrefix(refusal, "## Your previous answer was refused\n") {
+					t.Errorf("retry prompt = %q, want the refused-answer heading first", refusal)
+				}
+				for _, want := range tc.wantRefusal {
+					if !strings.Contains(refusal, want) {
+						t.Errorf("retry prompt lacks %q:\n%s", want, refusal)
+					}
+				}
+				if !strings.Contains(refusal, "Answer again: end with exactly one fenced json block") {
+					t.Errorf("retry prompt gives no instruction to answer again:\n%s", refusal)
+				}
+				// The retry continues the run's session, so the prompt
+				// is the refusal alone — the brief doesn't ride along.
+				if calls[1].Session != "sess-1" {
+					t.Errorf("retry session = %q, want sess-1", calls[1].Session)
+				}
+				if strings.Contains(refusal, "# Case ") {
+					t.Error("the retry prompt carries the brief; it should only refuse the answer")
+				}
+			}
+			if p.Status != ProposalApplied || p.NoAnswer {
+				t.Fatalf("proposal = %+v", p)
+			}
+			want := []CaseAction{{Kind: CaseActionRerunWorkflow, Label: "Re-run OSV",
+				Repo: "acme/r", RunID: 123456789, PRNumbers: []int64{1}, Check: "OSV"}}
+			if !caseActionsEqual(p.Decision.Actions, want) {
+				t.Errorf("decision actions = %+v, want %+v", p.Decision.Actions, want)
+			}
+			// The actions the retry landed on reach the case's live
+			// decision — the thing every surface renders.
+			d.AutoMerge(context.Background(), items)
+			if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil ||
+				!caseActionsEqual(cs[0].Decision.Actions, want) {
+				t.Errorf("case decision = %+v", cs)
+			}
+		})
+	}
+}
+
+// T034 (FR-005): the validation retry is exactly one. Two refused
+// answers end the run — a third, valid answer queued behind them never
+// runs — and what gh-hud files is the prose-only no-answer escalation:
+// the summary, no options, and none of the actions either try carried.
+func TestSupervisorRunRefusedActionTwiceNoAnswer(t *testing.T) {
+	outOfScope := escalateWithAction(map[string]any{
+		// In every other way well-formed: only the repo is wrong, the
+		// out-of-scope guard's repo half (FR-002), which checkDecision
+		// owns because the case, not the action, knows its repos.
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "other/r",
+		"run_id":     123456789,
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	})
+	mergePR := escalateWithAction(map[string]any{
+		// A structural operation, which the closed kind set never lets
+		// through (FR-008): refused like any other invalid action, on
+		// the retry as on the first try.
+		"kind":       "merge_pr",
+		"label":      "Merge the train",
+		"repo":       "acme/r",
+		"pr_numbers": []int{1},
+	})
+	valid := escalateWithAction(map[string]any{
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "acme/r",
+		"run_id":     123456789,
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	})
+	f := &fakeSupervisor{answers: [][]byte{
+		inSession(outOfScope, "sess-1"),
+		inSession(mergePR, "sess-2"),
+		inSession(valid, "sess-3"), // must never run: one retry only
+	}}
+	d := supervisedDispatcher(t, "act", f)
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+
+	calls := f.calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d runs, want exactly 2 (one answer, one retry)", len(calls))
+	}
+	if n := f.answersLeft(); n != 1 {
+		t.Errorf("%d answers left, want the valid third answer unconsumed", n)
+	}
+	if !strings.Contains(calls[1].Prompt, `repo "other/r" isn't the case's repo`) {
+		t.Errorf("retry prompt = %q, want it to name the out-of-scope repo", calls[1].Prompt)
+	}
+	if !p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if !strings.HasPrefix(p.Decision.Summary, "the supervisor found no answer: ") ||
+		!strings.Contains(p.Note, `action kind "merge_pr" isn't one gh-hud runs`) {
+		t.Errorf("summary = %q, note = %q", p.Decision.Summary, p.Note)
+	}
+	if len(p.Decision.Actions) != 0 || len(p.Decision.Options) != 0 {
+		t.Errorf("no-answer escalate carries actions %+v and options %+v; it is prose-only",
+			p.Decision.Actions, p.Decision.Options)
+	}
+	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "supervisor: the supervisor found") {
+		t.Errorf("stage = %+v", st)
+	}
+	// The escalation reaches the case still carrying no actions.
+	d.AutoMerge(context.Background(), items)
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil || len(cs[0].Decision.Actions) != 0 {
+		t.Errorf("the case's decision = %+v; the no-answer escalate carries no actions", cs)
+	}
+}
+
+// T035 (US3 #3; FR-003; contracts/supervisor-prompt.md, "actions is
+// optional"): when the supervisor cannot determine a concrete action,
+// the escalation it files MUST stay valid with only free-text options
+// and an empty actions list — accepted, not refused for lacking actions,
+// and not the no-answer escalation, which is only for a run whose every
+// answer was refused. The fallback arrives three ways: an answer that
+// never had an actions key, a refused action whose one retry drops them
+// for prose (quickstart Scenario 2: "either a corrected emission or a
+// no-answer escalation" — a corrected emission may carry none), and an
+// agent that spells the empty list out — all one shape, because FR-003
+// makes empty and absent equivalent.
+func TestSupervisorRun_NoActionFallsBackToEmptyActions(t *testing.T) {
+	noRunID := map[string]any{
+		"kind":       "rerun_workflow",
+		"label":      "Re-run OSV",
+		"repo":       "acme/r",
+		"pr_numbers": []int{1},
+		"check":      "OSV",
+	}
+	// The empty list on the wire — "actions": [] — with the same
+	// summary and options escalateWithAction spells, so every leg
+	// answers the case the same way.
+	emptyList := answer(map[string]any{
+		"case":    osvCase,
+		"kind":    "escalate",
+		"summary": "OSV failed on both PRs; the run looks stale",
+		"options": []string{"Re-run the failed OSV workflow"},
+		"actions": []any{},
+	})
+	for _, tc := range []struct {
+		name      string
+		answers   [][]byte
+		wantCalls int
+		refusal   string // the error the retry prompt names, "" when no answer was refused
+	}{
+		{
+			// The answer the brief always allowed: options and no
+			// actions key at all.
+			name:      "prose-only answer",
+			answers:   [][]byte{escalateWithAction(nil)},
+			wantCalls: 1,
+		},
+		{
+			// The first answer's action fails validation, and the
+			// one retry gives up on a concrete step: prose only.
+			name: "refused action falls back to prose",
+			answers: [][]byte{
+				inSession(escalateWithAction(noRunID), "sess-1"),
+				escalateWithAction(nil),
+			},
+			wantCalls: 2,
+			refusal:   "action 1: rerun_workflow needs the run_id of the run to re-run",
+		},
+		{
+			name:      "empty actions array",
+			answers:   [][]byte{emptyList},
+			wantCalls: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeSupervisor{answers: tc.answers}
+			d := supervisedDispatcher(t, "act", f)
+			_, _, items := osvItems("m1")
+			d.AutoMerge(context.Background(), items)
+			p := settled(t, d)
+
+			calls := f.calls()
+			if len(calls) != tc.wantCalls {
+				t.Fatalf("%d runs, want %d", len(calls), tc.wantCalls)
+			}
+			if tc.refusal != "" && !strings.Contains(calls[len(calls)-1].Prompt, tc.refusal) {
+				t.Errorf("retry prompt = %q, want it to name the refused action", calls[len(calls)-1].Prompt)
+			}
+			if p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+				t.Fatalf("the fallback is an answer, not a no-answer escalation: %+v", p)
+			}
+			if p.Decision.Summary != "OSV failed on both PRs; the run looks stale" {
+				t.Errorf("summary = %q, want the agent's own summary, not the no-answer one", p.Decision.Summary)
+			}
+			if !slices.Equal(p.Decision.Options, []string{"Re-run the failed OSV workflow"}) {
+				t.Errorf("options = %v, want the free-text options to survive", p.Decision.Options)
+			}
+			if len(p.Decision.Actions) != 0 {
+				t.Errorf("actions = %+v, want an empty actions list", p.Decision.Actions)
+			}
+			// The escalation reaches the case the same way: options
+			// to read, nothing to tap.
+			d.AutoMerge(context.Background(), items)
+			if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil ||
+				len(cs[0].Decision.Actions) != 0 ||
+				!slices.Equal(cs[0].Decision.Options, []string{"Re-run the failed OSV workflow"}) {
+				t.Errorf("case decision = %+v; the fallback carries options with an empty actions list", cs)
+			}
+		})
+	}
+}
+
+// T051 (US5 #1, #2; FR-008; quickstart Scenario 7): the structural-only
+// case through the whole run lens — agent JSON in, agentJSON parse,
+// FR-005 validation, applyDecisions attach. A supervisor that can only
+// suggest structural moves (merge by hand, tighten branch protection)
+// answers escalate whose options carry that prose and whose actions
+// array is spelled out empty, and the pipeline takes it on the FIRST
+// answer: an empty list is the old shape FR-003 keeps valid, so FR-005's
+// validation retry never fires — no refusal note goes back, no second
+// prompt runs. T035's fallback is the flavor where the supervisor can't
+// determine a concrete step; this is the US5 flavor where it can
+// suggest, but everything it suggests is structural, so FR-008 keeps
+// the suggestions prose. RefusedActionTwiceNoAnswer is the refusal path
+// a structural op takes when it rides in actions as a typed kind; this
+// is the acceptance path — structural prose in options, no actions
+// attempted. T036 pinned checkDecision's acceptance of the shape at the
+// inbox; this exercises the run end to end. The decision attaches with
+// zero actions and its options verbatim, and the case stays readable:
+// options to read, nothing to tap, end to end — the run-side state the
+// UI's T054 pin then renders.
+func TestSupervisorRun_StructuralOnlyAnswerAcceptedFirstTry(t *testing.T) {
+	out := answer(map[string]any{
+		"case":    osvCase,
+		"kind":    "escalate",
+		"summary": "only structural moves can fix this",
+		"options": []string{"merge #9 by hand", "tighten branch protection on main"},
+		"actions": []any{}, // spelled out empty: nothing structural is typed-runnable
+	})
+	f := &fakeSupervisor{answers: [][]byte{inSession(out, "sess-1")}}
+	d := supervisedDispatcher(t, "act", f)
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+
+	// First-try acceptance: exactly one run, and its one prompt is the
+	// brief that invites typed actions while keeping structural moves
+	// prose (the guidance T053 pinned) — no refusal note ever went back
+	// to the agent, and the one run started a fresh session, not a
+	// retry continuation.
+	calls := f.calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d runs, want 1: the structural-only escalate is valid on its face", len(calls))
+	}
+	for _, want := range []string{"## Actions", "The case id is: " + osvCase} {
+		if !strings.Contains(calls[0].Prompt, want) {
+			t.Errorf("the brief the run got lacks %q:\n%s", want, calls[0].Prompt)
+		}
+	}
+	if strings.Contains(calls[0].Prompt, "## Your previous answer was refused") {
+		t.Errorf("the only prompt carries a refusal; nothing was refused:\n%s", calls[0].Prompt)
+	}
+	if calls[0].Session != "" {
+		t.Errorf("the only run's session = %q, want a fresh run, not a retry continuation", calls[0].Session)
+	}
+
+	// The decision attaches as an answer — applied, not the no-answer
+	// escalation — with the structural suggestions verbatim in options
+	// and nothing in actions (US5 #1: a structural suggestion MUST NOT
+	// become an executable action).
+	if p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("the structural-only answer was refused or went unanswered: %+v", p)
+	}
+	if p.Decision.By != supervisorAgentName {
+		t.Errorf("by = %q, want %q", p.Decision.By, supervisorAgentName)
+	}
+	if p.Decision.Summary != "only structural moves can fix this" {
+		t.Errorf("summary = %q, want the agent's own, not the no-answer one", p.Decision.Summary)
+	}
+	wantOptions := []string{"merge #9 by hand", "tighten branch protection on main"}
+	if !slices.Equal(p.Decision.Options, wantOptions) {
+		t.Errorf("options = %v, want the structural prose verbatim", p.Decision.Options)
+	}
+	if len(p.Decision.Actions) != 0 {
+		t.Errorf("actions = %+v, want none: nothing structural is one tap away", p.Decision.Actions)
+	}
+
+	// The inspection surfaces agree on the next pass — which re-checks
+	// the attached decision and would drop it if it no longer validated:
+	// the case carries the escalate with suggestions to read and
+	// nothing to tap (US5 #2), and renders its summary — the run-side
+	// state the UI's T054 pin draws.
+	d.AutoMerge(context.Background(), items)
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil ||
+		cs[0].Decision.Kind != DecideEscalate ||
+		len(cs[0].Decision.Actions) != 0 ||
+		!slices.Equal(cs[0].Decision.Options, wantOptions) {
+		t.Errorf("case decision = %+v; the structural-only escalate must stay attached with zero actions", cs)
+	}
+	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "supervisor: only structural moves can fix this" {
+		t.Errorf("stage = %+v, want the case readable with the summary rendered", st)
+	}
+}
+
+// T030 (US3 scenario 1; FR-004; quickstart Scenario 2): through the whole
+// run path — brief in, answer parsed, decision checked, applied, case
+// refreshed — an escalate that names concrete steps lands with both of its
+// halves: the human-readable option strings the older answers always had,
+// and the typed actions the third answer format adds, each action paired
+// with its option (contracts/supervisor-prompt.md, "New allowed answer").
+// The answer spells the contract's own two-entry shape — a rerun_workflow
+// with its concrete run ID and repository, and a post_comment whose safe
+// command survives validation — and a valid first answer takes no retry at
+// all (FR-005's "exactly one" means zero when nothing was refused). The
+// refused legs and the prose-only fallback are RefusedActionRetriedOnce
+// and NoActionFallsBackToEmptyActions; this is the happy path between
+// them, where both halves arrive together.
+func TestSupervisorRunEscalateCarriesOptionsAndActions(t *testing.T) {
+	out := answer(map[string]any{
+		"case":    osvCase,
+		"kind":    "escalate",
+		"summary": "OSV failed on both PRs; the run looks stale",
+		"options": []string{"Re-run the failed OSV workflow", "Post /ok-to-test on #2"},
+		"actions": []any{
+			map[string]any{
+				"kind":       "rerun_workflow",
+				"label":      "Re-run OSV",
+				"repo":       "acme/r",
+				"run_id":     123456789,
+				"pr_numbers": []int{1, 2},
+				"check":      "OSV",
+			},
+			map[string]any{
+				"kind":       "post_comment",
+				"label":      "Post /ok-to-test",
+				"repo":       "acme/r",
+				"pr_numbers": []int{2},
+				"comment":    "/ok-to-test",
+				"check":      "OSV",
+			},
+		},
+	})
+	f := &fakeSupervisor{answers: [][]byte{inSession(out, "sess-1")}}
+	d := supervisedDispatcher(t, "act", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+
+	calls := f.calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d runs, want 1: a valid third-format answer takes no retry", len(calls))
+	}
+	// The prompt half of the integration: the run started from a brief
+	// that invites typed actions (T032's guidance) for this very case.
+	for _, want := range []string{"## Actions", "The case id is: " + osvCase} {
+		if !strings.Contains(calls[0].Prompt, want) {
+			t.Errorf("the brief the run got lacks %q:\n%s", want, calls[0].Prompt)
+		}
+	}
+
+	if p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if p.Decision.By != supervisorAgentName {
+		t.Errorf("by = %q, want %q", p.Decision.By, supervisorAgentName)
+	}
+	if p.Decision.Summary != "OSV failed on both PRs; the run looks stale" {
+		t.Errorf("summary = %q, want the agent's own", p.Decision.Summary)
+	}
+	// Scenario 1's both-halves clause, paired per FR-004: options to read,
+	// actions to tap, with the concrete run ID and repository on the rerun
+	// and the safe command on the comment.
+	wantOptions := []string{"Re-run the failed OSV workflow", "Post /ok-to-test on #2"}
+	if !slices.Equal(p.Decision.Options, wantOptions) {
+		t.Errorf("options = %v, want %v", p.Decision.Options, wantOptions)
+	}
+	wantActions := []CaseAction{
+		{Kind: CaseActionRerunWorkflow, Label: "Re-run OSV", Repo: "acme/r",
+			RunID: 123456789, PRNumbers: []int64{1, 2}, Check: "OSV"},
+		{Kind: CaseActionPostComment, Label: "Post /ok-to-test", Repo: "acme/r",
+			PRNumbers: []int64{2}, Comment: "/ok-to-test", Check: "OSV"},
+	}
+	if !caseActionsEqual(p.Decision.Actions, wantActions) {
+		t.Errorf("decision actions = %+v, want %+v", p.Decision.Actions, wantActions)
+	}
+	// What every surface renders: the case's live decision carries both
+	// halves together, not only the filed proposal.
+	d.AutoMerge(context.Background(), items)
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil ||
+		!slices.Equal(cs[0].Decision.Options, wantOptions) ||
+		!caseActionsEqual(cs[0].Decision.Actions, wantActions) {
+		t.Errorf("case decision = %+v; the options and the actions must reach the case together", cs)
+	}
+}
+
+// T030 (US3 scenario 2's retry leg; FR-002's comment-command clause): a
+// comment action whose leading command is off the safe-command allowlist —
+// the one refusal family the run-level tests hadn't taken, though the
+// brief's own guidance promises it — is refused like any structural
+// failure and takes FR-005's single retry, in the run's session. The
+// refusal names the command and the safe ones, so the retried agent can
+// fix the command without starting over, and the corrected answer is
+// accepted with its options intact.
+func TestSupervisorRunRefusedCommentCommandRetriedOnce(t *testing.T) {
+	// Everything about the action is well-formed except the command; the
+	// label may still say "Merge it", because labels are prose — bounded
+	// by length and shell metas, not by the command allowlist — while a
+	// line-leading slash command is exactly what FR-002 guards.
+	askedMerge := escalateWithAction(map[string]any{
+		"kind":       "post_comment",
+		"label":      "Merge it",
+		"repo":       "acme/r",
+		"pr_numbers": []int{1},
+		"comment":    "/merge it",
+		"check":      "OSV",
+	})
+	corrected := escalateWithAction(map[string]any{
+		"kind":       "post_comment",
+		"label":      "Post /ok-to-test",
+		"repo":       "acme/r",
+		"pr_numbers": []int{1},
+		"comment":    "/ok-to-test",
+		"check":      "OSV",
+	})
+	f := &fakeSupervisor{answers: [][]byte{
+		inSession(askedMerge, "sess-1"),
+		inSession(corrected, "sess-2"),
+	}}
+	d := supervisedDispatcher(t, "act", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+
+	calls := f.calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d runs, want 2: the refused command, then its one retry", len(calls))
+	}
+	refusal := calls[1].Prompt
+	if !strings.HasPrefix(refusal, "## Your previous answer was refused\n") {
+		t.Errorf("retry prompt = %q, want the refused-answer heading first", refusal)
+	}
+	// checkDecision's one-based wrapper names the refused command, and the
+	// safe list it prints comes from the same safeCommentCommands the
+	// brief renders its guidance from — the retry can never be told to
+	// fix the answer with something validation would refuse again.
+	if !strings.Contains(refusal, `action 1: comment's command "/merge" isn't one gh-hud posts`) {
+		t.Errorf("retry prompt = %q, want it to name the refused command", refusal)
+	}
+	for _, cmd := range safeCommentCommands() {
+		if !strings.Contains(refusal, cmd) {
+			t.Errorf("retry prompt doesn't say %s is safe:\n%s", cmd, refusal)
+		}
+	}
+	// The retry continues the run's session with the refusal alone; the
+	// brief doesn't ride along.
+	if calls[1].Session != "sess-1" {
+		t.Errorf("retry session = %q, want sess-1", calls[1].Session)
+	}
+	if strings.Contains(refusal, "# Case ") {
+		t.Error("the retry prompt carries the brief; it should only refuse the answer")
+	}
+
+	if p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("the corrected answer is an answer, not a no-answer escalation: %+v", p)
+	}
+	want := []CaseAction{{Kind: CaseActionPostComment, Label: "Post /ok-to-test",
+		Repo: "acme/r", PRNumbers: []int64{1}, Comment: "/ok-to-test", Check: "OSV"}}
+	if !caseActionsEqual(p.Decision.Actions, want) {
+		t.Errorf("decision actions = %+v, want the corrected comment action %+v", p.Decision.Actions, want)
+	}
+	// The answer's prose half survives the retry alongside the corrected
+	// action (FR-004): fixed command, same options.
+	if !slices.Equal(p.Decision.Options, []string{"Re-run the failed OSV workflow"}) {
+		t.Errorf("options = %v, want them to survive the retry", p.Decision.Options)
+	}
+	d.AutoMerge(context.Background(), items)
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil ||
+		!caseActionsEqual(cs[0].Decision.Actions, want) {
+		t.Errorf("case decision = %+v; the corrected action must reach the case", cs)
 	}
 }
 

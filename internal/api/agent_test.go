@@ -41,6 +41,12 @@ var agentDenied = map[string]bool{
 	ghhudv1connect.HubServiceRestartHubProcedure: true,
 	// It pings maintainers in Slack, in your name.
 	ghhudv1connect.HubServiceNudgeProcedure: true,
+	// Case actions run as you — re-runs, comments, pushes — and the undo
+	// window is yours to stop. The agent proposing an action can never be
+	// the one to run it (FR-009, FR-018): the owner taps, or calls the
+	// MCP tool.
+	ghhudv1connect.HubServiceExecuteCaseActionProcedure:   true,
+	ghhudv1connect.HubServiceCancelPendingActionProcedure: true,
 }
 
 func TestEveryProcedureIsDecidedForTheAgent(t *testing.T) {
@@ -59,22 +65,26 @@ func TestAgentCheck(t *testing.T) {
 	var logged []string
 	logf := func(f string, a ...any) { mu.Lock(); logged = append(logged, fmt.Sprintf(f, a...)); mu.Unlock() }
 	check := lanCheck("lan", "agent", logf)
-	call := func(proc, token string) error {
+	call := func(proc, token string) (context.Context, error) {
 		ctx := context.WithValue(t.Context(), procedureKey{}, proc)
 		return check(ctx, "192.168.1.5:1", map[string][]string{"Authorization": {"Bearer " + token}})
 	}
 	for proc := range agentDenied {
 		var ce *connect.Error
-		if err := call(proc, "agent"); !errors.As(err, &ce) || ce.Code() != connect.CodePermissionDenied || !strings.Contains(err.Error(), "that's for you") {
+		if _, err := call(proc, "agent"); !errors.As(err, &ce) || ce.Code() != connect.CodePermissionDenied || !strings.Contains(err.Error(), "that's for you") {
 			t.Errorf("agent %s: %v", proc, err)
 		}
-		if err := call(proc, "lan"); err != nil {
+		if ctx, err := call(proc, "lan"); err != nil {
 			t.Errorf("LAN token %s: %v", proc, err)
+		} else if who := hub.Caller(ctx); who != hub.CallerOwner {
+			t.Errorf("LAN token %s: vouched %q, want the owner", proc, who)
 		}
 	}
 	for proc := range agentCalls {
-		if err := call(proc, "agent"); err != nil {
+		if ctx, err := call(proc, "agent"); err != nil {
 			t.Errorf("agent %s: %v", proc, err)
+		} else if who := hub.Caller(ctx); who != hub.CallerAgent {
+			t.Errorf("agent %s: vouched %q, want the agent", proc, who)
 		}
 	}
 	got := strings.Join(logged, "\n")
@@ -87,7 +97,7 @@ func TestAgentCheck(t *testing.T) {
 		t.Errorf("reads are logged:\n%s", got)
 	}
 	// Without an agent token, nothing else gets in.
-	if err := lanCheck("lan", "", nil)(context.WithValue(t.Context(), procedureKey{}, ghhudv1connect.HubServiceGetSnapshotProcedure),
+	if _, err := lanCheck("lan", "", nil)(context.WithValue(t.Context(), procedureKey{}, ghhudv1connect.HubServiceGetSnapshotProcedure),
 		"192.168.1.5:1", map[string][]string{"Authorization": {"Bearer "}}); err == nil {
 		t.Error("an empty bearer got in with the agent token off")
 	}

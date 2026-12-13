@@ -327,6 +327,42 @@ public class HubServiceClient(
 
 
   /**
+   *  Case actions, the executable steps an escalated decision carries
+   *  (Decision.actions), by case id and index (#322). ExecuteCaseAction
+   *  runs one: re-runs, a comment and a reinspect at once; an
+   *  empty-commit push or a task start answers "pending_undo" and
+   *  commits at the end of an undo window (~5s), which CancelPendingAction
+   *  stops meanwhile. The hub re-validates the decision is still live
+   *  before anything runs: a case that changed answers "superseded" with
+   *  nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+   *  index, FAILED_PRECONDITION while that action is already in flight;
+   *  both are owner-only (the agent token can't call them).
+   */
+  override suspend fun executeCaseAction(request: ExecuteCaseActionRequest, headers: Headers): ResponseMessage<ExecuteCaseActionResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ExecuteCaseAction",
+      io.github.jflowers.ghhud.api.v1.ExecuteCaseActionRequest::class,
+      io.github.jflowers.ghhud.api.v1.ExecuteCaseActionResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun cancelPendingAction(request: CancelPendingActionRequest, headers: Headers): ResponseMessage<CancelPendingActionResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/CancelPendingAction",
+      io.github.jflowers.ghhud.api.v1.CancelPendingActionRequest::class,
+      io.github.jflowers.ghhud.api.v1.CancelPendingActionResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Epics (Snapshot.epics), by ref (owner/repo#N).
    */
   override suspend fun enrollEpic(request: EnrollEpicRequest, headers: Headers): ResponseMessage<EnrollEpicResponse> = client.unary(

@@ -71,8 +71,39 @@ func ListenUnix(path string) (net.Listener, error) {
 	return l, nil
 }
 
+// WithOwnerCaller makes Serve vouch the owner on every call, refusing
+// nothing. It's for a listener whose protections are themselves the
+// trust boundary — the socket, in its 0700 directory with its 0600
+// permissions: reaching the listener already proves ownership, and all
+// that's left is to say so, so the case-action handlers can gate on it
+// (server.go, FR-018). Serve without any caller-vouching option is the
+// opposite verdict: no one vouched, and those handlers fail closed.
+func WithOwnerCaller() ServeOption {
+	return withCheck(func(ctx context.Context, _ string, _ http.Header) (context.Context, error) {
+		return hub.WithCaller(ctx, hub.CallerOwner), nil
+	})
+}
+
+// WithAuditWriter sets the writer the served listener's case-action
+// record entries persist through (FR-019, T065): a listener built
+// without one records nothing — its server keeps the no-op default.
+// The hub hands every listener it serves the same writer,
+// api.NewAuditWriter(dir)'s, so every attempt lands in the same
+// <state dir>/actions-audit.jsonl.
+func WithAuditWriter(w AuditWriter) ServeOption {
+	return func(o *serveOptions) { o.audit = w }
+}
+
+// serveOpts pairs the option a listener itself owns with whatever extra
+// options its caller handed it, the caller's last.
+func serveOpts(own ServeOption, extra []ServeOption) []ServeOption {
+	return append([]ServeOption{own}, extra...)
+}
+
 // Serve serves b on l until ctx ends. Open subscriptions end with ctx,
-// so shutdown doesn't wait on them.
+// so shutdown doesn't wait on them. The server it builds records the
+// case-action attempts only when an option hands it a writer
+// (WithAuditWriter); without one, it records nothing.
 func Serve(ctx context.Context, l net.Listener, b hub.Backend, opts ...ServeOption) error {
 	var o serveOptions
 	for _, opt := range opts {
@@ -80,10 +111,14 @@ func Serve(ctx context.Context, l net.Listener, b hub.Backend, opts ...ServeOpti
 	}
 	var hopts []connect.HandlerOption
 	if o.check != nil {
-		hopts = append(hopts, connect.WithInterceptors(checkInterceptor(o.check)))
+		hopts = append(hopts, connect.WithInterceptors(o.check))
+	}
+	s := &Server{b: b}
+	if o.audit != nil {
+		s.audit = newAuditLog(o.audit, time.Now)
 	}
 	mux := http.NewServeMux()
-	path, h := NewHandler(b, hopts...)
+	path, h := newHandler(s, hopts...)
 	mux.Handle(path, h)
 	// HTTP/2 over TLS too, for the tailnet listener.
 	protocols := h2c(true)
