@@ -5,10 +5,25 @@
 # instability, distance from the main sequence or LCOM cohesion get worse
 # past vibe-check's protected defaults. It needs no secrets.
 #
-# Advisory for now: not part of ci.yml's CI OK, so it can't block a merge
-# until its signal on gh-hud is known. Written by hand from the caller
-# `vibe-check init --ci` scaffolds (which targets main). Bump the SHA and
-# version together. Chore PRs (see ci.yml's scope job) skip it.
+# Advisory: not part of ci.yml's CI OK, so it can't block a merge. Written
+# by hand from the caller `vibe-check init --ci` scaffolds (which targets
+# main). Bump the SHA and version together. Chore PRs (see ci.yml's scope
+# job) skip it.
+#
+# Off until vibe-check can exclude generated code (tracked upstream:
+# https://github.com/zero-dot-force/vibe-check/issues/142). v0.4.1 — the
+# latest release — has no exclusion surface: analyze/diff flags are
+# thresholds-only, and the thresholds are tighten-only, so no
+# configuration can discount the proto/Connect bindings committed under
+# internal/api/gen/**. Every PR that regenerates them fails on
+# generated-code LCOM mass (PR #325: 51 of its 58 LCOM payload was
+# generated code the tool cannot skip), which is why the gate was turned
+# off after its first real code-PR exposure. The job runs only when the
+# VIBE_CHECK_GATE repository variable is "on"; after pinning a
+# generated-code-aware vibe-check release (bump the SHA and version
+# below together), turn the gate back on with
+#   gh variable set VIBE_CHECK_GATE -R jflowers/gh-hud -b on
+# (or drop the variable check below).
 
 name: vibe-check structural gate
 
@@ -36,7 +51,10 @@ jobs:
   # with that Go.
   structural-gate:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    # VIBE_CHECK_GATE kill switch: see the header — v0.4.1 cannot exclude
+    # generated code, so the gate is off until vibe-check#142 ships a
+    # generated-code-aware release that this workflow pins.
+    if: vars.VIBE_CHECK_GATE == 'on' && needs.scope.outputs.code == 'true'
     uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@a4436ac1924e6270d0c4062cdc74ba5b635e740e # v0.4.1
     permissions:
       contents: read
