@@ -1,0 +1,11 @@
+---
+tag: 001-supervisor-case-actions
+author: jay-flowers
+category: decision
+created_at: 2026-12-13T14:37:45Z
+identity: 001-supervisor-case-actions-20261213T143745-jay-flowers
+tier: draft
+as_of: "gh-hud@eba38e32f1172fbc677f77b588b621406c2212dc"
+---
+
+On 2026-12-13, during the 001-supervisor-case-actions CI-fix pass for gh-hud (PR #325), the vibe-check structural gate (v0.4.1, reusable_structural_gate.yml@a4436ac) returned REQUEST_CHANGES on LCOM deltas where 51 of the 58 mass came from committed generated proto/Connect code (internal/api/gen/ghhud/v1 +49, ghhudv1connect +2) with the remainder in real code (internal/gh +4, dispatch +3, hubtest +2). Before dispositioning, we verified the tool at the pinned SHA rather than assuming: v0.4.1's entire CLI has no exclusion surface (analyze/diff flags are thresholds-only; the Go adapter excludes only stdlib/third-party; no config file; analyze takes a single module path so callers cannot scope around a generated tree), and its thresholds are tighten-only by design (--max-lcom-delta above the protected default 2 exits 2, citing the gatekeeping mandate), so neither the exclude-generated path nor the documented-threshold-loosening path was implementable, and refactoring cannot offset generated code by definition. Conclusion: with in-module generated bindings the gate structurally fails every proto-regenerating PR, so the human decision (recorded as decision id 6781db51-5e02-435f-a12d-935155b1bc0b) followed the repo's own precedent (commit 80a44ef) and turned the gate off via a VIBE_CHECK_GATE repository-variable kill switch on the job's if: expression, with the generated-code blindness, the exact re-enable command (gh variable set VIBE_CHECK_GATE -R jflowers/gh-hud -b on), and the upstream feature request (https://github.com/zero-dot-force/vibe-check/issues/142) documented in the workflow header. The general pattern: when a protected quality gate flags mass the tool categorically cannot discount, prove the tool's capabilities at the pinned SHA from source (tag list + tarball grep + flag surface), present the dead ends with evidence, and disposition at the caller/workflow level with a documented, reversible kill switch plus an upstream issue pursuing the industry-standard fix — never refactor approved architecture to satisfy a metric the instrument mismeasures.
