@@ -14,6 +14,7 @@ package dispatch
 // are built here, so it stays out of pane transcripts, argv and logs.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -182,6 +183,50 @@ func botCommand(bin string, argv []string) *exec.Cmd {
 func botCommandContext(ctx context.Context, bin string, argv []string) *exec.Cmd {
 	script := botLoad + `; [ -n "$` + botTokenVar + `" ] || { echo "` + botTokenVar + ` is missing or empty" >&2; exit 78; }; ` + botExport + `; exec "$0" "$@"`
 	return exec.CommandContext(ctx, "sh", append([]string{"-c", script, bin}, argv...)...)
+}
+
+// botGHRun runs one gh invocation as the bot (identity.go's shell
+// lines: agent-env loads the token, GH_TOKEN switches the account, the
+// guard dir heads PATH) — the composed counterpart of gh's own run
+// (gh/client.go), answering its shapes: stdout on success, "gh <verb>:
+// stderr" on failure, kept short, so a gh.Client built over it
+// (NewWithRunner) sorts a GitHub failure exactly as the operator's
+// client does, whichever account it runs as. A missing token — the
+// wrapper's exit 78, before gh runs at all — answers errBotToken, the
+// shared refusal: an empty commit is the bot's to push, never the
+// operator's, and it doesn't run as one for want of the token. The
+// token value never crosses into gh-hud to arrive here.
+func botGHRun(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := botCommandContext(ctx, "gh", args)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 78 {
+			return nil, errBotToken
+		}
+		// The verb names the call the way gh's own run does; a seam
+		// caller handing fewer than two arguments names none — indexing
+		// args[1] there panicked on it, and a composed client's failure
+		// must stay an answer (CS-005), never a crash.
+		verb := "gh"
+		if len(args) > 1 {
+			verb = "gh " + args[1]
+		}
+		// Keep error strings short for the status bar, the way gh's run
+		// does — the surfaces that read them are narrow. The failure
+		// itself rides wrapped behind the shape (%w, CS-006), so a
+		// caller keeps the chain to classify with.
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 160 {
+			msg = msg[:157] + "..."
+		}
+		if msg == "" {
+			return nil, fmt.Errorf("%s: %w", verb, err)
+		}
+		return nil, fmt.Errorf("%s: %s: %w", verb, msg, err)
+	}
+	return stdout.Bytes(), nil
 }
 
 // autoFailNote is the one-line notice for an auto-dispatch that failed for

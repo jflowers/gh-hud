@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +57,7 @@ import io.github.jflowers.ghhud.core.ItemCommands
 import io.github.jflowers.ghhud.core.ItemRow
 import io.github.jflowers.ghhud.core.PlanItem
 import io.github.jflowers.ghhud.core.PlanList
+import io.github.jflowers.ghhud.core.TapOutcome
 import io.github.jflowers.ghhud.core.Tone
 import kotlinx.coroutines.launch
 
@@ -71,6 +75,12 @@ interface PlanActions {
     suspend fun settle(r: EpicRow.Replan, approve: Boolean): Answer<String>
     suspend fun clearGate(epic: String, piece: String): Answer<String>
     suspend fun enroll(target: String): Answer<String>
+
+    /** Runs the executable step a case's chip names (#322): the answer's status carries whether its window opened (FR-010). */
+    suspend fun tap(c: CaseRow, a: CaseRow.Action): Answer<TapOutcome>
+
+    /** Cancels a tapped undo-tier action while its window stands (#322, FR-010). */
+    suspend fun cancel(c: CaseRow, a: CaseRow.Action): Answer<String>
 }
 
 /**
@@ -79,7 +89,7 @@ interface PlanActions {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(ui: Ui, plan: PlanActions, items: ItemActions, say: Say, refresh: () -> Unit) {
+fun PlanScreen(ui: Ui, plan: PlanActions, items: ItemActions, say: Say, undo: SayUndo, refresh: () -> Unit) {
     val s = ui.hub.snapshot
     val off = ItemCommands.off(ui.hub)
     val cases = remember(s) { PlanList.cases(s) }
@@ -100,6 +110,32 @@ fun PlanScreen(ui: Ui, plan: PlanActions, items: ItemActions, say: Say, refresh:
             when (val a = cmd()) {
                 is Answer.Ok -> if (a.value.isNotEmpty()) say(a.value, false)
                 is Answer.No -> say(a.why, true)
+            }
+            busy = busy - key
+        }
+    }
+
+    /**
+     * Runs a tapped case action's chip (#322, FR-011): the hub answers
+     * once about it, and only its pending_undo answer opens the window's
+     * affordance — the snackbar's own Undo button, which cancels while
+     * the window stands. Everything else the hub says arrives as it said
+     * it: a success as good news, a refusal (superseded, error) as bad.
+     * The pair key is per case and action (FR-019 — the hub alone decides
+     * first-tap-wins), so other chips stay live while one runs.
+     */
+    fun tap(c: CaseRow, a: CaseRow.Action) {
+        val key = "case:${c.id}:${a.index}"
+        if (key in busy) return
+        busy = busy + key
+        scope.launch {
+            when (val r = plan.tap(c, a)) {
+                is Answer.Ok -> when (r.value.status) {
+                    "pending_undo" -> undo(r.value.result) { go(key) { plan.cancel(c, a) } }
+                    "error", "superseded" -> say(r.value.result, true)
+                    else -> say(r.value.result, false)
+                }
+                is Answer.No -> say(r.why, true)
             }
             busy = busy - key
         }
@@ -136,7 +172,8 @@ fun PlanScreen(ui: Ui, plan: PlanActions, items: ItemActions, say: Say, refresh:
                     item { Heading("Cases") }
                     items(cases, key = { "case:" + it.id }) { c ->
                         CaseView(c, off == null && "case:${c.id}" !in busy, onApprove = { go("case:${c.id}") { plan.approve(c) } },
-                            onReject = { go("case:${c.id}") { plan.reject(c) } })
+                            onReject = { go("case:${c.id}") { plan.reject(c) } },
+                            onAction = { a -> tap(c, a) })
                         HorizontalDivider()
                     }
                 }
@@ -244,8 +281,9 @@ private fun Heading(title: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CaseView(c: CaseRow, enabled: Boolean, onApprove: () -> Unit, onReject: () -> Unit) {
+private fun CaseView(c: CaseRow, enabled: Boolean, onApprove: () -> Unit, onReject: () -> Unit, onAction: (CaseRow.Action) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("case:" + c.id)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (c.isReview) "✎ " else "⚑ ", color = Tone.WARN.color())
@@ -253,6 +291,23 @@ private fun CaseView(c: CaseRow, enabled: Boolean, onApprove: () -> Unit, onReje
             Text("  " + c.scope, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(c.status, style = MaterialTheme.typography.bodySmall, color = c.tone.color())
+        if (c.actions.isNotEmpty()) {
+            // One tappable chip per executable action, below the summary
+            // (#322, FR-011); a decision carrying none renders no strip at
+            // all (SC-004). A tap runs ExecuteCaseAction through the Plan,
+            // and the undo tier's pending_undo answer opens the snackbar's
+            // Undo — the window's cancel affordance — below.
+            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                c.actions.forEach { a ->
+                    AssistChip(
+                        onClick = { onAction(a) },
+                        enabled = enabled,
+                        label = { Text(a.label) },
+                        modifier = Modifier.testTag("case-action:${c.id}:${a.index}"),
+                    )
+                }
+            }
+        }
         if (c.proposal != null) {
             if (c.summary.isNotEmpty()) {
                 Text(c.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,

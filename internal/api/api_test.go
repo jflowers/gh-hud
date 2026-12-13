@@ -31,9 +31,10 @@ func sockPath(t *testing.T) string {
 	return filepath.Join(dir, SocketName)
 }
 
-// serve runs b on a fresh socket until the test ends (or stop is called)
-// and returns a client for it.
-func serve(t *testing.T, path string, b hub.Backend) (c *Client, stop func()) {
+// serve runs b on a fresh socket until the test ends (or stop is
+// called) and returns a client for it. No opts means no caller is
+// vouched: the listeners that do vouch pass their ServeOption here.
+func serve(t *testing.T, path string, b hub.Backend, opts ...ServeOption) (c *Client, stop func()) {
 	t.Helper()
 	l, err := ListenUnix(path)
 	if err != nil {
@@ -41,7 +42,7 @@ func serve(t *testing.T, path string, b hub.Backend) (c *Client, stop func()) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, l, b) }()
+	go func() { done <- Serve(ctx, l, b, opts...) }()
 	stop = func() {
 		cancel()
 		if err := <-done; err != nil {

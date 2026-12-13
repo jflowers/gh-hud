@@ -48,7 +48,7 @@ const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatch
 
 Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
 
-The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
+The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
 
 Refs are owner/repo#N or an issue or PR URL.`
 
@@ -67,6 +67,12 @@ type hubCaller interface {
 	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
 	ReadPane(ctx context.Context, runID, sessionID string, lines int) (string, error)
 	Transcript(ctx context.Context, runID string, last int) (hub.Transcript, error)
+	// ExecuteCaseAction runs one of a case decision's actions (#322) and
+	// answers how it went; CancelPendingAction stops the undo window an
+	// undoable one opened. Both are the owner's move (FR-018), and the
+	// two case-action tools below are thin delegations to them (FR-013).
+	ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
 	rolloutCaller
 }
 
@@ -237,6 +243,26 @@ type transcriptOut struct {
 
 type casesOut struct {
 	Cases []dispatch.Case `json:"cases"`
+}
+
+// caseActionArgs is what both case-action tools take
+// (contracts/mcp-tools.md): the case hud_cases lists, and which of its
+// decision's actions. Both are required, as the contract's input schema
+// has them — the pair the hub's ExecuteCaseAction and CancelPendingAction
+// each ask for by the same names.
+type caseActionArgs struct {
+	CaseID      string `json:"case_id" jsonschema:"the case's id, as hud_cases lists it (e.g. shared_failure|owner/repo|check)"`
+	ActionIndex int    `json:"action_index" jsonschema:"which of the case's decision.actions, 0-based, in the order hud_cases lists them"`
+}
+
+// caseActionOut is what both answer with (data-model.md,
+// ExecutionResult): the result a person reads and the status a caller
+// branches on — ok, pending_undo, superseded, cancelled, error — the
+// hub's answer passed on whole, since sanitization is the hub's by
+// FR-017 and the tool decides nothing.
+type caseActionOut struct {
+	Result string                   `json:"result"`
+	Status dispatch.ExecutionStatus `json:"status"`
 }
 
 type workspacesArgs struct {
@@ -423,7 +449,7 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_cases", Annotations: ro,
-		Description: "Open supervisor cases: situations the rules can't settle (a check failing on main or across several PRs, review replies), with the live decision, whether a supervisor run is looking, and any proposal waiting for Jay's approval."},
+		Description: "Open supervisor cases: situations the rules can't settle (a check failing on main or across several PRs, review replies), with the live decision — summary, options, and the executable actions it may carry, each with kind, label and the parameters to run it — whether a supervisor run is looking, and any proposal waiting for Jay's approval. When a decision has actions, hud_case_action runs one by the case's id and its 0-based index in the list here; hud_cancel_action stops one while its undo window is open."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, casesOut, error) {
 			snap, err := snapshot(ctx)
 			if err != nil {
@@ -577,7 +603,71 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 			return nil, out, err
 		})
 
+	// caseAction is both case-action tools' shared delegation (FR-013,
+	// contracts/mcp-tools.md): the ask is validated once — the two
+	// contracts are one — then run on the hub, and the hub's result and
+	// status come back whole. A refusal is wrapped with the pair the
+	// model asked for, so even "unknown case" names its case.
+	caseAction := func(ctx context.Context, in caseActionArgs, run func(context.Context, hubCaller) (*dispatch.ExecutionResult, error)) (caseActionOut, error) {
+		if err := checkCaseActionArgs(in); err != nil {
+			return caseActionOut{}, err
+		}
+		var out caseActionOut
+		err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+			res, err := run(ctx, c)
+			if err != nil {
+				return err
+			}
+			out = caseActionOut{Result: res.Result, Status: res.Status}
+			return nil
+		})
+		if err != nil {
+			return caseActionOut{}, fmt.Errorf("case %s, action %d: %w", in.CaseID, in.ActionIndex, err)
+		}
+		return out, nil
+	}
+
+	// The pair speaks for the owner's own tap (FR-009, FR-018: the hub
+	// refuses anything but the owner either way), so neither is marked
+	// destructive — no more than hud_dispatch is, which starts the same
+	// pushes — and the cancel least of all: it is the undo affordance
+	// itself, and a destructive hint would put friction on the one call
+	// that exists to be quick (FR-010).
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_case_action", Annotations: acts(false),
+		Description: "Run one executable action on a supervisor case, as its dashboard chips and keybinds do. hud_cases lists each decision's actions in order with kind, label and parameters (rerun_workflow, rerun_check, reinspect, post_comment, noop_push, dispatch); pass the case's id and the action's 0-based index from that list. Immediate kinds answer ok once run; noop_push and dispatch open a ~5 s undo window and answer pending_undo — call hud_cancel_action before it closes — and answer superseded instead when the case moved on first. An error status means the attempt failed; result says what the hub made of it."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in caseActionArgs) (*mcp.CallToolResult, caseActionOut, error) {
+			out, err := caseAction(ctx, in, func(ctx context.Context, c hubCaller) (*dispatch.ExecutionResult, error) {
+				return c.ExecuteCaseAction(ctx, in.CaseID, in.ActionIndex)
+			})
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_cancel_action", Annotations: acts(false),
+		Description: "Stop a supervisor case action while its ~5 s undo window is open — the one hud_case_action answered pending_undo with. Pass the same case_id and action_index. Answers cancelled, nothing side-effecting, or a result saying why nothing stood to stop (the window had already closed, or none was ever open on that pair). Once a window has closed and committed, there is no undo."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in caseActionArgs) (*mcp.CallToolResult, caseActionOut, error) {
+			out, err := caseAction(ctx, in, func(ctx context.Context, c hubCaller) (*dispatch.ExecutionResult, error) {
+				return c.CancelPendingAction(ctx, in.CaseID, in.ActionIndex)
+			})
+			return nil, out, err
+		})
+
 	return s
+}
+
+// checkCaseActionArgs holds the input floor both case-action tools share
+// (contracts/mcp-tools.md): the case id meets FR-006's bounds, and the
+// index is 0-based. Both are checked before any lookup — the dispatcher
+// owns the same checks for every surface (dispatch.CheckCaseID, so the
+// bound has one home; the hub runs it again), and this is the tool's own
+// answer for the ask that shouldn't even become a hub call.
+func checkCaseActionArgs(in caseActionArgs) error {
+	if err := dispatch.CheckCaseID(in.CaseID); err != nil {
+		return err
+	}
+	if in.ActionIndex < 0 {
+		return fmt.Errorf("action_index must be 0-based (hud_cases lists the case's actions in order); got %d", in.ActionIndex)
+	}
+	return nil
 }
 
 // sections maps hud_attention's section names to dashboard sections.

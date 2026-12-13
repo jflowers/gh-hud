@@ -375,6 +375,119 @@ public object DecisionKt {
     public fun clearCommand() {
       _builder.clearCommand()
     }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class ActionsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     */
+     public val actions: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.actionsList
+      )
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     * @param value The actions to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addActions")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.add(value: io.github.jflowers.ghhud.api.v1.CaseAction) {
+      _builder.addActions(value)
+    }
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     * @param value The actions to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignActions")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.CaseAction) {
+      add(value)
+    }
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     * @param values The actions to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllActions")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CaseAction>) {
+      _builder.addAllActions(values)
+    }
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     * @param values The actions to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllActions")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.CaseAction>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     * @param index The index to set the value at.
+     * @param value The actions to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setActions")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.CaseAction) {
+      _builder.setActions(index, value)
+    }
+    /**
+     * ```
+     * actions: what else an escalate decision offers besides prose (#322):
+     * the concrete steps you can run, by index, with ExecuteCaseAction.
+     * Empty when there is nothing to run; always empty on other kinds.
+     * ```
+     *
+     * `repeated .ghhud.v1.CaseAction actions = 11 [json_name = "actions"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearActions")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.CaseAction, ActionsProxy>.clear() {
+      _builder.clearActions()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Decision.copy(block: `io.github.jflowers.ghhud.api.v1`.DecisionKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Decision =

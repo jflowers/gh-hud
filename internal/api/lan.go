@@ -130,19 +130,19 @@ func callName(proc string) string { return proc[strings.LastIndex(proc, "/")+1:]
 // LAN token. With agent set, it also takes the agent token, for the calls
 // agentCalls allows; logf (when set) hears of every agent call that
 // changes something and every one refused.
-func lanCheck(token, agent string, logf func(string, ...any)) func(context.Context, string, http.Header) error {
+func lanCheck(token, agent string, logf func(string, ...any)) checkInterceptor {
 	return lanCheckLive(func() string { return token }, func() string { return agent }, logf)
 }
 
 // lanCheckLive is lanCheck with the tokens read at each call, so a
 // replaced token file applies at once.
-func lanCheckLive(token, agent func() string, logf func(string, ...any)) func(context.Context, string, http.Header) error {
+func lanCheckLive(token, agent func() string, logf func(string, ...any)) checkInterceptor {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return func(ctx context.Context, addr string, h http.Header) error {
+	return func(ctx context.Context, addr string, h http.Header) (context.Context, error) {
 		if !privatePeer(addr) {
-			return connect.NewError(connect.CodePermissionDenied, errors.New("the hub's LAN listener only answers private network addresses"))
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the hub's LAN listener only answers private network addresses"))
 		}
 		want := []byte("Bearer " + token())
 		var wantAgent []byte
@@ -151,21 +151,26 @@ func lanCheckLive(token, agent func() string, logf func(string, ...any)) func(co
 		}
 		got := []byte(h.Get("Authorization"))
 		if subtle.ConstantTimeCompare(got, want) == 1 {
-			return nil
+			// The LAN token file is 0600 in the hub's state
+			// directory: whoever holds it is the owner (FR-018).
+			return hub.WithCaller(ctx, hub.CallerOwner), nil
 		}
 		if wantAgent == nil || subtle.ConstantTimeCompare(got, wantAgent) != 1 {
-			return connect.NewError(connect.CodeUnauthenticated, errors.New("missing or wrong LAN token (see "+LANTokenName+" in the hub's state directory)"))
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing or wrong LAN token (see "+LANTokenName+" in the hub's state directory)"))
 		}
 		proc := procedure(ctx)
 		changes, ok := agentCalls[proc]
 		if !ok {
 			logf("agent token: refused %s from %s", callName(proc), addr)
-			return connect.NewError(connect.CodePermissionDenied, fmt.Errorf("the agent token can't call %s: that's for you (the Mac app, or gh-hud on the hub)", callName(proc)))
+			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("the agent token can't call %s: that's for you (the Mac app, or gh-hud on the hub)", callName(proc)))
 		}
 		if changes {
 			logf("agent token: %s from %s", callName(proc), addr)
 		}
-		return nil
+		// The agent token's caller, vouched for what survives the
+		// partition above — never a case action, which this very
+		// verdict gates out of the handler (FR-018).
+		return hub.WithCaller(ctx, hub.CallerAgent), nil
 	}
 }
 
@@ -186,6 +191,10 @@ type LANOption func(*lanOptions)
 type lanOptions struct {
 	agent bool
 	logf  func(string, ...any)
+	// serve are the ServeOptions handed through to the listener
+	// ServeLAN builds — WithAuditWriter is what reaches it this way,
+	// through the LANOptions of its own this listener takes.
+	serve []ServeOption
 }
 
 // WithAgentToken has ServeLAN also take the agent token (agent-token in
@@ -194,6 +203,13 @@ type lanOptions struct {
 // the ones refused.
 func WithAgentToken(logf func(string, ...any)) LANOption {
 	return func(o *lanOptions) { o.agent, o.logf = true, logf }
+}
+
+// WithServeOptions passes ServeOptions through to the listener ServeLAN
+// builds (WithAuditWriter — the record's durable writer, T065 — reaches
+// the LAN listener this way).
+func WithServeOptions(opts ...ServeOption) LANOption {
+	return func(o *lanOptions) { o.serve = opts }
 }
 
 // ServeLAN listens on addr and serves b to other machines on the local
@@ -225,7 +241,7 @@ func ServeLAN(ctx context.Context, addr, dir string, b hub.Backend, ready func(L
 	if ready != nil {
 		ready(LANInfo{URLs: lanURLs(l.Addr()), TokenFile: filepath.Join(dir, LANTokenName), AgentTokenFile: agentFile})
 	}
-	return Serve(ctx, l, b, withCheck(lanCheckLive(lanTok.get, agentTok, o.logf)))
+	return Serve(ctx, l, b, serveOpts(withCheck(lanCheckLive(lanTok.get, agentTok, o.logf)), o.serve)...)
 }
 
 // lanURLs are the URLs other machines can use for a listener: the

@@ -92,6 +92,19 @@ service HubService {
   rpc ApproveProposal(ApproveProposalRequest) returns (ApproveProposalResponse);
   rpc RejectProposal(RejectProposalRequest) returns (RejectProposalResponse);
 
+  // Case actions, the executable steps an escalated decision carries
+  // (Decision.actions), by case id and index (#322). ExecuteCaseAction
+  // runs one: re-runs, a comment and a reinspect at once; an
+  // empty-commit push or a task start answers "pending_undo" and
+  // commits at the end of an undo window (~5s), which CancelPendingAction
+  // stops meanwhile. The hub re-validates the decision is still live
+  // before anything runs: a case that changed answers "superseded" with
+  // nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+  // index, FAILED_PRECONDITION while that action is already in flight;
+  // both are owner-only (the agent token can't call them).
+  rpc ExecuteCaseAction(ExecuteCaseActionRequest) returns (ExecuteCaseActionResponse);
+  rpc CancelPendingAction(CancelPendingActionRequest) returns (CancelPendingActionResponse);
+
   // Epics (Snapshot.epics), by ref (owner/repo#N).
   rpc EnrollEpic(EnrollEpicRequest) returns (EnrollEpicResponse);
   rpc ApproveEpic(ApproveEpicRequest) returns (ApproveEpicResponse);
@@ -478,6 +491,37 @@ message RejectProposalRequest {
 }
 
 message RejectProposalResponse {}
+
+message ExecuteCaseActionRequest {
+  // The case, by id (Case.id). INVALID_ARGUMENT when empty, over 512
+  // characters, or carrying control characters or newlines, before the
+  // hub looks for the case at all.
+  string case_id = 1;
+  // Which of its decision's actions runs:
+  // Decision.actions[action_index].
+  int32 action_index = 2;
+}
+
+message ExecuteCaseActionResponse {
+  string result = 1; // one line: what happened, or why it didn't
+  // status: "ok" (done), "pending_undo" (holding for its undo window;
+  // CancelPendingAction can still stop it), "superseded" (the case
+  // changed; nothing ran) or "error" (result says why).
+  string status = 2;
+}
+
+message CancelPendingActionRequest {
+  // The case and the action whose undo window to stop; the same
+  // bounds as ExecuteCaseActionRequest.
+  string case_id = 1;
+  int32 action_index = 2;
+}
+
+message CancelPendingActionResponse {
+  string result = 1; // one line: what was cancelled, or why nothing was
+  // status: "cancelled" (stopped before its side effect) or "error".
+  string status = 2;
+}
 
 message EnrollEpicRequest {
   string target = 1; // an issue URL or owner/repo#N
@@ -1054,6 +1098,10 @@ message Decision {
   // command: the comment it posts on the case's PR, as you, e.g.
   // "/fs-review" or "/fs-fix <instruction>".
   string command = 10;
+  // actions: what else an escalate decision offers besides prose (#322):
+  // the concrete steps you can run, by index, with ExecuteCaseAction.
+  // Empty when there is nothing to run; always empty on other kinds.
+  repeated CaseAction actions = 11;
 }
 
 // ReviewReply is a reply the supervisor drafted to a review thread; it's
@@ -1070,6 +1118,32 @@ message ReviewReply {
   // resolve: approving also resolves the thread once the reply posts (an
   // answer to a fullsend finding its fix agent left needs_human)
   bool resolve = 9;
+}
+
+enum CaseActionKind {
+  CASE_ACTION_KIND_UNSPECIFIED = 0;
+  CASE_ACTION_KIND_RERUN_WORKFLOW = 1; // re-run a failed Actions run
+  CASE_ACTION_KIND_RERUN_CHECK = 2; // re-run one check (job_name)
+  CASE_ACTION_KIND_REINSPECT = 3; // read the case's PRs again
+  CASE_ACTION_KIND_POST_COMMENT = 4; // post a comment as you
+  CASE_ACTION_KIND_NOOP_PUSH = 5; // push an empty commit to a PR head
+  CASE_ACTION_KIND_DISPATCH = 6; // start a task on the case's PR
+}
+
+// CaseAction is one executable step an escalated decision carries
+// (dispatch.CaseAction): what its button says, and what tapping it
+// does through ExecuteCaseAction. Only the fields its kind uses are
+// set; the rest stay empty.
+message CaseAction {
+  CaseActionKind kind = 1;
+  string label = 2; // the button's text, e.g. "Re-run ci (linux)"
+  string repo = 3; // owner/name, one of the case's repos
+  repeated int64 pr_numbers = 4; // the PRs it touches, to show scope before you tap
+  int64 run_id = 5; // rerun_workflow: the Actions run to re-run
+  string job_name = 6; // rerun_check: the check to re-run
+  string comment = 7; // post_comment: the comment exactly as it posts
+  string branch = 8; // noop_push: the PR head branch it pushes to
+  string check = 9; // the check it's about, for display
 }
 
 // Proposal is the supervisor agent's answer to a case.

@@ -227,7 +227,7 @@ says `no hub is running here` until one answers.
 | `hud_runs` / `hud_run` | recent runs (filter by `ref` or `status`: failed, left-work, unknown, …) / one run in full |
 | `hud_transcript` / `hud_pane` | a run's conversation / its live pane's screen |
 | `hud_choices` | the tasks that can run on an item, and where |
-| `hud_cases` | open supervisor cases, their decisions and proposals waiting for you |
+| `hud_cases` | open supervisor cases, their decisions (with the executable actions a decision may carry) and proposals waiting for you |
 | `hud_workspaces` | checkouts with a problem or leftovers (`all` for every one) |
 | `hud_rollout` | the fleet rollout (state, machines on the target, each machine's step) and the toolkit rollouts worth a look plus the newest finished (`all` for every one) |
 | `hud_refresh` | refresh from GitHub now |
@@ -236,12 +236,17 @@ says `no hub is running here` until one answers.
 | `hud_cancel_run` | stop a running run |
 | `hud_reinspect_run` | re-check a run's checkout after its leftovers are dealt with |
 | `hud_rollout_control` | pause, resume, apply-now, skip-wait or retry the fleet rollout; retry or cancel a toolkit rollout (`id`) |
+| `hud_case_action` | run one action a case's decision carries (`case_id` from `hud_cases` and the action's 0-based `action_index`) |
+| `hud_cancel_action` | cancel that action inside its ~5 s undo window (the same `case_id` and `action_index`) |
 
-`-read-only` leaves out the last seven. Starting a toolkit rollout and
+`-read-only` leaves out the last nine. Starting a toolkit rollout and
 declining a proposed one stay in the T pane. No tool approves epic plans or
 supervisor proposals, clears gates or merges: those stay with you, whether
 the server reaches the hub on the socket or with the `agent-token` (which the
-hub would refuse them anyway). Use the agent-token, not the lan-token, for
+hub would refuse them anyway). The case-action tools are yours the same way:
+one runs as your tap, so the hub takes them only from you and the agent token
+is refused — an agent can propose an action, never run one (see
+[Case actions](#case-actions)). Use the agent-token, not the lan-token, for
 an agent on another machine.
 
 ### Running the hub under launchd
@@ -522,6 +527,12 @@ it notifies you of the hub's alerts (as the Mac app does) and of
 proposals, epic plans and gates that start waiting on you. Android shows
 this as a silent "gh-hud" notification saying whether the hub is there.
 It starts again when the phone restarts or the app is updated.
+
+**Plan** shows what the Mac's Plan does: the open cases, the epics and what
+agents start next. A case whose decision carries actions shows them as chips
+under its summary; tapping one runs it, or — for the kinds with an undo
+window — opens a snackbar whose Undo button cancels it while its ~5 s window
+stands (see [Case actions](#case-actions)).
 
 **Agents → History** is the Mac's History pane: dispatches and checkout
 actions, newest first, with chips for dispatches, checkouts or both. A row
@@ -1247,8 +1258,10 @@ state dir's `decisions/` folder. A supervisor (an agent, or you) reads the
 cases and writes decisions. The owning gh-hud checks each decision against
 the case as it stands on its next pass, applies it or refuses it, and
 removes the file. A refused decision is kept as `<name>.refused` with the
-reason. Decisions only hold or order work. They can't start an agent,
-merge, push or post.
+reason. Decisions only hold or order work: applying one never starts an
+agent, merges, pushes or posts. An `escalate` decision may also carry
+`actions` — typed steps you run with a tap (see
+[Case actions](#case-actions)), which wait for you: nothing runs on its own.
 
 There is one kind of case:
 
@@ -1266,13 +1279,76 @@ A decision answers it in one of two ways:
 - **`escalate`** says the supervisor can't decide, for example
   `{"case": "…", "kind": "escalate", "summary": "No open PR fixes the
   advisory", "options": ["bump effect", "ignore it"]}`. The PRs stop with
-  its summary (`▸you: ci supervisor: No open PR fixes…`).
+  its summary (`▸you: ci supervisor: No open PR fixes…`). Its options may
+  pair with typed `actions`, which wait for your tap (see
+  [Case actions](#case-actions)).
 
 A decision lapses when its case closes or a linked fix PR stops being
 open. An escalation also lapses when its case's facts change: the PRs in
 the group, or main's commit. A PR with a failure of its own still gets its
 `ci` agent whatever the decision. The fix PR must be one gh-hud can see,
 which means it's yours, waiting on your review, or mentions you.
+
+### Case actions
+
+An `escalate` decision can carry `actions`: typed steps executed against
+the case's repo, each with a kind, a label the buttons show, the PR
+numbers it touches, and the parameters its kind needs:
+
+| Kind | What it does | Runs |
+|---|---|---|
+| `rerun_workflow` | re-run one Actions run | at once |
+| `rerun_check` | re-run a named check's failed runs on the case's PRs | at once |
+| `post_comment` | post a comment on the first PR it names | at once |
+| `reinspect` | read the repo's PRs again | at once |
+| `noop_push` | push an empty commit onto a PR's head branch, waking its checks | after its undo window |
+| `dispatch` | start a `ci` agent on the PRs it names | after its undo window |
+
+A `post_comment` whose lines begin with a slash command must name one on
+the safe list (`/ok-to-test`, `/retest`, `/fs-review`, `/fs-fix`), so
+supervisor prose can't reach a privileged bot command. Actions are
+checked with the decision: a kind gh-hud doesn't know, a missing run id
+or an off-list command is refused with the reason, and a supervisor run
+gets its one retry like any refused answer. Structural asks — merge,
+close, branch protection, gate rules — have no kind; they stay prose.
+
+The last two kinds don't run when you tap them. The hub opens an undo
+window of about five seconds and answers `pending_undo`; until it
+closes, nothing has run. Cancel inside it and nothing does. When the
+window closes, the hub checks the case first: if the decision has lapsed
+(the PRs or main moved), the answer is `superseded` and still nothing
+ran. Once a window has closed and committed, there is no undo.
+
+Each surface offers the same actions. The TUI's Plan tab shows them as
+numbered keybinds under the decided case's line (`[1] Re-run ci  [2]
+Post /ok-to-test`, first nine only); a digit runs the selected case's
+action, or the only case that has any, and when several cases have them
+it asks you to select the case's PR first. The phone's Plan shows them
+as chips under the case summary, and an MCP agent runs one with
+`hud_case_action` — `case_id` and the action's 0-based index, as
+`hud_cases` lists them — or stops it with `hud_cancel_action`. A case
+names the PRs its actions touch (`2 PRs (#101, #102)`), so the scope
+shows before you tap. While an undo window stands, the TUI draws a
+yellow line under the case's keybinds (`⏸ undo [u] Push a no-op
+commit · 3s`, `u` cancels) and the phone shows a snackbar with an Undo
+button.
+
+Every answer says how it ended: `ok` (done), `pending_undo` (the window
+is open), `cancelled` (stopped in time, nothing ran), `superseded` (the
+case moved on, nothing ran) or `error` (the hub's sentence for the
+failure). Actions run only for the hub's owner — a case action is your
+tap, so the agent token is refused outright, and the agent that proposed
+an action can never be the one to run it. Every attempt, taken or
+refused, goes to the hub's execution audit: who tried, on which case and
+action, and how it ended.
+
+The audit is durable and bounded: one line per attempt in
+`<StateDir>/actions-audit.jsonl`, rolled by tmp+fsync+rename whenever it
+outgrows its 1 MiB cap or its oldest lines age past the 90-day floor —
+never truncated in place. Its writes are best-effort: when persistence
+fails, gh-hud logs one line, drops the entry, and the action itself
+proceeds — the audit never blocks or fails a tap. An attempt whose
+record is missing was dropped by that policy, not lost with the action.
 
 ### The supervisor agent
 
@@ -1320,8 +1396,9 @@ second_opinion_models = []     # e.g. ["deepseek/deepseek-v4"]; see below
   Key values never pass through gh-hud.
 - **The brief.** The run gets the case's facts: the repo, the check, the
   failing PRs and whether main fails it too. It also gets the other open PRs
-  gh-hud sees in the repo, and the two answers allowed. It ends with one
-  fenced json block.
+  gh-hud sees in the repo, and the answers allowed, with the instructions
+  for the typed actions an `escalate` may carry (see
+  [Case actions](#case-actions)). It ends with one fenced json block.
 - **Checking the answer.** gh-hud checks the answer like a decision from
   the inbox. If it's refused, the agent gets one retry that says why. After
   that, gh-hud escalates for it: "the supervisor found no answer". Run
@@ -1329,7 +1406,8 @@ second_opinion_models = []     # e.g. ["deepseek/deepseek-v4"]; see below
 
 What happens to an answer:
 
-- An **escalation** applies at once. It only changes what the PRs say.
+- An **escalation** applies at once. It only changes what the PRs say; the
+  actions it carries wait for your tap (see [Case actions](#case-actions)).
 - A **`link_fix`** in `propose` mode waits for you. The case's PRs show
   `▸you: ci approve: fix in #1031?`. The Plan tab lists the case with the
   evidence, and `Y` approves or `N` rejects it. Other clients use the hub's

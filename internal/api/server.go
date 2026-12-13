@@ -23,6 +23,14 @@ import (
 // Server serves a hub.Backend as the HubService.
 type Server struct {
 	b hub.Backend
+	// audit is the case-action attempts' record's emission half
+	// (audit.go, T056): one entry per attempt, accepted or refused
+	// (FR-019). Its sink is nil until a listener serves a writer —
+	// Serve wires the durable one WithAuditWriter hands (T065,
+	// auditfile.go) — and while it is nil the emission sites below
+	// treat that as their no-op, so a server built directly
+	// (NewHandler) records nothing.
+	audit *auditLog
 }
 
 var _ ghhudv1connect.HubServiceHandler = (*Server)(nil)
@@ -33,9 +41,17 @@ type notifierMuter interface {
 	MuteNotifier() (release func())
 }
 
-// NewHandler returns the HubService's path prefix and its HTTP handler.
+// NewHandler returns the HubService's path prefix and its HTTP handler,
+// recording nothing: the record's sink is a listener's own wiring (Serve
+// plus WithAuditWriter, T065), and every caller of NewHandler keeps the
+// no-op default. Serve builds its Server the same way and hands it one.
 func NewHandler(b hub.Backend, opts ...connect.HandlerOption) (string, http.Handler) {
-	return ghhudv1connect.NewHubServiceHandler(&Server{b: b}, opts...)
+	return newHandler(&Server{b: b}, opts...)
+}
+
+// newHandler wraps a built Server in the HubService's connect handler.
+func newHandler(s *Server, opts ...connect.HandlerOption) (string, http.Handler) {
+	return ghhudv1connect.NewHubServiceHandler(s, opts...)
 }
 
 // toConnect gives hub errors a code a client can act on. The message is
@@ -432,4 +448,218 @@ func (s *Server) Nudge(ctx context.Context, req *connect.Request[pb.NudgeRequest
 		return nil, toConnect(err)
 	}
 	return connect.NewResponse(NudgeResultToPB(r)), nil
+}
+
+// requireOwner is the case-action handlers' half of the hub's
+// single-owner trust boundary (FR-018). The listeners hold the other
+// half, done before a request reaches here: the unix socket sits in a
+// 0700 directory, the tailnet listener answers only the hub's own
+// tailnet user, both token files are 0600 and holder-is-owner, and the
+// agent-token partition refuses these procedures outright
+// (agentDenied). What the handler adds is independence from that
+// bookkeeping: it runs the action as whichever caller the listener
+// vouched into the context (hub.Caller) — the agent is denied twice
+// over (the agent that proposed an action can never be the one to run
+// it, FR-009), and a caller no listener vouched for is denied too, so
+// a check added without vouching fails closed, not open.
+func requireOwner(ctx context.Context) error {
+	switch hub.Caller(ctx) {
+	case hub.CallerOwner:
+		return nil
+	case hub.CallerAgent:
+		return connect.NewError(connect.CodePermissionDenied, errors.New("the agent token can't run case actions: a case action runs as you — the owner taps, or calls the MCP tool"))
+	}
+	return connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may run case actions"))
+}
+
+// ExecuteCaseAction runs one of a decision's actions (#322). Thin by
+// design (AP-002): the dispatcher decides everything. What the handler
+// owns is the who, the mapping, and the record. The who is requireOwner —
+// the FR-018 gate above, whose verified caller also rides the context into
+// the backend, where the attempt's audit lines name it
+// (hub.ExecuteCaseAction). The mapping: each guard sentinel takes the
+// gRPC code contracts/hub-api.md fixes for it, and anything else keeps
+// toConnect's judgment. The record is FR-019's: every attempt leaves one
+// audit entry (auditTap below, through audit.go's sink) — gate refusals
+// too (auditGate) — naming who the boundary vouched for, what the live
+// snapshot can still resolve, and how the attempt ended.
+func (s *Server) ExecuteCaseAction(ctx context.Context, req *connect.Request[pb.ExecuteCaseActionRequest]) (*connect.Response[pb.ExecuteCaseActionResponse], error) {
+	if err := requireOwner(ctx); err != nil {
+		s.auditGate(ctx, "", req.Msg.GetCaseId(), int(req.Msg.GetActionIndex()), err)
+		return nil, err
+	}
+	caseID, index := req.Msg.GetCaseId(), int(req.Msg.GetActionIndex())
+	res, err := s.b.ExecuteCaseAction(ctx, caseID, index)
+	s.auditTap(ctx, caseID, index, res, err)
+	if err != nil {
+		if code, mapped := caseActionCode(err); mapped {
+			return nil, connect.NewError(code, err)
+		}
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.ExecuteCaseActionResponse{Result: res.Result, Status: string(res.Status)}), nil
+}
+
+// caseActionCode says which gRPC code a case-action guard sentinel
+// takes — both handlers share this floor (contracts/hub-api.md), though
+// an execution meets every guard and a cancel only the id's bounds: a
+// malformed case id is
+// INVALID_ARGUMENT (FR-006), an unknown case NOT_FOUND, an index
+// outside the decision's actions OUT_OF_RANGE, and a superseded
+// decision or an action already claimed FAILED_PRECONDITION (FR-015,
+// FR-019). ErrNotWired — a kind routed to a tier whose backend has
+// not landed (a kind added later, FR-001) — shows as Unimplemented.
+// ok is false for everything else, and toConnect keeps the judgment
+// there.
+func caseActionCode(err error) (code connect.Code, ok bool) {
+	switch {
+	case errors.Is(err, dispatch.ErrBadCaseID):
+		return connect.CodeInvalidArgument, true
+	case errors.Is(err, dispatch.ErrUnknownCase):
+		return connect.CodeNotFound, true
+	case errors.Is(err, dispatch.ErrIndexOutOfRange):
+		return connect.CodeOutOfRange, true
+	case errors.Is(err, dispatch.ErrSuperseded), errors.Is(err, dispatch.ErrInFlight):
+		return connect.CodeFailedPrecondition, true
+	case errors.Is(err, dispatch.ErrNotWired):
+		return connect.CodeUnimplemented, true
+	}
+	return connect.CodeUnknown, false
+}
+
+// CancelPendingAction stops a case action's open undo window (#322). Thin
+// like its twin (AP-002): the dispatcher decides everything the window's
+// state can say, answering inside the result — cancelled, or why nothing
+// stood to stop (FR-014). What the handler owns is the who, the mapping,
+// and the record, the execute handler's both. The who is requireOwner
+// (FR-018): the gate's verified caller rides the context into the backend,
+// where the attempt's audit lines name it (hub.CancelPendingAction) — an
+// accepted cancellation is attributed like an execution. The mapping is
+// caseActionCode's floor: the id's bounds (FR-006) are the only sentinel
+// a cancel can raise, and it takes the INVALID_ARGUMENT an execution's
+// id takes; anything else keeps toConnect's judgment. The record is
+// FR-019's, one entry per attempt here too (auditCancelAttempt — the kind
+// spelled cancel, data-model.md — gate refusals included, auditGate).
+func (s *Server) CancelPendingAction(ctx context.Context, req *connect.Request[pb.CancelPendingActionRequest]) (*connect.Response[pb.CancelPendingActionResponse], error) {
+	if err := requireOwner(ctx); err != nil {
+		s.auditGate(ctx, auditKindCancel, req.Msg.GetCaseId(), int(req.Msg.GetActionIndex()), err)
+		return nil, err
+	}
+	caseID, index := req.Msg.GetCaseId(), int(req.Msg.GetActionIndex())
+	res, err := s.b.CancelPendingAction(ctx, caseID, index)
+	s.auditCancelAttempt(ctx, caseID, index, res, err)
+	if err != nil {
+		if code, mapped := caseActionCode(err); mapped {
+			return nil, connect.NewError(code, err)
+		}
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.CancelPendingActionResponse{Result: res.Result, Status: string(res.Status)}), nil
+}
+
+// The attempt record's emission sites (T056, FR-019): one AuditEntry per
+// attempt — accepted or refused — through audit.go's sink, which the
+// hub's listeners wire to the durable writer (Serve plus WithAuditWriter,
+// T065, auditfile.go). What these sites own is the who, the what and the
+// how-it-ended; the stamp, the bounds and the rejection window are
+// audit.go's, with the type. Every site is a no-op on a server built
+// without a sink — the record is a duty of the hub that has one.
+//
+// These sites put three duties on the one handler — Connect mapping
+// (caseActionCode), the owner gate (requireOwner), and this record — by
+// design, not drift: #322's design document assigns audit emission to the
+// handler, the only place every attempt reaches before a reply runs, so
+// keeping Server a pure translator would strand refusals (a gate refusal
+// never touches the backend, which is the record FR-019 still owes). The
+// snapshot read inside auditedAction stays best-effort by the same token:
+// a target that resolves decorates the entry, one that doesn't leaves it
+// blank — liveness stays the dispatcher's to own, and the record never
+// depends on it.
+
+// auditGate records who the gate refused (requireOwner above): the entry
+// FR-019 owes a refusal that never reached the backend. It carries no
+// kind and no target — no lookup happens before any bounds verdict would
+// (FR-006's floor), so the record stays as cheap as the refusal itself:
+// a flood of gate refusals is coalesced by the caller's window in
+// audit.go without a single snapshot read. What it does carry is who was
+// refused, the sanitized id they named, and the gate's own sentence.
+// kind is "" for an execution's tap — nothing resolved — and
+// auditKindCancel for a cancel's.
+func (s *Server) auditGate(ctx context.Context, kind, caseID string, index int, err error) {
+	if s.audit == nil {
+		return
+	}
+	s.audit.emit(AuditEntry{
+		Caller:      auditCaller(ctx),
+		CaseID:      auditCaseID(caseID),
+		ActionIndex: index,
+		Kind:        kind,
+		Outcome:     auditRejected,
+		Detail:      err.Error(),
+	})
+}
+
+// auditTap records an execution attempt's ending — the outcome and the
+// result's or refusal's text, the kind and target resolved best-effort
+// from the live snapshot (auditedAction): a refusal that still names its
+// action (in flight, not wired) reads as what it was; one that resolved
+// nothing (an unknown case, a malformed id) says so by carrying neither.
+// The record happens before the mapping runs, whatever the backend
+// answered — result or error: the record owes the attempt, not the code
+// the client sees.
+func (s *Server) auditTap(ctx context.Context, caseID string, index int, res *dispatch.ExecutionResult, err error) {
+	if s.audit == nil {
+		return
+	}
+	e := AuditEntry{
+		Caller:      auditCaller(ctx),
+		CaseID:      auditCaseID(caseID),
+		ActionIndex: index,
+		Outcome:     auditTapOutcome(res, err),
+		Detail:      auditDetail(res, err),
+	}
+	if a, ok := s.auditedAction(caseID, index); ok {
+		e.Kind = string(a.Kind)
+		e.Target = auditTarget(a)
+	}
+	s.audit.emit(e)
+}
+
+// auditCancelAttempt records a cancellation attempt's ending — the same
+// shape auditTap gives an execution, with the kind spelled rather than
+// resolved: a cancel is not an action of a decision, so its record
+// carries the literal cancel (data-model.md), its target still the
+// window's action read best-effort from the live snapshot.
+func (s *Server) auditCancelAttempt(ctx context.Context, caseID string, index int, res *dispatch.ExecutionResult, err error) {
+	if s.audit == nil {
+		return
+	}
+	e := AuditEntry{
+		Caller:      auditCaller(ctx),
+		CaseID:      auditCaseID(caseID),
+		ActionIndex: index,
+		Kind:        auditKindCancel,
+		Outcome:     auditCancelOutcome(res, err),
+		Detail:      auditDetail(res, err),
+	}
+	if a, ok := s.auditedAction(caseID, index); ok {
+		e.Target = auditTarget(a)
+	}
+	s.audit.emit(e)
+}
+
+// auditedAction is the action the record's kind and target come from,
+// resolved from the same live snapshot a client's card reads. Best-effort
+// by design: the attempt's own truth is the backend's answer, and a
+// snapshot that has moved on — or never held the case, or holds it
+// without the decision, or past the index named — resolves nothing,
+// leaving the entry to say what it can.
+func (s *Server) auditedAction(caseID string, index int) (dispatch.CaseAction, bool) {
+	for _, c := range s.b.Snapshot().Cases {
+		if c.ID != caseID || c.Decision == nil || index < 0 || index >= len(c.Decision.Actions) {
+			continue
+		}
+		return c.Decision.Actions[index], true
+	}
+	return dispatch.CaseAction{}, false
 }

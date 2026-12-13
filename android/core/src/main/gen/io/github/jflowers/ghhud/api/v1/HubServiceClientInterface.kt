@@ -123,6 +123,22 @@ public interface HubServiceClientInterface {
   public suspend fun rejectProposal(request: RejectProposalRequest, headers: Headers = emptyMap()): ResponseMessage<RejectProposalResponse>
 
   /**
+   *  Case actions, the executable steps an escalated decision carries
+   *  (Decision.actions), by case id and index (#322). ExecuteCaseAction
+   *  runs one: re-runs, a comment and a reinspect at once; an
+   *  empty-commit push or a task start answers "pending_undo" and
+   *  commits at the end of an undo window (~5s), which CancelPendingAction
+   *  stops meanwhile. The hub re-validates the decision is still live
+   *  before anything runs: a case that changed answers "superseded" with
+   *  nothing done. NOT_FOUND for an unknown case, OUT_OF_RANGE for a bad
+   *  index, FAILED_PRECONDITION while that action is already in flight;
+   *  both are owner-only (the agent token can't call them).
+   */
+  public suspend fun executeCaseAction(request: ExecuteCaseActionRequest, headers: Headers = emptyMap()): ResponseMessage<ExecuteCaseActionResponse>
+
+  public suspend fun cancelPendingAction(request: CancelPendingActionRequest, headers: Headers = emptyMap()): ResponseMessage<CancelPendingActionResponse>
+
+  /**
    *  Epics (Snapshot.epics), by ref (owner/repo#N).
    */
   public suspend fun enrollEpic(request: EnrollEpicRequest, headers: Headers = emptyMap()): ResponseMessage<EnrollEpicResponse>

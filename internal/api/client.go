@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,6 +86,15 @@ func fromConnect(err error) error {
 		for _, sentinel := range []error{hub.ErrNoDispatch, hub.ErrNoFleet, hub.ErrNoToolkit} {
 			if msg == sentinel.Error() {
 				return sentinel
+			}
+		}
+		// The case-action guards (supervisor_execute.go) wrap their
+		// sentinel with the case's evidence, so what comes back takes
+		// the identity by prefix and keeps the evidence as context;
+		// ErrInFlight arrives bare, which the prefix covers too.
+		for _, sentinel := range []error{dispatch.ErrSuperseded, dispatch.ErrInFlight} {
+			if strings.HasPrefix(msg, sentinel.Error()) {
+				return fmt.Errorf("%w%s", sentinel, msg[len(sentinel.Error()):])
 			}
 		}
 	case connect.CodeCanceled:
@@ -378,6 +389,60 @@ func (c *Client) RejectProposal(ctx context.Context, id string) error {
 	defer cancel()
 	_, err := c.rpc.RejectProposal(ctx, connect.NewRequest(&pb.RejectProposalRequest{Id: id}))
 	return fromConnect(err)
+}
+
+// ExecuteCaseAction runs one action of a case's live escalation decision
+// (#322) and returns the outcome to branch on. The guard rejections come
+// back with their text whole; the two a client might act on — the case
+// moved under the decision, the action already claimed — keep their
+// sentinels (dispatch.ErrSuperseded, ErrInFlight).
+func (c *Client) ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.rpc.ExecuteCaseAction(ctx, connect.NewRequest(&pb.ExecuteCaseActionRequest{
+		CaseId: caseID,
+		// Clamped to the field's int32 (a count of actions never gets
+		// near it); past it a caller is asking out of range, which the
+		// hub answers for.
+		ActionIndex: int32(max(min(actionIndex, math.MaxInt32), math.MinInt32)), //nolint:gosec // clamped on this line
+	}))
+	if err != nil {
+		return nil, fromConnect(err)
+	}
+	return &dispatch.ExecutionResult{
+		Status:      dispatch.ExecutionStatus(resp.Msg.GetStatus()),
+		Result:      resp.Msg.GetResult(),
+		CaseID:      caseID,
+		ActionIndex: actionIndex,
+	}, nil
+}
+
+// CancelPendingAction stops a case action's open undo window (#322) and
+// returns how that went, in the shape ExecuteCaseAction returns an
+// outcome: the response's status — cancelled, or error saying why nothing
+// stood to stop (FR-014) — with the caller's case id and index echoed
+// back for correlation. The window stays hub-side
+// (contracts/hub-api.md); the bounds refusal comes back with its text
+// whole, and none of the sentinels a client might act on — the case moved
+// under its decision, the action already claimed — ride a cancel.
+func (c *Client) CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.rpc.CancelPendingAction(ctx, connect.NewRequest(&pb.CancelPendingActionRequest{
+		CaseId: caseID,
+		// Clamped the way the execute request's index is; past it a
+		// caller is asking out of range, which the hub answers for.
+		ActionIndex: int32(max(min(actionIndex, math.MaxInt32), math.MinInt32)), //nolint:gosec // clamped on this line
+	}))
+	if err != nil {
+		return nil, fromConnect(err)
+	}
+	return &dispatch.ExecutionResult{
+		Status:      dispatch.ExecutionStatus(resp.Msg.GetStatus()),
+		Result:      resp.Msg.GetResult(),
+		CaseID:      caseID,
+		ActionIndex: actionIndex,
+	}, nil
 }
 
 func (c *Client) EnrollEpic(ctx context.Context, target string) (string, error) {

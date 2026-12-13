@@ -18,6 +18,10 @@ import io.github.jflowers.ghhud.api.v1.DeweyReindexResponse
 import io.github.jflowers.ghhud.api.v1.deweyReindexRequest
 import io.github.jflowers.ghhud.api.v1.CheckoutActionKind
 import io.github.jflowers.ghhud.api.v1.checkoutActionRequest
+import io.github.jflowers.ghhud.api.v1.CancelPendingActionResponse
+import io.github.jflowers.ghhud.api.v1.cancelPendingActionRequest
+import io.github.jflowers.ghhud.api.v1.ExecuteCaseActionResponse
+import io.github.jflowers.ghhud.api.v1.executeCaseActionRequest
 import io.github.jflowers.ghhud.api.v1.CommentChoice
 import io.github.jflowers.ghhud.api.v1.CommentEvent
 import io.github.jflowers.ghhud.api.v1.ItemChoicesResponse
@@ -274,6 +278,41 @@ public class HubConnection(
         )
         else -> "only a proposal or a release can be turned down"
     }
+
+    /**
+     * Runs one executable step of a case's live escalated decision (#322,
+     * FR-009): the answer carries the hub's own sentence about it and its
+     * status — ok, pending_undo (the ~5 s undo window stands, FR-010),
+     * superseded or error (FR-014) — so the surface can offer its cancel
+     * affordance only while a window really does.
+     */
+    public suspend fun executeCaseAction(caseId: String, actionIndex: Int): Answer<ExecuteCaseActionResponse> =
+        answer(
+            hub.executeCaseAction(
+                executeCaseActionRequest {
+                    this.caseId = caseId
+                    this.actionIndex = actionIndex
+                },
+                headers,
+            ),
+        ) { it }
+
+    /**
+     * Stops a tapped case action's undo window before its side effect runs
+     * (#322, FR-010). The hub answers "cancelled" while the window stood,
+     * or "error" with its words for why a cancel can't land anymore; the
+     * window and its clock stay the hub's alone.
+     */
+    public suspend fun cancelPendingAction(caseId: String, actionIndex: Int): Answer<CancelPendingActionResponse> =
+        answer(
+            hub.cancelPendingAction(
+                cancelPendingActionRequest {
+                    this.caseId = caseId
+                    this.actionIndex = actionIndex
+                },
+                headers,
+            ),
+        ) { it }
 
     /** Starts rolling a tool out at version ("" for its latest release). */
     public suspend fun rollOut(tool: String, version: String = ""): Answer<Unit> =

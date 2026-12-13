@@ -420,7 +420,8 @@ func (d *Dispatcher) acceptDecision(dec Decision) error {
 // the brief
 
 // supervisorBrief is the prompt for one case: its facts, the open PRs
-// gh-hud sees in the repo, and the answers allowed.
+// gh-hud sees in the repo, the answers allowed, and the guidance for the
+// typed actions an escalate answer may also carry (#322).
 func supervisorBrief(c Case, items []model.Item, now time.Time) string {
 	byNum := map[int]model.Item{}
 	var others []model.Item
@@ -478,8 +479,37 @@ this failure for all of them, or does the owner need to decide?
    {"case": "<case id>", "kind": "escalate", "summary": "<what and why>", "options": ["<option>", "<option>"]}
 
 `)
+	b.WriteString(actionsGuidance())
 	fmt.Fprintf(&b, "The case id is: %s\n", c.ID)
 	return b.String()
+}
+
+// actionsGuidance is the brief's short actions section
+// (contracts/supervisor-prompt.md, "Brief additions"): when an escalate
+// answer may also carry typed actions, and the bounds the answer's
+// validation holds them to. The safe-command list is rendered from
+// safeCommentCommands — the same function that names the list when a bad
+// comment is refused — rather than spelled out again, so the guidance
+// and the validation that enforces it can never disagree. Per the
+// contract it stays prose: the case facts already in the brief remain
+// the grounding data, and no PR payloads ride along.
+func actionsGuidance() string {
+	safe := "`" + strings.Join(safeCommentCommands(), "`, `") + "`"
+	return `## Actions
+An escalate answer may also carry an ` + "`actions`" + ` array alongside ` + "`options`" + `: if
+you can determine the concrete GitHub resource for a suggestion (a workflow
+run ID, a check job name, the comment text, a branch), add one typed action
+for it. Only these kinds are valid: rerun_workflow, rerun_check, reinspect,
+post_comment, noop_push, dispatch. Anything structural (merge, close, branch
+protection, gate rules) stays prose in ` + "`options`" + `. Only emit actions scoped
+to the case's own repositories: validation rejects out-of-scope repos. When
+a line of a comment action leads with a slash command, that command must be
+on the repo's safe-command allowlist
+(` + safe + `); validation refuses any
+other comment command. Put unlisted suggestions in ` + "`options`" + ` as prose
+instead.
+
+`
 }
 
 func short(oid string) string {
@@ -540,7 +570,13 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 }
 
 // askSupervisor runs the agent and returns its proposal, checked against
-// the case as it stands. A refused answer gets one retry that says why.
+// the case as it stands. A refused answer gets one retry that says why:
+// an escalate's typed actions (#322) take that single retry whichever way
+// they fail (FR-005, contracts/supervisor-prompt.md, "Validation &
+// retry") — a field the json block won't decode, or a structural bound
+// checkDecision's per-action Validate rejects — and on the second refusal
+// the run ends, where runCase files the no-answer escalation, which
+// carries none of the refused actions.
 func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string) (Decision, string, error) {
 	var dec Decision
 	logPath, err := d.askAgent(ctx, "gh-hud supervisor: "+c.Repo+" "+c.Check, brief, id, func(out []byte) error {
@@ -566,8 +602,12 @@ func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string
 }
 
 // askAgent runs the read-only hud-supervisor agent on a brief until check
-// accepts its output, at most twice: a refused answer gets one retry that
-// says why. It returns the run's log path.
+// accepts its output, at most twice: a refused answer gets exactly one
+// retry (FR-005), never more — its prompt is the refused-answer heading
+// plus check's error, sent in the session the run reported so the agent
+// keeps what it found and need only fix the answer; a run that left no
+// session starts over with the whole brief. A second refusal ends the
+// run with that error. It returns the run's log path.
 func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error) {
 	base := filepath.Join(d.o().StateDir, supervisorDir)
 	cfgDir := filepath.Join(base, "opencode")
@@ -688,7 +728,19 @@ func pruneLogs(dir string) {
 }
 
 // parseProposal finds the proposal in an `opencode run --format json`
-// stream: the last fenced json block in the agent's text.
+// stream: the last fenced json block in the agent's text. The block
+// unmarshals straight into Decision, so an escalate answer's optional
+// actions array — the third answer format (#322,
+// contracts/supervisor-prompt.md) — lands in Decision.Actions through
+// CaseAction's own wire tags: no translation layer stands between what
+// the agent spells and what checkDecision's per-action Validate holds
+// to the data-model bounds (FR-005). An action a decode can't take — a
+// run_id that isn't a number — fails this parse as a refused answer;
+// the structural bounds (unknown kind, missing per-kind params) are
+// checkDecision's, checked over the actions this parse hands it. Both
+// refusals take askAgent's one retry. By, Facts and Decided belong to
+// gh-hud and the case, so the agent's values for them don't survive;
+// Actions are the answer's payload, so they ride through.
 func parseProposal(out []byte) (Decision, error) {
 	block, err := agentJSON(out)
 	if err != nil {

@@ -49,6 +49,12 @@ type Fake struct {
 	// can stream; otherwise Subscribe's channels never deliver.
 	Snaps  chan hub.Snapshot
 	Events chan hub.Event
+
+	// Exec is what ExecuteCaseAction returns; nil answers a canned ok.
+	// Cancel is what CancelPendingAction returns; nil answers a canned
+	// cancelled.
+	Exec   *dispatch.ExecutionResult
+	Cancel *dispatch.ExecutionResult
 }
 
 var _ hub.Backend = (*Fake)(nil)
@@ -191,6 +197,36 @@ func (f *Fake) ApproveProposal(_ context.Context, id string) error {
 
 func (f *Fake) RejectProposal(_ context.Context, id string) error {
 	return f.call("RejectProposal %s", id)
+}
+
+func (f *Fake) ExecuteCaseAction(_ context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	if err := f.call("ExecuteCaseAction %s %d", caseID, actionIndex); err != nil {
+		return nil, err
+	}
+	if f.Exec != nil {
+		return f.Exec, nil
+	}
+	return &dispatch.ExecutionResult{
+		Status:      dispatch.ExecutionOK,
+		Result:      "ran",
+		CaseID:      caseID,
+		ActionIndex: actionIndex,
+	}, nil
+}
+
+func (f *Fake) CancelPendingAction(_ context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	if err := f.call("CancelPendingAction %s %d", caseID, actionIndex); err != nil {
+		return nil, err
+	}
+	if f.Cancel != nil {
+		return f.Cancel, nil
+	}
+	return &dispatch.ExecutionResult{
+		Status:      dispatch.ExecutionCancelled,
+		Result:      "nothing ran", // the outcome half of the dispatcher's own sentence
+		CaseID:      caseID,
+		ActionIndex: actionIndex,
+	}, nil
 }
 
 func (f *Fake) EnrollEpic(_ context.Context, target string) (string, error) {

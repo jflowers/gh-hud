@@ -360,3 +360,71 @@ func TestAutoFailNote(t *testing.T) {
 		t.Error("a new failure after a success must report again")
 	}
 }
+
+// TestBotGHRun (T026, #322; FR-007): the composed gh the bot's empty
+// commit rides on — one invocation as the bot, answered in gh's own
+// shapes (gh/client.go's run), so a gh.Client built over it sorts
+// GitHub failures exactly as the operator's does, whichever account it
+// runs as. The fake gh stands on PATH — the wrapper's guard hands to
+// it, exactly as a real one — and agent-env loads the token from HOME:
+// the push's runner sees the token exported without its value ever
+// crossing into gh-hud, and a missing token answers errBotToken before
+// gh runs at all. The failure text carries stderr, cut short, in gh's
+// own spelling — the same shape gh.Client's run answers, so the two
+// clients' failures read alike.
+func TestBotGHRun(t *testing.T) {
+	bin := t.TempDir()
+	fake := filepath.Join(bin, "gh")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf 'token=%s out\\n' \"$GH_TOKEN\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Clear the variable first, so a machine that exports a real token
+	// can't carry the test: agent-env is the only source that loads.
+	t.Setenv(botTokenVar, "")
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("HOME", fakeHome(t, botTokenVar+"="+testBotToken+"\n"))
+
+	// Success: stdout answered, the invocation running as the bot.
+	out, err := botGHRun(context.Background(), "api", "user")
+	if err != nil || string(out) != "token="+testBotToken+" out\n" {
+		t.Fatalf("botGHRun = %q, %v, want the fake gh's stdout with the bot's token loaded", out, err)
+	}
+
+	// Failure: gh's own shape — "gh <path>: stderr", cut at the bar's
+	// length (args[1] is what gh's run spells there: the path for an
+	// api call, "graphql" for a graphql one), with the failure itself
+	// wrapped behind it (CS-006) so a caller keeps the chain to
+	// classify with.
+	long := strings.Repeat("x", 300)
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho '"+long+"' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = botGHRun(context.Background(), "api", "repos/acme/r/git/ref/heads/fix/one")
+	if err == nil {
+		t.Fatal("failing gh: botGHRun answered nil, want the failure wrapped")
+	}
+	if want := "gh repos/acme/r/git/ref/heads/fix/one: " + long[:157] + "...: exit status 1"; err.Error() != want {
+		t.Errorf("botGHRun error = %q, want %q — gh's own shape, cut short, chain behind", err, want)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Errorf("botGHRun error = %v, want the subprocess failure in the wrap chain", err)
+	}
+
+	// No argument names a verb: the answer still speaks gh's shape
+	// ("gh: ...") instead of panicking on the missing args[1] — the
+	// runFn seam makes the shape reachable, so it must answer.
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho boom >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := botGHRun(context.Background()); err == nil || err.Error() != "gh: boom: exit status 1" {
+		t.Errorf("verbless botGHRun = %v, want the answer \"gh: boom: exit status 1\", never a panic", err)
+	}
+
+	// A missing token: the wrapper exits before gh runs, answering the
+	// shared refusal — a push would land as the operator otherwise.
+	t.Setenv("HOME", t.TempDir())
+	if _, err := botGHRun(context.Background(), "api", "user"); !errors.Is(err, errBotToken) {
+		t.Errorf("missing token: botGHRun = %v, want errBotToken", err)
+	}
+}

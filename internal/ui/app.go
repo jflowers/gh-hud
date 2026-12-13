@@ -59,6 +59,28 @@ type commentDoneMsg struct {
 	err  error
 }
 
+// caseActionDoneMsg is the hub's answer to running one of a case's actions
+// from its keybind (FR-012). caseID and index name what ran, so a
+// pending_undo answer can open its undo window (T043) without trusting
+// the result to echo them (the wire carries result and status alone,
+// FR-014).
+type caseActionDoneMsg struct {
+	label  string
+	caseID string
+	index  int
+	res    *dispatch.ExecutionResult
+	err    error
+}
+
+// undoDoneMsg is the hub's answer to cancelling one open undo window
+// with u (T043, FR-010): the window it asked about, and how the cancel
+// went.
+type undoDoneMsg struct {
+	key undoKey
+	res *dispatch.ExecutionResult
+	err error
+}
+
 // Model is the bubbletea model for the dashboard.
 type Model struct {
 	cfg     *config.Config
@@ -164,6 +186,13 @@ type Model struct {
 
 	statusMsg string
 	statusAt  time.Time
+	// undo holds the open undo windows (T043, FR-010): a pending_undo
+	// answer adds one, u's cancel and time's passing take them away, and
+	// the case list draws each as its status line. It is the TUI's local
+	// view of the windows the hub holds authoritatively — its timer
+	// commits at expiry, its CancelPendingAction stops it — so the list
+	// shows only what this side can still cancel.
+	undo []undoEntry
 
 	width, height int
 }
@@ -197,7 +226,8 @@ func (m *Model) sync() {
 func ctx() context.Context { return context.Background() }
 
 // Init subscribes to the hub and starts the clock (which only re-renders
-// ages and expires the status line; the hub does the refreshing).
+// ages and expires the status line and the undo windows; the hub does the
+// refreshing).
 func (m *Model) Init() tea.Cmd {
 	if m.backend == nil {
 		return tick()
@@ -289,6 +319,7 @@ func tick() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
+		m.pruneUndo(time.Now()) // an expired window can't be drawn or cancelled
 		return m, tick()
 
 	case snapshotMsg:
@@ -312,6 +343,42 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flash(fmt.Sprintf("%s on %s: %s", msg.name, msg.ref, msg.err))
 		} else {
 			m.flash(fmt.Sprintf("posted %s on %s", msg.ev.Text, msg.ref))
+		}
+		return m, nil
+
+	case caseActionDoneMsg:
+		switch {
+		case msg.err != nil:
+			m.flash(fmt.Sprintf("%s failed: %s", msg.label, msg.err))
+		case msg.res == nil:
+			m.flash(msg.label + " failed: the hub sent no result")
+		case msg.res.Status == dispatch.ExecutionError:
+			m.flash(fmt.Sprintf("%s failed: %s", msg.label, msg.res.Result))
+		default:
+			// ok, pending_undo, superseded, cancelled: the hub's result
+			// line says how it went (research decision 9); a pending_undo
+			// also leaves a window standing, whose own affordance — the
+			// undo status line — the case list now draws (T043, FR-010).
+			m.flash(msg.res.Result)
+			if msg.res.Status == dispatch.ExecutionPendingUndo {
+				m.openUndo(msg, time.Now())
+			}
+		}
+		return m, nil
+
+	case undoDoneMsg:
+		switch {
+		case msg.err != nil:
+			m.flash(fmt.Sprintf("undo failed: %s", msg.err))
+		case msg.res == nil:
+			m.flash("undo failed: the hub sent no result")
+		case msg.res.Status == dispatch.ExecutionError:
+			m.flash("undo failed: " + msg.res.Result)
+		default:
+			// cancelled (superseded says as much): the window is gone,
+			// its status line with it.
+			m.dropUndo(msg.key)
+			m.flash(msg.res.Result)
 		}
 		return m, nil
 

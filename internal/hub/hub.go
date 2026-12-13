@@ -45,6 +45,20 @@ type Dispatcher interface {
 	FinishEpic(ref, planID string) error
 	Approve(id string) error
 	Reject(id string) error
+	// ExecuteCaseAction runs one action of a case's live escalation
+	// decision (#322), by case id and index into the decision's actions.
+	// The dispatcher owns every guard — the id's bounds (FR-006), the
+	// case's existence, the index's range, the decision's liveness
+	// (FR-015), first tap wins (FR-019) — and answers with the outcome
+	// a client can branch on.
+	ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	// CancelPendingAction stops a case action's open undo window (#322),
+	// by case id and index, before its side effect commits. The window is
+	// hub-side memory, so there is no context to carry; the answer comes
+	// inside the result — cancelled, or why nothing stood to stop
+	// (FR-014) — and the case id's bounds (FR-006) raise the only
+	// sentinel it can.
+	CancelPendingAction(caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
 
 	// The *Why variants say why nothing can start when the list is empty.
 	MenuChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string)
@@ -203,6 +217,24 @@ type Backend interface {
 	// Supervisor proposals, by proposal ID (Snapshot.Cases).
 	ApproveProposal(ctx context.Context, id string) error
 	RejectProposal(ctx context.Context, id string) error
+	// ExecuteCaseAction runs one action of a case's live escalation
+	// decision (#322), by case id and index into the decision's actions.
+	// The guard rejections come back as the dispatcher's sentinels —
+	// dispatch.ErrBadCaseID, ErrUnknownCase, ErrIndexOutOfRange,
+	// ErrSuperseded, ErrInFlight — which the API maps to gRPC codes
+	// (contracts/hub-api.md).
+	ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	// CancelPendingAction stops a case action's open undo window (#322),
+	// by case id and index, before its side effect commits — the owner's
+	// way out of a tap whose action is still waiting behind it. This one
+	// call is the whole mechanism (ExecuteCaseAction takes no cancel
+	// flag, FR-014): the window's state answers inside the result —
+	// cancelled, or why nothing stood to stop — and the case id's bounds
+	// (FR-006) raise the one sentinel it can, dispatch.ErrBadCaseID,
+	// which the API maps to gRPC codes (contracts/hub-api.md). The window
+	// stays Hub-side, and an accepted cancellation is attributed in the
+	// execution audit log (FR-018), like an execution.
+	CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
 
 	// Epics, by ref (owner/repo#N). EnrollEpic takes a URL or a ref and
 	// returns the ref; ApproveEpic approves the plan with planID ("" for
@@ -362,7 +394,20 @@ type Snapshot struct {
 	Plan  []dispatch.PlanRow
 	Queue []dispatch.QueueEntry
 	// Cases are the open cases the rules can't settle, with the supervisor's
-	// decisions, runs and proposals; nil without a dispatcher.
+	// decisions, runs and proposals; nil without a dispatcher. A decision
+	// rides the case whole — summary and options, and an escalate's
+	// executable actions (Decision.Actions, #322) — so a client can offer a
+	// tappable action from this snapshot alone, through GetSnapshot or
+	// Subscribe; there is no separate ask for them (contracts/hub-api.md).
+	// A decision without actions rides it just as whole (FR-003,
+	// data-model.md Decision.actions): pre-#322 decisions carry the field
+	// absent, and a no-action escalate may carry an explicitly empty list
+	// (spec US3). The hub passes either through unchanged and normalizes
+	// neither empty away — every surface that cares counts, and
+	// decisions.json's omitempty and the proto's repeated field both write
+	// nil and empty as nothing — so summary and options stand alone and a
+	// client that knows nothing of actions renders the card it always did
+	// (SC-004).
 	Cases []dispatch.Case
 	// Epics are the enrolled epics with their plans and status.
 	Epics []epic.Epic

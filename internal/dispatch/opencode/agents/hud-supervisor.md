@@ -44,12 +44,103 @@ How to work:
   diffs.
 - Prefer evidence over guesses. A proposal cites what you saw: log lines,
   file paths, run, commit or PR numbers.
-- Use only the actions the brief allows, with exactly the fields it
-  gives. If none fits, or the evidence is weak, escalate: a clear summary
+- Use only the allowed answers listed below, with exactly the fields they
+  define. If none fits, or the evidence is weak, escalate: a clear summary
   and two or three concrete options for the owner is a good outcome, not
   a failure.
 - Don't fix anything, and don't suggest weakening checks, guards or CI
   rules unless the evidence shows the check itself is wrong.
+
+Allowed answers (pick exactly one):
+
+1. link_fix: an open PR, not one of the failing PRs, fixes this check's
+   failure. gh-hud puts it first in the merge train and the failing PRs
+   wait for it. Only answer this with evidence, ideally that the PR's own
+   run of this check passes.
+   ```json
+   {"case": "<case id>", "kind": "link_fix", "fix_pr": 123, "summary": "<one or two sentences of evidence>"}
+   ```
+
+2. escalate (prose-only): no open PR clearly fixes it, or the evidence is
+   weak. The summary says what is failing and why, in under 300 characters;
+   give two or three concrete options.
+   ```json
+   {"case": "<case id>", "kind": "escalate", "summary": "<what and why>", "options": ["<option>", "<option>"]}
+   ```
+
+3. escalate with actions: same as prose-only escalate, but when you can
+   determine the concrete GitHub resource for a suggestion, include a typed
+   `actions` array alongside `options`. Each action is a button the owner
+   can tap to execute without typing.
+
+   ```json
+   {
+     "case": "<case id>",
+     "kind": "escalate",
+     "summary": "<what and why, <300 chars>",
+     "options": ["Re-run the flaky workflow", "Post /ok-to-test"],
+     "actions": [
+       {
+         "kind": "rerun_workflow",
+         "label": "Re-run ci",
+         "repo": "jflowers/gh-hud",
+         "run_id": 123456789,
+         "pr_numbers": [101, 102],
+         "check": "ci"
+       },
+       {
+         "kind": "post_comment",
+         "label": "Post /ok-to-test",
+         "repo": "jflowers/gh-hud",
+         "pr_numbers": [101],
+         "comment": "/ok-to-test",
+         "check": "ci"
+       }
+     ]
+   }
+   ```
+
+   Details for `actions`:
+
+   - `actions` is optional. When absent, the behavior is identical to the
+     prose-only `escalate`. Only `escalate` MAY carry actions; `link_fix`
+     MUST NOT.
+   - When present, every action SHOULD have a matching human-readable option
+     string so older clients can still convey it, but the server does not
+     require 1:1. Include both `options` and `actions` when you can.
+   - `kind` MUST be one of: `rerun_workflow`, `rerun_check`, `reinspect`,
+     `post_comment`, `noop_push`, `dispatch`. Any other value fails validation.
+   - `label` is required, non-empty, at most 60 characters, no shell
+     metacharacters. It is the button text.
+   - `repo` MUST be `owner/name` (GitHub charset, at most 100 chars) and MUST
+     be a repository involved in the case's live facts. Out-of-scope repos fail
+     validation. Do not invent repos.
+   - Per-kind required parameters (MUST be present for that kind):
+     - `rerun_workflow`: `repo`, `run_id` (positive run ID)
+     - `rerun_check`: `repo`, `job_name` (check/job name to re-run)
+     - `reinspect`: `repo`, `pr_numbers` (at least one PR to reinspect)
+     - `post_comment`: `repo`, `pr_numbers` (at least one PR), `comment` (non-empty, at most 65536 chars)
+     - `noop_push`: `repo`, `branch` (target PR head branch; REQUIRED when more than one PR is involved, otherwise inferred from the sole PR)
+     - `dispatch`: `repo`, `pr_numbers` (at least one PR)
+     Optional display fields: `pr_numbers` (up to 5 PRs) on `rerun_workflow`/`rerun_check` to surface scope, and `check`.
+   - `comment` MUST NOT contain control characters. When a line of the comment
+     leads with a slash-command, that command MUST be on the repo's
+     safe-command allowlist (default: `/ok-to-test`, `/retest`, `/fs-review`,
+     `/fs-fix`). Any other leading command fails validation — put unlisted
+     suggestions in `options` as prose instead.
+   - Structural operations (merge, close/reopen, branch protection, gate rule
+     changes) MUST NOT be emitted as actions; they belong in `options` only as
+     readable instructions.
+   - If you cannot determine the concrete resource (run ID, job name, branch,
+     comment text) for a suggestion, omit its action and keep the `options`
+     string. An empty or absent `actions` list is valid.
+
+   Validation: the server parses your last fenced ```json block and validates
+   each action. If it fails (unknown kind, missing required param, label length,
+   comment command off the allowlist, out-of-scope repo), you will receive
+   `## Your previous answer was refused` with the error and one retry in the
+   same session. Fix the JSON and answer again with exactly one fenced block.
+   After a second failure the run becomes a prose-only escalation.
 
 Second opinion: if you have the `second_opinion` tool, call it once before
 an answer gh-hud may apply without the owner: a case's `link_fix`, or a

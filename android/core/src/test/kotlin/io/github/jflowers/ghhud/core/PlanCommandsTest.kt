@@ -2,13 +2,22 @@ package io.github.jflowers.ghhud.core
 
 import com.google.protobuf.MessageLite
 import io.github.jflowers.ghhud.api.v1.ApproveEpicRequest
+import io.github.jflowers.ghhud.api.v1.CaseActionKind
+import io.github.jflowers.ghhud.api.v1.CancelPendingActionRequest
 import io.github.jflowers.ghhud.api.v1.ClearEpicGateRequest
+import io.github.jflowers.ghhud.api.v1.ExecuteCaseActionRequest
 import io.github.jflowers.ghhud.api.v1.FinishEpicRequest
 import io.github.jflowers.ghhud.api.v1.MoveQueuedRequest
 import io.github.jflowers.ghhud.api.v1.Snapshot
 import io.github.jflowers.ghhud.api.v1.approveEpicResponse
+import io.github.jflowers.ghhud.api.v1.cancelPendingActionResponse
+import io.github.jflowers.ghhud.api.v1.case
+import io.github.jflowers.ghhud.api.v1.caseAction
+import io.github.jflowers.ghhud.api.v1.caseFacts
 import io.github.jflowers.ghhud.api.v1.clearEpicGateResponse
+import io.github.jflowers.ghhud.api.v1.decision
 import io.github.jflowers.ghhud.api.v1.enrollEpicResponse
+import io.github.jflowers.ghhud.api.v1.executeCaseActionResponse
 import io.github.jflowers.ghhud.api.v1.epic
 import io.github.jflowers.ghhud.api.v1.epicNode
 import io.github.jflowers.ghhud.api.v1.epicPlan
@@ -124,5 +133,71 @@ class PlanCommandsTest {
         assertEquals(null, EpicRow.of(finished.toBuilder().clearComplete().build()).planToFinish)
         val held = EpicRow.of(finished.toBuilder().clearComplete().setHeld("hold").build())
         assertEquals("held by the hold label · 1/2 done, 0 ready, 0 in progress" to Tone.WARN, held.status to held.tone)
+    }
+
+    @Test
+    fun caseActions() = runBlocking {
+        // The shared fixture's escalated case, carrying the two tiers of
+        // executable action: one that runs when tapped, one that opens
+        // the hub's ~5 s undo window first (#322, FR-011).
+        val row = CaseRow.of(case {
+            id = "shared_failure|acme/api|test"
+            kind = "shared_failure"
+            repo = "acme/api"
+            check = "test"
+            facts = caseFacts { prs += 70 }
+            decision = decision {
+                kind = "escalate"
+                summary = "Needs a\nhuman"
+                by = "supervisor"
+                actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_RERUN_WORKFLOW; label = "Re-run test"; repo = "acme/api" }
+                actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_NOOP_PUSH; label = "Push an empty commit"; repo = "acme/api" }
+            }
+        })
+        val push = row.actions[1]
+
+        ok(executeCaseActionResponse { status = "ok"; result = "Re-ran test (linux) on acme/api" })
+        assertEquals(Answer.Ok(TapOutcome("ok", "Re-ran test (linux) on acme/api")), cmds.tap(row, row.actions[0]))
+        val ran = ExecuteCaseActionRequest.parseFrom(server.takeRequest().body!!.toByteArray())
+        assertEquals("shared_failure|acme/api|test" to 0, ran.caseId to ran.actionIndex)
+
+        // The undo tier's window: the hub's own words for it come back with
+        // the status that opens the affordance (FR-010) — never a client clock.
+        ok(executeCaseActionResponse {
+            status = "pending_undo"
+            result = "noop_push on acme/api runs when its ~5 s undo window closes — cancel it in time"
+        })
+        assertEquals(
+            Answer.Ok(TapOutcome("pending_undo", "noop_push on acme/api runs when its ~5 s undo window closes — cancel it in time")),
+            cmds.tap(row, push),
+        )
+        assertEquals(1, ExecuteCaseActionRequest.parseFrom(server.takeRequest().body!!.toByteArray()).actionIndex)
+
+        // A superseded tap ran nothing; the hub says so, and it's still
+        // said as the tap's own outcome, not as a refusal (#322).
+        ok(executeCaseActionResponse {
+            status = "superseded"
+            result = "noop_push on acme/api: the case changed since the supervisor looked — nothing ran"
+        })
+        assertEquals(
+            Answer.Ok(TapOutcome("superseded", "noop_push on acme/api: the case changed since the supervisor looked — nothing ran")),
+            cmds.tap(row, push),
+        )
+
+        // A tap the hub refuses — first-tap-wins (FR-019) — is said with its words.
+        refused("already in flight")
+        assertEquals(Answer.No("Can't run \"Push an empty commit\" on acme/api test: already in flight"), cmds.tap(row, push))
+
+        ok(cancelPendingActionResponse { status = "cancelled"; result = "Cancelled noop_push on acme/api — nothing ran" })
+        assertEquals(Answer.Ok("Cancelled noop_push on acme/api — nothing ran"), cmds.cancel(row, push))
+        val undone = CancelPendingActionRequest.parseFrom(server.takeRequest().body!!.toByteArray())
+        assertEquals("shared_failure|acme/api|test" to 1, undone.caseId to undone.actionIndex)
+
+        // A cancel that missed the window is the hub's words as a refusal.
+        ok(cancelPendingActionResponse { status = "error"; result = "Nothing to cancel: that action's undo window had already closed" })
+        assertEquals(Answer.No("Nothing to cancel: that action's undo window had already closed"), cmds.cancel(row, push))
+
+        refused("unknown case")
+        assertEquals(Answer.No("Can't cancel \"Push an empty commit\" on acme/api test: unknown case"), cmds.cancel(row, push))
     }
 }

@@ -278,7 +278,16 @@ func (m *Model) handlePlanKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		// a case's keybinds answer first (FR-012); the digit keeps its
+		// tab meaning when no case keybind claims it.
+		if cmd, claimed := m.caseActionForKey(msg.String(), cur, have); claimed {
+			return m, cmd
+		}
 		return m, m.switchTab(msg.String())
+	case "u":
+		// an open window's keybind — the undo status line a case draws
+		// under its keybinds (T043, FR-010).
+		return m, m.cancelOpenUndo(cur, have)
 	case "?":
 		m.help = true
 	case "j", "down":
@@ -508,7 +517,7 @@ func (m *Model) caseLines(w int) []string {
 	fg := lipgloss.NewStyle().Foreground(cFg)
 	out := []string{dim.Render("  ── cases " + strings.Repeat("─", max(w-12, 0)))}
 	for _, c := range m.cases {
-		where := fmt.Sprintf("%d PRs", len(c.PRs))
+		where := model.CaseCardScope(c.PRs, caseActionPRs(c.Decision))
 		if c.OnBase {
 			where += ", main too"
 		}
@@ -519,6 +528,8 @@ func (m *Model) caseLines(w int) []string {
 		status, color := caseStatus(c)
 		room := max(w-width(head)-3, 10)
 		out = append(out, fg.Render(head)+"   "+lipgloss.NewStyle().Foreground(color).Render(truncatePlain(status, room)))
+		out = append(out, actionKeyLines(c, w)...)
+		out = append(out, m.undoLines(c, time.Now(), w)...)
 		if c.Proposal != nil && c.Proposal.Decision.Summary != "" {
 			out = append(out, dim.Render("      "+truncatePlain(strings.Join(strings.Fields(c.Proposal.Decision.Summary), " "), max(w-8, 10))))
 		}
@@ -602,6 +613,21 @@ func caseReason(d dispatch.Decision) string {
 		return "posting " + strings.Join(strings.Fields(d.Command), " ") + " as you"
 	}
 	return "escalated: " + strings.Join(strings.Fields(d.Summary), " ")
+}
+
+// caseActionPRs flattens the PR numbers a decision's actions carry
+// (CaseAction.pr_numbers, data-model.md) in decision order, for the
+// card's scope line: nil with no decision or no actions, which keeps
+// the count-only line the card has always shown (FR-003).
+func caseActionPRs(d *dispatch.Decision) []int64 {
+	if d == nil {
+		return nil
+	}
+	var prs []int64
+	for _, a := range d.Actions {
+		prs = append(prs, a.PRNumbers...)
+	}
+	return prs
 }
 
 // epicWaiting is the one epic whose plan waits for approval, or nil when

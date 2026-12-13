@@ -67,6 +67,13 @@ interface ItemActions {
 /** A command's outcome, for the snackbar: failures stay until dismissed. */
 typealias Say = (text: String, bad: Boolean) -> Unit
 
+/**
+ * The undo affordance a tapped undo-tier action asks for (#322, FR-011):
+ * the hub's words for the window it opened, with an Undo that runs the
+ * cancel while the window stands (~5 s, FR-010).
+ */
+typealias SayUndo = (words: String, cancel: () -> Unit) -> Unit
+
 /** One item: everything its row has, untruncated, and its commands. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable

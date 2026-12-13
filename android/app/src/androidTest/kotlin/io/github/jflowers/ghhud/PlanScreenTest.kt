@@ -13,7 +13,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.jflowers.ghhud.api.v1.CaseActionKind
 import io.github.jflowers.ghhud.api.v1.Snapshot
+import io.github.jflowers.ghhud.api.v1.caseAction
+import io.github.jflowers.ghhud.api.v1.copy
 import io.github.jflowers.ghhud.core.AgentChoice
 import io.github.jflowers.ghhud.core.Answer
 import io.github.jflowers.ghhud.core.Attention
@@ -24,6 +27,7 @@ import io.github.jflowers.ghhud.core.HubState
 import io.github.jflowers.ghhud.core.HubStatus
 import io.github.jflowers.ghhud.core.ItemRow
 import io.github.jflowers.ghhud.core.PlanItem
+import io.github.jflowers.ghhud.core.TapOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +44,10 @@ class PlanScreenTest {
 
     private val asked = mutableListOf<String>()
     private val said = mutableListOf<String>()
+    private val undoWords = mutableListOf<String>()
+
+    // What a tapped case action's answer will be; tests change it to drive each tier.
+    private var onTap: Answer<TapOutcome> = Answer.Ok(TapOutcome("ok", "Re-ran test (linux) on acme/api"))
 
     private val plan = object : PlanActions {
         private fun ok(what: String, say: String = what): Answer<String> { asked += what; return Answer.Ok(say) }
@@ -48,6 +56,10 @@ class PlanScreenTest {
         override suspend fun unqueue(r: PlanItem) = ok("unqueue ${r.id}")
         override suspend fun approve(c: CaseRow) = ok("approve case ${c.proposal}")
         override suspend fun reject(c: CaseRow): Answer<String> { asked += "reject case ${c.proposal}"; return Answer.No("refused") }
+
+        // A tapped case action's answer comes back from the tap: what the hub said, and on which status.
+        override suspend fun tap(c: CaseRow, a: CaseRow.Action): Answer<TapOutcome> { asked += "tap ${c.id} ${a.index}"; return onTap }
+        override suspend fun cancel(c: CaseRow, a: CaseRow.Action) = ok("cancel ${c.id} ${a.index}", "Cancelled noop_push on acme/api — nothing ran")
         override suspend fun approve(e: EpicRow) = ok("approve epic ${e.ref} ${e.planToApprove}")
         override suspend fun reread(e: EpicRow) = ok("reread ${e.ref}")
         override suspend fun drop(e: EpicRow) = ok("drop ${e.ref}")
@@ -67,10 +79,41 @@ class PlanScreenTest {
         override suspend fun recheck(row: ItemRow): Answer<String> = Answer.Ok("")
     }
 
-    private fun show(dispatch: Boolean = true) {
+    /**
+     * The shared fixture's escalated case, given two executable actions to
+     * carry: the chip #322 renders, and the PRs they touch widen the card.
+     */
+    private fun snapWithActions(): Snapshot {
+        val at = snap.casesList.indexOfFirst { it.id == "shared_failure|acme/api|test" }
+        return snap.copy {
+            cases[at] = cases[at].copy {
+                decision = decision.copy {
+                    actions += caseAction {
+                        kind = CaseActionKind.CASE_ACTION_KIND_RERUN_WORKFLOW
+                        label = "Re-run test (linux)"
+                        repo = "acme/api"
+                        runId = 9001
+                        prNumbers += 70
+                    }
+                    actions += caseAction {
+                        kind = CaseActionKind.CASE_ACTION_KIND_NOOP_PUSH
+                        label = "Push an empty commit"
+                        repo = "acme/api"
+                        prNumbers += 70
+                    }
+                }
+            }
+        }
+    }
+
+    private fun show(
+        dispatch: Boolean = true,
+        snap: Snapshot = this.snap,
+        undo: SayUndo = { words, cancel -> undoWords += words; cancel() },
+    ) {
         val s = snap.toBuilder().setDispatch(dispatch).build()
         val ui = Ui(HubAddress("https://hub"), HubState(HubStatus.Connected, s, Attention.of(s)))
-        compose.setContent { MaterialTheme { PlanScreen(ui, plan, items, say = { t, bad -> said += "$t bad=$bad" }, refresh = {}) } }
+        compose.setContent { MaterialTheme { PlanScreen(ui, plan, items, say = { t, bad -> said += "$t bad=$bad" }, undo, refresh = {}) } }
     }
 
     private fun scrollTo(tag: String) = compose.onNodeWithTag("plan").performScrollToNode(hasTestTag(tag))
@@ -149,5 +192,85 @@ class PlanScreenTest {
         compose.onNodeWithTag("off").assertTextEquals("Dispatch is off on the hub")
         compose.onNodeWithTag("enroll").assertIsNotEnabled()
         compose.onNodeWithTag("approve-case:shared_failure|acme/widgets|lint").assertIsNotEnabled()
+    }
+
+    @Test
+    fun actionsRenderAsChipsBelowTheSummary() {
+        show(snap = snapWithActions())
+        scrollTo("case-action:shared_failure|acme/api|test:0")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:0").assertTextEquals("Re-run test (linux)")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:1").assertTextEquals("Push an empty commit")
+        // The actions' PRs widen the card, so the owner sees what a tap touches (#322, FR-016).
+        compose.onNodeWithText("  1 PR (#70)").assertExists()
+        // No other case grows chips: this one is still undecided.
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|build:0").assertDoesNotExist()
+    }
+
+    @Test
+    fun casesWithoutActionsShowNoChipStrip() {
+        show() // the shared fixture as-is: no case carries actions
+        scrollTo("case:shared_failure|acme/api|test")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:0").assertDoesNotExist()
+        // The escalated card keeps the scope line it has always shown (SC-004).
+        compose.onNodeWithText("  1 PR").assertExists()
+    }
+
+    @Test
+    fun chipsAreOffWhenDispatchIsOff() {
+        show(dispatch = false, snap = snapWithActions())
+        scrollTo("case-action:shared_failure|acme/api|test:0")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:0").assertIsNotEnabled()
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:1").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aChipTapRunsItsActionAndTheUndoTierOffersItsCancel() {
+        show(snap = snapWithActions())
+        // An immediate-tier action runs when tapped: the hub's sentence is
+        // said as good news, and no undo affordance is offered (#322).
+        scrollTo("case-action:shared_failure|acme/api|test:0")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:0").performClick()
+        compose.waitUntil(5_000) { said.size == 1 }
+        assertEquals(listOf("tap shared_failure|acme/api|test 0"), asked)
+        assertEquals("Re-ran test (linux) on acme/api bad=false", said[0])
+        assertEquals(emptyList<String>(), undoWords)
+
+        // A superseded tap ran nothing — the case moved on — so its words
+        // are said as bad news, still with no affordance to offer.
+        onTap = Answer.Ok(TapOutcome("superseded", "noop_push on acme/api: the case changed since the supervisor looked — nothing ran"))
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:1").performClick()
+        compose.waitUntil(5_000) { said.size == 2 }
+        assertEquals("noop_push on acme/api: the case changed since the supervisor looked — nothing ran bad=true", said[1])
+        assertEquals(emptyList<String>(), undoWords)
+
+        // The undo tier answers pending_undo: the snackbar's Undo — the
+        // window's cancel affordance — carries the hub's words, and pressing
+        // it cancels while the window stands (FR-010, FR-011, SC-006).
+        onTap = Answer.Ok(TapOutcome("pending_undo", "noop_push on acme/api runs when its ~5 s undo window closes — cancel it in time"))
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:1").performClick()
+        compose.waitUntil(5_000) { "cancel shared_failure|acme/api|test 1" in asked }
+        assertEquals(
+            listOf("noop_push on acme/api runs when its ~5 s undo window closes — cancel it in time"),
+            undoWords,
+        )
+        compose.waitUntil(5_000) { said.size == 3 }
+        assertEquals("Cancelled noop_push on acme/api — nothing ran bad=false", said[2])
+        assertEquals(
+            listOf(
+                "tap shared_failure|acme/api|test 0",
+                "tap shared_failure|acme/api|test 1",
+                "tap shared_failure|acme/api|test 1",
+                "cancel shared_failure|acme/api|test 1",
+            ),
+            asked,
+        )
+
+        // A tap the hub refuses to run — first-tap-wins (FR-019) — is said
+        // as bad news, its guard's words arriving verbatim.
+        onTap = Answer.No("Can't run \"Push an empty commit\" on acme/api test: already in flight")
+        compose.onNodeWithTag("case-action:shared_failure|acme/api|test:1").performClick()
+        compose.waitUntil(5_000) { said.size == 4 }
+        assertEquals("Can't run \"Push an empty commit\" on acme/api test: already in flight bad=true", said[3])
+        assertEquals(1, undoWords.size)
     }
 }

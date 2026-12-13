@@ -333,3 +333,43 @@ func TestPlanShowsReplans(t *testing.T) {
 		t.Error("Y didn't approve r1")
 	}
 }
+
+// TestPlanCaseCardNamesActionPRNumbers (#322, T018/FR-016): a case card
+// names the PRs its decision's actions carry — "#N" beside the count —
+// so the owner sees scope before tapping; a case whose decision carries
+// no actions keeps the count-only line it always showed (FR-003, SC-004).
+func TestPlanCaseCardNamesActionPRNumbers(t *testing.T) {
+	fake := &hubtest.Fake{}
+	fake.SetSnap(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{},
+		Cases: []dispatch.Case{
+			{ID: "shared_failure|acme/r|ci", Kind: dispatch.CaseSharedFailure, Repo: "acme/r", Check: "ci",
+				CaseFacts: dispatch.CaseFacts{PRs: []int{1, 2}, OnBase: true},
+				Decision: &dispatch.Decision{Case: "shared_failure|acme/r|ci", Kind: dispatch.DecideEscalate,
+					Summary: "ci fails the same way on main and both PRs",
+					Options: []string{"Re-run ci run 42", "Post /ok-to-test on #1"},
+					Actions: []dispatch.CaseAction{
+						{Kind: dispatch.CaseActionRerunWorkflow, Label: "Re-run ci (linux)", Repo: "acme/r", RunID: 42, PRNumbers: []int64{1, 2}, Check: "ci"},
+						{Kind: dispatch.CaseActionPostComment, Label: "Post /ok-to-test", Repo: "acme/r", PRNumbers: []int64{1}, Comment: "/ok-to-test"},
+					},
+					By: "hud-supervisor"}},
+			{ID: "shared_failure|acme/r|Lint", Kind: dispatch.CaseSharedFailure, Repo: "acme/r", Check: "Lint",
+				CaseFacts: dispatch.CaseFacts{PRs: []int{2}},
+				Decision: &dispatch.Decision{Case: "shared_failure|acme/r|Lint", Kind: dispatch.DecideEscalate,
+					Summary: "needs a hand", Options: []string{"Re-run Lint"}}},
+		}})
+	m := New(config.Default(), fake)
+	m.width, m.height = 160, 30
+	key := func(k string) { m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}) }
+	key("p")
+	view := ansiRe.ReplaceAllString(m.View(), "")
+	// Both actions' PRs appear, once each: pr_numbers [1,2] and [1] name
+	// #1 and #2 (FR-016).
+	if !strings.Contains(view, "acme/r ci  2 PRs (#1, #2), main too") {
+		t.Errorf("plan view missing the ci card's PR numbers:\n%s", view)
+	}
+	// The options-only decision keeps the old count, with no invented
+	// scope (SC-004).
+	if !strings.Contains(view, "acme/r Lint  1 PRs") || strings.Contains(view, "acme/r Lint  1 PRs (") {
+		t.Errorf("plan view's actions-less card changed its line:\n%s", view)
+	}
+}

@@ -99,3 +99,70 @@ func TestDispatchOutcomeIsANoticeWhenTheCallerLeft(t *testing.T) {
 		}
 	}
 }
+
+// TestExecuteCaseActionNamesTheCaller holds the audit attribution
+// FR-018 asks: every attempt's line names who ran it — the owner the
+// trust boundary vouched for, and a call from inside the hub's own
+// process (the embedded TUI, a test) named for what it is.
+func TestExecuteCaseActionNamesTheCaller(t *testing.T) {
+	h, l := dispatchHub(t, &fakeDisp{owner: true})
+	res, err := h.ExecuteCaseAction(WithCaller(t.Context(), CallerOwner), "case|acme/r#1|run1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != dispatch.ExecutionOK {
+		t.Errorf("status %q", res.Status)
+	}
+	got := l.all()
+	// The ask's id is AuditEcho's sanitized echo (quoted); the outcome
+	// carries the validated id and the FR-017 result text. Both name
+	// the action index and the caller.
+	for _, want := range []string{
+		`case action "case|acme/r#1|run1"[0] (owner): asked`,
+		"case action case|acme/r#1|run1[0] (owner): ok: ran",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log lacks %q:\n%s", want, got)
+		}
+	}
+	if _, err := h.ExecuteCaseAction(t.Context(), "case|acme/r#2|run2", 1); err != nil {
+		t.Fatal(err)
+	}
+	if want := `case action "case|acme/r#2|run2"[1] (local): asked`; !strings.Contains(l.all(), want) {
+		t.Errorf("log lacks %q:\n%s", want, l.all())
+	}
+}
+
+// TestCancelPendingActionNamesTheCaller holds the other half of FR-018's
+// attribution: a cancellation's lines name who ran it, exactly an
+// execution's do, marked cancel — the kind its AuditEntry carries
+// (data-model.md). The owner the trust boundary vouched for, and a call
+// from inside the hub's own process named for what it is.
+func TestCancelPendingActionNamesTheCaller(t *testing.T) {
+	h, l := dispatchHub(t, &fakeDisp{owner: true})
+	res, err := h.CancelPendingAction(WithCaller(t.Context(), CallerOwner), "case|acme/r#1|run1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != dispatch.ExecutionCancelled {
+		t.Errorf("status %q", res.Status)
+	}
+	got := l.all()
+	// The ask's id is AuditEcho's sanitized echo (quoted); the outcome
+	// carries the validated id, the FR-014 status, and the result text.
+	// Both mark the attempt cancel and name the caller.
+	for _, want := range []string{
+		`case action cancel "case|acme/r#1|run1"[0] (owner): asked`,
+		"case action cancel case|acme/r#1|run1[0] (owner): cancelled: nothing ran",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log lacks %q:\n%s", want, got)
+		}
+	}
+	if _, err := h.CancelPendingAction(t.Context(), "case|acme/r#2|run2", 1); err != nil {
+		t.Fatal(err)
+	}
+	if want := `case action cancel "case|acme/r#2|run2"[1] (local): asked`; !strings.Contains(l.all(), want) {
+		t.Errorf("log lacks %q:\n%s", want, l.all())
+	}
+}

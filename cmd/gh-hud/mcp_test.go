@@ -110,7 +110,7 @@ func TestMCPToolsLeaveApprovalsOut(t *testing.T) {
 		t.Errorf("read-only tools = %v, want %v", got, reads)
 	}
 	all := toolNames(t, mcpOverLAN(t, f, false))
-	for _, want := range append(reads, "hud_dispatch", "hud_queue_add", "hud_queue_remove", "hud_cancel_run", "hud_reinspect_run", "hud_refresh", "hud_rollout_control") {
+	for _, want := range append(reads, "hud_dispatch", "hud_queue_add", "hud_queue_remove", "hud_cancel_run", "hud_reinspect_run", "hud_refresh", "hud_rollout_control", "hud_case_action", "hud_cancel_action") {
 		if !slices.Contains(all, want) {
 			t.Errorf("missing tool %s in %v", want, all)
 		}
@@ -224,6 +224,332 @@ func TestMCPTranscriptAndPane(t *testing.T) {
 	var p textOut
 	if msg := callTool(t, cs, "hud_pane", map[string]any{"run": "r2"}, &p); msg != "" || p.Text != "pane text\n" {
 		t.Errorf("pane = %+v %s", p, msg)
+	}
+}
+
+// TestMCPCases_ReturnActionsWithTheDecision holds FR-013's read half:
+// hud_cases answers with the decision's actions — kind, label and the
+// parameters to run it — in the same call, and a decision without actions
+// answers exactly as before (contracts/mcp-tools.md, FR-003, SC-007).
+func TestMCPCases_ReturnActionsWithTheDecision(t *testing.T) {
+	// One action per parameter-carrying kind, every one well-formed as the
+	// hub's own intake would have left it (data-model.md): the ci decision
+	// shows what a model sees on the wire for each kind's parameters.
+	actions := []dispatch.CaseAction{
+		{Kind: dispatch.CaseActionRerunWorkflow, Label: "Re-run ci", Repo: "acme/app",
+			RunID: 123456789, PRNumbers: []int64{101, 102}, Check: "ci"},
+		{Kind: dispatch.CaseActionRerunCheck, Label: "Re-run ci-linux", Repo: "acme/app",
+			JobName: "ci-linux", Check: "ci"},
+		{Kind: dispatch.CaseActionPostComment, Label: "Post /ok-to-test", Repo: "acme/app",
+			Comment: "/ok-to-test", PRNumbers: []int64{101}},
+		{Kind: dispatch.CaseActionNoopPush, Label: "Push empty commit to fix-ci", Repo: "acme/app",
+			Branch: "fix-ci", PRNumbers: []int64{101}},
+	}
+	f := fakeHub()
+	snap := f.Snap
+	snap.Cases = []dispatch.Case{
+		{
+			ID: "shared_failure|acme/app|ci", Kind: dispatch.CaseSharedFailure, Repo: "acme/app", Check: "ci",
+			CaseFacts: dispatch.CaseFacts{PRs: []int{101, 102}},
+			Decision: &dispatch.Decision{
+				Case: "shared_failure|acme/app|ci", Kind: dispatch.DecideEscalate,
+				Summary: "ci fails on the merge commit",
+				Options: []string{"Re-run the workflow", "Re-run the ci-linux check",
+					"Post /ok-to-test", "Push an empty commit to fix-ci"},
+				Actions: actions,
+				By:      "hud-supervisor",
+				Facts:   dispatch.CaseFacts{PRs: []int{101, 102}},
+				Decided: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC),
+			},
+		},
+		{ // The old shape, options alone: no actions is the same answer as
+			// before the feature (FR-003, SC-004).
+			ID: "shared_failure|acme/app|lint", Kind: dispatch.CaseSharedFailure, Repo: "acme/app", Check: "lint",
+			CaseFacts: dispatch.CaseFacts{PRs: []int{101}},
+			Decision: &dispatch.Decision{
+				Case: "shared_failure|acme/app|lint", Kind: dispatch.DecideEscalate,
+				Summary: "lint fails", Options: []string{"Fix it by hand"},
+				By:      "hud-supervisor",
+				Facts:   dispatch.CaseFacts{PRs: []int{101}},
+				Decided: time.Date(2026, 12, 12, 11, 0, 0, 0, time.UTC),
+			},
+		},
+	}
+	f.SetSnap(snap)
+	cs := mcpOverLAN(t, f, true)
+
+	var out casesOut
+	if msg := callTool(t, cs, "hud_cases", nil, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Cases) != 2 {
+		t.Fatalf("hud_cases brought %d cases, want 2: %+v", len(out.Cases), out.Cases)
+	}
+	d := out.Cases[0].Decision
+	if d == nil || len(d.Actions) != len(actions) {
+		t.Fatalf("the ci decision's actions = %+v (decision %+v)", d.Actions, d)
+	}
+	for i, got := range d.Actions {
+		w := actions[i]
+		if got.Kind != w.Kind || got.Label != w.Label || got.Repo != w.Repo || got.RunID != w.RunID ||
+			!slices.Equal(got.PRNumbers, w.PRNumbers) || got.JobName != w.JobName ||
+			got.Comment != w.Comment || got.Branch != w.Branch || got.Check != w.Check {
+			t.Errorf("action %d = %+v, want %+v", i, got, w)
+		}
+	}
+	if old := out.Cases[1].Decision; old == nil || len(old.Actions) != 0 {
+		t.Errorf("the lint decision, options only, = %+v", old)
+	}
+
+	// The wire shape a model reads (contracts/mcp-tools.md): every
+	// parameter name the contract's example and per-kind tables spell,
+	// and no actions key on the old shape.
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"actions":[`,
+		`"kind":"rerun_workflow"`, `"run_id":123456789`,
+		`"kind":"rerun_check"`, `"job_name":"ci-linux"`,
+		`"kind":"post_comment"`, `"comment":"/ok-to-test"`,
+		`"kind":"noop_push"`, `"branch":"fix-ci"`,
+		`"label":"Re-run ci"`, `"repo":"acme/app"`,
+		`"pr_numbers":[101,102]`, `"pr_numbers":[101]`, `"check":"ci"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("hud_cases JSON lacks %s in:\n%s", want, raw)
+		}
+	}
+	rawOld, err := json.Marshal(out.Cases[1].Decision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawOld), "actions") {
+		t.Errorf("a decision without actions carries an actions key: %s", rawOld)
+	}
+}
+
+// caseActionEnvelope is the wire shape both case-action tools answer with
+// (contracts/mcp-tools.md): what happened, and the status to branch on.
+// A test-local type, not the implementation's, so the test holds the
+// contract a model sees rather than the struct that produces it.
+type caseActionEnvelope struct {
+	Result string `json:"result"`
+	Status string `json:"status"`
+}
+
+// TestMCPCaseAction_RejectsMalformedInputBeforeAnyLookup holds the input
+// floor contracts/mcp-tools.md fixes for both case-action tools:
+// case_id and action_index are required, the index is an integer 0-based,
+// the case id meets FR-006's bounds (non-empty, at most 512 characters, no
+// control characters) — every failure answering as a tool error before any
+// lookup (quickstart Scenario 6): the hub's dispatch-side guards are its
+// floor; these are the tool's own, so a malformed ask never becomes a hub
+// call, and no session spends a lookup discovering one.
+func TestMCPCaseAction_RejectsMalformedInputBeforeAnyLookup(t *testing.T) {
+	f := fakeHub()
+	cs := mcpOverLAN(t, f, false)
+	const id = "shared_failure|acme/app|ci"
+
+	// Each row names the substrings its tool error must carry: the field
+	// that failed, or the FR-006 cause. What is deliberately absent from
+	// every row's outcome is a success — and the foot of the table holds
+	// the proof: not one call reached the hub.
+	runs := []struct {
+		tool string
+		args map[string]any
+		want []string
+	}{
+		{"hud_case_action", map[string]any{"action_index": 0},
+			[]string{`"case_id"`}},
+		{"hud_case_action", map[string]any{"case_id": id},
+			[]string{`"action_index"`}},
+		{"hud_case_action", map[string]any{"case_id": id, "action_index": "zero"},
+			[]string{"integer"}},
+		{"hud_case_action", map[string]any{"case_id": id, "action_index": -1},
+			[]string{"action_index", "0-based", "-1"}},
+		{"hud_case_action", map[string]any{"case_id": "", "action_index": 0},
+			[]string{"invalid case id", "empty"}},
+		{"hud_case_action", map[string]any{"case_id": strings.Repeat("x", 513), "action_index": 0},
+			[]string{"invalid case id", "512"}},
+		{"hud_case_action", map[string]any{"case_id": "shared_failure|acme/app\nci", "action_index": 0},
+			[]string{"invalid case id", "control characters"}},
+		// The cancel tool shares the floor: same required pair, same
+		// bounds, since its arguments name the same pair (contracts/
+		// mcp-tools.md: input identical to hud_case_action's).
+		{"hud_cancel_action", map[string]any{"action_index": 0},
+			[]string{`"case_id"`}},
+		{"hud_cancel_action", map[string]any{"case_id": "shared_failure|acme/app\nci", "action_index": 0},
+			[]string{"invalid case id", "control characters"}},
+		{"hud_cancel_action", map[string]any{"case_id": id, "action_index": -1},
+			[]string{"action_index", "0-based", "-1"}},
+		// additionalProperties: false (the contract's schema): an
+		// argument nobody accepts is refused, naming the property.
+		{"hud_case_action", map[string]any{"case_id": id, "action_index": 0, "force": true},
+			[]string{"force"}},
+	}
+	for _, r := range runs {
+		msg := callTool(t, cs, r.tool, r.args, nil)
+		if msg == "" {
+			t.Errorf("%s %v: answered %+v, want a tool error", r.tool, r.args, msg)
+			continue
+		}
+		for _, want := range r.want {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%s %v: tool error %q lacks %q", r.tool, r.args, msg, want)
+			}
+		}
+	}
+	for _, call := range []string{"ExecuteCaseAction", "CancelPendingAction"} {
+		if got := f.Called(call); got != 0 {
+			t.Errorf("%s reached the hub %d times behind a malformed ask, want 0", call, got)
+		}
+	}
+}
+
+// TestMCPCaseAction_RunsAndStopsThroughTheHub holds FR-013's act half:
+// both tools delegate to the hub's ExecuteCaseAction / CancelPendingAction
+// and answer its result and status whole — ok on an immediate tap,
+// pending_undo while the undo window stands for hud_cancel_action to
+// close, cancelled the cancel's alone (FR-014) — the hub answering status
+// error stays content rather than a tool transport error (FR-017: the
+// model reads the sanitized reason out of result), and a hub refusal
+// comes back as a tool error naming the case it named (quickstart
+// Scenario 6).
+func TestMCPCaseAction_RunsAndStopsThroughTheHub(t *testing.T) {
+	f := fakeHub()
+	cs := mcpOverLAN(t, f, false)
+	const id = "shared_failure|acme/app|ci"
+	var out caseActionEnvelope
+
+	// An immediate tap: the hub's canned ok reaches the model whole.
+	if msg := callTool(t, cs, "hud_case_action", map[string]any{"case_id": id, "action_index": 0}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Result != "ran" || out.Status != "ok" {
+		t.Errorf("hud_case_action = %+v, want the hub's {ran ok}", out)
+	}
+
+	// An undoable tap answers pending_undo, the window standing between
+	// the tap and the side effect (FR-010) — content, not an error.
+	f.Exec = &dispatch.ExecutionResult{Status: dispatch.ExecutionPendingUndo,
+		Result: "noop_push on acme/app runs when its ~5 s undo window closes", CaseID: id, ActionIndex: 1}
+	if msg := callTool(t, cs, "hud_case_action", map[string]any{"case_id": id, "action_index": 1}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Status != "pending_undo" || !strings.Contains(out.Result, "undo window") {
+		t.Errorf("hud_case_action (undo tier) = %+v, want the pending_undo answer passed whole", out)
+	}
+
+	// A failed execution stays in the envelope (FR-017), where result
+	// carries the sanitized reason; a transport error would lose it.
+	f.Exec = &dispatch.ExecutionResult{Status: dispatch.ExecutionError,
+		Result: "Re-running run 123456789 on acme/app: GitHub says not found", CaseID: id, ActionIndex: 0}
+	if msg := callTool(t, cs, "hud_case_action", map[string]any{"case_id": id, "action_index": 0}, &out); msg != "" {
+		t.Fatalf("a status error came back as a tool error: %q", msg)
+	}
+	if out.Status != "error" || !strings.Contains(out.Result, "not found") {
+		t.Errorf("hud_case_action (failed run) = %+v, want the error status with its reason", out)
+	}
+
+	// Cancel closes the window and answers cancelled — its status alone
+	// (FR-014) — with nothing side-effecting (FR-010's second scenario).
+	if msg := callTool(t, cs, "hud_cancel_action", map[string]any{"case_id": id, "action_index": 1}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Status != "cancelled" || out.Result != "nothing ran" {
+		t.Errorf("hud_cancel_action = %+v, want the hub's cancelled answer", out)
+	}
+
+	// A cancel with nothing to cancel is answered inside the result, as
+	// the hub answers it: an error status saying why nothing stood to
+	// stop, not a transport error (FR-014, contracts/hub-api.md).
+	f.Cancel = &dispatch.ExecutionResult{Status: dispatch.ExecutionError,
+		Result: "Nothing to cancel: no undo window is open for that case action", CaseID: id, ActionIndex: 0}
+	if msg := callTool(t, cs, "hud_cancel_action", map[string]any{"case_id": id, "action_index": 0}, &out); msg != "" {
+		t.Fatalf("nothing-to-cancel came back as a tool error: %q", msg)
+	}
+	if out.Status != "error" || !strings.Contains(out.Result, "Nothing to cancel") {
+		t.Errorf("hud_cancel_action (nothing pending) = %+v, want the hub's reason in the envelope", out)
+	}
+
+	// Each pair reached the hub exactly as asked: the args the model sent
+	// are the args the hub ran, index and id both.
+	for call, want := range map[string]int{
+		"ExecuteCaseAction " + id + " 0":   2, // the ok tap, then the failed one
+		"ExecuteCaseAction " + id + " 1":   1, // the pending_undo tap
+		"CancelPendingAction " + id + " 1": 1,
+		"CancelPendingAction " + id + " 0": 1,
+	} {
+		if got := f.Called(call); got != want {
+			t.Errorf("%s: hub saw it %d times, want %d", call, got, want)
+		}
+	}
+
+	// A refusal the hub maps (unknown case, FR-015's NOT_FOUND) is a
+	// tool error that names the case, so the model learns which ask
+	// found no case (quickstart Scenario 6).
+	f.Err = dispatch.ErrUnknownCase
+	if msg := callTool(t, cs, "hud_case_action", map[string]any{"case_id": id, "action_index": 0}, nil); msg == "" ||
+		!strings.Contains(msg, "unknown case") || !strings.Contains(msg, id) {
+		t.Errorf("unknown case refused as %q, want a tool error naming %s", msg, id)
+	}
+}
+
+// TestMCPCaseToolDescriptions_MentionExecutableActions holds the description
+// half of contracts/mcp-tools.md (T046): a model chooses among these tools
+// by their descriptions before it ever calls one, so hud_cases's description
+// must say its decisions may carry executable actions — kind, label and the
+// parameters to run them — and name the pair that runs and stops them; the
+// pair's own descriptions must say what they take (case id and index, from
+// hud_cases's list) and what the undo window means; and the server's
+// instructions must still be a true map of the tools that act, counting the
+// pair among them now that they exist.
+func TestMCPCaseToolDescriptions_MentionExecutableActions(t *testing.T) {
+	cs := mcpOverLAN(t, fakeHub(), false)
+	desc := map[string]string{}
+	var names []string
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		desc[tool.Name] = tool.Description
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	for _, r := range []struct {
+		tool string
+		want []string
+	}{
+		// contracts/mcp-tools.md on hud_cases: the description "MUST be
+		// updated to mention that decisions may carry executable actions
+		// with kind, label, and execution parameters" — and the pair that
+		// executes them.
+		{"hud_cases", []string{"executable actions", "kind", "label", "parameters",
+			"hud_case_action", "hud_cancel_action"}},
+		// The same contract's "Tool description (for model)" for the acting
+		// tool: case_id + action_index, the reference to hud_cases as the
+		// list, and the hint that tells the model which index is which.
+		{"hud_case_action", []string{"executable action", "hud_cases", "kind, label",
+			"0-based", "hud_cancel_action"}},
+		// The undo affordance, tied to the tool whose pending_undo it closes.
+		{"hud_cancel_action", []string{"hud_case_action", "undo window"}},
+	} {
+		d, ok := desc[r.tool]
+		if !ok {
+			t.Fatalf("%s missing from the served tools %v", r.tool, names)
+		}
+		for _, want := range r.want {
+			if !strings.Contains(d, want) {
+				t.Errorf("%s's description lacks %q:\n%s", r.tool, want, d)
+			}
+		}
+	}
+	for _, want := range []string{"case actions", "executable actions", "hud_case_action", "hud_cancel_action"} {
+		if !strings.Contains(mcpInstructions, want) {
+			t.Errorf("server instructions lack %q", want)
+		}
 	}
 }
 

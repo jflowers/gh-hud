@@ -1,7 +1,6 @@
 package io.github.jflowers.ghhud.core
 
 import io.github.jflowers.ghhud.api.v1.Case
-import io.github.jflowers.ghhud.api.v1.Decision
 import io.github.jflowers.ghhud.api.v1.Epic
 import io.github.jflowers.ghhud.api.v1.Item
 import io.github.jflowers.ghhud.api.v1.PlanRow
@@ -11,9 +10,6 @@ import io.github.jflowers.ghhud.api.v1.Snapshot
 // work on next in start order (your queue, then the auto steps due), what's
 // running, waiting, stopped and merging; above them the open cases and the
 // enrolled epics. A port of the Mac's Plan.swift.
-
-/** Words on one line: runs of whitespace become one space. */
-internal fun oneLine(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
 private val scheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
 
@@ -104,72 +100,6 @@ public data class PlanItem(
 
 /** A group of plan rows under a heading. */
 public data class PlanGroup(val title: String, val rows: List<PlanItem>)
-
-/** A check failing on several of your PRs, and what the supervisor does about it. */
-public data class CaseRow(
-    val id: String,
-    val title: String, // "acme/r lint", "acme/r#12 review threads"
-    val scope: String, // "2 PRs, main too"; "" for review threads
-    val status: String,
-    val tone: Tone,
-    /** The proposal's summary, on one line. */
-    val summary: String,
-    /** Set when a proposal waits for you. */
-    val proposal: String?,
-    /** The drafted replies a review_reply proposal posts, as you. */
-    val replies: List<Reply> = emptyList(),
-) {
-    /** A drafted reply to a review thread, under the comment it answers. */
-    public data class Reply(val place: String, val author: String, val quote: String, val body: String)
-
-    val isReview: Boolean get() = id.startsWith("review_reply|")
-
-    public companion object {
-        public fun of(c: Case): CaseRow {
-            val prs = c.facts.prsCount
-            val review = c.kind == "review_reply"
-            val fullsend = c.kind == "fullsend_pr"
-            val waiting = c.hasProposal() && c.proposal.id.isNotEmpty() &&
-                (c.proposal.status.isEmpty() || c.proposal.status == "pending")
-            val (status, tone) = when {
-                waiting -> (if (review) "supervisor drafted " else "supervisor proposes ") + reason(c.proposal.decision) to Tone.WARN
-                c.hasDecision() ->
-                    reason(c.decision) + (if (c.decision.by.isEmpty()) "" else " (${c.decision.by})") to Tone.MUTED
-                c.supervising -> (if (review) "supervisor drafting replies…" else "supervisor looking…") to Tone.PENDING
-                else -> "needs you" to Tone.WARN
-            }
-            return CaseRow(
-                id = c.id,
-                title = when {
-                    review -> "${c.repo}#${c.pr} review threads"
-                    fullsend -> "${c.repo}#${c.pr} ${c.check}"
-                    else -> "${c.repo} ${c.check}"
-                },
-                scope = if (review || fullsend) "" else "$prs PR${if (prs == 1) "" else "s"}" + if (c.facts.onBase) ", main too" else "",
-                status = status,
-                tone = tone,
-                summary = if (waiting) oneLine(c.proposal.decision.summary) else "",
-                proposal = if (waiting) c.proposal.id else null,
-                replies = if (waiting) {
-                    c.proposal.decision.repliesList.map {
-                        Reply(if (it.line > 0) "${it.path}:${it.line}" else it.path, it.author, oneLine(it.quote), it.body)
-                    }
-                } else {
-                    emptyList()
-                },
-            )
-        }
-
-        internal fun reason(d: Decision): String = when (d.kind) {
-            "answer" -> (if (d.repliesCount == 1) "1 reply" else "${d.repliesCount} replies") +
-                (if (d.repliesList.firstOrNull()?.resolve == true) ", resolving their threads" else "") +
-                (if (d.command.isNotEmpty()) ", then /fs-fix for the rest" else "")
-            "link_fix" -> "fix in #${d.fixPr}"
-            "command" -> "posting ${oneLine(d.command)} as you"
-            else -> "escalated: " + oneLine(d.summary)
-        }
-    }
-}
 
 /** An enrolled epic: where its plan stands, and its pieces still to do. */
 public data class EpicRow(

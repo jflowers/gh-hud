@@ -421,6 +421,71 @@ func (h *Hub) RejectProposal(_ context.Context, id string) error {
 	return nil
 }
 
+// ExecuteCaseAction runs one action of a case's live escalation decision
+// (#322). The dispatcher owns every guard; the hub routes the call and
+// attributes the attempt — one line at the ask, the refusal and the
+// outcome, each naming the caller it ran as (FR-018): the verdict the
+// trust boundary vouched rides the context in from the handler's gate
+// (Caller), and a call from inside the hub's own process — the embedded
+// TUI, a test — is named for what it is (CallerLocal). The ask's line
+// carries the sanitized echo of the case id (dispatch.AuditEcho): the id
+// hasn't passed its bounds yet, and raw bytes from an unvalidated
+// payload never reach a log (FR-006). The durable audit log is T056's;
+// these lines are its precursor.
+func (h *Hub) ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	d, err := h.disp()
+	if err != nil {
+		return nil, err
+	}
+	// who is the attribution every attempt's lines carry.
+	who := Caller(ctx)
+	if who == "" {
+		who = CallerLocal
+	}
+	h.opts.Logf("case action %s[%d] (%s): asked", dispatch.AuditEcho(caseID), actionIndex, who)
+	res, err := d.ExecuteCaseAction(ctx, caseID, actionIndex)
+	if err != nil {
+		h.opts.Logf("case action %s[%d] (%s): refused: %v", dispatch.AuditEcho(caseID), actionIndex, who, err)
+		return nil, err
+	}
+	h.opts.Logf("case action %s[%d] (%s): %s: %s", res.CaseID, res.ActionIndex, who, res.Status, res.Result)
+	return res, nil
+}
+
+// CancelPendingAction stops a case action's open undo window (#322) before
+// its side effect commits. The dispatcher owns the window's answer
+// (FR-010): what stopped, or — no window open, the window gone while the
+// call was in flight, the action past waiting — why nothing did, answered
+// inside the result, whose cancelled status this call alone returns
+// (FR-014). The hub routes the call and attributes the attempt exactly as
+// ExecuteCaseAction does (FR-018): one line at the ask, the refusal and
+// the outcome, each naming the caller — the verdict the trust boundary
+// vouched riding the context in from the handler's gate (Caller), a call
+// from inside the hub's own process named for what it is (CallerLocal).
+// The ask's line carries the sanitized echo of the case id
+// (dispatch.AuditEcho): the id hasn't passed its bounds yet, and raw bytes
+// from an unvalidated payload never reach a log (FR-006). The durable
+// audit log is T056's; these lines are its precursor.
+func (h *Hub) CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error) {
+	d, err := h.disp()
+	if err != nil {
+		return nil, err
+	}
+	// who is the attribution every attempt's lines carry.
+	who := Caller(ctx)
+	if who == "" {
+		who = CallerLocal
+	}
+	h.opts.Logf("case action cancel %s[%d] (%s): asked", dispatch.AuditEcho(caseID), actionIndex, who)
+	res, err := d.CancelPendingAction(caseID, actionIndex)
+	if err != nil {
+		h.opts.Logf("case action cancel %s[%d] (%s): refused: %v", dispatch.AuditEcho(caseID), actionIndex, who, err)
+		return nil, err
+	}
+	h.opts.Logf("case action cancel %s[%d] (%s): %s: %s", res.CaseID, res.ActionIndex, who, res.Status, res.Result)
+	return res, nil
+}
+
 // EnrollEpic adds an epic and starts reading it; it returns the epic's ref.
 func (h *Hub) EnrollEpic(_ context.Context, target string) (string, error) {
 	d, err := h.disp()

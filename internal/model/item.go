@@ -576,3 +576,37 @@ func (i Item) ThreadsClear() bool {
 func (i Item) QueueLeftReason() string {
 	return strings.ReplaceAll(strings.ToLower(i.QueueLeft), "_", " ")
 }
+
+// CaseCardScope is the reach a case card names after its title: the PR
+// numbers its decision's actions carry — "2 PRs (#1, #2)" — so the owner
+// sees what a tap touches before tapping (#322, FR-016, data-model.md's
+// CaseAction.pr_numbers); when no action names a PR it is the count the
+// card has always shown — "2 PRs" — so a case without actions renders
+// exactly as it did (FR-003, SC-004).
+//
+// casePRs is the case's own PRs (CaseFacts.PRs); actionPRs is every
+// pr_numbers of its decision's actions, flattened in decision order —
+// []int64, the field's own type, with no lossy conversion
+// (data-model.md). dispatch owns cases and reads model, so model can't
+// read back: the caller hands the numbers over. The reach is the
+// actions' PRs when any names one — first-seen order, each PR once, the
+// way execution narrows a re-run to the action's own numbers
+// (supervisor_execute.go's rerunCheckScope) — else the whole of the
+// case's. Positivity and containment in the case's live facts stay
+// where Validate guards them (supervisor_action.go): this renders, it
+// doesn't re-guard.
+func CaseCardScope(casePRs []int, actionPRs []int64) string {
+	if len(actionPRs) == 0 {
+		return fmt.Sprintf("%d PRs", len(casePRs))
+	}
+	seen := make(map[int64]bool, len(actionPRs))
+	nums := make([]string, 0, len(actionPRs))
+	for _, n := range actionPRs {
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		nums = append(nums, fmt.Sprintf("#%d", n))
+	}
+	return fmt.Sprintf("%d PRs (%s)", len(nums), strings.Join(nums, ", "))
+}

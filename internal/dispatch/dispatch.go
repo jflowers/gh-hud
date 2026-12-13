@@ -417,6 +417,40 @@ type Dispatcher struct {
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
+	// caseGitHub runs the case actions' GitHub side effects
+	// (supervisor_execute.go): re-runs, re-checks, comments. A hook for
+	// tests (T010's fake); nil falls back to the real client.
+	caseGitHub caseGitHub
+	// caseNoopGitHub is the noop_push backend (supervisor_execute.go):
+	// like caseGitHub, a hook a test stands a fake in; nil composes the
+	// bot's own client, so a live hub pushes the empty commit as the
+	// bot account (identity.go), never as the operator.
+	caseNoopGitHub caseNoopGitHub
+	// caseDispatch starts a case action's agent on the existing
+	// mechanism (supervisor_execute.go, T027): the same seam shape as
+	// the two above — a hook a test stands a fake in (research.md's
+	// Decision 10), nil running the real dispatch by hand
+	// (caseDispatchStart, supervisor_execute.go).
+	caseDispatch func(ctx context.Context, task Task, it model.Item) (Record, error)
+	// execBusy is the set of case actions a tap or an undo window holds
+	// the execution claim on — first tap wins (FR-019,
+	// supervisor_execute.go); execMu guards it.
+	execMu   sync.Mutex
+	execBusy map[execKey]bool
+	// The undo window (#322, FR-010; supervisor_execute.go): pending
+	// holds each open window, keyed case_id:action_index (execKey) —
+	// in-memory and transient, never serialized: a crash drops it,
+	// which is acceptable, since the side effect it was holding never
+	// committed and the owner can tap again. pendingDone holds how the
+	// last window on each pair landed — the record FR-010's expiry
+	// re-validation owes (a superseded side effect is recorded, not
+	// merely skipped). pendingMu guards both, and it is the outermost
+	// lock a window holds: Cases() (mu) runs inside the pending
+	// critical section, so nothing may take pendingMu while holding
+	// those.
+	pendingMu   sync.Mutex
+	pending     map[execKey]*PendingAction
+	pendingDone map[execKey]ExecutionResult
 	// epics are the enrolled epics (epics.go), guarded by mu; epicsMod is
 	// epics.json's mtime, epicReading the epics being read, epicChecking a
 	// status refresh in flight.
@@ -630,6 +664,7 @@ func New(opts Options) (*Dispatcher, error) {
 		choreFiles: choreFilesGH,
 		approve:    approveChoreGH,
 		rerun:      rerunCancelledGH,
+		caseGitHub: gh.New(),
 		mergeTried: map[string]string{},
 	}
 	d.loadState()
@@ -647,6 +682,19 @@ func (d *Dispatcher) Configured(task Task) (string, bool) {
 	tc, ok := d.o().Tasks[string(task)]
 	return tc.Command, ok && tc.Command != ""
 }
+
+// errNoTarget marks a dispatch refused before a machine was tried: no
+// placement could take the task on the item, noPlacement (scheduler.go)
+// spelling why — labels, blocked machines, no checkout. Case actions key
+// their own sentence off it (#322, T027).
+var errNoTarget = errors.New("no dispatch target")
+
+// errNoTaker marks a dispatch every candidate placement refused — busy,
+// unreachable, or lacking the command — bare, or wrapping errBotToken
+// when a token was among the refusals. The refusal aggregate is
+// dispatchWith's own text; the sentinel lets a caller read the shape
+// without scraping it (#322, T027).
+var errNoTaker = errors.New("no candidate took")
 
 // Dispatch launches an agent session for task: it ranks candidate
 // placements across machines (fewest running first; see pickMachines) and tries
@@ -680,7 +728,7 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	cands := candidates(v, task, it, d.o().InstancesOnly)
 	mark(ctx, "machines")
 	if len(cands) == 0 {
-		return Record{}, fmt.Errorf("no dispatch target for %s: %s", it.Ref(), noPlacement(v, task, it, d.o().InstancesOnly))
+		return Record{}, fmt.Errorf("%w for %s: %s", errNoTarget, it.Ref(), noPlacement(v, task, it, d.o().InstancesOnly))
 	}
 	// An issue run resumes where its earlier run left work (#61).
 	cands = d.preferOwnLeftovers(cands, task, it.Ref())
@@ -709,7 +757,7 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	if err != nil || refusals == nil {
 		return rec, err
 	}
-	err = fmt.Errorf("no candidate took %s — %s", it.Ref(), strings.Join(refusals, " · "))
+	err = fmt.Errorf("%w %s — %s", errNoTaker, it.Ref(), strings.Join(refusals, " · "))
 	if noToken {
 		err = fmt.Errorf("%w (%w)", err, errBotToken)
 	}

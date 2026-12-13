@@ -128,6 +128,10 @@ class MainActivity : ComponentActivity() {
 
         override suspend fun reject(c: CaseRow) = plan.reject(c)
 
+        override suspend fun tap(c: CaseRow, a: CaseRow.Action) = plan.tap(c, a)
+
+        override suspend fun cancel(c: CaseRow, a: CaseRow.Action) = plan.cancel(c, a)
+
         override suspend fun approve(e: EpicRow) = plan.approve(e)
 
         override suspend fun reread(e: EpicRow) = plan.reread(e)
