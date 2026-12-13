@@ -3035,14 +3035,15 @@ too, since hosted macOS runners can queue long enough to time out a PR check.
 A `scope` job (jflowers/ship's `pr-scope.yml`) lets chore PRs skip those
 jobs: Dewey learnings, and gh-hud's own `chore/toolkit-*` rollouts that only
 touch `.opencode/`. `CI OK` always runs and fails unless every job scope
-chose passed, so it is the one check `master` should require. After merge,
-`Gaze AI Report` reports on the Linux coverage (it needs the
-`OPENCODE_CONFIG_CONTENT` secret, and skips with a notice without it).
+chose passed, so it is the one check `master` should require. On code
+pull requests and after merge, `Gaze AI Report` runs gaze's reusable
+workflow over the Linux coverage: CRAP load and contract coverage, in the
+job summary (it needs the `OPENCODE_CONFIG_CONTENT` secret, and skips with
+a notice without it). It is advisory: no thresholds yet, and not part of
+`CI OK`.
 
-Two more workflows run on pull requests, advisory for now: `CRAP Load
-Check` (`crapload.yml`) posts gaze's CRAP load as a PR comment, and
-`vibe-check structural gate` fails when package coupling or cohesion gets
-worse. It needs a vibe-check release built with gh-hud's Go or newer;
+One more workflow runs on pull requests, advisory for now: `vibe-check
+structural gate` fails when package coupling or cohesion gets worse. It needs a vibe-check release built with gh-hud's Go or newer;
 see the workflow's comment.
 Run the same checks locally with:
 

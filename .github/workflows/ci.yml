@@ -126,15 +126,19 @@ jobs:
       - name: govulncheck
         run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
-  # Gaze's AI quality report over the Linux test's coverage, after merge
-  # only. The opencode config arrives via OPENCODE_CONFIG_CONTENT; without
-  # that secret the reusable workflow skips the report with a notice, so
-  # the wiring still validates. No thresholds yet: the report only reports
-  # until gh-hud's numbers are known. Bump the SHA and gaze-version together.
+  # Gaze's AI quality report (CRAP load, contract coverage) over the Linux
+  # test's coverage, on code pull requests and after merge; chore PRs skip
+  # it with test. It is gaze's own reusable workflow, replacing
+  # crapload.yml, whose complytime/org-infra workflow installs gaze from
+  # the v1 module path and can't install v2. The opencode config arrives via
+  # OPENCODE_CONFIG_CONTENT; without that secret (Dependabot PRs) the
+  # reusable workflow skips the report with a notice and only checks the
+  # coverage handoff. No thresholds yet: the report only reports until
+  # gh-hud's numbers are known, and it isn't part of CI OK. Bump the SHA and
+  # gaze-version together.
   gaze-ai-report:
     name: Gaze AI Report
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
     uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@2f75152ccafe997649fa788a3e7e0a34d74effd5 # v2.8.0
