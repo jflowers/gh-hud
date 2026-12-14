@@ -269,6 +269,13 @@ type Options struct {
 	// LocalIndex is the hub's ghws workspace index, used for placement.
 	// New keeps only its fleet checkouts (Orgs).
 	LocalIndex *ghws.Index
+	// Rediscover rescans the hub's ghws root. When set, the hub's index
+	// is refreshed like a remote machine's (remoteIndexTTL), so a
+	// checkout ghws adds after start (a repo newly listed in an org's
+	// .ghws.toml) is placed into without a restart; LocalIndex is the
+	// start's index, and the last good one is kept when a rescan fails.
+	// Nil keeps LocalIndex for the dispatcher's life.
+	Rediscover func() (*ghws.Index, error)
 	// Orgs are the fleet's orgs (the top-level orgs). gh-hud reads and
 	// changes only fleet checkouts, their org@label instances
 	// (ghws.InFleet), on every machine: the hub's index, every remote
@@ -335,6 +342,10 @@ type Dispatcher struct {
 	reachAt      time.Time
 	indexCache   map[string]indexEntry // machine label → ghws index
 	indexLoading map[string]bool
+	// local is the hub's own ghws index (localindex.go), refreshed
+	// through Options.Rediscover under localMu.
+	localMu sync.Mutex
+	local   indexEntry
 	// ocVersions are each machine's opencode version (machine key →
 	// answer; ocversion.go), guarded by cacheMu like the other caches.
 	// ocLocalBusy marks the hub's probe in flight; ocLocal runs it (a
@@ -654,6 +665,7 @@ func New(opts Options) (*Dispatcher, error) {
 	opts.Dirs = dirs
 	d := &Dispatcher{
 		opts:         opts,
+		local:        indexEntry{ix: opts.LocalIndex, at: time.Now()},
 		indexCache:   map[string]indexEntry{},
 		indexLoading: map[string]bool{},
 		export:       exportSession,
@@ -1273,7 +1285,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 // human-readable messages, one per dispatch or notice.
 func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []string {
 	d.updateTrain(items)
-	if d.o().LocalIndex == nil && len(d.remoteMachines()) == 0 {
+	if d.localIndex() == nil && len(d.remoteMachines()) == 0 {
 		return nil
 	}
 	if !d.autoMu.TryLock() {
@@ -1628,7 +1640,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		liveRef:         map[string]Record{},
 		liveDirs:        map[string]map[string]bool{},
 		draining:        d.drainSnapshot(),
-		index:           map[string]*ghws.Index{"": d.o().LocalIndex},
+		index:           map[string]*ghws.Index{"": d.localIndex()},
 		first:           d.o().First,
 		overlays:        d.o().Overlays,
 		overlayWork:     d.overlayWorkSnapshot(),
@@ -1736,13 +1748,13 @@ func listSessions(ctx context.Context, m Machine, dir string) ([]rawSession, err
 // of every checkout of that repo (each carries its own directory). One
 // listing per checkout took over a minute on a hub with ~100 checkouts.
 func (d *Dispatcher) sessionScanDirs() []string {
-	ix := d.o().LocalIndex
+	ix := d.localIndex()
 	if ix == nil {
 		return d.o().Dirs
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, dir := range d.o().Dirs {
+	for _, dir := range d.localDirs(ix) {
 		repo := ix.RepoFor(dir)
 		if repo != "" {
 			if seen[repo] {
@@ -1805,13 +1817,14 @@ func (d *Dispatcher) scanDir(ctx context.Context, m Machine, dir string) ([]rawS
 // checkout that shares it), after a run started or finished there.
 func (d *Dispatcher) invalidateScan(dir string) {
 	repo := ""
-	if ix := d.o().LocalIndex; ix != nil {
+	ix := d.localIndex()
+	if ix != nil {
 		repo = ix.RepoFor(dir)
 	}
 	d.scanMu.Lock()
 	defer d.scanMu.Unlock()
 	for k := range d.scans {
-		if samePath(k, dir) || (repo != "" && d.o().LocalIndex.RepoFor(k) == repo) {
+		if samePath(k, dir) || (repo != "" && ix.RepoFor(k) == repo) {
 			delete(d.scans, k)
 		}
 	}

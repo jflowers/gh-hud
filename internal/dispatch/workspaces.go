@@ -181,7 +181,7 @@ func (d *Dispatcher) Workspaces(ctx context.Context) []CheckoutHealth {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ix := d.o().LocalIndex
+			ix := d.localIndex()
 			if !m.Local {
 				ix = d.remoteIndex(ctx, m)
 			}
