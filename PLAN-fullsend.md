@@ -239,7 +239,8 @@ its cap, so gh-hud doesn't count fix commits.
 
 **Supervisor cases.** A `fullsend_pr` case opens on an approved fullsend
 piece's coder-bot PR labelled `needs-human` or `requires-manual-review`,
-when the supervisor is on. Case.Check is the label; the facts stamp is
+when the supervisor is on. A `requires-manual-review` PR whose fullsend
+review of the head is settled goes to the gate instead (phase 4). Case.Check is the label; the facts stamp is
 head|label, not the updated time, so posting the answer doesn't reopen the
 case.
 
@@ -286,7 +287,10 @@ stages and the supervisor's brief show the count.
 ## Phase 4: uf review as the gate, then auto-merge
 
 1. An epic piece's PR gets `ready-for-merge` from fullsend on the
-   current head.
+   current head, or `requires-manual-review` with fullsend's review of
+   the head settled (no changes asked, every finding resolved): the
+   label fullsend uses on a PR that touches a protected path, which a
+   person must always approve.
 2. gh-hud runs the `review` task (`/uf.review-pr --body-only --result
    <path>`, as you). Only on epic pieces in a fullsend org.
 3. **Changes requested:** the review is posted body-only; gh-hud builds
@@ -308,8 +312,15 @@ says what it left out.
 ### As built (gh-hud, `internal/dispatch/fullsend_gate.go`)
 
 - **Scope:** coder-bot PRs of approved fullsend epic pieces (`gatePiece`).
-- **The review run:** `ready-for-merge` with no gate review on the head
-  starts `review` with `--body-only --result /tmp/gh-hud-gate-…json`.
+- **Protected paths** (`fullsend_settled.go`): for a piece's PR labelled
+  `requires-manual-review`, gh-hud reads fullsend's newest review-agent
+  comment once per head: its `Head SHA` marker and its
+  `review-findings-v2` marker (action, findings, dispositions). Settled
+  (action not request-changes, every finding `resolved_*`) on the current
+  head counts as `ready-for-merge`, and the `fullsend_pr` case doesn't
+  open. Not settled, an older head, or a failed read: the case, as before.
+- **The review run:** `ready-for-merge` (or a settled manual review) with
+  no gate review on the head starts `review` with `--body-only --result /tmp/gh-hud-gate-…json`.
   The file is outside the checkout, so it isn't left work. When the run
   ends, `finishRecord` reads it from the run's machine and removes it.
   - A run that posted nothing, failed or left no file needs you.

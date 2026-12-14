@@ -12,7 +12,9 @@ package dispatch
 //     post per head and step; it waits fullsendFixWait for the fix, and
 //     after fullsendFixRounds posts on a PR the PR is yours. Nothing posts
 //     while fullsend's fix agent is answering its own review.
-//   - requires-manual-review (fullsend's reviewers disagreed) and
+//   - requires-manual-review (fullsend's reviewers disagreed, or a
+//     protected-path PR with a finding open; settled, it goes to the gate:
+//     fullsend_settled.go) and
 //     needs-human (its fix loop is near its cap) need judgment: on an epic
 //     piece's PR each opens a fullsend_pr case for the supervisor. It
 //     answers with a command (/fs-review, or /fs-fix with an instruction)
@@ -224,6 +226,11 @@ func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsend
 		var label, stamp string
 		if sup {
 			label = fullsendWaiting(it)
+			// fullsend's review is done and only a maintainer's approval is
+			// wanted: the gate answers it, not the supervisor.
+			if label == labelManualReview && d.manualSettledLocked(it) {
+				label = ""
+			}
 			stamp = it.HeadOID + "|" + label
 		}
 		// Findings fullsend left to a person block the merge; the supervisor
@@ -466,7 +473,7 @@ func fullsendBrief(c Case, it model.Item, epicRef string, fixes int, runs string
 		"the review bot's changes-requested review. It stopped, and labelled the PR:\n\n")
 	switch c.Check {
 	case labelManualReview:
-		b.WriteString("- requires-manual-review: fullsend's review agents disagreed and it won't decide.\n")
+		b.WriteString("- requires-manual-review: fullsend wants a maintainer. Its review agents disagreed, or the PR touches a protected path and a finding is still open.\n")
 	case labelNeedsHuman:
 		b.WriteString("- needs-human: the fix loop is near its cap (runs it starts stop past 5, or a\n" +
 			"  fullsend-fix-budget/N label's N; /fs-fix runs stop past 10 in all) and\n" +

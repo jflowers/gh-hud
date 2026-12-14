@@ -405,7 +405,7 @@ func reviewWaiting(it model.Item) (string, bool) {
 		return "", false
 	}
 	if hasLabel(it, "requires-manual-review") {
-		return "the review agents disagreed (requires-manual-review)", true
+		return "fullsend wants a maintainer: its review agents disagreed, or the PR touches a protected path (requires-manual-review)", true
 	}
 	if r, ok := botReview(it); ok && r.Commit == it.HeadOID {
 		return "", false
