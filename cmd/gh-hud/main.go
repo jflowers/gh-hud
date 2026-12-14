@@ -640,6 +640,16 @@ func dispatchMachines(cfg *config.Config) []dispatch.Machine {
 	return machines
 }
 
+// rediscover rescans the hub's ghws root for the dispatcher, so a
+// checkout ghws adds after start is placed into without a restart (nil when
+// the start found no index: there is nothing to keep current).
+func rediscover(root string, idx *ghws.Index) func() (*ghws.Index, error) {
+	if idx == nil {
+		return nil
+	}
+	return func() (*ghws.Index, error) { return ghws.Discover(root) }
+}
+
 func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, idx *ghws.Index, machines []dispatch.Machine) dispatch.Options {
 	return dispatch.Options{
 		Root:                cfg.GhwsRoot,
@@ -666,6 +676,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		LocalLabels:         cfg.Labels,
 		LocalExcludeLabels:  cfg.ExcludeLabels,
 		LocalIndex:          idx,
+		Rediscover:          rediscover(cfg.GhwsRoot, idx),
 		Orgs:                cfg.Orgs,
 		InstancesOnly:       cfg.DispatchInstancesOnly,
 		Overlays:            cfg.OverlayHosts(),

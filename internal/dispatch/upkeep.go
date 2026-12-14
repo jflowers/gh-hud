@@ -654,7 +654,7 @@ func (d *Dispatcher) upkeepLearnings(ctx context.Context, m Machine, dir string,
 // machine's ghws index, else from the path, the way ghws names them).
 func (d *Dispatcher) upkeepRecord(ctx context.Context, m Machine, dir string) Record {
 	ws := filepath.Base(filepath.Dir(dir))
-	ix := d.o().LocalIndex
+	ix := d.localIndex()
 	if !m.Local {
 		ix = d.remoteIndex(ctx, m)
 	}

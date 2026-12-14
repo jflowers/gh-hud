@@ -466,7 +466,7 @@ func (d *Dispatcher) sweepBranches(ctx context.Context, apply, prune, syncForks 
 // out anywhere (fork \x00 branch, busy checkouts included), and the forks
 // the checkouts push to (an origin that isn't the upstream repo).
 func (d *Dispatcher) listBranches(ctx context.Context, m Machine, busy map[string]bool, prune, apply bool) (bs []localBranch, checked, forks, worktrees, errs []string) {
-	ix := d.o().LocalIndex
+	ix := d.localIndex()
 	if !m.Local {
 		ix = d.remoteIndex(ctx, m)
 	}
