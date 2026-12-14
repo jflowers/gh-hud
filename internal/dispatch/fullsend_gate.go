@@ -1,8 +1,9 @@
 package dispatch
 
 // uf review as the gate on fullsend's PRs (PLAN-fullsend.md, phase 4).
-// An epic piece's coder-bot PR that fullsend labels ready-for-merge gets
-// gh-hud's review run, as you:
+// An epic piece's coder-bot PR that fullsend labels ready-for-merge, or
+// holds for a maintainer once its own review is settled
+// (fullsend_settled.go), gets gh-hud's review run, as you:
 //
 //	/uf.review-pr N --body-only --result <file>
 //
@@ -145,13 +146,17 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 		}
 	}
 	if last == nil {
+		reason := "uf review: fullsend says ready-for-merge"
 		if !hasLabel(it, labelReadyMerge) {
-			return Stage{}, gateNone, false
+			if !d.manualSettled(it) {
+				return Stage{}, gateNone, false
+			}
+			reason = "uf review: fullsend's review is settled; it waits on a maintainer (requires-manual-review)"
 		}
 		if why, live := fixLoopLive(it); live {
 			return Stage{Kind: StageWait, Task: TaskReview, Reason: "fullsend: " + why}, gateNone, true
 		}
-		return Stage{Kind: StageNext, Task: TaskReview, Reason: "uf review: fullsend says ready-for-merge"}, gateStart, true
+		return Stage{Kind: StageNext, Task: TaskReview, Reason: reason}, gateStart, true
 	}
 	if last.Read == nil {
 		return Stage{Kind: StageWait, Task: TaskReview, Reason: "uf review running"}, gateNone, true

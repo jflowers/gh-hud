@@ -1199,7 +1199,7 @@ way. The rules read fullsend's labels and its bots' reviews:
 
 | rule | kind | suggested when |
 |---|---|---|
-| `review_waiting` | PR | labelled `requires-manual-review`, or a Dependabot or fork PR the review bot hasn't reviewed at its head (fullsend doesn't review those by itself) |
+| `review_waiting` | PR | labelled `requires-manual-review` (fullsend wants a maintainer), or a Dependabot or fork PR the review bot hasn't reviewed at its head (fullsend doesn't review those by itself) |
 | `e2e_waiting` | PR | from a fork or by an author without write access, and none of `checks` has run (not skipped) at its head |
 | `fix_waiting` | PR | labelled `needs-human`, or the review bot asked for changes at its head on a PR the fix agent doesn't take by itself |
 | `fix_loop_live` | PR | the fix agent's own loop is on it (its review bot's latest review asks for changes): a hint to leave it be |
@@ -1711,7 +1711,8 @@ other org keeps the default, `"agent"`.
     (`fullsend's PR: its fix agent answers its review, …`).
 - **When fullsend stops.** With the supervisor on, a piece's PR labelled
   `needs-human` (the fix loop is near its cap) or `requires-manual-review`
-  (fullsend's reviewers disagreed) opens a `fullsend_pr` case. The
+  (fullsend's reviewers disagreed, or a finding is still open on a PR
+  that touches a protected path) opens a `fullsend_pr` case. The
   supervisor reads the PR and answers in one of three ways:
   - `/fs-review` (only for requires-manual-review);
   - `/fs-fix` with one instruction, written for a fix agent that reads
@@ -1742,6 +1743,14 @@ other org keeps the default, `"agent"`.
   `ready-for-merge`, gh-hud runs `/uf.review-pr N --body-only --result
   <file>` as you. It reads the result file when the run ends, and keeps
   the reviews in `fullsend-gate.json`.
+  - fullsend never labels a PR that touches a protected path (`Makefile`,
+    `scripts/`, `skills/`, …) `ready-for-merge`: it labels it
+    `requires-manual-review`, because a person must approve it. gh-hud
+    reads fullsend's latest review of the head (its hidden findings
+    marker). When that review doesn't ask for changes and every finding
+    is resolved, the gate runs as on `ready-for-merge`, and no supervisor
+    case opens. The gate's approving review, posted as you, is the
+    approval fullsend waits for.
   - **Changes requested:** gh-hud posts `/fs-fix` with the findings: the
     review's link, then one numbered item per finding (severity,
     `file:line`, the change, its `uf-finding` id), then the checks to run.
