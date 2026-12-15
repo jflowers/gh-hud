@@ -478,20 +478,29 @@ func TestGateNoProposalWhenSpent(t *testing.T) {
 }
 
 // A gate review that posted nothing because my review with its verdict
-// already stands on the head it read counts as that review.
+// already stands on the head it read counts as that review, whatever
+// spelling the verdict came in. A result that recorded no head, or a
+// standing read GitHub can't answer, counts as nothing.
 func TestGateVerdictStands(t *testing.T) {
 	cases := []struct {
-		name    string
-		verdict string // the verdict the review run wrote into its result file
-		answer  string
-		event   string // the event a counted result carries; "" means not counted
-		passes  bool   // whether the counted result passes the merge gate
+		name     string
+		verdict  string // the verdict the review run wrote into its result file
+		head     string // the head_sha the result file carries; "" means the run recorded none
+		answer   string
+		queryErr error  // when set, the GitHub read of the standing reviews fails
+		event    string // the event a counted result carries; "" means not counted
+		passes   bool   // whether the counted result passes the merge gate
 	}{
-		{"approval stands", "APPROVE", standingAnswer(coderHead, "me", coderHead, "APPROVED"), "APPROVE", true},
-		{"my changes-requested review stands", "REQUEST_CHANGES", standingAnswer(coderHead, "me", coderHead, "APPROVED", "CHANGES_REQUESTED"), "REQUEST_CHANGES", false},
-		{"another verdict stands", "APPROVE", standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), "", false},
-		{"approval of another head", "APPROVE", standingAnswer(coderHead, "me", "old", "APPROVED"), "", false},
-		{"someone else's approval", "APPROVE", standingAnswer(coderHead, "alice", coderHead, "APPROVED"), "", false},
+		{"approval stands", "APPROVE", coderHead, standingAnswer(coderHead, "me", coderHead, "APPROVED"), nil, "APPROVE", true},
+		{"my changes-requested review stands", "REQUEST_CHANGES", coderHead, standingAnswer(coderHead, "me", coderHead, "APPROVED", "CHANGES_REQUESTED"), nil, "REQUEST_CHANGES", false},
+		{"another verdict stands", "APPROVE", coderHead, standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), nil, "", false},
+		{"approval of another head", "APPROVE", coderHead, standingAnswer(coderHead, "me", "old", "APPROVED"), nil, "", false},
+		{"someone else's approval", "APPROVE", coderHead, standingAnswer(coderHead, "alice", coderHead, "APPROVED"), nil, "", false},
+		{"result recorded no head", "APPROVE", "", standingAnswer(coderHead, "me", coderHead, "APPROVED"), nil, "", false},
+		{"GitHub unreachable", "APPROVE", coderHead, "", errors.New("down"), "", false},
+		{"padded approved spelling", " approved ", coderHead, standingAnswer(coderHead, "me", coderHead, "APPROVED"), nil, "APPROVE", true},
+		{"request changes with a space", "request changes", coderHead, standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), nil, "REQUEST_CHANGES", false},
+		{"CHANGES_REQUESTED spelling", "CHANGES_REQUESTED", coderHead, standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), nil, "REQUEST_CHANGES", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -502,10 +511,13 @@ func TestGateVerdictStands(t *testing.T) {
 						t.Errorf("query = %s", q)
 					}
 				}
+				if c.queryErr != nil {
+					return c.queryErr
+				}
 				return json.Unmarshal([]byte(c.answer), out)
 			}
 			p := filepath.Join(t.TempDir(), "r.json")
-			if err := os.WriteFile(p, []byte(`{"verdict":"`+c.verdict+`","event":null,"posted":false,"head_sha":"`+coderHead+`","mode":"full","findings":[]}`), 0o600); err != nil {
+			if err := os.WriteFile(p, []byte(`{"verdict":"`+c.verdict+`","event":null,"posted":false,"head_sha":"`+c.head+`","mode":"full","findings":[]}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			start := time.Now()
