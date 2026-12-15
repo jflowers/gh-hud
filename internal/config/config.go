@@ -413,7 +413,8 @@ type TaskConfig struct {
 	ExcludeRepos []string `toml:"exclude_repos"`
 	Mine         bool     `toml:"mine"` // limits auto to your PRs and issues assigned to you
 	// MaxRounds caps how many times the task auto-dispatches on one PR,
-	// counting runs started by hand. 0 uses the default (see RoundLimit),
+	// counting runs started by hand but not a review that posted nothing
+	// (dispatch.isRound). 0 uses the default (see RoundLimit),
 	// negative means no limit.
 	MaxRounds int `toml:"max_rounds"`
 	// ByLabel overrides the command (and optionally auto) for items with

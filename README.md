@@ -866,7 +866,8 @@ bot_review_repos = ["jflowers/get-out"]  # owner/name; the hub applies a change 
 
 Your bot-org PRs enter the Queue until `uf-divisor` has reviewed the
 head commit, so each new push gets one review. Review and feedback feed each other, so each stops auto-dispatching on a PR
-after 2 rounds, counting runs you started by hand. gh-hud shows a notice
+after 2 rounds, counting runs you started by hand. A review run that posted
+nothing on the PR isn't a round. gh-hud shows a notice
 once, and `a` still starts another round. Set `max_rounds` in the task's
 table to change it, or a negative value for no limit. Only one agent works
 on a PR at a time, on any machine, so a review never starts while a

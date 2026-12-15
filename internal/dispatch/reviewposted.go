@@ -147,3 +147,15 @@ func (d *Dispatcher) checkReviewPosted(ctx context.Context, r Record, o *outcome
 	one := 1
 	o.code, o.reason = &one, noReviewReason
 }
+
+// isRound reports whether r used up one of its task's rounds on the PR
+// (TaskConfig.RoundLimit). The limit stops a review and its answer from
+// going back and forth forever, so it counts the turns that took part:
+// a run cancelled as no longer needed didn't, and neither did a review
+// run that posted nothing. On #335 a re-review missed its PR number,
+// stopped without reviewing, and so held the PR at "2/2 rounds" after
+// one real review. Such a run still stops the PR as "last run failed"
+// until the PR changes, so it doesn't retry in a loop.
+func isRound(r Run) bool {
+	return r.Moot == "" && r.Reason != noReviewReason
+}
