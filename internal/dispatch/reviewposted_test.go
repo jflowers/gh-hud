@@ -133,8 +133,10 @@ func TestReviewPostedStanding(t *testing.T) {
 	}{
 		{"my approval stands on the head", standingAnswer("h1", "me", "h1", "APPROVED"), 0},
 		{"my comment review stands on the head", standingAnswer("h1", "me", "h1", "COMMENTED"), 0},
+		{"my changes-requested review stands", standingAnswer("h1", "me", "h1", "CHANGES_REQUESTED"), 0},
 		{"my review of an older head", standingAnswer("h2", "me", "h1", "APPROVED"), 1},
 		{"my review was dismissed", standingAnswer("h1", "me", "h1", "DISMISSED"), 1},
+		{"my pending review doesn't stand", standingAnswer("h1", "me", "h1", "PENDING"), 1},
 		{"someone else's review of the head", standingAnswer("h1", "alice", "h1", "APPROVED"), 1},
 	}
 	for _, tc := range cases {
