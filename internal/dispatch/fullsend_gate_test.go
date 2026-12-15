@@ -481,21 +481,31 @@ func TestGateNoProposalWhenSpent(t *testing.T) {
 // already stands on the head it read counts as that review.
 func TestGateVerdictStands(t *testing.T) {
 	cases := []struct {
-		name   string
-		answer string
-		event  string
+		name    string
+		verdict string // the verdict the review run wrote into its result file
+		answer  string
+		event   string // the event a counted result carries; "" means not counted
+		passes  bool   // whether the counted result passes the merge gate
 	}{
-		{"approval stands", standingAnswer(coderHead, "me", coderHead, "APPROVED"), "APPROVE"},
-		{"another verdict stands", standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), ""},
-		{"approval of another head", standingAnswer(coderHead, "me", "old", "APPROVED"), ""},
-		{"someone else's approval", standingAnswer(coderHead, "alice", coderHead, "APPROVED"), ""},
+		{"approval stands", "APPROVE", standingAnswer(coderHead, "me", coderHead, "APPROVED"), "APPROVE", true},
+		{"my changes-requested review stands", "REQUEST_CHANGES", standingAnswer(coderHead, "me", coderHead, "APPROVED", "CHANGES_REQUESTED"), "REQUEST_CHANGES", false},
+		{"another verdict stands", "APPROVE", standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), "", false},
+		{"approval of another head", "APPROVE", standingAnswer(coderHead, "me", "old", "APPROVED"), "", false},
+		{"someone else's approval", "APPROVE", standingAnswer(coderHead, "alice", coderHead, "APPROVED"), "", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d, _ := gateDispatcher(t)
-			d.ghQuery = func(_ context.Context, _ string, out any) error { return json.Unmarshal([]byte(c.answer), out) }
+			d.ghQuery = func(_ context.Context, q string, out any) error {
+				for _, want := range []string{"headRefOid", "state", "url", "commit { oid }"} {
+					if !strings.Contains(q, want) {
+						t.Errorf("query = %s", q)
+					}
+				}
+				return json.Unmarshal([]byte(c.answer), out)
+			}
 			p := filepath.Join(t.TempDir(), "r.json")
-			if err := os.WriteFile(p, []byte(`{"verdict":"APPROVE","event":null,"posted":false,"head_sha":"`+coderHead+`","mode":"full","findings":[]}`), 0o600); err != nil {
+			if err := os.WriteFile(p, []byte(`{"verdict":"`+c.verdict+`","event":null,"posted":false,"head_sha":"`+coderHead+`","mode":"full","findings":[]}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			start := time.Now()
@@ -513,8 +523,8 @@ func TestGateVerdictStands(t *testing.T) {
 			if g.Err != "" || g.Result == nil || g.Result.Event != c.event || g.Result.ReviewURL != "https://example/review/1" {
 				t.Fatalf("gate = %+v", g)
 			}
-			if !d.gatePassed(readyPR()) {
-				t.Error("the standing approval didn't pass the gate")
+			if passes := d.gatePassed(readyPR()); passes != c.passes {
+				t.Errorf("gatePassed = %v, want %v", passes, c.passes)
 			}
 		})
 	}
