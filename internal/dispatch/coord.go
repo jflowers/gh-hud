@@ -151,6 +151,7 @@ func (d *Dispatcher) refreshFollowerLocked() {
 	d.loadFullsendLocked()
 	d.loadFixesLocked()
 	d.loadGateLocked()
+	d.loadRecoveriesLocked()
 	st, err := os.Stat(filepath.Join(d.o().StateDir, "state.json"))
 	if err != nil || st.ModTime().Equal(d.stateMod) {
 		return
@@ -217,6 +218,13 @@ type Stage struct {
 	Task   Task   // the step (empty for merge/none)
 	Reason string // why it needs you or waits, in a few words
 }
+
+// The stops a run's outcome makes, which the stall sweep may retry
+// (recover.go).
+const (
+	reasonRunFailed  = "last run failed"
+	reasonRunUnclear = "last run unclear"
+)
 
 // autoCooldown is how long a task waits before running again on the same
 // PR, even when the PR changed.
@@ -367,11 +375,11 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 				if last.HumanNeeded {
 					return Stage{Kind: StageNeedsYou, Task: task, Reason: "a person must decide (see the agent's comment)"}
 				}
-				return Stage{Kind: StageNeedsYou, Task: task, Reason: "last run failed"}
+				return Stage{Kind: StageNeedsYou, Task: task, Reason: reasonRunFailed}
 			case RunLeftWork:
 				return Stage{Kind: StageNeedsYou, Task: task, Reason: "last run left work"}
 			case RunUnknown:
-				return Stage{Kind: StageNeedsYou, Task: task, Reason: "last run unclear"}
+				return Stage{Kind: StageNeedsYou, Task: task, Reason: reasonRunUnclear}
 			default:
 				return Stage{Kind: StageNeedsYou, Task: task, Reason: "ran, nothing changed"}
 			}
@@ -399,6 +407,15 @@ func queueReason(it model.Item) string {
 // Stage reports a PR's stage in the auto pipeline from the given runs
 // (as Runs returns them). No I/O.
 func (d *Dispatcher) Stage(it model.Item, runs []Run) Stage {
+	st := d.stage(it, runs)
+	if st.Kind == StageNeedsYou {
+		st = d.stallNote(it, st, runs)
+	}
+	return st
+}
+
+// stage is Stage without the stall sweep's note.
+func (d *Dispatcher) stage(it model.Item, runs []Run) Stage {
 	tp := d.trainSnapshot()
 	st := tp.reviewOverlay(it, stageOf(it, runs, d.o().Tasks, d.o().AutoMerge, tp, time.Now()))
 	if humanGated(it, d.o().HumanGate) && st.Kind != StageRunning && (it.Kind == model.KindPR || it.Kind == model.KindIssue) {

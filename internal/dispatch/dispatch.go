@@ -500,6 +500,12 @@ type Dispatcher struct {
 	// guarded by mu; gateMod is fullsend-gate.json's mtime.
 	gate    []gateReview
 	gateMod time.Time
+	// recoveries are the stall sweep's retries (recover.go), guarded by
+	// mu; recoveriesMod is recoveries.json's mtime; stallSwept is when
+	// the sweep last looked.
+	recoveries    []recovery
+	recoveriesMod time.Time
+	stallSwept    time.Time
 	// fixCounts are fullsend PRs' fix runs at their head, by ref
 	// (fullsend_runs.go); guarded by mu, owner only, not saved.
 	fixCounts map[string]fixRuns
@@ -1319,8 +1325,13 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		msgs = append(msgs, moot...)
 		runs = d.Runs(ctx)
 	}
-	started := map[string]bool{}
-	for _, row := range d.Plan(items, runs) {
+	rows := d.Plan(items, runs)
+	recovered, started := d.sweepStalls(ctx, rows, runs, time.Now())
+	msgs = append(msgs, recovered...)
+	if started == nil {
+		started = map[string]bool{}
+	}
+	for _, row := range rows {
 		if ctx.Err() != nil {
 			// The pass is out of time. The rows left were never tried, so
 			// they wait for the next pass rather than fail: a failure here
