@@ -1751,6 +1751,9 @@ other org keeps the default, `"agent"`.
     is resolved, the gate runs as on `ready-for-merge`, and no supervisor
     case opens. The gate's approving review, posted as you, is the
     approval fullsend waits for.
+  - uf.review-pr posts nothing when it would repeat my review of the same
+    head. When my newest review of the head it read has its verdict, the
+    gate counts that review, and the run isn't a failure.
   - **Changes requested:** gh-hud posts `/fs-fix` with the findings: the
     review's link, then one numbered item per finding (severity,
     `file:line`, the change, its `uf-finding` id), then the checks to run.

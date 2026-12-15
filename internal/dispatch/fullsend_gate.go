@@ -483,7 +483,7 @@ func (d *Dispatcher) readGateResult(ctx context.Context, m Machine, r Record, ca
 		var rr reviewResult
 		if err := json.Unmarshal(data, &rr); err != nil {
 			why = "the review's result doesn't parse: " + clip(err.Error(), 200)
-		} else if !rr.Posted {
+		} else if !rr.Posted && !d.verdictStands(ctx, r, &rr) {
 			why = fmt.Sprintf("the review posted nothing (verdict %q)", rr.Verdict)
 		} else {
 			res = &rr
@@ -507,6 +507,35 @@ func (d *Dispatcher) readGateResult(ctx context.Context, m Machine, r Record, ca
 	}
 	d.saveGateLocked()
 	d.mu.Unlock()
+}
+
+// verdictStands reports whether a review that posted nothing found its
+// verdict already standing: uf.review-pr skips a review that would repeat
+// my review of the same head. When my newest review of the head it read
+// has the verdict, the result takes that review's event and link.
+func (d *Dispatcher) verdictStands(ctx context.Context, r Record, rr *reviewResult) bool {
+	var event, state string
+	switch strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(rr.Verdict)), " ", "_") {
+	case "APPROVE", "APPROVED":
+		event, state = "APPROVE", "APPROVED"
+	case "REQUEST_CHANGES", "CHANGES_REQUESTED":
+		event, state = "REQUEST_CHANGES", "CHANGES_REQUESTED"
+	default:
+		return false
+	}
+	if rr.HeadSHA == "" {
+		return false
+	}
+	p, err := d.readPosted(ctx, r.Repo, r.Num)
+	if err != nil {
+		return false
+	}
+	n := p.standing(rr.HeadSHA)
+	if n == nil || n.State != state {
+		return false
+	}
+	rr.Event, rr.ReviewURL = event, n.URL
+	return true
 }
 
 // readMachineFile reads a file on a machine and removes it.

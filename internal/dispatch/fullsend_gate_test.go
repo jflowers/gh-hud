@@ -476,3 +476,46 @@ func TestGateNoProposalWhenSpent(t *testing.T) {
 		t.Errorf("stage = %+v", st)
 	}
 }
+
+// A gate review that posted nothing because my review with its verdict
+// already stands on the head it read counts as that review.
+func TestGateVerdictStands(t *testing.T) {
+	cases := []struct {
+		name   string
+		answer string
+		event  string
+	}{
+		{"approval stands", standingAnswer(coderHead, "me", coderHead, "APPROVED"), "APPROVE"},
+		{"another verdict stands", standingAnswer(coderHead, "me", coderHead, "CHANGES_REQUESTED"), ""},
+		{"approval of another head", standingAnswer(coderHead, "me", "old", "APPROVED"), ""},
+		{"someone else's approval", standingAnswer(coderHead, "alice", coderHead, "APPROVED"), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d, _ := gateDispatcher(t)
+			d.ghQuery = func(_ context.Context, _ string, out any) error { return json.Unmarshal([]byte(c.answer), out) }
+			p := filepath.Join(t.TempDir(), "r.json")
+			if err := os.WriteFile(p, []byte(`{"verdict":"APPROVE","event":null,"posted":false,"head_sha":"`+coderHead+`","mode":"full","findings":[]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			d.mu.Lock()
+			d.gate = append(d.gate, gateReview{Ref: "acme/app#40", Head: coderHead, Started: start, Path: p})
+			d.mu.Unlock()
+			d.readGateResult(context.Background(), Machine{Local: true}, Record{Task: TaskReview, Ref: "acme/app#40", Repo: "acme/app", Num: 40, StartedAt: start.Add(time.Second)}, false, "")
+			g := d.gateReviewsOn("acme/app#40")[0]
+			if c.event == "" {
+				if g.Err == "" || g.Result != nil {
+					t.Errorf("counted: %+v", g)
+				}
+				return
+			}
+			if g.Err != "" || g.Result == nil || g.Result.Event != c.event || g.Result.ReviewURL != "https://example/review/1" {
+				t.Fatalf("gate = %+v", g)
+			}
+			if !d.gatePassed(readyPR()) {
+				t.Error("the standing approval didn't pass the gate")
+			}
+		})
+	}
+}
