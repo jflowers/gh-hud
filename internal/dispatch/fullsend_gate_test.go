@@ -515,8 +515,12 @@ func TestGateVerdictStands(t *testing.T) {
 			d.readGateResult(context.Background(), Machine{Local: true}, Record{Task: TaskReview, Ref: "acme/app#40", Repo: "acme/app", Num: 40, StartedAt: start.Add(time.Second)}, false, "")
 			g := d.gateReviewsOn("acme/app#40")[0]
 			if c.event == "" {
-				if g.Err == "" || g.Result != nil {
-					t.Errorf("counted: %+v", g)
+				// The Err string becomes the user-facing StageNeedsYou
+				// reason, so pin it exactly (TestReadGateResult's
+				// convention) instead of just checking it's non-empty.
+				want := fmt.Sprintf("the review posted nothing (verdict %q)", c.verdict)
+				if g.Err != want || g.Result != nil {
+					t.Errorf("gate = %+v, want Err %q and no result", g, want)
 				}
 				return
 			}

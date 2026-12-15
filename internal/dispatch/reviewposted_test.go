@@ -153,7 +153,12 @@ func TestReviewPostedStanding(t *testing.T) {
 			o := outcome{code: &code}
 			d.checkReviewPosted(context.Background(), r, &o)
 			if *o.code != tc.wantCode {
-				t.Errorf("code = %d, want %d", *o.code, tc.wantCode)
+				t.Errorf("code = %d, want %d (reason %q)", *o.code, tc.wantCode, o.reason)
+			}
+			// The reason becomes the run's FailReason, so pin it
+			// (TestCheckReviewPosted's convention), not just the code.
+			if tc.wantCode == 1 && o.reason != noReviewReason {
+				t.Errorf("reason = %q, want %q", o.reason, noReviewReason)
 			}
 		})
 	}
