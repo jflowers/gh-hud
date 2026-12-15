@@ -15,7 +15,7 @@ import (
 // My PR in a review-app org: the org's app reviews it, so gh-hud offers,
 // queues and starts no review of it, by hand or auto.
 func TestReviewAppOrgNoReview(t *testing.T) {
-	mineFS := model.Item{Kind: model.KindPR, Cats: model.CatMy | model.CatQueue, Repo: "Fullsend-AI/fullsend", Num: 1, Thread: 1}
+	mineFS := model.Item{Kind: model.KindPR, Cats: model.CatMy | model.CatQueue, Repo: "Fullsend-AI/fullsend", Num: 1, Thread: 1, ThreadOpen: 1}
 	if got := MenuTasks(mineFS); !slices.Equal(got, []Task{TaskFeedback}) {
 		t.Errorf("MenuTasks(my fullsend-ai pr) = %v, want [feedback]", got)
 	}

@@ -223,17 +223,12 @@ type Stage struct {
 const autoCooldown = 30 * time.Minute
 
 // pipelineTasks is InferTasks narrowed to the tasks auto-dispatch handles
-// for this item, most urgent first. Feedback only counts while there's
-// something to answer (feedbackDue). A changes-requested decision you
-// already answered waits for the reviewer, which is the review step's job.
+// for this item, most urgent first.
 func pipelineTasks(it model.Item, tasks map[string]config.TaskConfig) []Task {
 	var out []Task
 	for _, t := range InferTasks(it) {
 		tc, _, ok := taskConfig(tasks, t, it)
 		if !ok || !autoWants(tc, it) {
-			continue
-		}
-		if t == TaskFeedback && !feedbackDue(it) {
 			continue
 		}
 		out = append(out, t)
@@ -244,7 +239,10 @@ func pipelineTasks(it model.Item, tasks map[string]config.TaskConfig) []Task {
 // feedbackDue reports whether a PR has review feedback still to answer:
 // an unresolved human thread whose last comment isn't mine, a reviewer
 // acting after me, an open thread a review bot left on current code, or
-// a bot's changes-requested on the head that I haven't answered.
+// a bot's changes-requested on the head that I haven't answered. A
+// changes-requested decision whose threads are all answered waits for
+// the reviewer: that's the state a finished feedback run leaves, and the
+// review step's job, not feedback's.
 func feedbackDue(it model.Item) bool {
 	return it.ThreadOpen > 0 || it.WaitingOn == "me" || it.BotThreadOpen > 0 || it.BotChanges
 }

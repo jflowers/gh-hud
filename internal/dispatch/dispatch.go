@@ -61,7 +61,7 @@ func InferTasks(it model.Item) []Task {
 		if ciMatters(it) {
 			tasks = append(tasks, TaskCI)
 		}
-		if it.Cats&model.CatMy != 0 && (it.Review == "❌" || it.Thread > 0 || it.BotThreadOpen > 0 || it.BotChanges) {
+		if it.Cats&model.CatMy != 0 && feedbackDue(it) {
 			tasks = append(tasks, TaskFeedback)
 		}
 		if it.Cats&model.CatQueue != 0 && !appReviewsMine(it) {

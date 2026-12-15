@@ -26,15 +26,18 @@ func TestInferTasks(t *testing.T) {
 		{"no signals", model.Item{Kind: model.KindPR}, nil},
 		{"conflict", model.Item{Kind: model.KindPR, Merge: "⚠️"}, []Task{TaskRebase}},
 		{"ci fail", model.Item{Kind: model.KindPR, CI: model.CIFail}, []Task{TaskCI}},
-		{"changes requested on my pr", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "❌"}, []Task{TaskFeedback}},
-		{"threads on my pr", model.Item{Kind: model.KindPR, Cats: model.CatMy, Thread: 2}, []Task{TaskFeedback}},
+		{"changes requested, a thread to answer", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "❌", Thread: 1, ThreadOpen: 1}, []Task{TaskFeedback}},
+		{"changes requested, all answered: the reviewer's turn", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "❌"}, nil},
+		{"threads on my pr", model.Item{Kind: model.KindPR, Cats: model.CatMy, Thread: 2, ThreadOpen: 2}, []Task{TaskFeedback}},
+		{"threads all answered", model.Item{Kind: model.KindPR, Cats: model.CatMy, Thread: 2}, nil},
+		{"reviewer acted after me", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "❌", WaitingOn: "me"}, []Task{TaskFeedback}},
 		{"clean my pr", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "✅"}, nil},
 		{"changes on someone elses pr", model.Item{Kind: model.KindPR, Review: "❌"}, nil},
 		{"review requested alone no longer queues", model.Item{Kind: model.KindPR, Cats: model.CatRQ}, nil},
 		{"queued review", model.Item{Kind: model.KindPR, Cats: model.CatRQ | model.CatQueue}, []Task{TaskReview}},
 		{"issue", model.Item{Kind: model.KindIssue}, []Task{TaskIssue}},
 		{"run has no tasks", model.Item{Kind: model.KindRun, CI: model.CIFail}, nil},
-		{"combined pr", model.Item{Kind: model.KindPR, Merge: "⚠️", CI: model.CIFail, Cats: model.CatMy | model.CatRQ, Review: "❌", Thread: 1}, []Task{TaskRebase, TaskCI, TaskFeedback}},
+		{"combined pr", model.Item{Kind: model.KindPR, Merge: "⚠️", CI: model.CIFail, Cats: model.CatMy | model.CatRQ, Review: "❌", Thread: 1, ThreadOpen: 1}, []Task{TaskRebase, TaskCI, TaskFeedback}},
 	}
 	for _, tc := range cases {
 		got := InferTasks(tc.it)
@@ -58,7 +61,10 @@ func TestMenuTasks(t *testing.T) {
 		want []Task
 	}{
 		{"my clean pr offers a review", model.Item{Kind: model.KindPR, Cats: model.CatMy}, []Task{TaskReview}},
-		{"my pr with feedback", model.Item{Kind: model.KindPR, Cats: model.CatMy, Thread: 1}, []Task{TaskFeedback, TaskReview}},
+		{"my pr with feedback", model.Item{Kind: model.KindPR, Cats: model.CatMy, Thread: 1, ThreadOpen: 1}, []Task{TaskFeedback, TaskReview}},
+		// What a finished feedback run leaves: changes still requested,
+		// every thread resolved or answered. Only a review moves it on.
+		{"answered changes-requested offers only a review", model.Item{Kind: model.KindPR, Cats: model.CatMy, Review: "❌", WaitingOn: "them"}, []Task{TaskReview}},
 		{"others' pr not queued", model.Item{Kind: model.KindPR, Cats: model.CatRQ}, nil},
 		{"queued review not doubled", model.Item{Kind: model.KindPR, Cats: model.CatMy | model.CatQueue}, []Task{TaskReview}},
 		{"issue", model.Item{Kind: model.KindIssue, Cats: model.CatMy}, []Task{TaskIssue}},
