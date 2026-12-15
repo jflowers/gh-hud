@@ -341,6 +341,12 @@ says what it left out.
   Unresolved conversations show as needs-you rather than a supervisor
   case.
 
+A stop that rests on gh-hud's own record (a gate review that left no
+verdict, a `/fs-fix` that left the head where it was) doesn't wait on the
+head to move for good: after 6 hours, with nothing running, the stall
+sweep (`recover.go`) reads GitHub again and retries it once per head. A
+gate review with my approval standing on the head passes instead.
+
 ### Changes to `/uf.review-pr` (unbound-force/unbound-force)
 
 These are product features of the command, useful to anyone running it

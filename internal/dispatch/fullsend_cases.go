@@ -94,7 +94,8 @@ func (d *Dispatcher) fixStage(it model.Item, st Stage) Stage {
 		return Stage{Kind: StageWait, Task: st.Task, Reason: d.withFixRuns("fullsend: "+why, it.Ref(), it.HeadOID, it.Labels)}
 	}
 	posts := d.fixPostsOn(it.Ref())
-	for _, p := range posts {
+	for i := len(posts) - 1; i >= 0; i-- { // the newest: the stall sweep may post again
+		p := posts[i]
 		if p.Head != it.HeadOID || p.Task != st.Task {
 			continue
 		}
@@ -131,6 +132,12 @@ func (d *Dispatcher) postFix(ctx context.Context, task Task, it model.Item) (Rec
 	if st := d.fixStage(it, Stage{Kind: StageNext, Task: task}); st.Kind != StageNext {
 		return Record{}, fmt.Errorf("%s: %s", it.Ref(), st.Reason)
 	}
+	return d.postFixNow(ctx, task, it)
+}
+
+// postFixNow posts /fs-fix in place of a rebase or ci step and records
+// it, whatever the step's stage (the stall sweep's retry).
+func (d *Dispatcher) postFixNow(ctx context.Context, task Task, it model.Item) (Record, error) {
 	body := "/fs-fix " + fixInstruction(task, it)
 	ev, err := d.postCommand(ctx, it, "fs-fix", body)
 	if err != nil {

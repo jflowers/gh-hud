@@ -52,7 +52,7 @@ func TestFullsendFixByRule(t *testing.T) {
 	d.mu.Lock()
 	d.fixes[0].At = time.Now().Add(-2 * time.Hour)
 	d.mu.Unlock()
-	if st := d.Stage(conflict, nil); st.Kind != StageNeedsYou || st.Reason != "fullsend's /fs-fix left the PR at c0ffee00" {
+	if st := d.Stage(conflict, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "fullsend's /fs-fix left the PR at c0ffee00; auto retries it once at ") {
 		t.Errorf("after the wait: %+v", st)
 	}
 	// A new head gets a new post, up to the rounds.

@@ -1095,6 +1095,21 @@ competing over it:
   out of rounds, or its last run on the PR's current state failed, left
   work, or changed nothing. gh-hud flashes that once; `a` still starts any
   task by hand. Tasks without `auto` are skipped, not waited on.
+- **Stalled PRs are retried once.** A few stops rest on something gh-hud
+  recorded rather than on GitHub, and would hold until the PR's head
+  moves: a step's run on the PR failed or ended unclear, uf review's gate
+  run left no verdict, or a `/fs-fix` left the head where it was. When a
+  PR has sat at one of these for 6 hours, with nothing running on it, the
+  sweep reads GitHub again and retries the step once: the run starts
+  again, the review runs again, the `/fs-fix` posts again. When the gate
+  review left no verdict but your approval already stands on the head,
+  the gate is passed instead, and nothing runs. The stage says when the
+  retry is due (`▸you: review uf review: … ; auto retries it once at Dec
+  15 21:04`), and that it was made. A second stop on the same head (the
+  same PR state, for a run) is yours. The sweep leaves decisions alone:
+  supervisor cases, round caps, fullsend's spent fix runs, the human
+  gate, a run that asked you a question or left work. Its retries are in
+  `recoveries.json` in the state dir.
 - **Merge train.** Your own PRs in each repo are ordered closest to merge
   first: ready to merge, approved but needing a fix, waiting on review,
   changes requested, draft; then smaller, then older. Auto-dispatch gives
