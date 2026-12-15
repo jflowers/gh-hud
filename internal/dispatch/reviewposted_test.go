@@ -111,12 +111,16 @@ func TestFinishReviewRunWithoutReview(t *testing.T) {
 	}
 }
 
-// standingAnswer is GitHub's answer for a PR at head whose only review is
-// login's, of commit oid, in state, submitted long before any run.
-func standingAnswer(head, login, oid, state string) string {
-	return fmt.Sprintf(`{"viewer":{"login":"me"},"repository":{"pullRequest":{"headRefOid":%q,"reviews":{"nodes":[`+
-		`{"author":{"login":%q},"submittedAt":"2026-01-01T00:00:00Z","state":%q,"url":"https://example/review/1","commit":{"oid":%q}}]},"comments":{"nodes":[]}}}}`,
-		head, login, state, oid)
+// standingAnswer is GitHub's answer for a PR at head whose reviews are all
+// login's, of commit oid, in the given states oldest first, submitted long
+// before any run.
+func standingAnswer(head, login, oid string, states ...string) string {
+	nodes := make([]string, len(states))
+	for i, s := range states {
+		nodes[i] = fmt.Sprintf(`{"author":{"login":%q},"submittedAt":"2026-01-01T00:00:00Z","state":%q,"url":"https://example/review/1","commit":{"oid":%q}}`, login, s, oid)
+	}
+	return fmt.Sprintf(`{"viewer":{"login":"me"},"repository":{"pullRequest":{"headRefOid":%q,"reviews":{"nodes":[%s]},"comments":{"nodes":[]}}}}`,
+		head, strings.Join(nodes, ","))
 }
 
 // uf.review-pr posts nothing when my review of the head already stands
@@ -136,13 +140,43 @@ func TestReviewPostedStanding(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
-			d.ghQuery = func(_ context.Context, _ string, out any) error { return json.Unmarshal([]byte(tc.answer), out) }
+			d.ghQuery = func(_ context.Context, q string, out any) error {
+				for _, want := range []string{"headRefOid", "state", "url", "commit { oid }"} {
+					if !strings.Contains(q, want) {
+						t.Errorf("query = %s", q)
+					}
+				}
+				return json.Unmarshal([]byte(tc.answer), out)
+			}
 			r := Record{Task: TaskReview, Ref: "unbound-force/gaze#490", Repo: "unbound-force/gaze", Num: 490, StartedAt: time.Now()}
 			code := 0
 			o := outcome{code: &code}
 			d.checkReviewPosted(context.Background(), r, &o)
 			if *o.code != tc.wantCode {
 				t.Errorf("code = %d, want %d", *o.code, tc.wantCode)
+			}
+		})
+	}
+}
+
+// standing picks my newest submitted review of the head, not an older one.
+func TestStandingNewestWins(t *testing.T) {
+	cases := []struct {
+		name   string
+		answer string
+		want   string
+	}{
+		{"newest is changes-requested", standingAnswer("h1", "me", "h1", "APPROVED", "CHANGES_REQUESTED"), "CHANGES_REQUESTED"},
+		{"newest is approval", standingAnswer("h1", "me", "h1", "CHANGES_REQUESTED", "APPROVED"), "APPROVED"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var p postedPR
+			if err := json.Unmarshal([]byte(tc.answer), &p); err != nil {
+				t.Fatal(err)
+			}
+			if n := p.standing("h1"); n == nil || n.State != tc.want {
+				t.Errorf("standing = %+v, want state %s", n, tc.want)
 			}
 		})
 	}
