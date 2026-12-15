@@ -27,11 +27,16 @@ func TestTaskRulesAgreeWithMenuTasks(t *testing.T) {
 				for _, merge := range []string{" ", "⚠️"} {
 					for _, waiting := range []string{"them", "me", ""} {
 						for _, draft := range []bool{false, true} {
-							for _, fb := range []int{0, 1} {
+							// Feedback: none, changes requested with every thread
+							// answered, a thread answered, a thread to answer.
+							for _, fb := range []struct {
+								review       string
+								thread, open int
+							}{{"", 0, 0}, {"❌", 0, 0}, {"❌", 1, 0}, {"❌", 1, 1}} {
 								it := model.Item{
 									Kind: model.KindPR, Repo: repo, Num: 1, Author: author, CI: ci, Merge: merge,
-									WaitingOn: waiting, Draft: draft, Thread: fb, Title: "feat: x",
-									UpdatedAt: now.Add(-time.Hour), BotReviewDue: true,
+									WaitingOn: waiting, Draft: draft, Review: fb.review, Thread: fb.thread, ThreadOpen: fb.open,
+									Title: "feat: x", UpdatedAt: now.Add(-time.Hour), BotReviewDue: true,
 								}
 								if author == me {
 									it.Cats |= model.CatMy
@@ -59,8 +64,8 @@ func TestTaskRulesAgreeWithMenuTasks(t *testing.T) {
 		for _, task := range KindTasks(it.Kind) {
 			rs := taskRules(it, task, rq, review.Covers(it.Repo))
 			if got, want := model.AllMet(rs), slices.Contains(menu, task); got != want {
-				t.Errorf("%s by %s in %s (ci %v, merge %q, waiting %q, draft %v, threads %d): rules met = %v, MenuTasks has it = %v\nrules: %+v",
-					task, it.Author, it.Repo, it.CI, it.Merge, it.WaitingOn, it.Draft, it.Thread, got, want, rs)
+				t.Errorf("%s by %s in %s (ci %v, merge %q, waiting %q, draft %v, review %q, threads %d/%d open): rules met = %v, MenuTasks has it = %v\nrules: %+v",
+					task, it.Author, it.Repo, it.CI, it.Merge, it.WaitingOn, it.Draft, it.Review, it.Thread, it.ThreadOpen, got, want, rs)
 			}
 		}
 	}
@@ -98,5 +103,22 @@ func TestExplainSaysWhyReviewIsNotCalledFor(t *testing.T) {
 	}
 	if !limit.Met || limit.Detail != "1 of 2 rounds" {
 		t.Errorf("round limit rule = %+v, want met, 1 of 2 rounds", limit)
+	}
+}
+
+// Changes still requested with every thread answered is the reviewer's
+// turn: feedback's rule is unmet, and its detail says why.
+func TestExplainFeedbackAnsweredIsReviewersTurn(t *testing.T) {
+	it := model.Item{Kind: model.KindPR, Cats: model.CatMy, Repo: "acme/r", Num: 1, Review: "❌", Thread: 2, WaitingOn: "them"}
+	rs := taskRules(it, TaskFeedback, nil, false)
+	if model.AllMet(rs) {
+		t.Fatalf("feedback rules met with every thread answered: %+v", rs)
+	}
+	if got, want := rs[1].Detail, "changes requested, 2 open threads answered: the reviewer's turn"; got != want {
+		t.Errorf("detail = %q, want %q", got, want)
+	}
+	it.ThreadOpen = 1
+	if rs := taskRules(it, TaskFeedback, nil, false); !model.AllMet(rs) || rs[1].Detail != "1 thread to answer" {
+		t.Errorf("one to answer: %+v", rs)
 	}
 }

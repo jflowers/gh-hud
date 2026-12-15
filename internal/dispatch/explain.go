@@ -100,11 +100,10 @@ func taskRules(it model.Item, task Task, reviewQueue []model.Rule, reviewCovers 
 		}
 		return []model.Rule{r}
 	case TaskFeedback:
-		has := it.Review == "❌" || it.Thread > 0 || it.BotThreadOpen > 0 || it.BotChanges
 		return []model.Rule{
 			mineRule,
-			{Text: "It has review feedback: changes requested, a thread, an open bot thread, or a bot asking for changes",
-				Met: has, Detail: feedbackWords(it)},
+			{Text: "It has feedback to answer: a thread whose last word isn't yours, a reviewer acting after you, an open bot thread, or a bot asking for changes",
+				Met: feedbackDue(it), Detail: feedbackWords(it)},
 		}
 	case TaskReview:
 		if mineRule.Met {
@@ -143,12 +142,9 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 	if it.Kind == model.KindPR {
 		rs = append(rs, model.Rule{Text: "Not a chore (chore: title or distill branch)", Met: !it.IsChore()})
 	}
-	switch task {
-	case TaskCI:
+	if task == TaskCI {
 		rs = append(rs, model.Rule{Text: "A required check failed, or the repo requires none", Met: ciMatters(it),
 			Detail: strings.Join(it.RequiredFails, ", ")})
-	case TaskFeedback:
-		rs = append(rs, model.Rule{Text: "Something new to answer since your last word", Met: feedbackDue(it)})
 	}
 	if limit := tc.RoundLimit(string(task)); limit > 0 && !appReviewsMine(it) {
 		n := 0
@@ -177,11 +173,11 @@ func mergeWords(it model.Item) string {
 
 func feedbackWords(it model.Item) string {
 	var parts []string
-	if it.Review == "❌" {
-		parts = append(parts, "changes requested")
+	if it.ThreadOpen > 0 {
+		parts = append(parts, plural(it.ThreadOpen, "thread")+" to answer")
 	}
-	if it.Thread > 0 {
-		parts = append(parts, fmt.Sprintf("%d open threads", it.Thread))
+	if it.WaitingOn == "me" {
+		parts = append(parts, "a reviewer acted after you")
 	}
 	if it.BotThreadOpen > 0 {
 		parts = append(parts, fmt.Sprintf("%d open bot threads", it.BotThreadOpen))
@@ -189,8 +185,25 @@ func feedbackWords(it model.Item) string {
 	if it.BotChanges {
 		parts = append(parts, "a bot asks for changes")
 	}
-	if len(parts) == 0 {
-		return "none"
+	if len(parts) > 0 {
+		return strings.Join(parts, ", ")
 	}
-	return strings.Join(parts, ", ")
+	// Answered feedback is the reviewer's turn: say so, so a standing
+	// changes-requested doesn't read as a rule that's wrongly unmet.
+	switch {
+	case it.Review == "❌" && it.Thread > 0:
+		return "changes requested, " + plural(it.Thread, "open thread") + " answered: the reviewer's turn"
+	case it.Review == "❌":
+		return "changes requested, all answered: the reviewer's turn"
+	case it.Thread > 0:
+		return plural(it.Thread, "open thread") + " answered: the reviewer's turn"
+	}
+	return "none"
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
