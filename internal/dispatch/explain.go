@@ -153,7 +153,7 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 	if limit := tc.RoundLimit(string(task)); limit > 0 && !appReviewsMine(it) {
 		n := 0
 		for _, r := range runs {
-			if r.Ref == it.Ref() && r.Task == task && r.Moot == "" {
+			if r.Ref == it.Ref() && r.Task == task && isRound(r) {
 				n++
 			}
 		}

@@ -337,8 +337,8 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		if ofRef[i].Task != task {
 			continue
 		}
-		if ofRef[i].Moot == "" {
-			n++ // a run cancelled as no longer needed isn't a round
+		if isRound(ofRef[i]) {
+			n++
 		}
 		if last == nil {
 			last = &ofRef[i]

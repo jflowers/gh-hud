@@ -88,6 +88,7 @@ func TestExplainSaysWhyReviewIsNotCalledFor(t *testing.T) {
 	runs := []Run{
 		{Task: TaskReview, Ref: it.Ref()},
 		{Task: TaskReview, Ref: it.Ref(), Moot: "PR merged"},
+		{Task: TaskReview, Ref: it.Ref(), Status: RunFailed, Reason: noReviewReason},
 		{Task: TaskReview, Ref: "acme/r#8"},
 	}
 	var limit model.Rule

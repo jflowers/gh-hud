@@ -181,6 +181,22 @@ func TestStageOf(t *testing.T) {
 		{"rounds used up", answered,
 			[]Run{run(TaskReview, answered, RunOK, 2*time.Hour, false), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
 			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "2/2 rounds"}},
+		// #335: a re-review missed its PR number and posted nothing. It
+		// isn't a round, so one real review leaves room for another.
+		{"a review that posted nothing isn't a round", answered,
+			[]Run{func() Run {
+				r := run(TaskReview, answered, RunFailed, 2*time.Hour, false)
+				r.Reason = noReviewReason
+				return r
+			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
+			Stage{Kind: StageNext, Task: TaskReview}},
+		{"a review that posted nothing on this state still stops it", answered,
+			[]Run{func() Run {
+				r := run(TaskReview, answered, RunFailed, 2*time.Hour, true)
+				r.Reason = noReviewReason
+				return r
+			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
+			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "last run failed"}},
 		{"answered changes-requested goes to review, not feedback", answered, nil,
 			Stage{Kind: StageNext, Task: TaskReview}},
 		{"reviewer acted after you: feedback first",
