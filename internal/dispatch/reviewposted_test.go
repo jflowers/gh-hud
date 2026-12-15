@@ -110,3 +110,40 @@ func TestFinishReviewRunWithoutReview(t *testing.T) {
 		t.Errorf("FailReason = %q, want %q", got.FailReason, noReviewReason)
 	}
 }
+
+// standingAnswer is GitHub's answer for a PR at head whose only review is
+// login's, of commit oid, in state, submitted long before any run.
+func standingAnswer(head, login, oid, state string) string {
+	return fmt.Sprintf(`{"viewer":{"login":"me"},"repository":{"pullRequest":{"headRefOid":%q,"reviews":{"nodes":[`+
+		`{"author":{"login":%q},"submittedAt":"2026-01-01T00:00:00Z","state":%q,"url":"https://example/review/1","commit":{"oid":%q}}]},"comments":{"nodes":[]}}}}`,
+		head, login, state, oid)
+}
+
+// uf.review-pr posts nothing when my review of the head already stands
+// with the same verdict: that run did its job.
+func TestReviewPostedStanding(t *testing.T) {
+	cases := []struct {
+		name     string
+		answer   string
+		wantCode int
+	}{
+		{"my approval stands on the head", standingAnswer("h1", "me", "h1", "APPROVED"), 0},
+		{"my comment review stands on the head", standingAnswer("h1", "me", "h1", "COMMENTED"), 0},
+		{"my review of an older head", standingAnswer("h2", "me", "h1", "APPROVED"), 1},
+		{"my review was dismissed", standingAnswer("h1", "me", "h1", "DISMISSED"), 1},
+		{"someone else's review of the head", standingAnswer("h1", "alice", "h1", "APPROVED"), 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.ghQuery = func(_ context.Context, _ string, out any) error { return json.Unmarshal([]byte(tc.answer), out) }
+			r := Record{Task: TaskReview, Ref: "unbound-force/gaze#490", Repo: "unbound-force/gaze", Num: 490, StartedAt: time.Now()}
+			code := 0
+			o := outcome{code: &code}
+			d.checkReviewPosted(context.Background(), r, &o)
+			if *o.code != tc.wantCode {
+				t.Errorf("code = %d, want %d", *o.code, tc.wantCode)
+			}
+		})
+	}
+}

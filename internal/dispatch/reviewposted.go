@@ -10,6 +10,11 @@ package dispatch
 // GitHub is asked whether the run's account (mine or the bot's) posted a
 // review or a comment on the PR since the run started; if not, the run
 // failed. When GitHub can't be asked, the run keeps the status it had.
+//
+// uf.review-pr doesn't post a review that would repeat one: when my review
+// of the PR's head already stands with the same verdict and findings, it
+// posts nothing. A run that finds my review standing on the PR's current
+// head did its job, so it counts as posted.
 
 import (
 	"context"
@@ -28,7 +33,8 @@ const noReviewReason = "finished without posting a review or comment on the PR"
 // reviewPostedQuery asks for the viewer and the PR's latest reviews and
 // comments with their authors and times.
 const reviewPostedQuery = `query { viewer { login } repository(owner: %q, name: %q) { pullRequest(number: %d) {
-  reviews(last: 30) { nodes { author { login } submittedAt } }
+  headRefOid
+  reviews(last: 30) { nodes { author { login } submittedAt state url commit { oid } } }
   comments(last: 30) { nodes { author { login } createdAt } } } } }`
 
 type postedNode struct {
@@ -37,31 +43,73 @@ type postedNode struct {
 	} `json:"author"`
 	SubmittedAt *time.Time `json:"submittedAt"`
 	CreatedAt   *time.Time `json:"createdAt"`
+	State       string     `json:"state"`
+	URL         string     `json:"url"`
+	Commit      *struct {
+		OID string `json:"oid"`
+	} `json:"commit"`
+}
+
+// postedPR is GitHub's answer to reviewPostedQuery.
+type postedPR struct {
+	Viewer struct {
+		Login string `json:"login"`
+	} `json:"viewer"`
+	Repository *struct {
+		PR *struct {
+			HeadRefOid string                       `json:"headRefOid"`
+			Reviews    struct{ Nodes []postedNode } `json:"reviews"`
+			Comments   struct{ Nodes []postedNode } `json:"comments"`
+		} `json:"pullRequest"`
+	} `json:"repository"`
+}
+
+// readPosted asks GitHub for a PR's head, reviews and comments.
+func (d *Dispatcher) readPosted(ctx context.Context, repo string, num int) (postedPR, error) {
+	var res postedPR
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || num <= 0 {
+		return res, fmt.Errorf("bad ref %s#%d", repo, num)
+	}
+	if err := d.query(ctx, fmt.Sprintf(reviewPostedQuery, owner, name, num), &res); err != nil {
+		return res, err
+	}
+	if res.Repository == nil || res.Repository.PR == nil {
+		return res, fmt.Errorf("%s#%d not found", repo, num)
+	}
+	return res, nil
+}
+
+// standing is my newest submitted review of head, or nil. A dismissed or
+// pending review doesn't stand.
+func (p postedPR) standing(head string) *postedNode {
+	if head == "" || p.Repository == nil || p.Repository.PR == nil {
+		return nil
+	}
+	nodes := p.Repository.PR.Reviews.Nodes
+	for i := len(nodes) - 1; i >= 0; i-- {
+		n := nodes[i]
+		if n.Author == nil || !strings.EqualFold(n.Author.Login, p.Viewer.Login) || n.Commit == nil || n.Commit.OID != head {
+			continue
+		}
+		switch n.State {
+		case "APPROVED", "CHANGES_REQUESTED", "COMMENTED":
+			return &nodes[i]
+		}
+	}
+	return nil
 }
 
 // reviewPosted reports whether r's run posted a review or comment on its
-// PR: one by me or the bot since the run started.
+// PR: one by me or the bot since the run started, or my review standing on
+// the PR's head.
 func (d *Dispatcher) reviewPosted(ctx context.Context, r Record) (bool, error) {
-	owner, name, ok := strings.Cut(r.Repo, "/")
-	if !ok || r.Num <= 0 {
-		return false, fmt.Errorf("bad ref %q", r.Ref)
-	}
-	var res struct {
-		Viewer struct {
-			Login string `json:"login"`
-		} `json:"viewer"`
-		Repository *struct {
-			PR *struct {
-				Reviews  struct{ Nodes []postedNode } `json:"reviews"`
-				Comments struct{ Nodes []postedNode } `json:"comments"`
-			} `json:"pullRequest"`
-		} `json:"repository"`
-	}
-	if err := d.query(ctx, fmt.Sprintf(reviewPostedQuery, owner, name, r.Num), &res); err != nil {
+	res, err := d.readPosted(ctx, r.Repo, r.Num)
+	if err != nil {
 		return false, err
 	}
-	if res.Repository == nil || res.Repository.PR == nil {
-		return false, fmt.Errorf("%s not found", r.Ref)
+	if res.standing(res.Repository.PR.HeadRefOid) != nil {
+		return true, nil
 	}
 	since := r.StartedAt.Add(-reviewPostedSlack)
 	pr := res.Repository.PR
