@@ -204,6 +204,7 @@ public struct RunTag: Equatable, Sendable {
         case "ok": return "succeeded"
         case "failed": return "failed"
         case "left-work": return "left work behind"
+        case "superseded": return "superseded"
         default: return "outcome unknown"
         }
     }
@@ -220,6 +221,7 @@ public struct RunTag: Equatable, Sendable {
         case "ok": return "✓"
         case "failed": return "✗"
         case "left-work": return "!"
+        case "superseded": return "⊘"
         default: return "?"
         }
     }

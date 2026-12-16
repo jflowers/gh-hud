@@ -108,15 +108,16 @@ func TestStageTagOnRow(t *testing.T) {
 func TestMootRunTag(t *testing.T) {
 	now := time.Now()
 	end := now.Add(-time.Minute)
-	r := dispatch.Run{Task: dispatch.TaskReview, Status: dispatch.RunFailed, Moot: "PR merged", StartedAt: end, FinishedAt: &end}
-	if tag, _ := runTag(r, now); !strings.Contains(tag, mootGlyph) {
-		t.Errorf("tag = %q, want %s", tag, mootGlyph)
+	r := dispatch.Run{Task: dispatch.TaskReview, Status: dispatch.RunSuperseded, Moot: "PR merged", StartedAt: end, FinishedAt: &end}
+	if tag, c := runTag(r, now); !strings.Contains(tag, "⊘") || c != cDim {
+		t.Errorf("tag = %q (%v), want ⊘, dim", tag, c)
 	}
-	if !quietMoot(r) {
-		t.Error("a moot run that left nothing should be quiet")
+	if dispatch.RunSuperseded.Words() != "superseded" {
+		t.Errorf("words = %q, want superseded", dispatch.RunSuperseded.Words())
 	}
-	r.Left = []string{"1 unpushed commit"}
-	if quietMoot(r) {
-		t.Error("a moot run that left commits should still alert")
+	old := now.Add(-2 * runTagWindow)
+	r.FinishedAt = &old
+	if showRunTag(r, now) {
+		t.Error("a superseded run's tag should go quiet like a success's")
 	}
 }

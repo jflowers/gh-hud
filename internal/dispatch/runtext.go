@@ -18,6 +18,8 @@ func (s RunStatus) Glyph() string {
 		return "✗"
 	case RunLeftWork:
 		return "!"
+	case RunSuperseded:
+		return "⊘"
 	}
 	return "?"
 }
@@ -35,6 +37,8 @@ func (s RunStatus) Words() string {
 		return "failed"
 	case RunLeftWork:
 		return "left work behind"
+	case RunSuperseded:
+		return "superseded"
 	}
 	return "outcome unknown"
 }

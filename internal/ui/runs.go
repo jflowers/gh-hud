@@ -42,6 +42,8 @@ func runGlyph(s dispatch.RunStatus) (string, lipgloss.Color) {
 		return s.Glyph(), cGreen
 	case dispatch.RunFailed:
 		return s.Glyph(), cRed
+	case dispatch.RunSuperseded:
+		return s.Glyph(), cDim
 	}
 	return s.Glyph(), cYellow
 }
@@ -66,11 +68,8 @@ func showRunTag(r dispatch.Run, now time.Time) bool {
 	if r.FinishedAt != nil {
 		end = *r.FinishedAt
 	}
-	if quietMoot(r) {
-		return now.Sub(end) < runTagWindow
-	}
 	switch r.Status {
-	case dispatch.RunOK, dispatch.RunUnknown:
+	case dispatch.RunOK, dispatch.RunUnknown, dispatch.RunSuperseded:
 		return now.Sub(end) < runTagWindow
 	case dispatch.RunFailed, dispatch.RunLeftWork:
 		return now.Sub(end) < runAlertWindow
@@ -78,21 +77,9 @@ func showRunTag(r dispatch.Run, now time.Time) bool {
 	return true
 }
 
-// quietMoot reports a run gh-hud cancelled as no longer needed that left
-// nothing behind: not a failure to act on.
-func quietMoot(r dispatch.Run) bool {
-	return r.Moot != "" && len(r.Left) == 0
-}
-
-// mootGlyph marks a run cancelled as no longer needed.
-const mootGlyph = "⊘"
-
 // runTag is the row tag text: "<task> <glyph> <age>".
 func runTag(r dispatch.Run, now time.Time) (string, lipgloss.Color) {
 	g, c := runGlyph(r.Status)
-	if quietMoot(r) {
-		g, c = mootGlyph, cDim
-	}
 	at := r.StartedAt
 	if r.FinishedAt != nil {
 		at = *r.FinishedAt
@@ -198,8 +185,8 @@ func (m *Model) runLines(r dispatch.Run, w int) []string {
 
 	g, c := runGlyph(r.Status)
 	words := runWords(r.Status)
-	if r.Moot != "" {
-		g, c, words = mootGlyph, cDim, "cancelled, no longer needed"
+	if r.Status == dispatch.RunSuperseded {
+		words = "superseded, no longer needed"
 	}
 	field := func(k, v string) string { return key.Render(k) + fg.Render(truncatePlain(v, w-11)) }
 	lines := []string{
