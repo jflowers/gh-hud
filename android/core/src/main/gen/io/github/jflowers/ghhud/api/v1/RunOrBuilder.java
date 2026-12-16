@@ -102,7 +102,7 @@ public interface RunOrBuilder extends
 
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -111,7 +111,7 @@ public interface RunOrBuilder extends
   java.lang.String getStatus();
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>

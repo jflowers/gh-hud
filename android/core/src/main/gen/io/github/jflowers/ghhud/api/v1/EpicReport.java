@@ -197,7 +197,7 @@ public  final class EpicReport extends
   private java.lang.String status_;
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -209,7 +209,7 @@ public  final class EpicReport extends
   }
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -222,7 +222,7 @@ public  final class EpicReport extends
   }
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -236,7 +236,7 @@ public  final class EpicReport extends
   }
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -247,7 +247,7 @@ public  final class EpicReport extends
   }
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -920,7 +920,7 @@ public  final class EpicReport extends
 
     /**
      * <pre>
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * </pre>
      *
      * <code>string status = 4 [json_name = "status"];</code>
@@ -932,7 +932,7 @@ public  final class EpicReport extends
     }
     /**
      * <pre>
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * </pre>
      *
      * <code>string status = 4 [json_name = "status"];</code>
@@ -945,7 +945,7 @@ public  final class EpicReport extends
     }
     /**
      * <pre>
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * </pre>
      *
      * <code>string status = 4 [json_name = "status"];</code>
@@ -960,7 +960,7 @@ public  final class EpicReport extends
     }
     /**
      * <pre>
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * </pre>
      *
      * <code>string status = 4 [json_name = "status"];</code>
@@ -973,7 +973,7 @@ public  final class EpicReport extends
     }
     /**
      * <pre>
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * </pre>
      *
      * <code>string status = 4 [json_name = "status"];</code>

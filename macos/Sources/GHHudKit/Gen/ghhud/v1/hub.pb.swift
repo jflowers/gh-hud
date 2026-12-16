@@ -2902,7 +2902,7 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._dir = newValue}
   }
 
-  /// status: running, blocked, ok, failed, left-work or unknown.
+  /// status: running, blocked, ok, failed, left-work, superseded or unknown.
   public var status: String {
     get {_storage._status}
     set {_uniqueStorage()._status = newValue}
@@ -3775,7 +3775,7 @@ public nonisolated struct Ghhud_V1_EpicReport: Sendable {
   /// where it ran
   public var on: String = String()
 
-  /// open set: ok, failed, left-work, unknown
+  /// open set: ok, failed, left-work, superseded, unknown
   public var status: String = String()
 
   public var finished: SwiftProtobuf.Google_Protobuf_Timestamp {

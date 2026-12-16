@@ -171,7 +171,7 @@ public object RunKt {
 
     /**
      * ```
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * ```
      *
      * `string status = 9 [json_name = "status"];`
@@ -185,7 +185,7 @@ public object RunKt {
       }
     /**
      * ```
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * ```
      *
      * `string status = 9 [json_name = "status"];`

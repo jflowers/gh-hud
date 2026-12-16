@@ -56,7 +56,7 @@ public interface EpicReportOrBuilder extends
 
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>
@@ -65,7 +65,7 @@ public interface EpicReportOrBuilder extends
   java.lang.String getStatus();
   /**
    * <pre>
-   * open set: ok, failed, left-work, unknown
+   * open set: ok, failed, left-work, superseded, unknown
    * </pre>
    *
    * <code>string status = 4 [json_name = "status"];</code>

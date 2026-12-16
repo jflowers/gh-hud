@@ -95,7 +95,7 @@ public object EpicReportKt {
 
     /**
      * ```
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * ```
      *
      * `string status = 4 [json_name = "status"];`
@@ -109,7 +109,7 @@ public object EpicReportKt {
       }
     /**
      * ```
-     * open set: ok, failed, left-work, unknown
+     * open set: ok, failed, left-work, superseded, unknown
      * ```
      *
      * `string status = 4 [json_name = "status"];`
