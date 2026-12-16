@@ -146,7 +146,7 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 		rs = append(rs, model.Rule{Text: "A required check failed, or the repo requires none", Met: ciMatters(it),
 			Detail: strings.Join(it.RequiredFails, ", ")})
 	}
-	if limit := tc.RoundLimit(string(task)); limit > 0 && !appReviewsMine(it) {
+	if limit := tc.RoundLimit(string(task)); limit > 0 && !noRoundLimit(task, it) {
 		n := 0
 		for _, r := range runs {
 			if r.Ref == it.Ref() && r.Task == task && isRound(r) {

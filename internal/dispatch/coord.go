@@ -349,9 +349,9 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 			return Stage{Kind: StageWait, Task: task, Reason: f.reason()}
 		}
 	}
-	// My PR in a review-app org: the app reviews every push, so its
-	// findings are answered for as many rounds as it takes.
-	if limit := tc.RoundLimit(string(task)); limit > 0 && n >= limit && !appReviewsMine(it) {
+	// Some rounds run for as long as they take (noRoundLimit): my PR's
+	// feedback in a review-app org, a review in a reviewer-bound org.
+	if limit := tc.RoundLimit(string(task)); limit > 0 && n >= limit && !noRoundLimit(task, it) {
 		return Stage{Kind: StageNeedsYou, Task: task, Reason: fmt.Sprintf("%d/%d rounds", n, limit)}
 	}
 	if last != nil {

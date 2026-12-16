@@ -81,3 +81,38 @@ func TestReviewAppOrgNoRoundLimit(t *testing.T) {
 		}
 	}
 }
+
+// Someone else's PR in a reviewer-bound org: a maintainer who reviewed it
+// sees it through, so its reviews run past the round limit and the limit
+// isn't among its auto rules. Elsewhere the limit still stops them.
+func TestReviewerBoundOrgNoRoundLimit(t *testing.T) {
+	now := time.Now()
+	tasks := map[string]config.TaskConfig{"review": {Command: "/v {num}", Auto: true}}
+	am := config.AutoMergeConfig{}
+	for _, c := range []struct {
+		repo     string
+		want     Stage
+		hasLimit bool
+	}{
+		{"Fullsend-AI/fullsend", Stage{Kind: StageNext, Task: TaskReview}, false},
+		{"acme/r", Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "3/2 rounds"}, true},
+	} {
+		it := model.Item{Kind: model.KindPR, Cats: model.CatQueue, Repo: c.repo, Num: 1, UpdatedAt: now.Add(-time.Minute), Merge: " "}
+		var runs []Run
+		for h := 2; h <= 4; h++ {
+			runs = append(runs, Run{Task: TaskReview, Ref: it.Ref(), Status: RunOK, StartedAt: now.Add(-time.Duration(h) * time.Hour), Fingerprint: "older"})
+		}
+		if got := stageOf(it, runs, tasks, am, nil, now); got != c.want {
+			t.Errorf("%s: stageOf = %+v, want %+v", c.repo, got, c.want)
+		}
+		has := slices.ContainsFunc(autoRules(it, TaskReview, tasks, runs), func(r model.Rule) bool { return r.Text == "Under its round limit" })
+		if has != c.hasLimit {
+			t.Errorf("%s: round limit among auto rules = %v, want %v", c.repo, has, c.hasLimit)
+		}
+	}
+	// Feedback on someone else's PR there keeps its limit: the binding is
+	// the reviewer's.
+	if noRoundLimit(TaskFeedback, model.Item{Kind: model.KindPR, Cats: model.CatQueue, Repo: "fullsend-ai/fullsend"}) {
+		t.Error("noRoundLimit(feedback, their fullsend-ai pr) = true, want false")
+	}
+}

@@ -81,6 +81,18 @@ func appReviewsMine(it model.Item) bool {
 	return it.Kind == model.KindPR && mine(it) && it.InReviewAppOrg()
 }
 
+// noRoundLimit reports whether task runs on it for as many rounds as it
+// takes, whatever its round limit: feedback on my PR in a review-app org
+// (the app reviews every push), and a review of a PR in a
+// model.ReviewerBoundOrgs org, where a maintainer who has reviewed a PR
+// sees it through.
+func noRoundLimit(task Task, it model.Item) bool {
+	if appReviewsMine(it) {
+		return true
+	}
+	return task == TaskReview && it.Kind == model.KindPR && it.InReviewerBoundOrg()
+}
+
 // errAppReviews refuses an auto review of my PR where the org's review
 // app reviews it. A review you start by hand still runs.
 var errAppReviews = errors.New("the org's review app reviews your PRs here; gh-hud doesn't")

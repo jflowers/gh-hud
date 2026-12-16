@@ -26,6 +26,11 @@ var BotOrgs = []string{"unbound-force", "zero-dot-force"}
 // answers that app's findings for as many rounds as it takes.
 var ReviewAppOrgs = []string{"fullsend-ai"}
 
+// ReviewerBoundOrgs are the orgs where a maintainer who has reviewed a PR
+// is bound to see it through to the end (merged or otherwise): a
+// fullsend-ai decision. There gh-hud's review of a PR has no round limit.
+var ReviewerBoundOrgs = []string{"fullsend-ai"}
+
 // botRepos are single "owner/name" repos outside BotOrgs where BotLogin
 // also reviews my PRs (config bot_review_repos). It's set at startup and
 // on each hub config reload, and read from every goroutine.
@@ -348,8 +353,20 @@ func (i Item) InBotOrg() bool {
 // InReviewAppOrg reports whether the item's repo is owned by one of
 // ReviewAppOrgs (case-insensitively, as GitHub owners are).
 func (i Item) InReviewAppOrg() bool {
+	return i.ownedByOneOf(ReviewAppOrgs)
+}
+
+// InReviewerBoundOrg reports whether the item's repo is owned by one of
+// ReviewerBoundOrgs.
+func (i Item) InReviewerBoundOrg() bool {
+	return i.ownedByOneOf(ReviewerBoundOrgs)
+}
+
+// ownedByOneOf reports whether the item's repo owner is one of orgs,
+// case-insensitively, as GitHub owners are.
+func (i Item) ownedByOneOf(orgs []string) bool {
 	owner, _, ok := strings.Cut(i.Repo, "/")
-	return ok && slices.ContainsFunc(ReviewAppOrgs, func(o string) bool { return strings.EqualFold(owner, o) })
+	return ok && slices.ContainsFunc(orgs, func(o string) bool { return strings.EqualFold(owner, o) })
 }
 
 // choreTitle matches a conventional-commit chore title, with or without a
