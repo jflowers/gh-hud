@@ -228,7 +228,7 @@ func TestFinished(t *testing.T) {
 	want := "**Epic finished.** All 2 pieces of plan `p1` are closed: 1 done, 1 dropped.\n" +
 		"\nDone:\n- #2 Add the thing (PR #9)\n" +
 		"\nDropped:\n- lib#3 Old idea (closed not planned)\n" +
-		"\n<sub>Posted by gh-hud, which closes this epic with it.</sub>\n"
+		"\n<sub>Posted automatically as the epic closes.</sub>\n"
 	if got := FinishSummary(e); got != want {
 		t.Errorf("FinishSummary =\n%s\nwant\n%s", got, want)
 	}

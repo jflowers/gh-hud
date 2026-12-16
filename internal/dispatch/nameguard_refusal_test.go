@@ -84,7 +84,7 @@ func TestFinishEpicRefusesToolNameInGuardedOrgs(t *testing.T) {
 		t.Errorf("wrote %v, want nothing: the summary must not post", made)
 	}
 	d.mu.Lock()
-	d.epics[0].Summary = "All pieces done."
+	d.noteFinishedLocked(&d.epics[0])
 	d.mu.Unlock()
 	if err := d.FinishEpic("unbound-force/app#100", ""); err != nil {
 		t.Fatal(err)
