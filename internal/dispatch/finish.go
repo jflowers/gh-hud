@@ -35,6 +35,10 @@ const (
 	RunFailed   RunStatus = "failed"
 	RunLeftWork RunStatus = "left-work" // finished, but left uncommitted or unpushed work
 	RunUnknown  RunStatus = "unknown"   // finished, outcome unreadable
+	// RunSuperseded: gh-hud cancelled the run as no longer needed (new
+	// commits, the PR merged…; moot.go) and it left nothing behind. Not a
+	// failure to act on.
+	RunSuperseded RunStatus = "superseded"
 )
 
 // Run is one dispatch for the dashboard: its status plus the detail the
@@ -69,7 +73,7 @@ type Run struct {
 	// escalation) and stopped; the run counts as failed.
 	HumanNeeded bool
 	// Moot is why gh-hud cancelled the run as no longer needed (moot.go).
-	// Its status is failed, but it isn't a failure to act on.
+	// Its status is superseded, or left-work when it left work behind.
 	Moot string
 	// Finding is what the ci run found, while it's recorded (findings.go);
 	// FindingNote says why there is none (refused, or the supervisor found
@@ -103,6 +107,10 @@ func runStatus(r Record, live, blocked bool) RunStatus {
 		return RunBlocked
 	case live:
 		return RunRunning
+	case r.Moot != "" && len(r.Left) > 0:
+		return RunLeftWork
+	case r.Moot != "" && (r.FinishedAt != nil || r.ExitCode != nil):
+		return RunSuperseded
 	case r.ExitCode != nil && *r.ExitCode != 0:
 		return RunFailed
 	case len(r.Left) > 0:

@@ -248,6 +248,7 @@ public data class RunTag(val task: String, val status: String, val tone: Tone, v
             "ok" -> "succeeded"
             "failed" -> "failed"
             "left-work" -> "left work behind"
+            "superseded" -> "superseded"
             else -> "outcome unknown"
         }
 
@@ -266,6 +267,7 @@ public data class RunTag(val task: String, val status: String, val tone: Tone, v
             "ok" -> "✓"
             "failed" -> "✗"
             "left-work" -> "!"
+            "superseded" -> "⊘"
             else -> "?"
         }
     }

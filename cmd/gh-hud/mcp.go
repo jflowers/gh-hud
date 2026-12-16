@@ -210,7 +210,7 @@ type attentionOut struct {
 type runsArgs struct {
 	N      int    `json:"n,omitempty" jsonschema:"how many, newest first (default 20)"`
 	Ref    string `json:"ref,omitempty" jsonschema:"only this item's runs"`
-	Status string `json:"status,omitempty" jsonschema:"only runs in this state: running, blocked, ok, failed, left-work or unknown"`
+	Status string `json:"status,omitempty" jsonschema:"only runs in this state: running, blocked, ok, failed, left-work, superseded or unknown"`
 }
 
 type runsOut struct {
@@ -355,7 +355,7 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_runs", Annotations: ro,
-		Description: "Recent agent runs, newest first: task, item, where it ran, status (running, blocked, ok, failed, left-work, unknown), the failure reason, what it pushed and what it left behind."},
+		Description: "Recent agent runs, newest first: task, item, where it ran, status (running, blocked, ok, failed, left-work, superseded, unknown), the failure reason, what it pushed and what it left behind."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runsArgs) (*mcp.CallToolResult, runsOut, error) {
 			want := ""
 			if in.Ref != "" {

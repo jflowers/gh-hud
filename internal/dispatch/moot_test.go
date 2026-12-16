@@ -130,7 +130,7 @@ func TestCancelMootReview(t *testing.T) {
 	if !got.Cancelled || got.Moot == "" || got.FailReason != mootPrefix+"new commits since the review started" {
 		t.Errorf("record = cancelled %v moot %q reason %q, want cancelled as moot", got.Cancelled, got.Moot, got.FailReason)
 	}
-	if r := d.Runs(context.Background())[0]; r.Moot == "" || runHold(r.Ref, []Run{r}) != "" {
+	if r := d.Runs(context.Background())[0]; r.Moot == "" || r.Status != RunSuperseded || runHold(r.Ref, []Run{r}) != "" {
 		t.Errorf("run moot %q hold %q, want moot and no merge hold", r.Moot, runHold(r.Ref, []Run{r}))
 	}
 }
@@ -233,11 +233,11 @@ func TestCancelMootSkipsDoneRuns(t *testing.T) {
 // count as a round.
 func TestMootRunHold(t *testing.T) {
 	now := time.Now()
-	r := Run{Ref: "acme/r#1", Task: TaskCI, Status: RunFailed, Moot: "checks pass without this run", FinishedAt: &now}
+	r := Run{Ref: "acme/r#1", Task: TaskCI, Status: RunSuperseded, Moot: "checks pass without this run", FinishedAt: &now}
 	if h := runHold(r.Ref, []Run{r}); h != "" {
 		t.Errorf("hold = %q, want none", h)
 	}
-	r.Left = []string{"1 unpushed commit"}
+	r.Status, r.Left = RunLeftWork, []string{"1 unpushed commit"}
 	if h := runHold(r.Ref, []Run{r}); !strings.Contains(h, "left work") {
 		t.Errorf("hold = %q, want left work", h)
 	}

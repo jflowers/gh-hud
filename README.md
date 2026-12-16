@@ -224,7 +224,7 @@ says `no hub is running here` until one answers.
 |---|---|
 | `hud_status` | machines and slots, live agents, the plan, your queue, epics, config warnings |
 | `hud_attention` | the dashboard's items, highest attention first, with stage and latest run (`section`: review, mine, issues, ci, inbox, ready, queue) |
-| `hud_runs` / `hud_run` | recent runs (filter by `ref` or `status`: failed, left-work, unknown, …) / one run in full |
+| `hud_runs` / `hud_run` | recent runs (filter by `ref` or `status`: failed, left-work, superseded, unknown, …) / one run in full |
 | `hud_transcript` / `hud_pane` | a run's conversation / its live pane's screen |
 | `hud_choices` | the tasks that can run on an item, and where |
 | `hud_cases` | open supervisor cases, their decisions (with the executable actions a decision may carry) and proposals waiting for you |

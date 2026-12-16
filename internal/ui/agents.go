@@ -70,9 +70,6 @@ func (m *Model) agentCells(s dispatch.Session) (glyph string, color lipgloss.Col
 		if r.FinishedAt != nil {
 			end = *r.FinishedAt
 		}
-		if r.Moot != "" {
-			return mootGlyph, cDim, "moot", shortDur(end.Sub(r.StartedAt))
-		}
 		return g, c, shortStatus(r.Status), shortDur(end.Sub(r.StartedAt))
 	}
 	switch {

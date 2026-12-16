@@ -55,6 +55,9 @@ func TestRunStatus(t *testing.T) {
 		{"failed outranks leftovers", Record{ExitCode: &one, Left: []string{"x"}}, false, false, RunFailed},
 		{"left work", Record{ExitCode: &zero, Left: []string{"x"}}, false, false, RunLeftWork},
 		{"unknown", Record{FinishedAt: &time.Time{}}, false, false, RunUnknown},
+		{"superseded", Record{ExitCode: &one, Moot: "PR merged"}, false, false, RunSuperseded},
+		{"superseded, still stopping", Record{Moot: "PR merged"}, true, false, RunRunning},
+		{"superseded but left work", Record{ExitCode: &one, Moot: "PR merged", Left: []string{"x"}}, false, false, RunLeftWork},
 	}
 	for _, tc := range cases {
 		if got := runStatus(tc.r, tc.live, tc.blocked); got != tc.want {
