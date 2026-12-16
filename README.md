@@ -868,7 +868,11 @@ Your bot-org PRs enter the Queue until `uf-divisor` has reviewed the
 head commit, so each new push gets one review. Review and feedback feed each other, so each stops auto-dispatching on a PR
 after 2 rounds, counting runs you started by hand. gh-hud shows a notice
 once, and `a` still starts another round. Set `max_rounds` in the task's
-table to change it, or a negative value for no limit. Only one agent works
+table to change it, or a negative value for no limit. Two cases have no
+limit: feedback on your PR in fullsend-ai, where its review app reviews
+every push, and a review of anyone's PR in fullsend-ai, where a maintainer
+who has reviewed a PR is bound to see it through, merged or otherwise.
+Only one agent works
 on a PR at a time, on any machine, so a review never starts while a
 feedback run is still pushing (see [Coordination](#coordination)).
 
