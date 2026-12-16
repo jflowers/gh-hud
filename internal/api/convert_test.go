@@ -192,6 +192,22 @@ func TestZeroValuesStayZero(t *testing.T) {
 	if got := SnapshotFromPB(SnapshotToPB(hub.Snapshot{})); !reflect.DeepEqual(got, hub.Snapshot{}) {
 		t.Errorf("empty snapshot came back as %+v", got)
 	}
+	// A fetched item that was never asked about keeps its nil ReviewAsk.
+	// The reflection filler always allocs pointers, so this is the seam
+	// that catches a conversion inventing an ask on the way back.
+	s := hub.Snapshot{Res: &model.FetchResult{User: "me", Items: []model.Item{
+		{Kind: model.KindPR, URL: "https://example.test/p/1"},
+	}}}
+	back := SnapshotFromPB(SnapshotToPB(s))
+	if back.Res == nil || len(back.Res.Items) != 1 {
+		t.Fatalf("snapshot lost its items: %+v", back.Res)
+	}
+	if back.Res.Items[0].ReviewAsk != nil {
+		t.Errorf("nil review ask came back as %+v", back.Res.Items[0].ReviewAsk)
+	}
+	if got := ItemFromPB(ItemToPB(model.Item{Kind: model.KindPR})); got.ReviewAsk != nil {
+		t.Errorf("nil review ask came back as %+v", got.ReviewAsk)
+	}
 	r := RunFromPB(RunToPB(dispatch.Run{}))
 	if r.FinishedAt != nil || !r.StartedAt.IsZero() {
 		t.Errorf("zero run came back as %+v", r)
