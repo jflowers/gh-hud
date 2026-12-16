@@ -402,7 +402,7 @@ public  final class Run extends
   private java.lang.String status_;
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -414,7 +414,7 @@ public  final class Run extends
   }
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -427,7 +427,7 @@ public  final class Run extends
   }
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -441,7 +441,7 @@ public  final class Run extends
   }
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -452,7 +452,7 @@ public  final class Run extends
   }
   /**
    * <pre>
-   * status: running, blocked, ok, failed, left-work or unknown.
+   * status: running, blocked, ok, failed, left-work, superseded or unknown.
    * </pre>
    *
    * <code>string status = 9 [json_name = "status"];</code>
@@ -2089,7 +2089,7 @@ public  final class Run extends
 
     /**
      * <pre>
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * </pre>
      *
      * <code>string status = 9 [json_name = "status"];</code>
@@ -2101,7 +2101,7 @@ public  final class Run extends
     }
     /**
      * <pre>
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * </pre>
      *
      * <code>string status = 9 [json_name = "status"];</code>
@@ -2114,7 +2114,7 @@ public  final class Run extends
     }
     /**
      * <pre>
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * </pre>
      *
      * <code>string status = 9 [json_name = "status"];</code>
@@ -2129,7 +2129,7 @@ public  final class Run extends
     }
     /**
      * <pre>
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * </pre>
      *
      * <code>string status = 9 [json_name = "status"];</code>
@@ -2142,7 +2142,7 @@ public  final class Run extends
     }
     /**
      * <pre>
-     * status: running, blocked, ok, failed, left-work or unknown.
+     * status: running, blocked, ok, failed, left-work, superseded or unknown.
      * </pre>
      *
      * <code>string status = 9 [json_name = "status"];</code>

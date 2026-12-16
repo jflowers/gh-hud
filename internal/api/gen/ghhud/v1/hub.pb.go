@@ -6615,7 +6615,7 @@ type Run struct {
 	Machine   string                 `protobuf:"bytes,6,opt,name=machine,proto3" json:"machine,omitempty"`
 	Workspace string                 `protobuf:"bytes,7,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Dir       string                 `protobuf:"bytes,8,opt,name=dir,proto3" json:"dir,omitempty"`
-	// status: running, blocked, ok, failed, left-work or unknown.
+	// status: running, blocked, ok, failed, left-work, superseded or unknown.
 	Status      string                 `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
 	Auto        bool                   `protobuf:"varint,10,opt,name=auto,proto3" json:"auto,omitempty"`
 	StartedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
@@ -8367,7 +8367,7 @@ type EpicReport struct {
 	Piece         string                 `protobuf:"bytes,1,opt,name=piece,proto3" json:"piece,omitempty"`
 	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	On            string                 `protobuf:"bytes,3,opt,name=on,proto3" json:"on,omitempty"`         // where it ran
-	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"` // open set: ok, failed, left-work, unknown
+	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"` // open set: ok, failed, left-work, superseded, unknown
 	Finished      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=finished,proto3" json:"finished,omitempty"`
 	Summary       string                 `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"` // the agent's last message, clipped
 	Reason        string                 `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
