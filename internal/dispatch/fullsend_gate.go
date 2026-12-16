@@ -123,6 +123,11 @@ func (d *Dispatcher) gatePiece(it model.Item) bool {
 func (d *Dispatcher) gateReviewsOn(ref string) []gateReview {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.gateReviewsOnLocked(ref)
+}
+
+// gateReviewsOnLocked is gateReviewsOn with mu held.
+func (d *Dispatcher) gateReviewsOnLocked(ref string) []gateReview {
 	var out []gateReview
 	for _, g := range d.gate {
 		if g.Ref == ref {
@@ -130,6 +135,19 @@ func (d *Dispatcher) gateReviewsOn(ref string) []gateReview {
 		}
 	}
 	return out
+}
+
+// gateRoundsSpent is the non-advisory /fs-fix rounds a PR's gate reviews
+// have spent: the count the gate posts up to gateRounds of, and the stall
+// sweep's retry never goes past.
+func gateRoundsSpent(gs []gateReview) int {
+	rounds := 0
+	for _, g := range gs {
+		if g.Fix != nil && !g.Advisory {
+			rounds++
+		}
+	}
+	return rounds
 }
 
 // gateStage is the gate's stage for a PR (ok false: the gate has nothing
@@ -173,12 +191,7 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 	}
 	switch {
 	case last.changesRequested():
-		rounds := 0
-		for _, g := range gs {
-			if g.Fix != nil && !g.Advisory {
-				rounds++
-			}
-		}
+		rounds := gateRoundsSpent(gs)
 		if why := d.fixSpent(it.Ref(), it.HeadOID); why != "" {
 			return Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "uf review asks for changes, but " + why}, gateNone, true
 		}
@@ -323,20 +336,14 @@ const (
 // on the head, no /fs-fix posted for it, after gateRounds rounds; and the
 // rounds. mu held.
 func (d *Dispatcher) gateOverLocked(it model.Item) (gateReview, int, bool) {
+	gs := d.gateReviewsOnLocked(it.Ref())
 	var last *gateReview
-	rounds := 0
-	for i := range d.gate {
-		g := &d.gate[i]
-		if g.Ref != it.Ref() {
-			continue
-		}
-		if g.Fix != nil && !g.Advisory {
-			rounds++
-		}
-		if g.Head == it.HeadOID {
-			last = g
+	for i := range gs {
+		if gs[i].Head == it.HeadOID {
+			last = &gs[i]
 		}
 	}
+	rounds := gateRoundsSpent(gs)
 	if last == nil || last.Read == nil || last.Err != "" || last.Result == nil || last.Fix != nil ||
 		!last.changesRequested() || rounds < gateRounds {
 		return gateReview{}, rounds, false
