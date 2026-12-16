@@ -76,6 +76,11 @@ func TestTrimOpencodeAuto(t *testing.T) {
 	calls := fakeOpencode(t, "3", []string{"ses_a", "ses_b", "ses_c"}, "ses_b", "")
 	d := opencodeTrimTest(t, config.UpkeepAuto, 14*24*time.Hour)
 	busy := t.TempDir()
+	// A herdr agent's checkout is left alone too.
+	agentDir := t.TempDir()
+	d.busyAgents = func(context.Context, Machine) ([]herdrAgent, map[string]string, error) {
+		return []herdrAgent{{Name: "opencode", Cwd: agentDir}}, nil, nil
+	}
 	d.records = []Record{
 		// A live run: its checkout and its session are left alone.
 		{Task: TaskReview, Ref: "acme/app#1", Dir: busy, Runner: "local", PID: os.Getpid(), SessionID: "ses_live", StartedAt: time.Now()},
@@ -103,8 +108,8 @@ func TestTrimOpencodeAuto(t *testing.T) {
 		t.Fatalf("calls = %q, want a count, a list and three deletes", got)
 	}
 	for _, q := range got[:2] {
-		if !strings.Contains(q, "directory NOT IN ('"+busy+"')") {
-			t.Errorf("query %q doesn't leave the busy checkout alone", q)
+		if !strings.Contains(q, "directory NOT IN ('"+busy+"', '"+agentDir+"')") {
+			t.Errorf("query %q doesn't leave the busy checkouts alone", q)
 		}
 		if !strings.Contains(q, "id NOT IN ('ses_live')") || strings.Contains(q, "ses_done") {
 			t.Errorf("query %q: want only the live run's session kept", q)

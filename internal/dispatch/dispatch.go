@@ -517,6 +517,9 @@ type Dispatcher struct {
 	// ghQuery runs a GraphQL query and decodes its data (a hook for tests;
 	// nil uses gh).
 	ghQuery func(ctx context.Context, query string, out any) error
+	// busyAgents lists m's live herdr agents for busyDirs (a hook for
+	// tests, which must not see the host's own agents; nil asks herdr).
+	busyAgents func(ctx context.Context, m Machine) ([]herdrAgent, map[string]string, error)
 	// mootSeen is each live run found moot on the last auto pass (run ID →
 	// why), mootLooked when each ref missing from the items was last
 	// looked up (moot.go).
