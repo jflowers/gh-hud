@@ -189,7 +189,11 @@ func (d *Dispatcher) syncAllOverlays(ctx context.Context, m Machine) (UpkeepResu
 // a dispatch claiming them (all but own, the claim of the caller).
 func (d *Dispatcher) busyDirs(ctx context.Context, m Machine, own string) []string {
 	key := m.key()
-	agents, _, err := herdrAgents(ctx, m)
+	list := herdrAgents
+	if d.busyAgents != nil {
+		list = d.busyAgents
+	}
+	agents, _, err := list(ctx, m)
 	if err != nil {
 		agents = nil
 	}
