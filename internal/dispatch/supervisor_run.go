@@ -274,6 +274,10 @@ func proposalNote(p Proposal, c Case) string {
 		switch {
 		case p.Decision.Kind == DecideEscalate:
 			return fmt.Sprintf("supervisor on %s: yours: %s", what, p.Decision.Summary)
+		case p.Decision.Kind == DecideDispatch && p.Status == ProposalRefused:
+			return fmt.Sprintf("supervisor's dispatch %s on %s failed: %s", p.Decision.Command, what, p.Note)
+		case p.Decision.Kind == DecideDispatch:
+			return fmt.Sprintf("supervisor dispatched %s on %s: %s", p.Decision.Command, what, p.Decision.Summary)
 		case p.Decision.Kind == DecideAnswer && p.Status == ProposalPending:
 			return fmt.Sprintf("supervisor proposes %s on %s: approve or reject in the Plan tab", answerWords(p.Decision), what)
 		case p.Decision.Kind == DecideAnswer && p.Status == ProposalRefused:
@@ -350,6 +354,14 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		status = ProposalApproved
 		ctx, cancel := context.WithTimeout(context.Background(), replyPostTimeout)
 		err = d.postCaseCommand(ctx, p.Decision)
+		cancel()
+		if err != nil {
+			status = ProposalRefused
+		}
+	case p.Decision.Kind == DecideDispatch:
+		status = ProposalApproved
+		ctx, cancel := context.WithTimeout(context.Background(), replyPostTimeout)
+		_, err = d.dispatchForCase(ctx, d.caseFromProposal(p), p.Decision)
 		cancel()
 		if err != nil {
 			status = ProposalRefused

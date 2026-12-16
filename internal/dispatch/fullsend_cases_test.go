@@ -187,7 +187,9 @@ func TestCaseAnswer(t *testing.T) {
 		{"too long", human, caseAnswer{Kind: "command", Command: "fs-fix", Instruction: strings.Repeat("x", 10001), Summary: "s"}, "", "up to 10000"},
 		{"no summary", human, caseAnswer{Kind: "escalate"}, "", "summary is empty"},
 		{"escalate", human, caseAnswer{Kind: "escalate", Summary: "a design call", Options: []string{"a", "b"}}, "", ""},
-		{"unknown kind", human, caseAnswer{Kind: "wait", Summary: "s"}, "", "isn't command or escalate"},
+		{"dispatch review", review, caseAnswer{Kind: "dispatch", Task: "review", Summary: "protected path needs maintainer review"}, "review", ""},
+		{"dispatch bad task", review, caseAnswer{Kind: "dispatch", Task: "rebase", Summary: "s"}, "", "isn't review"},
+		{"unknown kind", human, caseAnswer{Kind: "wait", Summary: "s"}, "", "isn't command, dispatch or escalate"},
 	}
 	for _, c := range cases {
 		dec, err := c.a.decision(c.c)
