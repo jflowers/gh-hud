@@ -98,3 +98,35 @@ func TestScrubPerl(t *testing.T) {
 		t.Fatal("ScrubPerl holds a single quote")
 	}
 }
+
+// TestScrubPerl_RefusesSymlinks: the rewrite never follows a link out of
+// the learnings directory. A symlink in the list refuses the run, and a
+// target whose content matches the pattern (the write fires only on
+// content change) stays untouched.
+func TestScrubPerl_RefusesSymlinks(t *testing.T) {
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("no perl")
+	}
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside.md")
+	if err := os.WriteFile(outside, []byte("made by gh-hud\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link.md")); err != nil {
+		t.Skip(err) // a platform without symlinks never follows one either
+	}
+	cmd := exec.Command(perl, "-e", ScrubPerl)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("link.md\x00")
+	if out, err := cmd.Output(); err == nil {
+		t.Fatalf("perl accepted a symlink: output %q", out)
+	}
+	b, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "made by gh-hud\n" {
+		t.Fatalf("target rewritten through the link: %q", b)
+	}
+}
