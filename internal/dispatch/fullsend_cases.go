@@ -368,7 +368,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 		p.Status = ProposalApplied // it only says so
 	case dec.Kind == DecideDispatch:
 		p.Status = ProposalApplied
-		if _, err := d.dispatchForCase(ctx, c, dec); err != nil {
+		if err := d.dispatchForCase(ctx, c, dec); err != nil {
 			p.Status, p.Note = ProposalRefused, err.Error()
 		}
 	case d.o().Supervisor.Mode == "act" && actsAlone(dec):
@@ -453,30 +453,31 @@ func (d *Dispatcher) caseFromProposal(p Proposal) Case {
 
 // dispatchForCase dispatches a task (review) on the case's PR. The case
 // must still be open with the same facts.
-func (d *Dispatcher) dispatchForCase(ctx context.Context, _ Case, dec Decision) (Record, error) {
+func (d *Dispatcher) dispatchForCase(ctx context.Context, _ Case, dec Decision) error {
 	tp := d.trainSnapshot()
 	if tp == nil {
-		return Record{}, errors.New("no refresh yet")
+		return errors.New("no refresh yet")
 	}
 	fc, ok := tp.fullsend[dec.Case]
 	if !ok {
-		return Record{}, fmt.Errorf("case %q is closed", dec.Case)
+		return fmt.Errorf("case %q is closed", dec.Case)
 	}
 	if fc.Stamp != dec.Facts.Stamp {
-		return Record{}, errors.New("the PR changed since the supervisor looked")
+		return errors.New("the PR changed since the supervisor looked")
 	}
 	it, ok := tp.open[fmt.Sprintf("%s#%d", fc.Repo, fc.Num)]
 	if !ok {
-		return Record{}, errors.New("the PR isn't in the latest refresh")
+		return errors.New("the PR isn't in the latest refresh")
 	}
 	var task Task
 	switch dec.Command {
 	case string(TaskReview):
 		task = TaskReview
 	default:
-		return Record{}, fmt.Errorf("dispatch task %q isn't review", dec.Command)
+		return fmt.Errorf("dispatch task %q isn't review", dec.Command)
 	}
-	return d.Dispatch(ctx, task, it, false)
+	_, err := d.Dispatch(ctx, task, it, false)
+	return err
 }
 
 // fullsendCaseStage is what an epic piece's PR in a fullsend_pr case shows.

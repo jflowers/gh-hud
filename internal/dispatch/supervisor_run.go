@@ -361,7 +361,7 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 	case p.Decision.Kind == DecideDispatch:
 		status = ProposalApproved
 		ctx, cancel := context.WithTimeout(context.Background(), replyPostTimeout)
-		_, err = d.dispatchForCase(ctx, d.caseFromProposal(p), p.Decision)
+		err = d.dispatchForCase(ctx, d.caseFromProposal(p), p.Decision)
 		cancel()
 		if err != nil {
 			status = ProposalRefused
