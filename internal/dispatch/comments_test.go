@@ -10,6 +10,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const head = "0123456789abcdef0123456789abcdef01234567"
@@ -322,5 +323,23 @@ func TestCommentRulesExplained(t *testing.T) {
 		if commentRuleText[name] == "" {
 			t.Errorf("rule %s has no text", name)
 		}
+	}
+}
+
+// TestAddCommentRefusesToolNameInGuardedOrgs: a comment naming the tool
+// never goes to a repo of nameguard.Orgs, and nothing is posted.
+func TestAddCommentRefusesToolNameInGuardedOrgs(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	g := &commentGitHub{}
+	d.ghMutate = g.mutate
+	it := model.Item{Repo: "unbound-force/website", Num: 3, NodeID: "I_3"}
+	if _, err := d.addComment(context.Background(), it, "Started by gh-hud."); !errors.Is(err, nameguard.ErrNamed) {
+		t.Fatalf("addComment = %v, want nameguard.ErrNamed", err)
+	}
+	if len(g.bodies) != 0 {
+		t.Fatalf("posted %q", g.bodies)
+	}
+	if _, err := d.addComment(context.Background(), it, "Started by an automated run."); err != nil {
+		t.Fatal(err)
 	}
 }

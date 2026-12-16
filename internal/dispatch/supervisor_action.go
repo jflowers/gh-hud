@@ -22,6 +22,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // CaseActionKind is which executable step an action is: a closed set,
@@ -207,6 +209,9 @@ func (a CaseAction) validateTexts() error {
 	}
 	if c := firstUnsafeCommand(a.Comment); c != "" {
 		return fmt.Errorf("comment's command %q isn't one gh-hud posts for you (safe: %s)", c, strings.Join(safeCommentCommands(), " "))
+	}
+	if err := nameguard.Check(a.Repo, a.Comment); err != nil {
+		return fmt.Errorf("comment: %w", err)
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const (
@@ -150,7 +151,11 @@ func (d *Dispatcher) dropPiece(ctx context.Context, ref string, r epic.Replan) (
 	if err != nil {
 		return "", err
 	}
-	body := fmt.Sprintf("Dropped from the epic %s: %s\n\n(Proposed by gh-hud's supervisor, approved by the owner.)", ref, r.Why)
+	body := fmt.Sprintf("Dropped from the epic %s: %s\n\n(Proposed by the supervisor, approved by the owner.)", ref, r.Why)
+	repo, _, _ := epic.ParseRef(r.Piece)
+	if err := nameguard.Check(repo, body); err != nil {
+		return "", fmt.Errorf("commenting on %s: %w", r.Piece, err)
+	}
 	if err := d.mutate(ctx, addCommentMutation, map[string]any{"id": id, "body": body}, nil); err != nil {
 		return "", fmt.Errorf("commenting on %s: %w", r.Piece, err)
 	}
@@ -179,7 +184,10 @@ func (d *Dispatcher) openFollowUp(ctx context.Context, ref string, r epic.Replan
 	if body != "" {
 		body += "\n\n"
 	}
-	body += fmt.Sprintf("Part of %s, found while working on %s: %s\n\n(Proposed by gh-hud's supervisor, approved by the owner.)", ref, r.Piece, r.Why)
+	body += fmt.Sprintf("Part of %s, found while working on %s: %s\n\n(Proposed by the supervisor, approved by the owner.)", ref, r.Piece, r.Why)
+	if err := nameguard.Check(repo, r.Title, body); err != nil {
+		return "", "", fmt.Errorf("opening the issue: %w", err)
+	}
 	var out struct {
 		CreateIssue struct {
 			Issue struct {

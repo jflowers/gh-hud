@@ -8,6 +8,16 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- gh-hud never names itself in the `unbound-force` or `zero-dot-force` orgs
+  (`internal/nameguard`). It refuses comments, replies, issues, labels, PR
+  text and commit messages there that match `gh[-_ ]?hud`, rewrites the
+  agents' Dewey learnings before a learnings PR into those orgs, and tells
+  every agent dispatched there (an instructions file passed through
+  `OPENCODE_CONFIG_CONTENT`) never to name it or file website documentation
+  trackers for its features. The epic progress-block markers are now
+  `<!-- epic:status -->` / `<!-- /epic:status -->`; the old `gh-hud:status`
+  ones still read.
+
 - Supervisor case actions (#322). An `escalate` decision can carry `actions`:
   typed, executable steps alongside its prose options. Six kinds run against
   the case's repo — `rerun_workflow`, `rerun_check`, `post_comment`,

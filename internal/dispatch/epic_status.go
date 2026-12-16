@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // statusMarker opens gh-hud's progress comment, so a person reading the
-// issue (or a later gh-hud) knows whose it is.
-const statusMarker = "<!-- gh-hud:epic-status -->"
+// issue (or a later gh-hud) knows what it is. Like every text gh-hud
+// posts, it doesn't name gh-hud (nameguard).
+const statusMarker = "<!-- epic-status -->"
 
 const (
 	addCommentMutation = `mutation($id: ID!, $body: String!) {
@@ -49,7 +51,7 @@ func renderStatus(e epic.Epic) string {
 	c := e.Counts()
 	var b strings.Builder
 	b.WriteString(statusMarker + "\n")
-	fmt.Fprintf(&b, "**Progress** (kept by gh-hud for plan `%s`)\n\n", e.Plan.ID)
+	fmt.Fprintf(&b, "**Progress** (kept automatically for plan `%s`)\n\n", e.Plan.ID)
 	var tally []string
 	for _, s := range statusOrder {
 		if c[s] > 0 {
@@ -70,7 +72,7 @@ func renderStatus(e epic.Epic) string {
 			fmt.Fprintf(&b, "| %s %s | %s | %s |\n", epic.Short(repo, n.Ref), cell(n.Title), statusLabel[s], cell(note))
 		}
 	}
-	b.WriteString("\n<sub>gh-hud rewrites this comment as pieces move. It isn't part of the plan: editing the epic's body to record progress makes gh-hud read the plan again. ")
+	b.WriteString("\n<sub>This comment is rewritten as pieces move. It isn't part of the plan: editing the epic's body to record progress sends the plan back for approval. ")
 	b.WriteString("Put progress notes in the body between `" + epic.StatusOpen + "` and `" + epic.StatusClose + "`, which the plan reader skips.</sub>\n")
 	return b.String()
 }
@@ -130,6 +132,10 @@ func (d *Dispatcher) writeEpicStatus() {
 // putStatusComment edits the epic's progress comment, or adds one when it
 // has none or the old one is gone. It returns the comment's node ID.
 func (d *Dispatcher) putStatusComment(ctx context.Context, ref, comment, body string) (string, error) {
+	repo, _, _ := epic.ParseRef(ref)
+	if err := nameguard.Check(repo, body); err != nil {
+		return "", err
+	}
 	if comment != "" {
 		err := d.mutate(ctx, updateCommentMutation, map[string]any{"id": comment, "body": body}, nil)
 		if err == nil {

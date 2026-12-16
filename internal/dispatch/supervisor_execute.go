@@ -814,11 +814,11 @@ func (d *Dispatcher) execUndoable(ctx context.Context, caseID string, index int,
 }
 
 // noopCommitMessage is the message every empty commit carries (#322):
-// the tool's name and the intent, so the PR's history says who pushed
-// and why — and nothing variable rides in it, so the commit a bot
+// the intent, so the PR's history says why (the bot account that pushes
+// it says who; the tool's own name never goes up, nameguard) — and nothing variable rides in it, so the commit a bot
 // pushes spells itself the same way every time (FR-017's allowlist,
 // carried one level down into the thing it pushes).
-const noopCommitMessage = "gh-hud: re-run checks (empty commit)"
+const noopCommitMessage = "chore: re-run checks (empty commit)"
 
 // execNoopPush is the noop_push a window's expiry commits (#322,
 // FR-007): the target resolved against the case the commit reads, then

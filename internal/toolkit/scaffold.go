@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // Runner runs a command in dir and returns its stdout. Errors carry stderr.
@@ -317,6 +319,15 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 		}
 		return res
 	}
+	// Nothing goes up that names gh-hud in a repo that must never see
+	// the name: the commit, the PR's title and body (nameguard).
+	guardRepo := t.Repo
+	if t.Overlay != "" {
+		guardRepo = s.overlayRepo(ctx, src, push)
+	}
+	if err := nameguard.Check(guardRepo, Title(runs), commitMessage(runs, ran), prBody(runs, ran, res, s.Manifest.HoldLabel)); err != nil {
+		return fail(StatusFailed, "%v", err)
+	}
 	if _, err := w("switch", "-q", "-c", branch); err != nil {
 		return fail(StatusFailed, "%v", err)
 	}
@@ -540,14 +551,30 @@ func (s *Scaffolder) prFor(ctx context.Context, dir, repo, branch string) string
 	return strings.TrimSpace(out)
 }
 
-// ensureLabel creates the hold label on repo when it's missing.
+// holdLabelDescription is the hold label's description. It doesn't name
+// gh-hud: the label lives in repos that must never see the name
+// (nameguard).
+const holdLabelDescription = "Don't auto-merge; a person looks first"
+
+// ensureLabel creates the hold label on repo when it's missing, and in a
+// repo of nameguard.Orgs rewrites a description that names gh-hud.
 func (s *Scaffolder) ensureLabel(ctx context.Context, dir, repo string) error {
 	label := s.Manifest.HoldLabel
-	if _, err := s.Run.Run(ctx, dir, "gh", "api", "repos/"+repo+"/labels/"+label, "--silent"); err == nil {
+	if err := nameguard.Check(repo, label, holdLabelDescription); err != nil {
+		return err
+	}
+	if desc, err := s.Run.Run(ctx, dir, "gh", "api", "repos/"+repo+"/labels/"+label, "--jq", ".description"); err == nil {
+		// A label made before nameguard says gh-hud in its description:
+		// put the current one in its place.
+		if nameguard.Guarded(repo) && nameguard.Names(desc) {
+			if _, err := s.Run.Run(ctx, dir, "gh", "label", "edit", label, "--repo", repo, "--description", holdLabelDescription); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	_, err := s.Run.Run(ctx, dir, "gh", "label", "create", label, "--repo", repo,
-		"--color", "B60205", "--description", "gh-hud: don't auto-merge; a person looks first")
+		"--color", "B60205", "--description", holdLabelDescription)
 	if err != nil && !strings.Contains(err.Error(), "already exists") {
 		return err
 	}
@@ -622,7 +649,7 @@ func diffSummary(r Result) string {
 func commitMessage(runs []Run, ran []string) string {
 	var b strings.Builder
 	b.WriteString(Title(runs))
-	b.WriteString("\n\nRan by gh-hud toolkit scaffold:\n\n")
+	b.WriteString("\n\nRan by the toolkit scaffold:\n\n")
 	for _, c := range ran {
 		b.WriteString("    " + c + "\n")
 	}
@@ -637,7 +664,7 @@ const maxListedFiles = 60
 
 func prBody(runs []Run, ran []string, res Result, holdLabel string) string {
 	var b strings.Builder
-	b.WriteString("Re-scaffolds this repo with each tool's `init` at an exact release, so the files it writes match that release. Opened by `gh-hud toolkit scaffold`.\n\n")
+	b.WriteString("Re-scaffolds this repo with each tool's `init` at an exact release, so the files it writes match that release. Opened by the toolkit scaffold.\n\n")
 	b.WriteString("| Tool | Version | Ran |\n|---|---|---|\n")
 	for i, r := range runs {
 		v := r.Version
@@ -658,7 +685,7 @@ func prBody(runs []Run, ran []string, res Result, holdLabel string) string {
 	if res.Held {
 		fmt.Fprintf(&b, "**Held for a look** (`%s`): this changes agent commands or definitions. Remove the label to let it auto-merge.\n\n", holdLabel)
 	} else {
-		b.WriteString("gh-hud approves this without an agent review, and it auto-merges once it's green.\n\n")
+		b.WriteString("It's approved without an agent review, and it auto-merges once it's green.\n\n")
 	}
 	for _, r := range runs {
 		fmt.Fprintf(&b, "%s: %s %s\n", trailerKey, r.Tool.Name, r.Version)

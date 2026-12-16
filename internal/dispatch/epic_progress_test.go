@@ -60,6 +60,10 @@ func TestEpicStatusBlockIsNotPlan(t *testing.T) {
 	if got := epic.StripStatus("a\n<!-- gh-hud:status -->\nx\n<!--/gh-hud:status-->\nb"); got != "a\n\nb" {
 		t.Errorf("StripStatus = %q", got)
 	}
+	// The current markers, which don't name gh-hud (nameguard).
+	if got := epic.StripStatus("a\n" + epic.StatusOpen + "\nx\n" + epic.StatusClose + "\nb"); got != "a\n\nb" {
+		t.Errorf("StripStatus (epic:status) = %q", got)
+	}
 }
 
 type fakeMutations struct {

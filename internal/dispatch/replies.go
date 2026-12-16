@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const (
@@ -405,7 +406,7 @@ func (d *Dispatcher) postReplies(dec Decision) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("can't read the review threads again: %w", err)
 	}
-	posted, moved, errs := d.postDrafts(ctx, dec.Replies, threads)
+	posted, moved, errs := d.postDrafts(ctx, repo, dec.Replies, threads)
 	what := fmt.Sprintf("posted %s on %s#%d", replyCount(len(posted), ""), repo, num)
 	if moved > 0 {
 		what += fmt.Sprintf("; %s left out: the thread moved since the draft", replyCount(moved, ""))
@@ -423,7 +424,7 @@ func (d *Dispatcher) postReplies(dec Decision) (string, error) {
 // just now) with the same last comment as when it was drafted. It returns
 // the replies it posted, how many it left because their thread moved, and
 // what failed.
-func (d *Dispatcher) postDrafts(ctx context.Context, replies []Reply, threads []reviewThread) (posted []Reply, moved int, errs []string) {
+func (d *Dispatcher) postDrafts(ctx context.Context, repo string, replies []Reply, threads []reviewThread) (posted []Reply, moved int, errs []string) {
 	now := map[string]string{} // thread → its last comment
 	for _, t := range threads {
 		now[t.ID] = t.last().ID
@@ -431,6 +432,10 @@ func (d *Dispatcher) postDrafts(ctx context.Context, replies []Reply, threads []
 	for _, r := range replies {
 		if now[r.Thread] != r.LastComment {
 			moved++ // resolved, answered, or commented on since the draft
+			continue
+		}
+		if err := nameguard.Check(repo, r.Body); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %s", replyWhere(r), clip(err.Error(), 160)))
 			continue
 		}
 		if err := d.mutate(ctx, replyMutation, map[string]any{"id": r.Thread, "body": r.Body}, nil); err != nil {

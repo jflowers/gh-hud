@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // Client executes gh commands. The authenticated login is fetched once and
@@ -128,6 +130,20 @@ func (c *Client) REST(ctx context.Context, path string, out any) error {
 	return nil
 }
 
+// pathRepo is the "owner/name" a REST path ("repos/owner/name/...")
+// addresses.
+func pathRepo(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(path, "/"), "repos/")
+	if !ok {
+		return "", false
+	}
+	parts := strings.SplitN(rest, "/", 3)
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", false
+	}
+	return parts[0] + "/" + parts[1], true
+}
+
 // Post calls a REST endpoint with POST and no body, ignoring the response.
 func (c *Client) Post(ctx context.Context, path string) error {
 	_, err := c.runFn(ctx, "api", "-X", "POST", path)
@@ -139,6 +155,14 @@ func (c *Client) Post(ctx context.Context, path string) error {
 // exec argument after -f — a comment body never meets a shell
 // (the case actions lean on this, FR-002).
 func (c *Client) PostFields(ctx context.Context, path string, fields map[string]string, out any) error {
+	// A repo of nameguard.Orgs never gets text naming this tool: a
+	// comment body or commit message that does is refused here, the
+	// last stop before GitHub.
+	if repo, ok := pathRepo(path); ok {
+		if err := nameguard.Check(repo, slices.Collect(maps.Values(fields))...); err != nil {
+			return fmt.Errorf("post %s: %w", path, err)
+		}
+	}
 	args := make([]string, 0, 4+2*len(fields))
 	args = append(args, "api", "-X", "POST", path)
 	// Sorted so the call is deterministic: a test's canned paths and a

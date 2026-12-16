@@ -253,7 +253,7 @@ func TestPaneSetup(t *testing.T) {
 	}
 	// The line must set the variable to exactly the JSON in a POSIX shell
 	// and then print the probe.
-	out, err := exec.Command("sh", "-c", strings.Replace(paneSetup(false), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_PERMISSION"`, 1)).Output()
+	out, err := exec.Command("sh", "-c", strings.Replace(paneSetup(false, false), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_PERMISSION"`, 1)).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestPaneSetup(t *testing.T) {
 // Dispatch panes turn on auto-question's headless mode with gh-hud's
 // escalation playbook, both with and without the bot account.
 func TestPaneSetupHeadlessQuestions(t *testing.T) {
-	line := strings.Replace(paneSetup(false), "echo ghhud-$RANDOM-ready", `printf '%s|%s' "$AUTO_QUESTION_HEADLESS" "$AUTO_QUESTION_ESCALATION"`, 1)
+	line := strings.Replace(paneSetup(false, false), "echo ghhud-$RANDOM-ready", `printf '%s|%s' "$AUTO_QUESTION_HEADLESS" "$AUTO_QUESTION_ESCALATION"`, 1)
 	cmd := exec.Command("sh", "-c", line)
 	cmd.Env = append(os.Environ(), "HOME=/home/x")
 	out, err := cmd.Output()
@@ -275,7 +275,7 @@ func TestPaneSetupHeadlessQuestions(t *testing.T) {
 	if want := "1|/home/x/.config/opencode/auto-question/escalation-gh-hud.md"; string(out) != want {
 		t.Errorf("exported %q, want %q", out, want)
 	}
-	if !strings.Contains(paneSetup(true), headlessQuestions) {
+	if !strings.Contains(paneSetup(true, false), headlessQuestions) {
 		t.Error("a bot pane doesn't turn on headless questions")
 	}
 }
@@ -283,7 +283,7 @@ func TestPaneSetupHeadlessQuestions(t *testing.T) {
 // Dispatch panes keep the supervisor to tool-arg repair, both with and
 // without the bot account (unbound-force/unbound-force#1199).
 func TestPaneSetupSupervisorRepairOnly(t *testing.T) {
-	line := strings.Replace(paneSetup(false), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_SUPERVISOR_MODE"`, 1)
+	line := strings.Replace(paneSetup(false, false), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_SUPERVISOR_MODE"`, 1)
 	out, err := exec.Command("sh", "-c", line).Output()
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +291,7 @@ func TestPaneSetupSupervisorRepairOnly(t *testing.T) {
 	if string(out) != "repair-only" {
 		t.Errorf("exported %q, want %q", out, "repair-only")
 	}
-	if !strings.Contains(paneSetup(true), supervisorRepairOnly) {
+	if !strings.Contains(paneSetup(true, false), supervisorRepairOnly) {
 		t.Error("a bot pane doesn't keep the supervisor to repair-only")
 	}
 }

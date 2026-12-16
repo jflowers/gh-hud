@@ -36,21 +36,25 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const (
 	learningsBranchPrefix = "chore/dewey-learnings-"
-	learningsReviewBody   = "Dewey learnings only: approved by gh-hud without an agent review (gh-hud#18)."
+	// The review bodies never name gh-hud: these PRs live in repos that
+	// must never see the name (nameguard), and neither do its issue
+	// refs (learnings #18, distill #243).
+	learningsReviewBody = "Dewey learnings only: approved without an agent review."
 	// toolkitBranchPrefix and toolkitTitlePrefix match what the toolkit
 	// scaffolder names its PRs (toolkit.Branch, toolkit.Title).
 	toolkitBranchPrefix = "chore/toolkit-"
 	toolkitTitlePrefix  = "chore(toolkit): re-scaffold with "
 	toolkitDir          = ".opencode/"
-	toolkitReviewBody   = "Toolkit rollout: every changed file is tool `init` output under `" + toolkitDir + "` or a path a first scaffold writes, approved by gh-hud without an agent review."
+	toolkitReviewBody   = "Toolkit rollout: every changed file is tool `init` output under `" + toolkitDir + "` or a path a first scaffold writes, approved without an agent review."
 	// distillLabel is the label Dewey puts on every distill PR.
 	distillLabel      = "dewey-distill"
 	distillDir        = ".uf/dewey/compiled/"
-	distillReviewBody = "Dewey distill: every changed file is a compiled article under `" + distillDir + "`, citation-checked by Dewey; approved by gh-hud without an agent review (gh-hud#243)."
+	distillReviewBody = "Dewey distill: every changed file is a compiled article under `" + distillDir + "`, citation-checked by Dewey; approved without an agent review."
 	dependabotRebase  = "@dependabot rebase"
 
 	prFilesQuery = `
@@ -202,6 +206,9 @@ func choreFilesGH(ctx context.Context, k choreKind, it model.Item) error {
 // same agent-env token as a review pane, so the token value never passes
 // through gh-hud.
 func approveChoreGH(ctx context.Context, k choreKind, it model.Item) error {
+	if err := nameguard.Check(it.Repo, k.body); err != nil {
+		return err
+	}
 	cmd := botCommandContext(ctx, "gh", []string{
 		"api", "-X", "POST", fmt.Sprintf("repos/%s/pulls/%d/reviews", it.Repo, it.Num),
 		"-f", "event=APPROVE", "-f", "commit_id=" + it.HeadOID, "-f", "body=" + k.body,

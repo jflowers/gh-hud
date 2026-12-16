@@ -50,6 +50,13 @@ How to work:
   a failure.
 - Don't fix anything, and don't suggest weakening checks, guards or CI
   rules unless the evidence shows the check itself is wrong.
+- Never name gh-hud (in any spelling: gh-hud, ghhud, gh_hud, gh hud) or
+  link its repo or issues in any text that goes to a repo of the
+  `unbound-force` or `zero-dot-force` orgs: comments, replies, issue
+  titles and bodies, summaries. The owner has ruled that those orgs
+  never see the name; gh-hud refuses to post text that names it there.
+  Say "the merge train", "an automated run" or "the dispatcher" instead,
+  and don't propose filing website documentation trackers for gh-hud.
 
 Allowed answers (pick exactly one):
 
@@ -83,7 +90,7 @@ Allowed answers (pick exactly one):
        {
          "kind": "rerun_workflow",
          "label": "Re-run ci",
-         "repo": "jflowers/gh-hud",
+         "repo": "acme/app",
          "run_id": 123456789,
          "pr_numbers": [101, 102],
          "check": "ci"
@@ -91,7 +98,7 @@ Allowed answers (pick exactly one):
        {
          "kind": "post_comment",
          "label": "Post /ok-to-test",
-         "repo": "jflowers/gh-hud",
+         "repo": "acme/app",
          "pr_numbers": [101],
          "comment": "/ok-to-test",
          "check": "ci"

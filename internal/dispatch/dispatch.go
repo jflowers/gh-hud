@@ -537,6 +537,10 @@ type Dispatcher struct {
 	// ghQuery runs a GraphQL query and decodes its data (a hook for tests;
 	// nil uses gh).
 	ghQuery func(ctx context.Context, query string, out any) error
+	// prepareRules writes the org-names rule on a machine before a
+	// dispatch to a guarded repo (orgrules.go); nil is prepareOrgRules.
+	// A hook for tests, which must not write to the real home.
+	prepareRules func(ctx context.Context, m Machine) error
 	// busyAgents lists m's live herdr agents for busyDirs (a hook for
 	// tests, which must not see the host's own agents; nil asks herdr).
 	busyAgents func(ctx context.Context, m Machine) ([]herdrAgent, map[string]string, error)
@@ -986,6 +990,16 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		}
 		mark(ctx, "bot")
 	}
+	if wantsOrgRules(it) {
+		prep := d.prepareRules
+		if prep == nil {
+			prep = prepareOrgRules
+		}
+		if err := prep(ctx, m); err != nil {
+			return Record{}, err
+		}
+		mark(ctx, "rules")
+	}
 	recs := d.snapshot()
 	snaps := d.agentsSnapshot(ctx)
 	// Busy checks against the target machine use a fresh agent list: the
@@ -1170,6 +1184,14 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	if runsAsBot(task, it) {
 		cmd = botCommand(opencodeBinary(), argv)
 	}
+	if wantsOrgRules(it) {
+		env, err := orgRulesEnv()
+		if err != nil {
+			f.Close()
+			return Record{}, fmt.Errorf("org-names rule: %w", err)
+		}
+		cmd.Env = append(os.Environ(), env)
+	}
 	cmd.Dir = co.Dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout = f
@@ -1257,7 +1279,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		return Record{}, fmt.Errorf("herdr tab: %w", err)
 	}
 	bot := runsAsBot(task, it)
-	if err := herdrPaneReady(ctx, m, paneID, bot); err != nil {
+	if err := herdrPaneReady(ctx, m, paneID, bot, wantsOrgRules(it)); err != nil {
 		closePane(ctx, m, paneID)
 		if errors.Is(err, errBotToken) {
 			return Record{}, botTokenError(m, it.Ref())
