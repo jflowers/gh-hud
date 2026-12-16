@@ -2689,6 +2689,18 @@ public nonisolated struct Ghhud_V1_Item: @unchecked Sendable {
     set {_uniqueStorage()._myChangesAt = newValue}
   }
 
+  /// A mention of you asking for your review of someone else's PR, from
+  /// someone with triage access or more (model/reviewask.go); unset when
+  /// there's none.
+  public var reviewAsk: Ghhud_V1_ItemReviewAsk {
+    get {_storage._reviewAsk ?? Ghhud_V1_ItemReviewAsk()}
+    set {_uniqueStorage()._reviewAsk = newValue}
+  }
+  /// Returns true if `reviewAsk` has been explicitly set.
+  public var hasReviewAsk: Bool {_storage._reviewAsk != nil}
+  /// Clears the value of `reviewAsk`. Subsequent reads from it will return its default value.
+  public mutating func clearReviewAsk() {_uniqueStorage()._reviewAsk = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2713,6 +2725,37 @@ public nonisolated struct Ghhud_V1_ItemReview: Sendable {
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+}
+
+/// ItemReviewAsk is who asked for your review by mentioning you, with
+/// what role on the repo, when, and where.
+public nonisolated struct Ghhud_V1_ItemReviewAsk: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var by: String = String()
+
+  /// triage, write, maintain, admin or a custom role
+  public var role: String = String()
+
+  public var at: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_at ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_at = newValue}
+  }
+  /// Returns true if `at` has been explicitly set.
+  public var hasAt: Bool {self._at != nil}
+  /// Clears the value of `at`. Subsequent reads from it will return its default value.
+  public mutating func clearAt() {self._at = nil}
+
+  /// the comment or review; the PR's own URL for its body
+  public var url: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _at: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// ItemComment is one comment on an issue: who and when.
@@ -8706,7 +8749,7 @@ nonisolated extension Ghhud_V1_SectionError: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Item"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0\u{3}rebase_conflict\0\u{3}threads_required\0\u{3}done_threads\0\u{3}needs_human_threads\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}categories\0\u{1}url\0\u{1}repo\0\u{1}num\0\u{1}title\0\u{1}author\0\u{1}draft\0\u{3}created_at\0\u{3}updated_at\0\u{1}ci\0\u{1}codecov\0\u{1}review\0\u{3}bot_review\0\u{1}merge\0\u{1}threads\0\u{3}bot_threads\0\u{3}last_actor\0\u{3}waiting_on\0\u{1}tagged\0\u{3}other_approved\0\u{3}my_approval\0\u{3}bot_review_due\0\u{1}reasons\0\u{3}node_id\0\u{3}head_oid\0\u{3}merge_state\0\u{3}review_decision\0\u{3}required_reviews\0\u{3}auto_merge_on\0\u{3}auto_merge_allowed\0\u{1}labels\0\u{3}failing_checks\0\u{3}checks_required\0\u{3}required_fails\0\u{3}base_failing\0\u{3}base_passing\0\u{3}base_oid\0\u{1}size\0\u{1}files\0\u{3}head_branch\0\u{3}run_branch\0\u{3}run_event\0\u{3}threads_open\0\u{3}threads_more\0\u{3}cancelled_checks\0\u{3}auto_merge_by\0\u{3}merge_queue\0\u{3}queue_method\0\u{3}in_merge_queue\0\u{3}queue_position\0\u{3}queue_left\0\u{3}bot_threads_open\0\u{3}bot_changes\0\u{1}fork\0\u{3}author_bot\0\u{3}author_association\0\u{3}ran_checks\0\u{1}reviews\0\u{1}comments\0\u{3}required_ci\0\u{3}missing_checks\0\u{3}checks_running\0\u{3}my_changes_at\0\u{3}rebase_conflict\0\u{3}threads_required\0\u{3}done_threads\0\u{3}needs_human_threads\0\u{3}review_ask\0")
 
   fileprivate class _StorageClass {
     var _kind: Ghhud_V1_ItemKind = .unspecified
@@ -8777,6 +8820,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _missingChecks: [String] = []
     var _checksRunning: Int64 = 0
     var _myChangesAt: String = String()
+    var _reviewAsk: Ghhud_V1_ItemReviewAsk? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8855,6 +8899,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _missingChecks = source._missingChecks
       _checksRunning = source._checksRunning
       _myChangesAt = source._myChangesAt
+      _reviewAsk = source._reviewAsk
     }
   }
 
@@ -8941,6 +8986,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 66: try { try decoder.decodeSingularBoolField(value: &_storage._threadsRequired) }()
         case 67: try { try decoder.decodeRepeatedStringField(value: &_storage._doneThreads) }()
         case 68: try { try decoder.decodeRepeatedStringField(value: &_storage._needsHumanThreads) }()
+        case 69: try { try decoder.decodeSingularMessageField(value: &_storage._reviewAsk) }()
         default: break
         }
       }
@@ -9157,6 +9203,9 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._needsHumanThreads.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._needsHumanThreads, fieldNumber: 68)
       }
+      try { if let v = _storage._reviewAsk {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 69)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9234,6 +9283,7 @@ nonisolated extension Ghhud_V1_Item: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._missingChecks != rhs_storage._missingChecks {return false}
         if _storage._checksRunning != rhs_storage._checksRunning {return false}
         if _storage._myChangesAt != rhs_storage._myChangesAt {return false}
+        if _storage._reviewAsk != rhs_storage._reviewAsk {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -9278,6 +9328,55 @@ nonisolated extension Ghhud_V1_ItemReview: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.author != rhs.author {return false}
     if lhs.state != rhs.state {return false}
     if lhs.commit != rhs.commit {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ItemReviewAsk: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ItemReviewAsk"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}by\0\u{1}role\0\u{1}at\0\u{1}url\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.by) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.role) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._at) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.url) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.by.isEmpty {
+      try visitor.visitSingularStringField(value: self.by, fieldNumber: 1)
+    }
+    if !self.role.isEmpty {
+      try visitor.visitSingularStringField(value: self.role, fieldNumber: 2)
+    }
+    try { if let v = self._at {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if !self.url.isEmpty {
+      try visitor.visitSingularStringField(value: self.url, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ItemReviewAsk, rhs: Ghhud_V1_ItemReviewAsk) -> Bool {
+    if lhs.by != rhs.by {return false}
+    if lhs.role != rhs.role {return false}
+    if lhs._at != rhs._at {return false}
+    if lhs.url != rhs.url {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

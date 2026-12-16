@@ -1048,4 +1048,27 @@ public interface ItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMyChangesAtBytes();
+
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   * @return Whether the reviewAsk field is set.
+   */
+  boolean hasReviewAsk();
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   * @return The reviewAsk.
+   */
+  io.github.jflowers.ghhud.api.v1.ItemReviewAsk getReviewAsk();
 }

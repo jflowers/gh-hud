@@ -59,7 +59,7 @@ func (d *Dispatcher) Explain(it model.Item, runs []Run, reviewQueue []model.Rule
 	if it.Kind == model.KindPR || it.Kind == model.KindIssue {
 		ex.Stage = d.Stage(it, runs)
 	}
-	reviewCovers := o.Tasks[string(TaskReview)].Covers(it.Repo)
+	reviewCovers := model.InReviewScope(it, o.Tasks[string(TaskReview)])
 	for _, task := range KindTasks(it.Kind) {
 		tr := TaskRules{Task: task, Rules: taskRules(it, task, reviewQueue, reviewCovers)}
 		tr.Meets = model.AllMet(tr.Rules)
@@ -117,6 +117,9 @@ func taskRules(it model.Item, task Task, reviewQueue []model.Rule, reviewCovers 
 		rs := []model.Rule{{Text: "Someone else opened it", Met: true, Detail: mineRule.Detail}}
 		rs = append(rs, reviewQueue...)
 		cov := model.Rule{Text: "[dispatch.review] orgs/repos cover " + it.Repo, Met: reviewCovers}
+		if it.Asked() {
+			cov = model.Rule{Text: "Not in [dispatch.review] exclude_repos (you were asked)", Met: reviewCovers}
+		}
 		return append(rs, cov)
 	case TaskIssue:
 		return []model.Rule{{Text: "Is an issue", Met: it.Kind == model.KindIssue}}
@@ -132,15 +135,18 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 	if !ok {
 		return []model.Rule{{Text: fmt.Sprintf("A command is set ([dispatch.%s])", task)}}
 	}
-	rs := []model.Rule{
-		{Text: "auto = true", Met: tc.Auto},
-		{Text: "Its orgs/repos cover " + it.Repo, Met: tc.Covers(it.Repo)},
-	}
-	if tc.Mine {
-		rs = append(rs, model.Rule{Text: "Yours (mine = true)", Met: mine(it)})
-	}
-	if it.Kind == model.KindPR {
-		rs = append(rs, model.Rule{Text: "Not a chore (chore: title or distill branch)", Met: !it.IsChore()})
+	rs := []model.Rule{{Text: "auto = true", Met: tc.Auto}}
+	if asked(task, it) {
+		a := it.ReviewAsk
+		rs = append(rs, model.Rule{Text: "Not in exclude_repos (asked by " + a.By + ", any repo)", Met: !tc.Excludes(it.Repo)})
+	} else {
+		rs = append(rs, model.Rule{Text: "Its orgs/repos cover " + it.Repo, Met: tc.Covers(it.Repo)})
+		if tc.Mine {
+			rs = append(rs, model.Rule{Text: "Yours (mine = true)", Met: mine(it)})
+		}
+		if it.Kind == model.KindPR {
+			rs = append(rs, model.Rule{Text: "Not a chore (chore: title or distill branch)", Met: !it.IsChore()})
+		}
 	}
 	if task == TaskCI {
 		rs = append(rs, model.Rule{Text: "A required check failed, or the repo requires none", Met: ciMatters(it),

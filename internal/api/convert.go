@@ -304,7 +304,22 @@ func ItemToPB(it model.Item) *pb.Item {
 		Comments: mapSlice(it.Comments, func(c model.Comment) *pb.ItemComment {
 			return &pb.ItemComment{Author: c.Author, At: ts(c.At)}
 		}),
+		ReviewAsk: reviewAskToPB(it.ReviewAsk),
 	}
+}
+
+func reviewAskToPB(a *model.ReviewAsk) *pb.ItemReviewAsk {
+	if a == nil {
+		return nil
+	}
+	return &pb.ItemReviewAsk{By: a.By, Role: a.Role, At: ts(a.At), Url: a.URL}
+}
+
+func reviewAskFromPB(p *pb.ItemReviewAsk) *model.ReviewAsk {
+	if p == nil {
+		return nil
+	}
+	return &model.ReviewAsk{By: p.GetBy(), Role: p.GetRole(), At: fromTS(p.GetAt()), URL: p.GetUrl()}
 }
 
 // enumFromPB undoes the +1 offset (an unspecified value reads as zero).
@@ -390,6 +405,7 @@ func ItemFromPB(p *pb.Item) model.Item {
 		Comments: mapSlice(p.GetComments(), func(c *pb.ItemComment) model.Comment {
 			return model.Comment{Author: c.GetAuthor(), At: fromTS(c.GetAt())}
 		}),
+		ReviewAsk: reviewAskFromPB(p.GetReviewAsk()),
 	}
 }
 

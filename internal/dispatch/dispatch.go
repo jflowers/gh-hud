@@ -83,11 +83,15 @@ func appReviewsMine(it model.Item) bool {
 
 // noRoundLimit reports whether task runs on it for as many rounds as it
 // takes, whatever its round limit: feedback on my PR in a review-app org
-// (the app reviews every push), and a review of a PR in a
+// (the app reviews every push), a review of a PR in a
 // model.ReviewerBoundOrgs org, where a maintainer who has reviewed a PR
-// sees it through.
+// sees it through, and a review someone asked you for (asked), each ask
+// answered by your review.
 func noRoundLimit(task Task, it model.Item) bool {
 	if appReviewsMine(it) {
+		return true
+	}
+	if asked(task, it) {
 		return true
 	}
 	return task == TaskReview && it.Kind == model.KindPR &&
@@ -111,9 +115,21 @@ func taskConfig(tasks map[string]config.TaskConfig, task Task, it model.Item) (t
 
 // autoWants reports whether a task's auto settings cover the item: auto
 // on, the repo owner in orgs, the item yours when mine is set, and not a
-// chore PR. Chores can still be dispatched by hand.
-func autoWants(tc config.TaskConfig, it model.Item) bool {
+// chore PR. Chores can still be dispatched by hand. A review someone asked
+// you for (asked) needs only auto on and the repo outside exclude_repos,
+// chore or not.
+func autoWants(tc config.TaskConfig, task Task, it model.Item) bool {
+	if asked(task, it) {
+		return tc.Auto && !tc.Excludes(it.Repo)
+	}
 	return tc.AutoFor(it.Repo) && (!tc.Mine || mine(it)) && !it.IsChore()
+}
+
+// asked reports whether task is a review someone with triage access or
+// more asked you for by mentioning you (model.ReviewAsk). Each ask is
+// answered by your review, so it has no round limit.
+func asked(task Task, it model.Item) bool {
+	return task == TaskReview && it.Asked()
 }
 
 // mine reports whether the item is yours for a task's `mine` limit: a PR

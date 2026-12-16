@@ -3917,6 +3917,83 @@ public  final class Item extends
 
   }
 
+  public static final int REVIEW_ASK_FIELD_NUMBER = 69;
+  private io.github.jflowers.ghhud.api.v1.ItemReviewAsk reviewAsk_;
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   */
+  @java.lang.Override
+  public boolean hasReviewAsk() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ItemReviewAsk getReviewAsk() {
+    return reviewAsk_ == null ? io.github.jflowers.ghhud.api.v1.ItemReviewAsk.getDefaultInstance() : reviewAsk_;
+  }
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   */
+  private void setReviewAsk(io.github.jflowers.ghhud.api.v1.ItemReviewAsk value) {
+    java.util.Objects.requireNonNull(value);
+    reviewAsk_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeReviewAsk(io.github.jflowers.ghhud.api.v1.ItemReviewAsk value) {
+    java.util.Objects.requireNonNull(value);
+    if (reviewAsk_ != null &&
+        reviewAsk_ != io.github.jflowers.ghhud.api.v1.ItemReviewAsk.getDefaultInstance()) {
+      reviewAsk_ =
+        io.github.jflowers.ghhud.api.v1.ItemReviewAsk.newBuilder(reviewAsk_).mergeFrom(value).buildPartial();
+    } else {
+      reviewAsk_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * A mention of you asking for your review of someone else's PR, from
+   * someone with triage access or more (model/reviewask.go); unset when
+   * there's none.
+   * </pre>
+   *
+   * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+   */
+  private void clearReviewAsk() {
+    reviewAsk_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Item parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -7994,6 +8071,89 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    @java.lang.Override
+    public boolean hasReviewAsk() {
+      return instance.hasReviewAsk();
+    }
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ItemReviewAsk getReviewAsk() {
+      return instance.getReviewAsk();
+    }
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    public Builder setReviewAsk(io.github.jflowers.ghhud.api.v1.ItemReviewAsk value) {
+      copyOnWrite();
+      instance.setReviewAsk(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    public Builder setReviewAsk(
+        io.github.jflowers.ghhud.api.v1.ItemReviewAsk.Builder builderForValue) {
+      copyOnWrite();
+      instance.setReviewAsk(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    public Builder mergeReviewAsk(io.github.jflowers.ghhud.api.v1.ItemReviewAsk value) {
+      copyOnWrite();
+      instance.mergeReviewAsk(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * </pre>
+     *
+     * <code>.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];</code>
+     */
+    public Builder clearReviewAsk() {  copyOnWrite();
+      instance.clearReviewAsk();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -8081,9 +8241,10 @@ public  final class Item extends
             "threadsRequired_",
             "doneThreads_",
             "needsHumanThreads_",
+            "reviewAsk_",
           };
           java.lang.String info =
-              "\u0000D\u0000\u0001\u0001DD\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0000E\u0000\u0001\u0001EE\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
               "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
               "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
               "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
@@ -8091,7 +8252,7 @@ public  final class Item extends
               "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
               "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
               "9\u0208:\u021a;\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021aD\u021a" +
-              "";
+              "E\u1009\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

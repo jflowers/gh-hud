@@ -1,0 +1,306 @@
+package model
+
+// Review asks: in ReviewAskOrgs, someone with triage access or more who
+// @-mentions you on a PR asking for a review puts the PR in the Agent
+// review queue, as a review request would, whatever [dispatch.review]'s
+// orgs and repos say (exclude_repos still holds). The newest mention of
+// you on the PR (its body, a comment or a review) is the one that counts:
+//
+//   - its author is an org member (authorAssociation MEMBER or OWNER), not
+//     you and not a bot, and their role on the repo is triage, write,
+//     maintain or admin;
+//   - it reads as a review ask (reviewAskWords: "review", "take another
+//     look", "ready for you", "do you approve", ...), and isn't a slash
+//     command (/fs-fix Address @you's review ...);
+//   - you haven't reviewed the PR since, and your standing verdict isn't
+//     an approval of its head.
+//
+// Your review answers the ask, so the next refresh drops it; only a new
+// mention asks again.
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/gh"
+)
+
+// ReviewAskOrgs are the orgs where a review ask by mention (see above)
+// starts a review.
+var ReviewAskOrgs = []string{"fullsend-ai"}
+
+// ReviewAsk is a mention of you asking you to review a PR.
+type ReviewAsk struct {
+	By   string    // the asker's login
+	Role string    // their role on the repo: triage, write, maintain, admin or a custom role
+	At   time.Time // when they asked
+	URL  string    // the comment or review that asks; the PR's own URL for its body
+}
+
+// InReviewAskOrg reports whether the item's repo is owned by one of
+// ReviewAskOrgs.
+func (i Item) InReviewAskOrg() bool {
+	owner, _, ok := strings.Cut(i.Repo, "/")
+	return ok && slices.ContainsFunc(ReviewAskOrgs, func(o string) bool { return strings.EqualFold(owner, o) })
+}
+
+// Asked reports whether someone asked you to review this PR, and it's
+// someone else's: a review ask on your own PR means nothing to gh-hud.
+func (i Item) Asked() bool {
+	return i.Kind == KindPR && i.ReviewAsk != nil && i.Cats&CatMy == 0
+}
+
+// reviewAskWords is what makes a mention a review ask. It's deliberately
+// broad: a maintainer pinging you on a PR is almost always waiting on you,
+// and a mention that isn't (thanks, a question) rarely says these.
+var reviewAskWords = regexp.MustCompile(`(?i)\b(?:(?:re-?)?review|ptal\b|approv|lgtm\b|sign[- ]?off|blessing|change request|another look|(?:take|have) a look|look again|ready for you)`)
+
+// mentionsLogin reports whether body @-mentions login outside quoted
+// lines ("> ..."), which repeat what someone else said.
+func mentionsLogin(body, login string) bool {
+	if login == "" {
+		return false
+	}
+	re := regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@` + regexp.QuoteMeta(login) + `(?:[^\w-]|$)`)
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), ">") {
+			continue
+		}
+		if re.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// askText is one piece of a PR's text that can mention you: its body, a
+// comment or a review.
+type askText struct {
+	By    string
+	Bot   bool
+	Assoc string // authorAssociation: OWNER, MEMBER, COLLABORATOR, ...
+	Body  string
+	At    time.Time
+	URL   string
+}
+
+// askCandidate is the newest mention of me in texts if it reads as a
+// review ask by an org member and I haven't answered it: no review of
+// mine since (reviewedAt), and my verdict isn't an approval of the head
+// (approvedHead). Whether the asker's role is high enough is checked
+// after, since that needs GitHub.
+func askCandidate(texts []askText, me string, bots *BotFilter, reviewedAt time.Time, approvedHead bool) (askText, bool) {
+	var newest *askText
+	for i, t := range texts {
+		if t.Bot || strings.EqualFold(t.By, me) || bots.IsBot(t.By) || !mentionsLogin(t.Body, me) {
+			continue
+		}
+		if newest == nil || t.At.After(newest.At) {
+			newest = &texts[i]
+		}
+	}
+	switch {
+	case newest == nil, approvedHead, !newest.At.After(reviewedAt):
+		return askText{}, false
+	case strings.HasPrefix(strings.TrimSpace(newest.Body), "/"):
+		return askText{}, false // a slash command to a bot that names me
+	case newest.Assoc != "MEMBER" && newest.Assoc != "OWNER":
+		return askText{}, false
+	case !reviewAskWords.MatchString(newest.Body):
+		return askText{}, false
+	}
+	return *newest, true
+}
+
+// askRoles are the repo roles that may ask: triage and above.
+var askRoles = map[string]bool{"triage": true, "write": true, "maintain": true, "admin": true}
+
+// roleAsks reports whether a repo role may ask for a review: triage or
+// above, or a custom role with write or admin underneath (permission).
+func roleAsks(role, permission string) bool {
+	return askRoles[strings.ToLower(role)] || permission == "write" || permission == "admin"
+}
+
+// roleTTL is how long a looked-up repo role is trusted.
+const roleTTL = time.Hour
+
+type roleEntry struct {
+	role, permission string
+	at               time.Time
+}
+
+var (
+	roleMu    sync.Mutex
+	roleCache = map[string]roleEntry{}
+)
+
+// repoRole is login's role on repo (and the permission it maps to), from
+// GitHub at most once per roleTTL.
+func repoRole(ctx context.Context, c *gh.Client, repo, login string) (role, permission string, err error) {
+	key := strings.ToLower(repo + "|" + login)
+	roleMu.Lock()
+	e, ok := roleCache[key]
+	roleMu.Unlock()
+	if ok && time.Since(e.at) < roleTTL {
+		return e.role, e.permission, nil
+	}
+	var res struct {
+		Permission string `json:"permission"`
+		RoleName   string `json:"role_name"`
+	}
+	if err := c.REST(ctx, fmt.Sprintf("repos/%s/collaborators/%s/permission", repo, login), &res); err != nil {
+		return "", "", err
+	}
+	roleMu.Lock()
+	roleCache[key] = roleEntry{role: res.RoleName, permission: res.Permission, at: time.Now()}
+	roleMu.Unlock()
+	return res.RoleName, res.Permission, nil
+}
+
+// askFields are what a review ask is read from.
+const askFields = `
+        url
+        body
+        createdAt
+        authorAssociation
+        author { login __typename }
+        headRefOid
+        comments(last: 30) { nodes { url body createdAt authorAssociation author { login __typename } } }
+        reviews(last: 30) { nodes { url body submittedAt state authorAssociation author { login __typename } commit { oid } } }
+`
+
+type askAuthor struct {
+	Login    string `json:"login"`
+	Typename string `json:"__typename"`
+}
+
+type askPR struct {
+	URL       string     `json:"url"`
+	Body      string     `json:"body"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Assoc     string     `json:"authorAssociation"`
+	Author    *askAuthor `json:"author"`
+	HeadOID   string     `json:"headRefOid"`
+	Comments  struct {
+		Nodes []struct {
+			URL       string     `json:"url"`
+			Body      string     `json:"body"`
+			CreatedAt time.Time  `json:"createdAt"`
+			Assoc     string     `json:"authorAssociation"`
+			Author    *askAuthor `json:"author"`
+		} `json:"nodes"`
+	} `json:"comments"`
+	Reviews struct {
+		Nodes []struct {
+			URL       string     `json:"url"`
+			Body      string     `json:"body"`
+			Submitted time.Time  `json:"submittedAt"`
+			State     string     `json:"state"`
+			Assoc     string     `json:"authorAssociation"`
+			Author    *askAuthor `json:"author"`
+			Commit    *struct {
+				Oid string `json:"oid"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"reviews"`
+}
+
+func (a *askAuthor) login() string {
+	if a == nil {
+		return "" // a deleted account (ghost)
+	}
+	return a.Login
+}
+
+func (a *askAuthor) bot() bool { return a != nil && a.Typename == "Bot" }
+
+// texts are the PR's body, comments and reviews, and when I last reviewed
+// it and whether my standing verdict approves its head.
+func (p askPR) texts(me string) (texts []askText, reviewedAt time.Time, approvedHead bool) {
+	texts = append(texts, askText{By: p.Author.login(), Bot: p.Author.bot(), Assoc: p.Assoc, Body: p.Body, At: p.CreatedAt, URL: p.URL})
+	for _, c := range p.Comments.Nodes {
+		texts = append(texts, askText{By: c.Author.login(), Bot: c.Author.bot(), Assoc: c.Assoc, Body: c.Body, At: c.CreatedAt, URL: c.URL})
+	}
+	for _, r := range p.Reviews.Nodes {
+		if strings.EqualFold(r.Author.login(), me) {
+			if r.State != "PENDING" && r.Submitted.After(reviewedAt) {
+				reviewedAt = r.Submitted
+			}
+			if r.State == "APPROVED" || r.State == "CHANGES_REQUESTED" {
+				approvedHead = r.State == "APPROVED" && r.Commit != nil && r.Commit.Oid == p.HeadOID
+			}
+			continue
+		}
+		texts = append(texts, askText{By: r.Author.login(), Bot: r.Author.bot(), Assoc: r.Assoc, Body: r.Body, At: r.Submitted, URL: r.URL})
+	}
+	return texts, reviewedAt, approvedHead
+}
+
+// askBatch is how many PRs one review-ask query reads.
+const askBatch = 10
+
+// fetchReviewAsks finds the review asks on prs ("owner/name", number by
+// URL): for each PR with one, the ask. An asker whose role can't be read
+// is skipped and the error returned with the asks found.
+func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string, bots *BotFilter, timeout time.Duration) (map[string]*ReviewAsk, error) {
+	out := map[string]*ReviewAsk{}
+	if me == "" {
+		return out, nil
+	}
+	var errs []string
+	for start := 0; start < len(prs); start += askBatch {
+		batch := prs[start:min(start+askBatch, len(prs))]
+		var q strings.Builder
+		var params []string
+		vars := map[string]any{}
+		for i, n := range batch {
+			owner, name, _ := strings.Cut(n.Repo.NameWithOwner, "/")
+			params = append(params, fmt.Sprintf("$o%d: String!, $n%d: String!, $k%d: Int!", i, i, i))
+			fmt.Fprintf(&q, "  p%d: repository(owner: $o%d, name: $n%d) { pullRequest(number: $k%d) {%s} }\n", i, i, i, i, askFields)
+			vars[fmt.Sprintf("o%d", i)] = owner
+			vars[fmt.Sprintf("n%d", i)] = name
+			vars[fmt.Sprintf("k%d", i)] = n.Number
+		}
+		query := "query(" + strings.Join(params, ", ") + ") {\n" + q.String() + "}"
+		var res map[string]*struct {
+			PullRequest *askPR `json:"pullRequest"`
+		}
+		qctx, cancel := context.WithTimeout(ctx, timeout)
+		err := c.Graphql(qctx, query, vars, &res)
+		cancel()
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		for i, n := range batch {
+			r := res[fmt.Sprintf("p%d", i)]
+			if r == nil || r.PullRequest == nil {
+				continue
+			}
+			texts, reviewedAt, approvedHead := r.PullRequest.texts(me)
+			t, ok := askCandidate(texts, me, bots, reviewedAt, approvedHead)
+			if !ok {
+				continue
+			}
+			rctx, cancel := context.WithTimeout(ctx, timeout)
+			role, perm, err := repoRole(rctx, c, n.Repo.NameWithOwner, t.By)
+			cancel()
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s's role on %s: %v", t.By, n.Repo.NameWithOwner, err))
+				continue
+			}
+			if roleAsks(role, perm) {
+				out[n.URL] = &ReviewAsk{By: t.By, Role: role, At: t.At, URL: t.URL}
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return out, fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return out, nil
+}
