@@ -325,8 +325,8 @@ message ExplainItemResponse {
   // What stops any start, by hand or auto: the human-gate label, an agent
   // already running on it.
   repeated string blockers = 4;
-  // Every comment command that goes on the item's kind, by name: where it
-  // applies and whether its rule suggests it.
+  // Every comment command that goes on the item's kind and whose orgs/repos
+  // cover its repo, by name: whether its rule suggests it.
   repeated CommentRules comments = 5;
 }
 

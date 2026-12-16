@@ -124,14 +124,16 @@ var commentRuleText = map[string]string{
 }
 
 // commentRulesFor explains each comment command that goes on the item's
-// kind, by name.
+// kind and whose orgs/repos cover its repo, by name. A command scoped
+// elsewhere is left out: listing fullsend's commands, each with "orgs/repos
+// cover" unmet, on every repo without fullsend read as if they applied.
 func commentRulesFor(comments map[string]config.CommentConfig, it model.Item) []CommentRules {
 	if it.Ref() == "" || (it.Kind != model.KindPR && it.Kind != model.KindIssue) {
 		return nil
 	}
 	names := make([]string, 0, len(comments))
 	for name, cc := range comments {
-		if cc.Fits(it.Kind == model.KindPR) {
+		if cc.Fits(it.Kind == model.KindPR) && cc.Covers(it.Repo) {
 			names = append(names, name)
 		}
 	}
@@ -140,11 +142,7 @@ func commentRulesFor(comments map[string]config.CommentConfig, it model.Item) []
 	for _, name := range names {
 		cc := comments[name]
 		cr := CommentRules{Name: name, Text: fillComment(cc.Comment, it)}
-		cov := model.Rule{Text: fmt.Sprintf("[comments.%s] orgs/repos cover %s", name, it.Repo), Met: cc.Covers(it.Repo)}
-		if !cov.Met && len(cc.Orgs) == 0 && len(cc.Repos) == 0 {
-			cov.Detail = "it names no orgs or repos, so it goes nowhere"
-		}
-		cr.Rules = append(cr.Rules, cov)
+		cr.Rules = append(cr.Rules, model.Rule{Text: fmt.Sprintf("[comments.%s] orgs/repos cover %s", name, it.Repo), Met: true})
 		if cc.UsesHead() {
 			r := model.Rule{Text: "The PR's head commit is known", Met: validSHA(it.HeadOID)}
 			if !r.Met {

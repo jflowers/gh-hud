@@ -1624,8 +1624,8 @@ type ExplainItemResponse struct {
 	// What stops any start, by hand or auto: the human-gate label, an agent
 	// already running on it.
 	Blockers []string `protobuf:"bytes,4,rep,name=blockers,proto3" json:"blockers,omitempty"`
-	// Every comment command that goes on the item's kind, by name: where it
-	// applies and whether its rule suggests it.
+	// Every comment command that goes on the item's kind and whose orgs/repos
+	// cover its repo, by name: whether its rule suggests it.
 	Comments      []*CommentRules `protobuf:"bytes,5,rep,name=comments,proto3" json:"comments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

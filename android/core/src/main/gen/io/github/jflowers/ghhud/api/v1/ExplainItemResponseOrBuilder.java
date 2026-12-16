@@ -115,8 +115,8 @@ public interface ExplainItemResponseOrBuilder extends
 
   /**
    * <pre>
-   * Every comment command that goes on the item's kind, by name: where it
-   * applies and whether its rule suggests it.
+   * Every comment command that goes on the item's kind and whose orgs/repos
+   * cover its repo, by name: whether its rule suggests it.
    * </pre>
    *
    * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
@@ -125,8 +125,8 @@ public interface ExplainItemResponseOrBuilder extends
       getCommentsList();
   /**
    * <pre>
-   * Every comment command that goes on the item's kind, by name: where it
-   * applies and whether its rule suggests it.
+   * Every comment command that goes on the item's kind and whose orgs/repos
+   * cover its repo, by name: whether its rule suggests it.
    * </pre>
    *
    * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>
@@ -134,8 +134,8 @@ public interface ExplainItemResponseOrBuilder extends
   io.github.jflowers.ghhud.api.v1.CommentRules getComments(int index);
   /**
    * <pre>
-   * Every comment command that goes on the item's kind, by name: where it
-   * applies and whether its rule suggests it.
+   * Every comment command that goes on the item's kind and whose orgs/repos
+   * cover its repo, by name: whether its rule suggests it.
    * </pre>
    *
    * <code>repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];</code>

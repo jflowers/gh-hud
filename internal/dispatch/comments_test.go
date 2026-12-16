@@ -262,8 +262,8 @@ func TestPostComment(t *testing.T) {
 	}
 }
 
-// The explanation lists every command for the item's kind, by name, with
-// why each is or isn't suggested: its scope, the head, its rule.
+// The explanation lists every command for the item's kind that covers its
+// repo, by name, with why each is or isn't suggested: the head, its rule.
 func TestCommentRulesExplained(t *testing.T) {
 	cc := fullsendComments()
 	byName := func(cs []CommentRules) map[string]CommentRules {
@@ -304,11 +304,11 @@ func TestCommentRulesExplained(t *testing.T) {
 		t.Errorf("fs-fix rule = %+v", r)
 	}
 
-	// Out of scope, or no head: listed, with the rule that fails.
-	acme := byName(commentRulesFor(cc, pr(func(it *model.Item) { it.Repo = "acme/app" })))
-	if r := acme["fs-review"].Rules[0]; r.Met || acme["fs-review"].Suggested {
-		t.Errorf("acme scope rule = %+v", r)
+	// Out of scope: left out, not listed with its scope rule unmet.
+	if got := commentRulesFor(cc, pr(func(it *model.Item) { it.Repo = "acme/app" })); len(got) != 0 {
+		t.Errorf("acme/app lists %+v", got)
 	}
+	// No head: listed, with the rule that fails.
 	nohead := byName(commentRulesFor(cc, pr(func(it *model.Item) { it.Fork, it.HeadOID = true, "" })))
 	if r := nohead["ok-to-test"].Rules[1]; r.Met || r.Detail != "the comment names it" || nohead["ok-to-test"].Suggested {
 		t.Errorf("no head = %+v", nohead["ok-to-test"])

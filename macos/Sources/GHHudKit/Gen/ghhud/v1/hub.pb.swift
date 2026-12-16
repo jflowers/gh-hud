@@ -947,8 +947,8 @@ public nonisolated struct Ghhud_V1_ExplainItemResponse: Sendable {
   /// already running on it.
   public var blockers: [String] = []
 
-  /// Every comment command that goes on the item's kind, by name: where it
-  /// applies and whether its rule suggests it.
+  /// Every comment command that goes on the item's kind and whose orgs/repos
+  /// cover its repo, by name: whether its rule suggests it.
   public var comments: [Ghhud_V1_CommentRules] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
