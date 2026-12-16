@@ -74,26 +74,6 @@ func stageAllBut(paths ...string) string {
 		"  { echo 'excluded paths remain staged' >&2; false; }; }"
 }
 
-// cacheChurn reports a `git status --porcelain` line for a path under
-// Dewey's cache. The line may come trimmed (nonEmptyLines), so the path
-// is what follows the status code.
-func cacheChurn(line string) bool {
-	_, path, ok := strings.Cut(strings.TrimSpace(line), " ")
-	return ok && strings.HasPrefix(strings.TrimLeft(path, " "), deweyCacheDir)
-}
-
-// dirtyLines is `git status --porcelain` output without what churnGrep
-// drops: untracked learnings, Dewey's cache and a reindex's pid file.
-func dirtyLines(out string) []string {
-	var lines []string
-	for _, l := range nonEmptyLines(out) {
-		if !strings.HasPrefix(l, "?? "+learningsDir) && !cacheChurn(l) && l != "?? "+reindexPidPath {
-			lines = append(lines, l)
-		}
-	}
-	return lines
-}
-
 // learningsBranch is the day's chore branch for a checkout
 // ("chore/dewey-learnings-chai-20261105"). Later PRs the same day add a
 // suffix (learningsBranchPick).

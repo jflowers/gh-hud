@@ -91,6 +91,9 @@ for o in ` + list + `; do
     [ "$dry" = 1 ] || { ` + restoreCacheScript(`-C "$o" `) + `; }
     printf "OV did\t%s\trestore Dewey's cache in %s\trestore Dewey's cache\n" "$o" "$o"
   fi
+  if git -C "$o" status --porcelain --untracked-files=all -- ` + siblingFile + ` | grep -q .; then
+    [ "$dry" = 1 ] || { ` + restoreSiblingScript(`-C "$o" `, siblingDidOverlay) + `; }
+  fi
   n=$(git -C "$o" status --porcelain --untracked-files=all | ` + churnGrep + ` | grep -c .)
   if [ "$n" -gt 0 ]; then printf 'OV left\t%s\t%s uncommitted\n' "$o" "$n"; continue; fi
   u=$(git -C "$o" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || { printf 'OV left\t%s\tno upstream\n' "$o"; continue; }
