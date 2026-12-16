@@ -162,6 +162,9 @@ if [ -n "$(git status --porcelain --untracked-files=all -- ` + deweyCacheDir + `
   [ "$dry" = 1 ] || { ` + restoreCacheScript("") + `; }
   echo "UK did restore Dewey's cache"
 fi
+if [ -n "$(git status --porcelain --untracked-files=all -- ` + siblingFile + `)" ]; then
+  [ "$dry" = 1 ] || { ` + restoreSiblingScript("", siblingDidUpkeep) + `; }
+fi
 dirty=$(git status --porcelain --untracked-files=all | ` + churnGrep + ` | grep -c .)
 cur=$(git branch --show-current)
 unp=$(git rev-list --count HEAD --not --remotes)

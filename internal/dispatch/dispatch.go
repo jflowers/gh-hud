@@ -2216,8 +2216,37 @@ func (d *Dispatcher) preflight(ctx context.Context, m Machine, dir string, task 
 			return "", fmt.Errorf("restore Dewey's cache: %w", err)
 		}
 	}
+	// Sibling churn: restore .uf/sibling-repos.yaml when narrow predicate holds (DCF-FR-002, DCF-FR-007).
+	restoreFailed := false
+	if strings.Contains(out, siblingFile) {
+		if err := verifySiblingPath(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "sibling restore verification failed: %s: verification: %v\n", dir, err)
+		} else if siblingChurn(dir) {
+			if _, err := git("checkout", "HEAD", "--", siblingFile); err != nil {
+				fmt.Fprintf(os.Stderr, "sibling restore failed: %s: restore: %v\n", dir, err)
+				restoreFailed = true
+			} else if err := verifySiblingPath(dir); err != nil {
+				fmt.Fprintf(os.Stderr, "sibling restore re-verification failed: %s: re-verification: %v\n", dir, err)
+				restoreFailed = true
+			} else {
+				fmt.Fprintf(os.Stderr, "sibling restore: %s: restored: predicate true\n", dir)
+				// Re-read status after successful restore so dirty check reflects cleaned tree.
+				// A failed refresh must never leave a stale porcelain trusted as
+				// clean (DCF-FR-002 fail closed): keep the pre-restore status,
+				// which still counts the sibling file, and mark the restore failed.
+				if refreshed, rerr := git("status", "--porcelain", "--untracked-files=all"); rerr != nil {
+					fmt.Fprintf(os.Stderr, "sibling restore: %s: status refresh failed: %v\n", dir, rerr)
+					restoreFailed = true
+				} else {
+					out = refreshed
+				}
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "sibling restore: %s: predicate false\n", dir)
+		}
+	}
 	stash := ""
-	if n := len(dirtyLines(out)); n > 0 {
+	if n := len(dirtyLinesForRootWithRestore(dir, out, restoreFailed)); n > 0 {
 		// With dirty = refuse, dispatchCore already checked before the
 		// session scan; anything here appeared since (e.g. a lockfile the
 		// scan's opencode bootstrap rewrote) and still refuses.
@@ -2366,7 +2395,7 @@ func (d *Dispatcher) refuseDirty(ctx context.Context, m Machine, dir string) err
 		}
 		return err
 	}
-	if n := len(dirtyLines(out)); n > 0 {
+	if n := len(dirtyLinesForRoot(dir, out)); n > 0 {
 		return fmt.Errorf("%s", d.leftNote(m, dir, fmt.Sprintf("dirty checkout: %d uncommitted file(s) in %s (set dirty = \"stash\" to auto-stash)", n, filepath.Base(dir))))
 	}
 	return nil

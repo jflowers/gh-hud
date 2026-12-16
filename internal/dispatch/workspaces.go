@@ -482,7 +482,7 @@ func parseWorkspaces(out string) map[string]CheckoutHealth {
 			return
 		}
 		porcelain := strings.Join(status, "\n")
-		h.Dirty = dirtyLines(porcelain)
+		h.Dirty = dirtyLinesForRoot(dir, porcelain)
 		h.Learnings = len(nonEmptyLines(porcelain)) - len(h.Dirty)
 		if f, ok := parseDeweyFacts(strings.Join(dw, "\n")); ok {
 			h.facts = &f
