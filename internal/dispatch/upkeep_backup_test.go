@@ -3,6 +3,8 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,6 +97,100 @@ func TestUpkeepBacksUpLeftovers(t *testing.T) {
 	}
 	if note := d.resumeNote(d.localMachine(), work, "acme/r#7"); !strings.Contains(note, wip) {
 		t.Errorf("retry note = %q", note)
+	}
+}
+
+// The backup tolerates a checkout that ignores Dewey's cache (#298): the
+// staging's :(exclude) pathspec names a path that exists and is gitignored,
+// so git add fails — but backupScript never checked its status, so the
+// backup still succeeds. The ignore rule is a commit on the run's branch,
+// so it is leftover work too, and the ignored cache file never shows in
+// the upkeep status, so it is still there when the backup stages. The wip
+// branch on the fork carries the work, the .gitignore commit included, and
+// not the cache — the behavior the staging construct swap must keep.
+func TestUpkeepBackup_IgnoredCache(t *testing.T) {
+	d, upstream, work, fork := forkTest(t)
+	leaveWork(t, work)
+	writeFile(t, filepath.Join(work, ".gitignore"), ".uf/dewey/cache/\n")
+	gitRun(t, work, "add", ".gitignore")
+	gitRun(t, work, "commit", "-q", "-m", "ignore dewey's cache")
+	mkdirs(t, filepath.Join(work, ".uf/dewey/cache"))
+	writeFile(t, filepath.Join(work, ".uf/dewey/cache/idx"), "cached\n")
+	run := leftRun(d, work, upkeepGrace+time.Hour)
+	d.records = []Record{run}
+
+	u, err := d.upkeepCheckout(context.Background(), d.localMachine(), work)
+	if err != nil {
+		t.Fatalf("upkeep: %v (%+v)", err, u)
+	}
+	wip := wipBranch(work, run)
+	if !slices.Contains(u.Did, "back up the work on opsx/thing to "+wip+" on origin") || len(u.Left) != 0 {
+		t.Errorf("did = %q, left = %q", u.Did, u.Left)
+	}
+	files := gitRun(t, fork, "ls-tree", "-r", "--name-only", wip)
+	for _, f := range []string{"half.txt", "a.txt", "new.txt", ".gitignore"} {
+		if !strings.Contains(files, f) {
+			t.Errorf("wip branch lacks %s:\n%s", f, files)
+		}
+	}
+	if got := gitRun(t, fork, "show", wip+":a.txt"); got != "edited\n" {
+		t.Errorf("a.txt on wip = %q", got)
+	}
+	if got := gitRun(t, fork, "show", wip+":.gitignore"); got != ".uf/dewey/cache/\n" {
+		t.Errorf(".gitignore on wip = %q", got)
+	}
+	if err := exec.Command("git", "-C", fork, "cat-file", "-e", wip+":.uf/dewey/cache/idx").Run(); err == nil {
+		t.Error("the ignored cache went into the wip branch")
+	}
+	if err := exec.Command("git", "-C", fork, "cat-file", "-e", wip+":.uf/dewey/learnings/keep.md").Run(); err == nil {
+		t.Error("the learning went into the wip branch")
+	}
+	if got := strings.TrimSpace(gitRun(t, work, "branch", "--show-current")); got != "main" {
+		t.Errorf("on %q, want main", got)
+	}
+	if gitRun(t, work, "rev-parse", "HEAD") != gitRun(t, upstream, "rev-parse", "main") {
+		t.Error("main not at upstream's")
+	}
+}
+
+// A staging that cannot read a leftover (git add -A fails on a mode-0
+// file) aborts the backup (FR-004, #298): backupScript never checked git
+// add's status, so it used to push whatever happened to be staged and
+// report success. The backup reports the staging failure, undoes the
+// branch switch, and pushes nothing. Skipped as root, where mode-0 files
+// stay readable.
+func TestUpkeepBackup_AddFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: a mode-0 file stays readable, so staging cannot fail")
+	}
+	d, _, work, fork := forkTest(t)
+	leaveWork(t, work)
+	writeFile(t, filepath.Join(work, "unreadable.txt"), "locked\n")
+	if err := os.Chmod(filepath.Join(work, "unreadable.txt"), 0); err != nil {
+		t.Fatal(err)
+	}
+	d.records = []Record{leftRun(d, work, upkeepGrace+time.Hour)}
+	head := gitRun(t, work, "rev-parse", "HEAD")
+	before := porcelain(t, work)
+
+	u, err := d.upkeepCheckout(context.Background(), d.localMachine(), work)
+	if err == nil || !u.Failed() || !strings.HasPrefix(u.Err, "back up: add") {
+		t.Errorf("want a failed staging, got %v (%+v)", err, u)
+	}
+	if got := strings.TrimSpace(gitRun(t, work, "branch", "--show-current")); got != "opsx/thing" || gitRun(t, work, "rev-parse", "HEAD") != head {
+		t.Errorf("moved: on %q", got)
+	}
+	if st := porcelain(t, work); st != before {
+		t.Errorf("status = %q, want %q", st, before)
+	}
+	if strings.TrimSpace(gitRun(t, work, "branch", "--list", "wip/*")) != "" {
+		t.Error("a wip branch was left behind")
+	}
+	if br := gitRun(t, fork, "branch", "--list"); strings.TrimSpace(br) != "" {
+		t.Errorf("the fork got a branch: %q", br)
+	}
+	if last, ok := d.lastUpkeep(work); !ok || !last.Failed() {
+		t.Errorf("last upkeep = %+v %v", last, ok)
 	}
 }
 

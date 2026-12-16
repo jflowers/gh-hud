@@ -23,8 +23,9 @@ package dispatch
 // it is. Untracked Dewey learnings and Dewey's cache stay (the learnings
 // PR and the cache restore take them). Backups only ever go to a fork:
 // the checkout needs an upstream remote and an origin that's a different
-// repo. When a push fails, the backup undoes what it did, the checkout
-// stays as it was, and the upkeep fails, which raises the hub's alert.
+// repo. When staging or a push fails, the backup undoes what it did, the
+// checkout stays as it was, and the upkeep fails, which raises the hub's
+// alert.
 // "report" says what it would back up.
 
 import (
@@ -180,7 +181,7 @@ fi`
 // go to wip on origin, committed with msg, and the checkout goes back to
 // its default branch; with bk set, a default branch with commits upstream
 // doesn't have is pushed to bk on origin and reset to upstream's. A
-// failed push undoes what it did. It prints:
+// failed staging or push undoes what it did. It prints:
 //
 //	BK did <what>      a change it made (would make)
 //	BK wip <branch>    the leftovers are on origin's <branch>
@@ -215,7 +216,7 @@ if [ -n "$wip" ]; then
       git branch -q -D "$wip" 2>/dev/null
     }
     out=$(git checkout -q -b "$wip" 2>&1) || { printf 'BK err create %s: %s\n' "$wip" "$(printf '%s' "$out" | first)"; exit 0; }
-    git add -A -- . ':(exclude)` + learningsDir + `' ':(exclude)` + deweyCacheDir + `'
+    out=$({ ` + stageAllBut(learningsDir, deweyCacheDir) + ` } 2>&1) || { undo; printf 'BK err add: %s\n' "$(printf '%s' "$out" | first)"; exit 0; }
     if ! git diff --cached --quiet; then
       out=$(git commit -q --no-verify -m ` + shellQuote(msg) + ` 2>&1) || { undo; printf 'BK err commit: %s\n' "$(printf '%s' "$out" | first)"; exit 0; }
     fi
