@@ -446,14 +446,14 @@ func (d *Dispatcher) caseFromProposal(p Proposal) Case {
 		repo = parts[1]
 	}
 	if len(parts) >= 3 {
-		fmt.Sscanf(parts[2], "#%d", &pr)
+		_, _ = fmt.Sscanf(parts[2], "#%d", &pr)
 	}
 	return Case{ID: p.Decision.Case, Repo: repo, PR: pr}
 }
 
 // dispatchForCase dispatches a task (review) on the case's PR. The case
 // must still be open with the same facts.
-func (d *Dispatcher) dispatchForCase(ctx context.Context, c Case, dec Decision) (Record, error) {
+func (d *Dispatcher) dispatchForCase(ctx context.Context, _ Case, dec Decision) (Record, error) {
 	tp := d.trainSnapshot()
 	if tp == nil {
 		return Record{}, errors.New("no refresh yet")
