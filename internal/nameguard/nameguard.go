@@ -80,13 +80,18 @@ func Scrub(s string) string {
 
 // ScrubPerl is a perl program doing Scrub's rewrite in place on the files
 // named (NUL-separated) on stdin, renaming a file whose path names the
-// tool, and printing each resulting path NUL-terminated. Shell scripts
+// tool, and printing each resulting path NUL-terminated. A path that is
+// a symlink refuses the whole run (lstat before every open): the list
+// comes from git ls-files --others, and a link there must never make the
+// rewrite touch a file outside .uf/dewey/learnings/. Shell scripts
 // that run on fleet machines use it (perl ships with macOS and every
 // Linux the fleet runs). It holds no single quote, so it can sit inside
 // one.
 const ScrubPerl = `local $/ = "\0";
 while (my $p = <STDIN>) {
   chomp $p; next if $p eq "";
+  lstat($p) or die "stat $p: $!";
+  -l _ and die "symlink $p\n";
   open(my $in, "<", $p) or die "read $p: $!"; my $t = do { local $/; <$in> }; close($in);
   my $o = $t;
   $t =~ s{(?:https?://github\.com/)?jflowers/gh[-_ ]?hud(?:#\d+|/\S*)?}{the dispatcher}gi;
