@@ -123,3 +123,31 @@ func TestExplainFeedbackAnsweredIsReviewersTurn(t *testing.T) {
 		t.Errorf("one to answer: %+v", rs)
 	}
 }
+
+// replicator#252's case: a chore: PR of mine. Its unmet "Not a chore" rule
+// reads backwards without a detail, so it says the PR is a chore.
+func TestExplainSaysAChoreIsAChore(t *testing.T) {
+	tasks := map[string]config.TaskConfig{"review": {Command: "/v {num}", Auto: true}}
+	for _, tc := range []struct {
+		title, detail string
+		met           bool
+	}{
+		{"chore: remove references", "it's a chore", false},
+		{"feat: add a thing", "", true},
+	} {
+		it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 252, Title: tc.title, Cats: model.CatMy}
+		var found bool
+		for _, r := range autoRules(it, TaskReview, tasks, nil) {
+			if r.Text != "Not a chore (chore: title or distill branch)" {
+				continue
+			}
+			found = true
+			if r.Met != tc.met || r.Detail != tc.detail {
+				t.Errorf("%q: rule met = %v detail = %q, want %v %q", tc.title, r.Met, r.Detail, tc.met, tc.detail)
+			}
+		}
+		if !found {
+			t.Errorf("%q: no chore rule in autoRules", tc.title)
+		}
+	}
+}
