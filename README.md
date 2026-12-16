@@ -1124,6 +1124,16 @@ competing over it:
   supervisor cases, round caps, fullsend's spent fix runs, the human
   gate, a run that asked you a question or left work. Its retries are in
   `recoveries.json` in the state dir.
+- **A `/fs-fix` follows its fix run.** Each `/fs-fix` gh-hud posts starts
+  a run of the repo's `fullsend` workflow; gh-hud finds it (started by a
+  comment, titled as the PR, within 5 minutes of the post) and reads its
+  `dispatch / Fix` job instead of waiting an hour. Running: fullsend is on
+  it, however long it takes. Failed or cancelled: the sweep posts it again
+  on its next look, without the 6-hour wait. Finished with the head where
+  it was: the fix agent chose not to push, so it's yours, with the run
+  linked. No fix run 10 minutes after the post: fullsend didn't take the
+  command (no rights, `fullsend-no-fix`, switched off), so it's yours too.
+  When the runs can't be read or told apart, the hour's wait decides.
 - **Merge train.** Your own PRs in each repo are ordered closest to merge
   first: ready to merge, approved but needing a fix, waiting on review,
   changes requested, draft; then smaller, then older. Auto-dispatch gives

@@ -22,6 +22,10 @@ package dispatch
 // again. Once per PR head (per PR state, for a run) and stall: a second
 // stop is yours, and the stage says it was retried.
 //
+// A /fs-fix whose fix run gh-hud found (fullsend_fixrun.go) doesn't wait
+// stallAge: a failed run is retried on the next sweep, and one that
+// finished without a push, or a post that started none, is a decision.
+//
 // The sweep never touches a stop that is a decision: a supervisor case
 // (pending, escalated, or one you rejected), a round cap, fullsend's spent
 // fix runs, a human gate, a run that handed you a question, or one that
@@ -68,7 +72,16 @@ type stall struct {
 	Task  Task
 	Key   string    // the PR head; for a run, the state it ran from (fingerprint)
 	Since time.Time // when the PR stopped there
+	Due   time.Time // when the sweep may retry it; zero: stallAge after Since
 	Why   string    // the stage's reason
+}
+
+// due is when the sweep may retry the stall.
+func (s stall) due() time.Time {
+	if !s.Due.IsZero() {
+		return s.Due
+	}
+	return s.Since.Add(stallAge)
 }
 
 // recovery is one retry the sweep made.
@@ -119,6 +132,12 @@ func (d *Dispatcher) stallOf(it model.Item, st Stage, runs []Run) (stall, bool) 
 				if gateRoundsSpent(gs) >= gateRounds {
 					return stall{}, false // past the gate's rounds: a proposal, not a retry
 				}
+				if from, retry, ok := d.fixRunStall(ref, *last.Fix); ok {
+					if !retry {
+						return stall{}, false
+					}
+					return stall{Kind: stallGateFix, Task: TaskReview, Key: head, Since: from, Due: from, Why: st.Reason}, true
+				}
 				return stall{Kind: stallGateFix, Task: TaskReview, Key: head, Since: last.Fix.Add(fullsendFixWait), Why: st.Reason}, true
 			}
 		case TaskRebase, TaskCI:
@@ -127,6 +146,12 @@ func (d *Dispatcher) stallOf(it model.Item, st Stage, runs []Run) (stall, bool) 
 				if p := posts[i]; p.Head == head && p.Task == st.Task {
 					if len(posts) >= fullsendFixRounds {
 						return stall{}, false
+					}
+					if from, retry, ok := d.fixRunStall(ref, p.At); ok {
+						if !retry {
+							return stall{}, false
+						}
+						return stall{Kind: stallFix, Task: st.Task, Key: head, Since: from, Due: from, Why: st.Reason}, true
 					}
 					return stall{Kind: stallFix, Task: st.Task, Key: head, Since: p.At.Add(fullsendFixWait), Why: st.Reason}, true
 				}
@@ -177,7 +202,7 @@ func (d *Dispatcher) stallNote(it model.Item, st Stage, runs []Run) Stage {
 		st.Reason += fmt.Sprintf("; auto retried it once at %s (%s)", r.At.Local().Format("Jan 2 15:04"), clip(did, 120))
 		return st
 	}
-	st.Reason += fmt.Sprintf("; auto retries it once at %s", s.Since.Add(stallAge).Local().Format("Jan 2 15:04"))
+	st.Reason += fmt.Sprintf("; auto retries it once at %s", s.due().Local().Format("Jan 2 15:04"))
 	return st
 }
 
@@ -215,7 +240,7 @@ func (d *Dispatcher) sweepStalls(ctx context.Context, rows []PlanRow, runs []Run
 			continue
 		}
 		s, ok := d.stallOf(it, d.stage(it, runs), runs) // the stop without its note
-		if !ok || now.Sub(s.Since) < stallAge {
+		if !ok || now.Before(s.due()) {
 			continue
 		}
 		if _, done := d.recoveredOn(ref, s); done {
@@ -226,7 +251,10 @@ func (d *Dispatcher) sweepStalls(ctx context.Context, rows []PlanRow, runs []Run
 			continue
 		}
 		r := recovery{Ref: ref, Kind: s.Kind, Task: s.Task, Key: s.Key, Since: s.Since, At: now, Why: s.Why, How: how}
-		stopped := now.Sub(s.Since).Round(time.Hour)
+		stopped := now.Sub(s.Since).Round(time.Minute)
+		if stopped >= time.Hour {
+			stopped = stopped.Round(time.Hour)
+		}
 		acted[ref] = true
 		if err != nil {
 			r.Err = clip(err.Error(), 300)

@@ -188,6 +188,7 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	// Without this, an epic refresh shells out to the real gh, and when its
 	// answer (always empty for acme/*) lands depends on gh and the network.
 	d.ghQuery = func(context.Context, string, any) error { return errors.New("test: GitHub isn't reachable") }
+	d.ghREST = func(context.Context, string, any) error { return errors.New("test: GitHub isn't reachable") }
 	// Nor herdr: the host's own live agents (a fleet machine runs gh-hud's
 	// agents) would land in busyDirs. A test that wants agents sets its own.
 	d.busyAgents = func(context.Context, Machine) ([]herdrAgent, map[string]string, error) { return nil, nil, nil }

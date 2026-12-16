@@ -184,6 +184,9 @@ func (d *Dispatcher) gateStage(it model.Item) (Stage, gateAct, bool) {
 	}
 	n := len(last.Result.Findings)
 	if last.Fix != nil {
+		if fs, ok := d.fixRunStage(it, TaskReview, *last.Fix, "uf review's /fs-fix"); ok {
+			return fs, gateNone, true
+		}
 		if since := time.Since(*last.Fix); since < fullsendFixWait {
 			return Stage{Kind: StageWait, Task: TaskReview, Reason: d.withFixRuns(fmt.Sprintf("posted /fs-fix from uf review %s ago; fullsend is on it", since.Round(time.Minute)), it.Ref(), it.HeadOID, it.Labels)}, gateNone, true
 		}
