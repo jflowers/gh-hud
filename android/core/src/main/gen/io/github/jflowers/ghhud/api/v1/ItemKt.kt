@@ -2329,6 +2329,51 @@ public object ItemKt {
     public fun clearMyChangesAt() {
       _builder.clearMyChangesAt()
     }
+
+    /**
+     * ```
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * ```
+     *
+     * `.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];`
+     */
+    public var reviewAsk: io.github.jflowers.ghhud.api.v1.ItemReviewAsk
+      @kotlin.jvm.JvmName("getReviewAsk")
+        get() = _builder.reviewAsk
+      @kotlin.jvm.JvmName("setReviewAsk")
+        set(value) {
+        _builder.reviewAsk = value
+      }
+    /**
+     * ```
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * ```
+     *
+     * `.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];`
+     */
+    public fun clearReviewAsk() {
+      _builder.clearReviewAsk()
+    }
+    /**
+     * ```
+     * A mention of you asking for your review of someone else's PR, from
+     * someone with triage access or more (model/reviewask.go); unset when
+     * there's none.
+     * ```
+     *
+     * `.ghhud.v1.ItemReviewAsk review_ask = 69 [json_name = "reviewAsk"];`
+     * @return Whether the reviewAsk field is set.
+     */
+    public fun hasReviewAsk(): kotlin.Boolean {
+      return _builder.hasReviewAsk()
+    }
+
+    public val ItemKt.Dsl.reviewAskOrNull: io.github.jflowers.ghhud.api.v1.ItemReviewAsk?
+      get() = _builder.reviewAskOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =
@@ -2339,4 +2384,7 @@ public val io.github.jflowers.ghhud.api.v1.ItemOrBuilder.createdAtOrNull: com.go
 
 public val io.github.jflowers.ghhud.api.v1.ItemOrBuilder.updatedAtOrNull: com.google.protobuf.Timestamp?
   get() = if (hasUpdatedAt()) getUpdatedAt() else null
+
+public val io.github.jflowers.ghhud.api.v1.ItemOrBuilder.reviewAskOrNull: io.github.jflowers.ghhud.api.v1.ItemReviewAsk?
+  get() = if (hasReviewAsk()) getReviewAsk() else null
 

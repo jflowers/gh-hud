@@ -236,7 +236,7 @@ func pipelineTasks(it model.Item, tasks map[string]config.TaskConfig) []Task {
 	var out []Task
 	for _, t := range InferTasks(it) {
 		tc, _, ok := taskConfig(tasks, t, it)
-		if !ok || !autoWants(tc, it) {
+		if !ok || !autoWants(tc, t, it) {
 			continue
 		}
 		out = append(out, t)
@@ -358,7 +358,8 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		}
 	}
 	// Some rounds run for as long as they take (noRoundLimit): my PR's
-	// feedback in a review-app org, a review in a reviewer-bound org.
+	// feedback in a review-app org, a review in a reviewer-bound org,
+	// a review someone asked for.
 	if limit := tc.RoundLimit(string(task)); limit > 0 && n >= limit && !noRoundLimit(task, it) {
 		return Stage{Kind: StageNeedsYou, Task: task, Reason: fmt.Sprintf("%d/%d rounds", n, limit)}
 	}

@@ -33,16 +33,28 @@ func (i Item) ReviewQueueRules(me string, window time.Duration, bots *BotFilter,
 	if i.Kind != KindPR {
 		return []Rule{{Text: "Is a pull request", Detail: "it's an issue"}}
 	}
+	asked := i.Asked() && i.Author != me
 	rs := []Rule{
 		{Text: "Your GitHub login is known", Met: me != "", Detail: whenNot(me == "", "the hub hasn't read it yet")},
 		{Text: "Not a draft", Met: !i.Draft, Detail: whenNot(i.Draft, "it's a draft")},
 		i.ChecksRule(),
-		{Text: "Not a chore (chore: title or distill branch)", Met: !i.IsChore(), Detail: whenNot(i.IsChore(), "it's a chore")},
+	}
+	if !asked {
+		// A chore nobody asked you about isn't worth a review.
+		rs = append(rs, Rule{Text: "Not a chore (chore: title or distill branch)", Met: !i.IsChore(), Detail: whenNot(i.IsChore(), "it's a chore")})
+	}
+	rs = append(rs, []Rule{
 		{Text: "No merge conflict", Met: i.Merge != "⚠️", Detail: whenNot(i.Merge == "⚠️", "it has a merge conflict")},
 		{Text: fmt.Sprintf("Updated in the last %s", hours(window)), Met: now.Sub(i.UpdatedAt) <= window,
 			Detail: "updated " + ago(now.Sub(i.UpdatedAt)) + " ago"},
-	}
+	}...)
 	switch {
+	case asked:
+		// Asked by someone with triage access or more: the ask is the
+		// turn, whoever opened it.
+		a := i.ReviewAsk
+		rs = append(rs, Rule{Text: "Someone with triage access or more asked for your review, and you haven't reviewed since",
+			Met: true, Detail: fmt.Sprintf("%s (%s) asked %s ago", a.By, a.Role, ago(now.Sub(a.At)))})
 	case i.Dependabot():
 		armed, org := i.ShipArmed(), i.InBotOrg()
 		rs = append(rs,

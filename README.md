@@ -76,6 +76,15 @@ described under [Agent dispatch](#agent-dispatch) and
   sets neither), so it holds what review auto-dispatch would take. With
   `[dispatch.review] auto = true` these drain automatically as agent slots
   free up (see [Configuring dispatch](#configuring-dispatch)).
+  *Review asks*: in `fullsend-ai`, a PR whose newest mention of you asks
+  for your review also enters the Queue, in any repo outside
+  `[dispatch.review]`'s `exclude_repos`, whoever acted last, chore or not.
+  The mention must come from an org member with the triage role or above
+  on the repo, and read as an ask ("review", "PTAL", "take another look",
+  "ready for you", "do you approve", ...). A slash command naming you
+  doesn't count. Once you review the PR, or if you've already approved its
+  head, the ask is answered, and only a new mention asks again. Asked
+  reviews have no round limit. The rules view names who asked, and when.
 
 Your own sections (Mine, Review, Issues and the `by_label` issues) read
 every match, page by page, up to 300 each: auto-merge, the merge train,

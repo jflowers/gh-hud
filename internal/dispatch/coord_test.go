@@ -140,6 +140,10 @@ func TestStageOf(t *testing.T) {
 		i.Thread = 1
 	})
 	answered := pr(func(i *model.Item) { i.Review, i.Cats = "❌", model.CatMy|model.CatQueue })
+	askedPR := pr(func(i *model.Item) {
+		i.Repo, i.Cats = "fullsend-ai/agents", model.CatQueue
+		i.ReviewAsk = &model.ReviewAsk{By: "maint", Role: "maintain", At: now.Add(-time.Hour)}
+	})
 	cases := []struct {
 		name string
 		it   model.Item
@@ -197,6 +201,9 @@ func TestStageOf(t *testing.T) {
 				return r
 			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
 			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "last run failed"}},
+		{"a review someone asked for has no round limit", askedPR,
+			[]Run{run(TaskReview, askedPR, RunOK, 2*time.Hour, false), run(TaskReview, askedPR, RunOK, 3*time.Hour, false)},
+			Stage{Kind: StageNext, Task: TaskReview}},
 		{"answered changes-requested goes to review, not feedback", answered, nil,
 			Stage{Kind: StageNext, Task: TaskReview}},
 		{"reviewer acted after you: feedback first",

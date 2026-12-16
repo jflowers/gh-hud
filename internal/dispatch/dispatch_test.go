@@ -418,13 +418,43 @@ func TestAutoWantsMine(t *testing.T) {
 		{"issue only mentioning me", mentioned, false},
 		{"my PR outside orgs", otherOrg, false},
 	} {
-		if got := autoWants(tc, c.it); got != c.want {
+		if got := autoWants(tc, TaskFeedback, c.it); got != c.want {
 			t.Errorf("%s: autoWants = %v, want %v", c.name, got, c.want)
 		}
 	}
 	tc.Mine = false
-	if !autoWants(tc, theirPR) {
+	if !autoWants(tc, TaskReview, theirPR) {
 		t.Error("without mine, others' PRs in orgs are covered")
+	}
+}
+
+// A review someone asked for by mention runs outside [dispatch.review]'s
+// orgs and repos, chore or not; only auto and exclude_repos stop it.
+func TestAutoWantsAskedReview(t *testing.T) {
+	tc := config.TaskConfig{Auto: true, Repos: []string{"fullsend-ai/fullsend"}, ExcludeRepos: []string{"fullsend-ai/excluded"}}
+	ask := &model.ReviewAsk{By: "maint", Role: "maintain", At: time.Now()}
+	pr := func(repo, title string, a *model.ReviewAsk) model.Item {
+		return model.Item{Kind: model.KindPR, Repo: repo, Title: title, Cats: model.CatQueue, ReviewAsk: a}
+	}
+	for _, c := range []struct {
+		name string
+		task Task
+		it   model.Item
+		want bool
+	}{
+		{"asked, outside the repos", TaskReview, pr("fullsend-ai/agents", "fix", ask), true},
+		{"asked chore", TaskReview, pr("fullsend-ai/agents", "chore: bump", ask), true},
+		{"not asked, outside the repos", TaskReview, pr("fullsend-ai/agents", "fix", nil), false},
+		{"asked, excluded", TaskReview, pr("fullsend-ai/excluded", "fix", ask), false},
+		{"an ask doesn't widen other tasks", TaskRebase, pr("fullsend-ai/agents", "fix", ask), false},
+	} {
+		if got := autoWants(tc, c.task, c.it); got != c.want {
+			t.Errorf("%s: autoWants = %v, want %v", c.name, got, c.want)
+		}
+	}
+	tc.Auto = false
+	if autoWants(tc, TaskReview, pr("fullsend-ai/agents", "fix", ask)) {
+		t.Error("an ask doesn't start a review with auto off")
 	}
 }
 
@@ -545,12 +575,12 @@ func TestAutoWantsSkipsChorePRs(t *testing.T) {
 		"fix: a bug":                    false,
 	} {
 		pr := model.Item{Kind: model.KindPR, Repo: "acme/r", Title: title}
-		if got := autoWants(tc, pr); got == want {
+		if got := autoWants(tc, TaskReview, pr); got == want {
 			t.Errorf("PR %q: autoWants = %v", title, got)
 		}
 	}
 	issue := model.Item{Kind: model.KindIssue, Repo: "acme/r", Title: "chore: tidy up"}
-	if !autoWants(tc, issue) {
+	if !autoWants(tc, TaskIssue, issue) {
 		t.Error("an issue titled chore should still auto-dispatch")
 	}
 	chore := model.Item{Kind: model.KindPR, Cats: model.CatMy, CI: model.CIFail, Title: "chore: x"}

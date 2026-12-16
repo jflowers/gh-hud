@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
 
 func TestMyMaintainerReady(t *testing.T) {
@@ -130,7 +132,7 @@ func TestMarkReady(t *testing.T) {
 		{Kind: KindPR, Cats: CatMy | CatRQ, CI: CIFail, WaitingOn: "them"},                                           // neither
 		{Kind: KindIssue, Cats: CatISS, WaitingOn: "them"},                                                           // not a PR
 	}
-	markReady(items, "me", 48*time.Hour, bots, func(string) bool { return true })
+	markReady(items, "me", 48*time.Hour, bots, config.TaskConfig{})
 	if items[0].Cats&CatReady == 0 {
 		t.Errorf("my ready PR should get CatReady, got %s", items[0].Cats)
 	}
@@ -365,7 +367,7 @@ func TestDependabotSettled(t *testing.T) {
 		}
 	}
 	items := []Item{dep}
-	markReady(items, "me", time.Hour, NewBotFilter(nil), func(string) bool { return true })
+	markReady(items, "me", time.Hour, NewBotFilter(nil), config.TaskConfig{})
 	if items[0].Cats&CatRQ != 0 {
 		t.Error("a settled Dependabot PR should leave review-requested")
 	}
@@ -376,12 +378,25 @@ func TestMarkReadyQueueScope(t *testing.T) {
 	pr := func(repo string) Item {
 		return Item{Kind: KindPR, Repo: repo, Author: "other", CI: CIOK, Merge: " ", WaitingOn: "them", UpdatedAt: time.Now()}
 	}
-	items := []Item{pr("fullsend-ai/fullsend"), pr("fullsend-ai/rfe-creator")}
-	markReady(items, "me", 48*time.Hour, bots, func(repo string) bool { return repo == "fullsend-ai/fullsend" })
+	ask := &ReviewAsk{By: "maint", Role: "maintain", At: time.Now().Add(-time.Hour)}
+	asked := func(repo string) Item {
+		it := pr(repo)
+		it.WaitingOn = "me" // the asker, not the author, acted last
+		it.ReviewAsk = ask
+		return it
+	}
+	items := []Item{pr("fullsend-ai/fullsend"), pr("fullsend-ai/rfe-creator"), asked("fullsend-ai/rfe-creator"), asked("fullsend-ai/excluded")}
+	markReady(items, "me", 48*time.Hour, bots, config.TaskConfig{Repos: []string{"fullsend-ai/fullsend"}, ExcludeRepos: []string{"fullsend-ai/excluded"}})
 	if items[0].Cats&CatQueue == 0 {
 		t.Errorf("in-scope PR should be queued, got %s", items[0].Cats)
 	}
 	if items[1].Cats&CatQueue != 0 {
 		t.Errorf("PR outside [dispatch.review]'s scope must not be queued, got %s", items[1].Cats)
+	}
+	if items[2].Cats&CatQueue == 0 {
+		t.Errorf("a PR someone asked me to review should be queued outside the scope, got %s", items[2].Cats)
+	}
+	if items[3].Cats&CatQueue != 0 {
+		t.Errorf("exclude_repos must hold even when asked, got %s", items[3].Cats)
 	}
 }

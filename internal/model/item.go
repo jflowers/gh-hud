@@ -219,6 +219,10 @@ type Item struct {
 
 	Reasons []string // notification reasons (mention, review, ...)
 
+	// ReviewAsk is a mention of me asking for my review of someone
+	// else's PR in ReviewAskOrgs (reviewask.go); nil when there's none.
+	ReviewAsk *ReviewAsk
+
 	// What auto-merge decides on (see dispatch/automerge.go).
 	NodeID           string   // GraphQL ID
 	HeadOID          string   // PR head commit

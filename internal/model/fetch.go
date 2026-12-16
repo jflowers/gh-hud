@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -140,8 +141,9 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 
 	// prSection fetches a PR search, up to upTo PRs, and merges items by
 	// URL (OR-ing cats). Its pages are bounded one by one, since a long
-	// one runs to several.
-	prSection := func(name, search string, cats Cats, upTo int) {
+	// one runs to several. then, if given, runs on the PRs found after
+	// they're merged in.
+	prSection := func(name, search string, cats Cats, upTo int, then ...func(context.Context, []prNode) error) {
 		sectionWithin(name, 0, func(ctx context.Context) error {
 			nodes, total, err := fetchPRSearch(ctx, c, search, upTo, timeout)
 			if err != nil {
@@ -149,7 +151,6 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 			}
 			olderThreads(ctx, c, nodes, timeout)
 			mu.Lock()
-			defer mu.Unlock()
 			cut(name, len(nodes), total)
 			for _, n := range nodes {
 				it := BuildPRItem(n, me, bots)
@@ -159,6 +160,12 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 					prs[it.URL] = ex
 				} else {
 					prs[it.URL] = it
+				}
+			}
+			mu.Unlock()
+			for _, fn := range then {
+				if err := fn(ctx, nodes); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -213,6 +220,21 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 	if len(cfg.Orgs) > 0 {
 		cutoff := start.Add(-time.Duration(cfg.QueueWindowHours) * time.Hour)
 		prSection("queue-sweep", orgs+"-author:@me updated:>"+cutoff.Format("2006-01-02"), 0, cfg.Limit)
+	}
+	// Review asks: someone else's PRs in ReviewAskOrgs that mention me,
+	// updated in the queue window (the queue takes nothing older), and
+	// which of them ask for my review (reviewask.go).
+	asks := map[string]*ReviewAsk{}
+	if me != "" {
+		cutoff := start.Add(-time.Duration(cfg.QueueWindowHours) * time.Hour)
+		prSection("review-asks", orgQualifier(ReviewAskOrgs)+"mentions:@me -author:@me updated:>"+cutoff.Format("2006-01-02"), 0, cfg.Limit,
+			func(ctx context.Context, nodes []prNode) error {
+				found, err := fetchReviewAsks(ctx, c, nodes, me, bots, timeout)
+				mu.Lock()
+				defer mu.Unlock()
+				maps.Copy(asks, found)
+				return err
+			})
 	}
 	issueSection("assigned-issues", orgs+"assignee:@me")
 	issueSection("mentioned-issues", orgs+"mentions:@me")
@@ -316,7 +338,13 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 		}
 	}
 
-	markReady(items, me, time.Duration(cfg.QueueWindowHours)*time.Hour, bots, cfg.Dispatch["review"].Covers)
+	for i := range items {
+		if a := asks[items[i].URL]; a != nil && items[i].Kind == KindPR {
+			items[i].ReviewAsk = a
+		}
+	}
+
+	markReady(items, me, time.Duration(cfg.QueueWindowHours)*time.Hour, bots, cfg.Dispatch["review"])
 
 	SortItems(items)
 	res.Items = items
@@ -326,11 +354,12 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 
 // markReady sets the derived section bits: CatReady for my PRs waiting only
 // on a human maintainer, CatQueue for PRs ready for an agent review in a
-// repo inQueue covers ([dispatch.review]'s orgs and repos), so the queue
+// repo review covers ([dispatch.review]'s orgs and repos), so the queue
 // holds what review auto-dispatch would take, not every repo in orgs. A
-// Dependabot PR merging itself leaves review-requested: it needs nothing
-// from me.
-func markReady(items []Item, me string, window time.Duration, bots *BotFilter, inQueue func(repo string) bool) {
+// PR someone asked me to review (Asked) needs only to be outside
+// exclude_repos. A Dependabot PR merging itself leaves review-requested:
+// it needs nothing from me.
+func markReady(items []Item, me string, window time.Duration, bots *BotFilter, review config.TaskConfig) {
 	for i := range items {
 		if items[i].DependabotSettled() {
 			items[i].Cats &^= CatRQ
@@ -338,10 +367,20 @@ func markReady(items []Item, me string, window time.Duration, bots *BotFilter, i
 		if items[i].MyMaintainerReady() {
 			items[i].Cats |= CatReady
 		}
-		if items[i].ReviewQueueReady(me, window, bots) && inQueue(items[i].Repo) {
+		if items[i].ReviewQueueReady(me, window, bots) && InReviewScope(items[i], review) {
 			items[i].Cats |= CatQueue
 		}
 	}
+}
+
+// InReviewScope reports whether [dispatch.review]'s scope takes the PR:
+// its orgs and repos cover it, or someone asked me to review it (Asked)
+// and it isn't in exclude_repos.
+func InReviewScope(it Item, review config.TaskConfig) bool {
+	if it.Asked() {
+		return !review.Excludes(it.Repo)
+	}
+	return review.Covers(it.Repo)
 }
 
 // labelSearches are the searches for issues carrying a

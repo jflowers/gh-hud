@@ -497,12 +497,17 @@ func (tc TaskConfig) AutoFor(repo string) bool {
 	return tc.Auto && tc.Covers(repo)
 }
 
+// Excludes reports whether repo ("owner/name") is in exclude_repos.
+func (tc TaskConfig) Excludes(repo string) bool {
+	return slices.ContainsFunc(tc.ExcludeRepos, func(r string) bool { return strings.EqualFold(r, repo) })
+}
+
 // Covers reports whether repo ("owner/name") is in the task's scope: it
 // isn't in exclude_repos, and its owner is in orgs or it is in repos (any
 // repo when both are empty). [dispatch.review]'s scope also bounds the
 // Agent review queue.
 func (tc TaskConfig) Covers(repo string) bool {
-	if slices.ContainsFunc(tc.ExcludeRepos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+	if tc.Excludes(repo) {
 		return false
 	}
 	if len(tc.Orgs) == 0 && len(tc.Repos) == 0 {

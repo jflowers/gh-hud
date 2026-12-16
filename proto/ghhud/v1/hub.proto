@@ -913,6 +913,10 @@ message Item {
   // The commit your standing change request was made on: your latest
   // approve-or-request review requests changes. "" when it doesn't.
   string my_changes_at = 64;
+  // A mention of you asking for your review of someone else's PR, from
+  // someone with triage access or more (model/reviewask.go); unset when
+  // there's none.
+  ItemReviewAsk review_ask = 69;
 }
 
 // ItemReview is one reviewer's latest review of a PR.
@@ -920,6 +924,15 @@ message ItemReview {
   string author = 1; // an app's login has no "[bot]"
   string state = 2; // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
   string commit = 3;
+}
+
+// ItemReviewAsk is who asked for your review by mentioning you, with
+// what role on the repo, when, and where.
+message ItemReviewAsk {
+  string by = 1;
+  string role = 2; // triage, write, maintain, admin or a custom role
+  google.protobuf.Timestamp at = 3;
+  string url = 4; // the comment or review; the PR's own URL for its body
 }
 
 // ItemComment is one comment on an issue: who and when.
