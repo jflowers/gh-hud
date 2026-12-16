@@ -40,8 +40,9 @@ import (
 )
 
 const (
-	CaseFullsend  CaseKind     = "fullsend_pr"
-	DecideCommand DecisionKind = "command"
+	CaseFullsend   CaseKind     = "fullsend_pr"
+	DecideCommand  DecisionKind = "command"
+	DecideDispatch DecisionKind = "dispatch"
 
 	fullsendFixesName = "fullsend-fixes.json"
 	// fullsendFixRounds is how many /fs-fix posts gh-hud makes on one PR
@@ -259,8 +260,9 @@ func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsend
 
 // caseAnswer is the supervisor's answer on a fullsend_pr case.
 type caseAnswer struct {
-	Kind        string   `json:"kind"`    // command or escalate
+	Kind        string   `json:"kind"`    // command, dispatch or escalate
 	Command     string   `json:"command"` // fs-review or fs-fix
+	Task        string   `json:"task"`    // review (for kind dispatch)
 	Instruction string   `json:"instruction"`
 	Summary     string   `json:"summary"`
 	Options     []string `json:"options"`
@@ -283,9 +285,17 @@ func (a caseAnswer) decision(c Case) (Decision, error) {
 		}
 		dec.Kind, dec.Options = DecideEscalate, a.Options
 		return dec, nil
+	case string(DecideDispatch):
+		task := strings.TrimSpace(a.Task)
+		if task != string(TaskReview) {
+			return Decision{}, fmt.Errorf("dispatch task %q isn't review", task)
+		}
+		dec.Kind = DecideDispatch
+		dec.Command = task
+		return dec, nil
 	case string(DecideCommand):
 	default:
-		return Decision{}, fmt.Errorf("kind %q isn't command or escalate", a.Kind)
+		return Decision{}, fmt.Errorf("kind %q isn't command, dispatch or escalate", a.Kind)
 	}
 	ins := strings.TrimSpace(a.Instruction)
 	dec.Kind = DecideCommand
@@ -356,6 +366,11 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 	switch {
 	case dec.Kind == DecideEscalate:
 		p.Status = ProposalApplied // it only says so
+	case dec.Kind == DecideDispatch:
+		p.Status = ProposalApplied
+		if _, err := d.dispatchForCase(ctx, c, dec); err != nil {
+			p.Status, p.Note = ProposalRefused, err.Error()
+		}
 	case d.o().Supervisor.Mode == "act" && actsAlone(dec):
 		p.Status = ProposalApplied
 		if err := d.postCaseCommand(ctx, dec); err != nil {
@@ -421,6 +436,49 @@ func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
 	return err
 }
 
+// caseFromProposal reconstructs a minimal Case from a proposal's decision,
+// parsing the case ID (kind|repo|#N).
+func (d *Dispatcher) caseFromProposal(p Proposal) Case {
+	parts := strings.SplitN(p.Decision.Case, "|", 3)
+	var repo string
+	var pr int
+	if len(parts) >= 2 {
+		repo = parts[1]
+	}
+	if len(parts) >= 3 {
+		fmt.Sscanf(parts[2], "#%d", &pr)
+	}
+	return Case{ID: p.Decision.Case, Repo: repo, PR: pr}
+}
+
+// dispatchForCase dispatches a task (review) on the case's PR. The case
+// must still be open with the same facts.
+func (d *Dispatcher) dispatchForCase(ctx context.Context, c Case, dec Decision) (Record, error) {
+	tp := d.trainSnapshot()
+	if tp == nil {
+		return Record{}, errors.New("no refresh yet")
+	}
+	fc, ok := tp.fullsend[dec.Case]
+	if !ok {
+		return Record{}, fmt.Errorf("case %q is closed", dec.Case)
+	}
+	if fc.Stamp != dec.Facts.Stamp {
+		return Record{}, errors.New("the PR changed since the supervisor looked")
+	}
+	it, ok := tp.open[fmt.Sprintf("%s#%d", fc.Repo, fc.Num)]
+	if !ok {
+		return Record{}, errors.New("the PR isn't in the latest refresh")
+	}
+	var task Task
+	switch dec.Command {
+	case string(TaskReview):
+		task = TaskReview
+	default:
+		return Record{}, fmt.Errorf("dispatch task %q isn't review", dec.Command)
+	}
+	return d.Dispatch(ctx, task, it, false)
+}
+
 // fullsendCaseStage is what an epic piece's PR in a fullsend_pr case shows.
 func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 	tp := d.trainSnapshot()
@@ -459,6 +517,8 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
 	case (last.Status == ProposalApplied || last.Status == ProposalApproved) && fc.Label == threadsCheck:
 		return Stage{Kind: StageWait, Reason: clip(last.Note, 120)}, true
+	case (last.Status == ProposalApplied || last.Status == ProposalApproved) && last.Decision.Kind == DecideDispatch:
+		return Stage{Kind: StageWait, Reason: "dispatched " + last.Decision.Command + " (supervisor)"}, true
 	case last.Status == ProposalApplied || last.Status == ProposalApproved:
 		return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}, true
 	case last.Status == ProposalRejected && last.Decision.By == gateProposer:
@@ -507,11 +567,17 @@ func fullsendBrief(c Case, it model.Item, epicRef string, fixes int, runs string
    comments or threads: restate what to change, with file:line where you can,
    and what to run to check it. Under 10000 bytes.
    {"kind": "command", "command": "fs-fix", "instruction": "<what to change>", "summary": "<why>"}
-3. escalate: the owner has to decide (a design choice, a disagreement that
+3. dispatch review: start gh-hud's uf review on the PR, which acts as the
+   maintainer's review. Use this when fullsend's review has only medium or low
+   findings, or the PR touches a protected path and needs a maintainer's
+   approval that the review agent can provide.
+   {"kind": "dispatch", "task": "review", "summary": "<why>"}
+4. escalate: the owner has to decide (a design choice, a disagreement that
    isn't technical, a cap the fix loop will hit again, an agent still running).
    {"kind": "escalate", "summary": "<what and why, under 300 characters>", "options": ["<option>", "<option>"]}
 
-Nothing is posted until the owner approves, except fs-review when the owner
+A dispatch runs at once (no approval needed: it starts the owner's own review
+agent). Commands wait for the owner's approval, except fs-review when the owner
 lets the supervisor act. Keep the summary under 300 characters.
 End with exactly one fenced json block.
 `, c.PR, c.Repo)
