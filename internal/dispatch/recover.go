@@ -116,6 +116,9 @@ func (d *Dispatcher) stallOf(it model.Item, st Stage, runs []Run) (stall, bool) 
 			case last.Err != "":
 				return stall{Kind: stallGate, Task: TaskReview, Key: head, Since: *last.Read, Why: st.Reason}, true
 			case last.Fix != nil:
+				if gateRoundsSpent(gs) >= gateRounds {
+					return stall{}, false // past the gate's rounds: a proposal, not a retry
+				}
 				return stall{Kind: stallGateFix, Task: TaskReview, Key: head, Since: last.Fix.Add(fullsendFixWait), Why: st.Reason}, true
 			}
 		case TaskRebase, TaskCI:
