@@ -525,6 +525,10 @@ type Dispatcher struct {
 	// fixCounts are fullsend PRs' fix runs at their head, by ref
 	// (fullsend_runs.go); guarded by mu, owner only, not saved.
 	fixCounts map[string]fixRuns
+	// fixRunsSeen are the fix runs of /fs-fix posts on fullsend PRs'
+	// heads, by fixRunKey (fullsend_fixrun.go); guarded by mu, owner only,
+	// not saved.
+	fixRunsSeen map[string]fixRun
 	// fsReviews are fullsend's latest reviews of piece PRs held for a
 	// maintainer, at their head, by ref (fullsend_settled.go)
 	fsReviews   map[string]fsReview
@@ -1337,6 +1341,7 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		return nil
 	}
 	d.countFixRuns(ctx, items)
+	d.readFixRuns(ctx, items, time.Now())
 	d.readFullsendReviews(ctx, items)
 	msgs := d.superviseAndRebuild(items)
 	runs := d.Runs(ctx)

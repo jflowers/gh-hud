@@ -99,6 +99,9 @@ func (d *Dispatcher) fixStage(it model.Item, st Stage) Stage {
 		if p.Head != it.HeadOID || p.Task != st.Task {
 			continue
 		}
+		if fs, ok := d.fixRunStage(it, st.Task, p.At, "/fs-fix"); ok {
+			return fs
+		}
 		if since := time.Since(p.At); since < fullsendFixWait {
 			return Stage{Kind: StageWait, Task: st.Task, Reason: d.withFixRuns(fmt.Sprintf("posted /fs-fix %s ago; fullsend is on it", since.Round(time.Minute)), it.Ref(), it.HeadOID, it.Labels)}
 		}
