@@ -228,7 +228,7 @@ func FinishSummary(e Epic) string {
 			b.WriteString(line + "\n")
 		}
 	}
-	b.WriteString("\n<sub>Posted by gh-hud, which closes this epic with it.</sub>\n")
+	b.WriteString("\n<sub>Posted automatically as the epic closes.</sub>\n")
 	return b.String()
 }
 

@@ -25,6 +25,7 @@ func TestOwnTextsNeverNameTool(t *testing.T) {
 		"fullsend context":   fullsendContext(e, e.Plan.Nodes[0]),
 		"learnings title":    learningsTitle(r),
 		"status open, close": epic.StatusOpen + epic.StatusClose,
+		"finish summary":     epic.FinishSummary(e),
 	}
 	for name, s := range texts {
 		if nameguard.Names(s) {
