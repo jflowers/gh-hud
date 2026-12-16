@@ -42,6 +42,38 @@ func restoreCacheScript(gitC string) string {
 	return "git " + gitC + "checkout -q -- " + deweyCacheDir + " 2>/dev/null; git " + gitC + "clean -fdq -- " + deweyCacheDir + " 2>/dev/null"
 }
 
+// stageAllBut returns the staging fragment the overlay save and the
+// checkout backup share: it stages every change, unstages each of
+// paths, and then fails when any of them is still staged. Its
+// `git add -A -- .` carries no `:(exclude)` pathspec — an `:(exclude)`
+// pathspec naming an ignored path makes `git add` itself fail (#298) —
+// so staging succeeds whether an excluded path is ignored, tracked, or
+// absent. The chaining is guarded (design.md D2): a failed add fails
+// the fragment; the unstage step tolerates its own noise (status
+// neutralized, its stderr alone suppressed), because a non-benign
+// reset failure leaves residue for the closing check to catch —
+// `git diff --cached --name-only` over the paths must list nothing, so
+// the exclusion holds by construction rather than by git reset's good
+// behavior, and a failed check command fails the fragment too. The
+// fragment stages in whichever index the caller's environment selected
+// (the overlay save's scratch GIT_INDEX_FILE, the checkout backup's
+// real one); its exit status is the whole chain's, so callers compose
+// it into their own `&&` chains. Every path is shell-quoted: quoting
+// is structural, never contingent on the constants' current values
+// (Constitution V).
+func stageAllBut(paths ...string) string {
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = shellQuote(p)
+	}
+	list := strings.Join(quoted, " ")
+	return "git add -A -- . &&\n" +
+		"{ git reset -q -- " + list + " 2>/dev/null || :; } &&\n" +
+		"{ l=$(git diff --cached --name-only -- " + list + ") &&\n" +
+		"  [ -z \"$l\" ] ||\n" +
+		"  { echo 'excluded paths remain staged' >&2; false; }; }"
+}
+
 // cacheChurn reports a `git status --porcelain` line for a path under
 // Dewey's cache. The line may come trimmed (nonEmptyLines), so the path
 // is what follows the status code.

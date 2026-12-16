@@ -260,8 +260,7 @@ func overlaySaveScript(dir, branch, title, body string) string {
 		"if [ \"$n\" -gt 0 ]; then\n" +
 		"  idx=$(git rev-parse --git-path index)\n" +
 		"  [ ! -f \"$idx\" ] || cp \"$idx\" \"$tmp/index\"\n" +
-		"  c=$(export GIT_INDEX_FILE=\"$tmp/index\" && git add -A -- . " +
-		q(":(exclude)"+learningsDir) + " " + q(":(exclude)"+deweyCacheDir) + " " + q(":(exclude)"+reindexPidPath) +
+		"  c=$(export GIT_INDEX_FILE=\"$tmp/index\" && " + stageAllBut(learningsDir, deweyCacheDir, reindexPidPath) +
 		" && t=$(git write-tree) && git commit-tree \"$t\" -p HEAD -m " + q(title) + ") || { echo 'commit failed' >&2; exit 1; }\n" +
 		"fi\n" +
 		"git push -q origin \"$c:refs/heads/\"" + q(branch) + " || { echo 'push to origin failed' >&2; exit 1; }\n" +
