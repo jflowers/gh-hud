@@ -353,19 +353,13 @@ func (i Item) InBotOrg() bool {
 // InReviewAppOrg reports whether the item's repo is owned by one of
 // ReviewAppOrgs (case-insensitively, as GitHub owners are).
 func (i Item) InReviewAppOrg() bool {
-	return i.ownedByOneOf(ReviewAppOrgs)
+	return RepoOwnedByOneOf(i.Repo, ReviewAppOrgs)
 }
 
-// InReviewerBoundOrg reports whether the item's repo is owned by one of
-// ReviewerBoundOrgs.
-func (i Item) InReviewerBoundOrg() bool {
-	return i.ownedByOneOf(ReviewerBoundOrgs)
-}
-
-// ownedByOneOf reports whether the item's repo owner is one of orgs,
+// RepoOwnedByOneOf reports whether repo's owner is one of orgs,
 // case-insensitively, as GitHub owners are.
-func (i Item) ownedByOneOf(orgs []string) bool {
-	owner, _, ok := strings.Cut(i.Repo, "/")
+func RepoOwnedByOneOf(repo string, orgs []string) bool {
+	owner, _, ok := strings.Cut(repo, "/")
 	return ok && slices.ContainsFunc(orgs, func(o string) bool { return strings.EqualFold(owner, o) })
 }
 

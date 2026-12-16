@@ -90,7 +90,8 @@ func noRoundLimit(task Task, it model.Item) bool {
 	if appReviewsMine(it) {
 		return true
 	}
-	return task == TaskReview && it.Kind == model.KindPR && it.InReviewerBoundOrg()
+	return task == TaskReview && it.Kind == model.KindPR &&
+		model.RepoOwnedByOneOf(it.Repo, model.ReviewerBoundOrgs)
 }
 
 // errAppReviews refuses an auto review of my PR where the org's review
