@@ -180,7 +180,7 @@ func fullsendContext(e epic.Epic, n epic.Node) string {
 	if len(s) > fullsendContextMax {
 		s = strings.TrimSpace(s[:fullsendContextMax]) + "\n[… cut]\n"
 	}
-	return s + "\n<sub>Posted by gh-hud, which runs this epic's pieces through fullsend.</sub>\n"
+	return s + "\n<sub>Posted automatically: this epic's pieces run through fullsend.</sub>\n"
 }
 
 // ---------------------------------------------------------------------------

@@ -44,6 +44,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/gh"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const (
@@ -280,6 +281,10 @@ func (d *Dispatcher) FinishEpic(ref, planID string) error {
 	}
 	comment := e.SummaryComment
 	if comment == "" {
+		repo, _, _ := epic.ParseRef(ref)
+		if err := nameguard.Check(repo, e.Summary); err != nil {
+			return fmt.Errorf("posting the summary: %w", err)
+		}
 		var out struct {
 			AddComment struct {
 				CommentEdge struct {

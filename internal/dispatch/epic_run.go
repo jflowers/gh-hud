@@ -418,7 +418,7 @@ func piecePlan(e epic.Epic, n epic.Node, resume string) string {
 	// gh-hud#118: progress written into the epic's body sent it back for approval.
 	// The markers are named, not written: a literal HTML comment inside a
 	// plan file line could read as the file's own metadata.
-	desc += fmt.Sprintf(" Don't edit epic %s's body to record progress: gh-hud keeps a progress comment on it. A progress note that must be in the body goes between the HTML comments gh-hud:status and /gh-hud:status.", e.Ref)
+	desc += fmt.Sprintf(" Don't edit epic %s's body to record progress: a progress comment on it is kept automatically. A progress note that must be in the body goes between the HTML comments epic:status and /epic:status.", e.Ref)
 	if rep, ok := e.Report(n.Ref); ok && rep.Verdict == epic.VerdictRetry {
 		desc += fmt.Sprintf(" A previous run (on %s) ended without a PR; the supervisor's read: %s", rep.On, strings.TrimSuffix(oneLine(rep.Why), "."))
 		if rep.Hint != "" {
@@ -434,7 +434,7 @@ func piecePlan(e epic.Epic, n epic.Node, resume string) string {
 		}
 		desc += " The epic's rules, which this change must respect: " + strings.Join(rules, "; ") + "."
 	}
-	return fmt.Sprintf("<!-- gh-hud: piece of epic %s, plan %s; repo %s -->\n1. #%d Change: %s — %s\n",
+	return fmt.Sprintf("<!-- piece of epic %s, plan %s; repo %s -->\n1. #%d Change: %s — %s\n",
 		e.Ref, e.Plan.ID, repo, num, changeName(n.Title, num), desc)
 }
 

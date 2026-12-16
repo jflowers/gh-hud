@@ -853,6 +853,33 @@ it reaches subagents the dispatched agent starts (review-council reviewers
 don't inherit the autonomy agent's rules) and an outside path is an error
 rather than a prompt; sessions you start yourself keep the config's `ask`.
 
+### Never naming gh-hud in the bot orgs
+
+gh-hud is never named in the `unbound-force` or `zero-dot-force` orgs:
+each of their repos runs a `Name guard` check that fails on
+`gh[-_ ]?hud` (any case) in a tracked file or a PR's title or body.
+gh-hud keeps to that in three ways (`internal/nameguard`):
+
+- **Its own text doesn't name it.** Review bodies, toolkit and learnings
+  PRs, epic progress comments and markers, the empty commit a case's
+  `noop_push` pushes, and the `hold` label's description say what
+  happened without saying who.
+- **It refuses to post text that does.** Every comment, thread reply,
+  issue, epic summary, label, PR title and body, and commit message gh-hud
+  writes into a repo of those orgs is checked first; one that names gh-hud
+  (an agent's drafted reply, say) fails instead of posting. Supervisor
+  `post_comment` actions that name it don't validate.
+- **Dispatched agents are told, and their learnings are scrubbed.** A
+  dispatch to a repo of those orgs writes the rule
+  (`internal/dispatch/opencode/instructions/org-names.md`) to
+  `~/.local/share/gh-hud/instructions/` on the machine and points opencode
+  at it through `OPENCODE_CONFIG_CONTENT`, so the agent and the subagents
+  it starts never name gh-hud there or file website documentation
+  trackers for its features. Learnings bound for a repo of those orgs
+  (and overlays whose upstream is one) have every mention rewritten to
+  "the dispatcher" before they're committed, file names included; a
+  learnings PR that would still name gh-hud waits.
+
 ### Review identity
 
 `review` tasks on your own PRs in the bot orgs (`unbound-force` and
@@ -1591,10 +1618,12 @@ finishes an epic whose pieces are all closed.
   reader skips:
 
   ```
-  <!-- gh-hud:status -->
+  <!-- epic:status -->
   #938: the unification shipped in #582; only the wording fix remains.
-  <!-- /gh-hud:status -->
+  <!-- /epic:status -->
   ```
+
+  The older `gh-hud:status` markers still read.
 
   `status_comment = false` under `[epics]` turns the comment off.
 - **Gates.** A gated piece waits until you clear its gate

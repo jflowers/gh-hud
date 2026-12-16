@@ -128,11 +128,11 @@ func TestPiecePlan(t *testing.T) {
 	e := epic.Epic{Ref: "acme/app#100", Title: "The   epic", Plan: &epic.Plan{ID: "p1",
 		Rules: []string{"Never weaken a guard.", "Keep promotion human"}}}
 	got := piecePlan(e, epic.Node{Ref: "acme/lib#7", Title: "feat: Git is the source of record!", Phase: "Phase 5"}, "")
-	want := "<!-- gh-hud: piece of epic acme/app#100, plan p1; repo acme/lib -->\n" +
+	want := "<!-- piece of epic acme/app#100, plan p1; repo acme/lib -->\n" +
 		"1. #7 Change: git-is-the-source-of-record — feat: Git is the source of record!. Part of epic acme/app#100 (The epic), Phase 5. " +
 		"Do only this issue; the epic's other pieces are separate runs. " +
-		"Don't edit epic acme/app#100's body to record progress: gh-hud keeps a progress comment on it. " +
-		"A progress note that must be in the body goes between the HTML comments gh-hud:status and /gh-hud:status. " +
+		"Don't edit epic acme/app#100's body to record progress: a progress comment on it is kept automatically. " +
+		"A progress note that must be in the body goes between the HTML comments epic:status and /epic:status. " +
 		"The epic's rules, which this change must respect: Never weaken a guard; Keep promotion human.\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)

@@ -191,6 +191,8 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	// Nor herdr: the host's own live agents (a fleet machine runs gh-hud's
 	// agents) would land in busyDirs. A test that wants agents sets its own.
 	d.busyAgents = func(context.Context, Machine) ([]herdrAgent, map[string]string, error) { return nil, nil, nil }
+	// Nor the real home: the org-names rule is written by its own tests.
+	d.prepareRules = func(context.Context, Machine) error { return nil }
 	// Cleanups run last-in first-out: wait for background epic work (a
 	// reread a test's body change set off) before the temp dirs go.
 	t.Cleanup(d.epicWork.Wait)

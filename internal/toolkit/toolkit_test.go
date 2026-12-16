@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const testManifest = `
@@ -513,5 +515,44 @@ func TestExecRunnerNeedsDir(t *testing.T) {
 	out, err := (ExecRunner{}).Run(context.Background(), t.TempDir(), "pwd")
 	if err != nil || strings.TrimSpace(out) == "" {
 		t.Errorf("pwd: %q %v", out, err)
+	}
+}
+
+// TestScaffoldTextNeverNamesTool: what a scaffold PR carries (commit,
+// title, body, label) doesn't name the tool (nameguard).
+func TestScaffoldTextNeverNamesTool(t *testing.T) {
+	f := &fakeRunner{t: t, answers: prAnswers(), fails: map[string]bool{"gh api repos/acme/app/labels/hold": true}}
+	s, runs := newScaffolder(t, f)
+	if res := s.Scaffold(context.Background(), s.Manifest.Targets[0], runs, Options{}); res.Status != StatusOpened {
+		t.Fatalf("result %+v", res)
+	}
+	for _, prefix := range []string{"git commit", "gh pr create", "gh label create"} {
+		for _, c := range f.ran(prefix) {
+			if nameguard.Names(c.line) {
+				t.Errorf("%s names the tool: %s", prefix, c.line)
+			}
+		}
+	}
+}
+
+// TestEnsureLabelRewritesNamedDescription: in a guarded repo, a hold
+// label whose description names the tool gets the current one.
+func TestEnsureLabelRewritesNamedDescription(t *testing.T) {
+	f := &fakeRunner{t: t, answers: map[string]string{
+		"gh api repos/unbound-force/app/labels/hold": "gh-hud: don't auto-merge; a person looks first\n",
+		"gh api repos/acme/app/labels/hold":          "gh-hud: don't auto-merge; a person looks first\n",
+	}}
+	s, _ := newScaffolder(t, f)
+	if err := s.ensureLabel(context.Background(), t.TempDir(), "unbound-force/app"); err != nil {
+		t.Fatal(err)
+	}
+	if e := f.ran("gh label edit hold --repo unbound-force/app --description " + holdLabelDescription); len(e) != 1 {
+		t.Errorf("label edits %+v", f.ran("gh label edit"))
+	}
+	if err := s.ensureLabel(context.Background(), t.TempDir(), "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	if e := f.ran("gh label edit hold --repo acme/app"); len(e) != 0 {
+		t.Errorf("edited a label outside the guarded orgs: %+v", e)
 	}
 }

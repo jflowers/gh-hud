@@ -296,7 +296,7 @@ func (d *Dispatcher) postThreadsAnswer(dec Decision) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("can't read the review threads again: %w", err)
 		}
-		posted, moved, perrs := d.postDrafts(ctx, dec.Replies, threads)
+		posted, moved, perrs := d.postDrafts(ctx, fc.Repo, dec.Replies, threads)
 		errs = append(errs, perrs...)
 		resolved := 0
 		for _, r := range posted {

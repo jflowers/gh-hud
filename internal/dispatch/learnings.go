@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const learningsDir = ".uf/dewey/learnings/"
@@ -100,20 +102,52 @@ const learningsBranchPick = `pick_branch() {
 }
 `
 
+// scrubLearnings rewrites every mention of gh-hud in the learnings whose
+// paths (NUL-separated, relative to the current directory) arrive on
+// stdin, renaming a file whose name carries it, and prints the paths
+// that result, NUL-separated (nameguard.ScrubPerl). It runs before a
+// learnings PR goes to a repo of nameguard.Orgs, whose Name guard fails
+// a PR that names gh-hud: the learnings are the agents' notes, and an
+// agent working there may still have written the name.
+var scrubLearnings = "perl -e " + shellQuote(nameguard.ScrubPerl)
+
+// stillNamed lists (grep -l) those of the files named on stdin
+// (NUL-separated) that still name gh-hud.
+var stillNamed = "xargs -0 grep -liE " + shellQuote(nameguard.Expr) + " -- 2>/dev/null"
+
+// guardedRepoCase is a shell case pattern for the repos of
+// nameguard.Orgs, lower-cased.
+func guardedRepoCase() string {
+	pats := make([]string, len(nameguard.Orgs))
+	for i, o := range nameguard.Orgs {
+		pats[i] = strings.ToLower(o) + "/*"
+	}
+	return strings.Join(pats, "|")
+}
+
 // learningsPRScript commits the checkout's untracked learnings on the
 // day's branch (pick_branch from branch, cut from upstream/def), pushes it
 // to origin, and opens a PR on repo. It prints "none" or "exists" when
 // there is nothing to do, or "pr<TAB>count<TAB>url". It ends on def either
 // way; a failed push undoes the commit so the files stay in the working
 // tree. The local branch goes once it's on origin: left behind, it would
-// block the name when origin drops the branch on merge.
-func learningsPRScript(dir, repo, def, branch, title, body string) string {
+// block the name when origin drops the branch on merge. With scrub set
+// (repo is one of nameguard.Orgs) the learnings are rewritten first so
+// none names gh-hud, and the PR waits when one still does.
+func learningsPRScript(dir, repo, def, branch, title, body string, scrub bool) string {
 	q := shellQuote
 	back := "git switch -q " + q(def)
+	untracked := "git ls-files -z --others --exclude-standard -- " + learningsDir
+	clean := ""
+	if scrub {
+		clean = untracked + " | " + scrubLearnings + " >/dev/null || { echo 'scrubbing learnings failed' >&2; exit 1; }\n" +
+			"[ -z \"$(" + untracked + " | " + stillNamed + ")\" ] || { echo 'learnings still name the dispatcher after scrubbing' >&2; exit 1; }\n"
+	}
 	return "cd -- " + shellQuoteTilde(dir) + " || exit 1\n" +
 		learningsBranchPick +
 		"n=$(git status --porcelain --untracked-files=all -- " + learningsDir + " 2>/dev/null | grep -c '^?? ')\n" +
 		"[ \"$n\" -gt 0 ] || { echo none; exit 0; }\n" +
+		clean +
 		"br=$(pick_branch . " + q(branch) + " " + q(repo) + ") || { echo exists; exit 0; }\n" +
 		"git fetch -q upstream " + q(def) + " || exit 1\n" +
 		"git switch -q --no-track -c \"$br\" " + q("upstream/"+def) + " || exit 1\n" +
@@ -140,10 +174,14 @@ func (d *Dispatcher) learningsPR(ctx context.Context, m Machine, r Record, def s
 	if r.Machine != "" {
 		where = r.Machine + ":" + where
 	}
-	title := "chore(dewey): store learnings from " + r.Workspace
-	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s`, collected by gh-hud after a run.", where)
 	repo := placeRepo(d.o().Overlays, r.Task, r.Repo) // the checkout's repo
-	out, err := m.shell(ctx, learningsPRScript(r.Dir, repo, def, learningsBranch(r, time.Now()), title, body))
+	// Never gh-hud's name in a repo that must not see it (nameguard).
+	title := learningsTitle(r)
+	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s`, collected after a run.", nameguard.Scrub(where))
+	if err := nameguard.Check(repo, title, body); err != nil {
+		return "", err
+	}
+	out, err := m.shell(ctx, learningsPRScript(r.Dir, repo, def, learningsBranch(r, time.Now()), title, body, nameguard.Guarded(repo)))
 	if err != nil {
 		return "", err
 	}
@@ -154,6 +192,11 @@ func (d *Dispatcher) learningsPR(ctx context.Context, m Machine, r Record, def s
 		}
 	}
 	return "", nil
+}
+
+// learningsTitle is a learnings PR's title, and its commit's message.
+func learningsTitle(r Record) string {
+	return nameguard.Scrub("chore(dewey): store learnings from " + r.Workspace)
 }
 
 // overlayLearningsPRScript does what learningsPRScript does for every
@@ -194,6 +237,11 @@ func overlayLearningsPRScript(dir, branch, title, body string, only bool) string
 		"  ur=${u%%/*} base=${u#*/}\n" +
 		"  repo=$(git -C \"$o\" remote get-url \"$ur\" | sed -E 's#\\.git$##; s#^.*[:/]([^/]+/[^/]+)$#\\1#')\n" +
 		"  br=$(pick_branch \"$o\" " + q(branch) + " \"$repo\") || { printf 'oexists\\t%s\\n' \"$o\"; continue; }\n" +
+		"  case $(printf %s \"$repo\" | tr '[:upper:]' '[:lower:]') in " + guardedRepoCase() + ")\n" +
+		"    (cd -- \"$o\" && " + scrubLearnings + ") <\"$list\" >\"$list.new\" && mv -f \"$list.new\" \"$list\" || { printf 'ofail\\t%s\\tscrubbing learnings failed\\n' \"$o\"; continue; }\n" +
+		"    [ -z \"$(cd -- \"$o\" && " + stillNamed + " <\"$list\")\" ] || { printf 'ofail\\t%s\\tlearnings still name the dispatcher after scrubbing\\n' \"$o\"; continue; }\n" +
+		"    ;;\n" +
+		"  esac\n" +
 		"  git -C \"$o\" fetch -q \"$ur\" 2>/dev/null || { printf 'ofail\\t%s\\tfetch %s failed\\n' \"$o\" \"$ur\"; continue; }\n" +
 		"  c=$(cd -- \"$o\" && export GIT_INDEX_FILE=\"$idx\" && git read-tree \"refs/remotes/$u\" &&\n" +
 		"    git add --pathspec-from-file=\"$list\" --pathspec-file-nul && t=$(git write-tree) &&\n" +
@@ -224,8 +272,11 @@ func (d *Dispatcher) overlayLearningsPRsIn(ctx context.Context, m Machine, r Rec
 	if r.Machine != "" {
 		where = r.Machine + ":" + where
 	}
-	title := "chore(dewey): store learnings from " + r.Workspace
-	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s` into this stealth overlay, collected by gh-hud after a run.", where)
+	// An overlay's repo is known only in the script, so the text is
+	// scrubbed whatever it is (nameguard); the script scrubs the
+	// learnings of an overlay in nameguard.Orgs.
+	title := learningsTitle(r)
+	body := fmt.Sprintf("Dewey learnings written by agent sessions in `%s` into this stealth overlay, collected after a run.", nameguard.Scrub(where))
 	out, err := m.shell(ctx, overlayLearningsPRScript(r.Dir, learningsBranch(r, time.Now()), title, body, only))
 	if err != nil {
 		return nil, err

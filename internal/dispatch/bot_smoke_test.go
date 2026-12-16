@@ -50,7 +50,7 @@ func TestBotPaneSmoke(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := herdrPaneReady(ctx, m, pane, bot); err != nil {
+		if err := herdrPaneReady(ctx, m, pane, bot, false); err != nil {
 			t.Fatalf("pane ready (bot=%v): %v", bot, err)
 		}
 		line := `echo "gh=$(command -v gh)"; echo "login=$(gh api user --jq .login)"; gh pr merge 1 2>&1 | head -1; echo smoke-$RANDOM-done`

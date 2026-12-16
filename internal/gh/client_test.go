@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // cannedCall is one scripted gh invocation: the argv a step is expected
@@ -372,5 +374,39 @@ func TestPostComment_PostsTheBodyAsAnExecArgument(t *testing.T) {
 	}
 	if canned.pos != len(canned.calls) {
 		t.Errorf("PostComment made %d of the scripted calls, want the one POST alone (1)", canned.pos)
+	}
+}
+
+// TestPostFields_RefusesTheToolsNameInGuardedOrgs: a POST into a repo of
+// nameguard.Orgs whose fields name the tool never reaches gh; elsewhere
+// it goes through.
+func TestPostFields_RefusesTheToolsNameInGuardedOrgs(t *testing.T) {
+	canned := &cannedGh{t: t}
+	err := NewWithRunner(canned.run).PostComment(context.Background(), "unbound-force/website", 7, "posted by gh-hud")
+	if !errors.Is(err, nameguard.ErrNamed) {
+		t.Fatalf("PostComment = %v, want nameguard.ErrNamed", err)
+	}
+	if canned.pos != 0 {
+		t.Errorf("gh ran %d times, want none", canned.pos)
+	}
+	ok := &cannedGh{t: t, calls: []cannedCall{
+		{argv: []string{"api", "-X", "POST", "repos/jflowers/gh-hud/issues/7/comments", "-f", "body=posted by gh-hud"}, stdout: `{}`},
+	}}
+	if err := NewWithRunner(ok.run).PostComment(context.Background(), "jflowers/gh-hud", 7, "posted by gh-hud"); err != nil {
+		t.Fatalf("PostComment in the tool's own repo = %v", err)
+	}
+}
+
+func TestPathRepo(t *testing.T) {
+	for path, want := range map[string]string{
+		"repos/acme/r/issues/7/comments": "acme/r",
+		"/repos/acme/r":                  "acme/r",
+		"graphql":                        "",
+		"repos/acme":                     "",
+	} {
+		got, ok := pathRepo(path)
+		if got != want || ok != (want != "") {
+			t.Errorf("pathRepo(%q) = %q, %v", path, got, ok)
+		}
 	}
 }

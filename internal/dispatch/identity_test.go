@@ -47,7 +47,7 @@ func TestRunsAsBotMatrix(t *testing.T) {
 // server started with, so a rotated key reaches the next agent, and it
 // runs as you: no bot token, no GH_TOKEN, no guard.
 func TestPaneSetupOtherTasksStayOnOperator(t *testing.T) {
-	line := paneSetup(false)
+	line := paneSetup(false, false)
 	for _, s := range []string{"export GH_TOKEN", botGuardDir} {
 		if strings.Contains(line, s) {
 			t.Errorf("plain pane setup mentions %q: %s", s, line)
@@ -98,10 +98,10 @@ func writeAgentEnv(t *testing.T, home, contents string) {
 }
 
 func TestPaneSetupBot(t *testing.T) {
-	if n := len(paneSetup(true)); n >= 1000 {
+	if n := len(paneSetup(true, false)); n >= 1000 {
 		t.Errorf("setup line is %d bytes; a line typed before the shell is up must fit the 1024-byte tty buffer", n)
 	}
-	if strings.Contains(paneSetup(true), testBotToken) {
+	if strings.Contains(paneSetup(true, false), testBotToken) {
 		t.Fatal("setup line holds a token value")
 	}
 	cases := []struct {
@@ -130,7 +130,7 @@ func TestPaneSetupBot(t *testing.T) {
 				if c.noGuard {
 					os.Remove(filepath.Join(home, ".local/share/gh-hud/guard/gh"))
 				}
-				script := paneSetup(true) + `; printf 'token=%s\ngh=%s\n' "$GH_TOKEN" "$(command -v gh)"`
+				script := paneSetup(true, false) + `; printf 'token=%s\ngh=%s\n' "$GH_TOKEN" "$(command -v gh)"`
 				cmd := exec.Command(shell, "-c", script)
 				cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "RANDOM=1"}
 				if c.env != "" {

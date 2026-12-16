@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // setupLearnings gives work a bare origin and a fake gh that records its
@@ -422,5 +424,94 @@ func TestLearningsSkipStaleLocalBranch(t *testing.T) {
 	}
 	if data := string(mustRead(t, argv)); !strings.Contains(data, ":"+branch+"-2 ") {
 		t.Errorf("gh argv = %q, want a PR from %s-2", data, branch)
+	}
+}
+
+// TestLearningsPRScrubsGuardedRepo: learnings bound for a repo of
+// nameguard.Orgs lose every mention of the tool, in their text and their
+// names, before they're committed; the PR's own text never names it.
+func TestLearningsPRScrubsGuardedRepo(t *testing.T) {
+	_, work := setupClone(t)
+	origin, argv := setupLearnings(t, work)
+	dir := filepath.Join(work, ".uf", "dewey", "learnings")
+	writeFile(t, filepath.Join(dir, "gh-hud-dispatch-1.md"), "gh-hud's queue: see jflowers/gh-hud#40.\n")
+	d := newTestDispatcher(t, "refuse")
+	d.opts.LearningsPR = true
+	r := Record{Dir: work, Repo: "unbound-force/r", Workspace: "r@chai"}
+
+	in := d.inspect(context.Background(), d.localMachine(), r)
+	if in.err != "" || len(in.pushed) != 1 {
+		t.Fatalf("inspection = %+v, want one learnings PR", in)
+	}
+	branch := learningsBranch(r, time.Now())
+	files := gitRun(t, origin, "ls-tree", "-r", "--name-only", branch)
+	if !strings.Contains(files, "learnings/dispatcher-dispatch-1.md") || nameguard.Names(files) {
+		t.Errorf("origin %s files:\n%s", branch, files)
+	}
+	if got := gitRun(t, origin, "show", branch+":.uf/dewey/learnings/dispatcher-dispatch-1.md"); got != "the dispatcher's queue: see the dispatcher.\n" {
+		t.Errorf("scrubbed learning = %q", got)
+	}
+	if msg := gitRun(t, origin, "log", "-1", "--format=%B", branch); nameguard.Names(msg) {
+		t.Errorf("commit message names the tool: %q", msg)
+	}
+	if data := string(mustRead(t, argv)); nameguard.Names(data) {
+		t.Errorf("gh argv names the tool: %q", data)
+	}
+}
+
+// TestLearningsPRLeavesOtherReposAlone: outside nameguard.Orgs the
+// learnings go up as written.
+func TestLearningsPRLeavesOtherReposAlone(t *testing.T) {
+	_, work := setupClone(t)
+	origin, _ := setupLearnings(t, work)
+	writeFile(t, filepath.Join(work, ".uf", "dewey", "learnings", "gh-hud-1.md"), "gh-hud learned\n")
+	d := newTestDispatcher(t, "refuse")
+	d.opts.LearningsPR = true
+	r := Record{Dir: work, Repo: "acme/r", Workspace: "r@chai"}
+	if in := d.inspect(context.Background(), d.localMachine(), r); in.err != "" || len(in.pushed) != 1 {
+		t.Fatalf("inspection = %+v, want one learnings PR", in)
+	}
+	if got := gitRun(t, origin, "show", learningsBranch(r, time.Now())+":.uf/dewey/learnings/gh-hud-1.md"); got != "gh-hud learned\n" {
+		t.Errorf("learning = %q, want it as written", got)
+	}
+}
+
+// TestOverlayLearningsPRScrubsGuardedRepo: an overlay whose upstream is
+// in nameguard.Orgs gets the same scrub.
+func TestOverlayLearningsPRScrubsGuardedRepo(t *testing.T) {
+	_, work := setupClone(t)
+	overlayUp, overlay := setupOverlay(t, work)
+	org := filepath.Join(t.TempDir(), "unbound-force")
+	if err := os.MkdirAll(org, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(overlayUp, filepath.Join(org, "overlay-up")); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, overlay, "remote", "set-url", "origin", filepath.Join(org, "overlay-up"))
+	gitRun(t, overlay, "fetch", "-q", "origin")
+	argv := fakeGH(t)
+	writeLearning(t, overlay, "o-1.md")
+	writeFile(t, filepath.Join(overlay, ".uf", "dewey", "learnings", "GH-HUD-2.md"), "Ask GH-HUD.\n")
+	d := newTestDispatcher(t, "refuse")
+	d.opts.LearningsPR = true
+	r := Record{Dir: work, Workspace: "r@chai"}
+
+	in := d.inspect(context.Background(), d.localMachine(), r)
+	if in.err != "" || len(in.pushed) != 1 {
+		t.Fatalf("inspection = %+v, want the overlay learnings PR", in)
+	}
+	branch := learningsBranch(r, time.Now())
+	if got := gitRun(t, overlayUp, "diff", "--name-only", "main", branch); got != ".uf/dewey/learnings/dispatcher-2.md\n.uf/dewey/learnings/o-1.md\n" {
+		t.Errorf("origin %s adds:\n%s", branch, got)
+	}
+	if got := gitRun(t, overlayUp, "show", branch+":.uf/dewey/learnings/dispatcher-2.md"); got != "Ask the dispatcher.\n" {
+		t.Errorf("scrubbed learning = %q", got)
+	}
+	if got := strings.TrimSpace(gitRun(t, overlay, "status", "--porcelain", "--untracked-files=all")); got != "" {
+		t.Errorf("overlay not clean after the PR:\n%s", got)
+	}
+	if data := string(mustRead(t, argv)); !strings.Contains(data, "--repo unbound-force/overlay-up") || nameguard.Names(data) {
+		t.Errorf("gh argv = %q", data)
 	}
 }

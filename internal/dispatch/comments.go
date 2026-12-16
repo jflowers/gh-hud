@@ -28,6 +28,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 // CommentChoice is one comment command that can be posted on an item.
@@ -233,6 +234,9 @@ func commentOnText(on string) string {
 
 // addComment posts body on the item and returns the comment's URL.
 func (d *Dispatcher) addComment(ctx context.Context, it model.Item, body string) (string, error) {
+	if err := nameguard.Check(it.Repo, body); err != nil {
+		return "", err
+	}
 	id := it.NodeID
 	if id == "" {
 		var err error

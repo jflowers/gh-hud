@@ -9,13 +9,17 @@ import (
 
 // statusBlock is the part of an epic's body that carries progress, not
 // plan: a person or agent noting what's done writes it there, and the
-// plan reader never sees it (gh-hud#118).
-var statusBlock = regexp.MustCompile(`(?s)<!--\s*gh-hud:status\s*-->.*?<!--\s*/gh-hud:status\s*-->`)
+// plan reader never sees it (gh-hud#118). The markers it was first
+// written with, gh-hud:status, still read: bodies written before the
+// rename keep them.
+var statusBlock = regexp.MustCompile(`(?s)<!--\s*(?:epic|gh-hud):status\s*-->.*?<!--\s*/(?:epic|gh-hud):status\s*-->`)
 
-// StatusOpen and StatusClose mark the body's progress block.
+// StatusOpen and StatusClose mark the body's progress block. They don't
+// name gh-hud: they are written into repos that must never see the name
+// (nameguard).
 const (
-	StatusOpen  = "<!-- gh-hud:status -->"
-	StatusClose = "<!-- /gh-hud:status -->"
+	StatusOpen  = "<!-- epic:status -->"
+	StatusClose = "<!-- /epic:status -->"
 )
 
 // StripStatus drops the body's progress blocks.
