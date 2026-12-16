@@ -145,7 +145,11 @@ func autoRules(it model.Item, task Task, tasks map[string]config.TaskConfig, run
 			rs = append(rs, model.Rule{Text: "Yours (mine = true)", Met: mine(it)})
 		}
 		if it.Kind == model.KindPR {
-			rs = append(rs, model.Rule{Text: "Not a chore (chore: title or distill branch)", Met: !it.IsChore()})
+			r := model.Rule{Text: "Not a chore (chore: title or distill branch)", Met: !it.IsChore()}
+			if !r.Met {
+				r.Detail = "it's a chore"
+			}
+			rs = append(rs, r)
 		}
 	}
 	if task == TaskCI {
