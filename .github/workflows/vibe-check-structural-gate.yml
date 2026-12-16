@@ -37,8 +37,8 @@ jobs:
   structural-gate:
     needs: scope
     if: needs.scope.outputs.code == 'true'
-    uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@a4436ac1924e6270d0c4062cdc74ba5b635e740e # v0.4.1
+    uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@08019e415e897a900dc90449f132e4e11735053d # v0.5.0
     permissions:
       contents: read
     with:
-      version: "v0.4.1"
+      version: "v0.5.0"
