@@ -310,8 +310,8 @@ public object ExplainItemResponseKt {
     public class CommentsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -323,8 +323,8 @@ public object ExplainItemResponseKt {
       )
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -337,8 +337,8 @@ public object ExplainItemResponseKt {
     }
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -352,8 +352,8 @@ public object ExplainItemResponseKt {
     }
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -366,8 +366,8 @@ public object ExplainItemResponseKt {
     }
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -381,8 +381,8 @@ public object ExplainItemResponseKt {
     }
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
@@ -396,8 +396,8 @@ public object ExplainItemResponseKt {
     }
     /**
      * ```
-     * Every comment command that goes on the item's kind, by name: where it
-     * applies and whether its rule suggests it.
+     * Every comment command that goes on the item's kind and whose orgs/repos
+     * cover its repo, by name: whether its rule suggests it.
      * ```
      *
      * `repeated .ghhud.v1.CommentRules comments = 5 [json_name = "comments"];`
