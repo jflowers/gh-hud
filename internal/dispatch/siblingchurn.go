@@ -22,6 +22,9 @@ const siblingDidOverlay = `; printf 'OV did\t%s\trestore sibling churn in %s\tre
 // in checkout upkeep: the UK did line parseUpkeep records.
 const siblingDidUpkeep = `; echo "UK did restore sibling churn"`
 
+// siblingChurnAwkProgram runs under every machine's awk, macOS's BSD awk
+// included, so it keeps to POSIX awk: decimal constants only (BSD awk
+// reads 0x7F as 0 followed by a variable named x7F).
 const siblingChurnAwkProgram = `
 # This awk program is the shell-side twin of the Go grammar helpers in
 # siblingchurn.go (hasControl, isPlainScalar, isSingleQuotedScalar,
