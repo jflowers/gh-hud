@@ -34,3 +34,9 @@ under [Unreleased] until a release tags them.
   `actions` array that old snapshots never carried. The supervisor prompt's
   third answer format (escalate with `actions`) is additive too: decisions
   without actions parse as before.
+- Supervisor dispatch review (#414). A fullsend case's supervisor can answer
+  `{"kind": "dispatch", "task": "review"}` to start gh-hud's uf review on the
+  case's PR, which acts as the maintainer's review. The dispatch runs at once —
+  no approval step — but only while the case is open with the facts the
+  supervisor saw: a closed case, a moved head, or a PR gone from the latest
+  refresh refuses it, and the refusal lands in the case's note.

@@ -371,7 +371,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 		p.Status = ProposalApplied // it only says so
 	case dec.Kind == DecideDispatch:
 		p.Status = ProposalApplied
-		if err := d.dispatchForCase(ctx, c, dec); err != nil {
+		if err := d.dispatchForCase(ctx, dec); err != nil {
 			p.Status, p.Note = ProposalRefused, err.Error()
 		}
 	case d.o().Supervisor.Mode == "act" && actsAlone(dec):
@@ -439,24 +439,9 @@ func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
 	return err
 }
 
-// caseFromProposal reconstructs a minimal Case from a proposal's decision,
-// parsing the case ID (kind|repo|#N).
-func (d *Dispatcher) caseFromProposal(p Proposal) Case {
-	parts := strings.SplitN(p.Decision.Case, "|", 3)
-	var repo string
-	var pr int
-	if len(parts) >= 2 {
-		repo = parts[1]
-	}
-	if len(parts) >= 3 {
-		_, _ = fmt.Sscanf(parts[2], "#%d", &pr)
-	}
-	return Case{ID: p.Decision.Case, Repo: repo, PR: pr}
-}
-
 // dispatchForCase dispatches a task (review) on the case's PR. The case
 // must still be open with the same facts.
-func (d *Dispatcher) dispatchForCase(ctx context.Context, _ Case, dec Decision) error {
+func (d *Dispatcher) dispatchForCase(ctx context.Context, dec Decision) error {
 	tp := d.trainSnapshot()
 	if tp == nil {
 		return errors.New("no refresh yet")
