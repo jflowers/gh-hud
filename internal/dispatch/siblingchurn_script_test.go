@@ -23,7 +23,7 @@ func TestRestoreSiblingScriptContent(t *testing.T) {
 	for _, tc := range cases {
 		s := restoreSiblingScript(tc.gitC, tc.didMid)
 		// Must embed awk program via head_file
-		if !strings.Contains(s, `realpath -e "$root/.uf/sibling-repos.yaml"`) {
+		if !strings.Contains(s, `[ -e "$root/.uf/sibling-repos.yaml" ] && realpath "$root/.uf/sibling-repos.yaml"`) {
 			t.Errorf("gitC %q missing path-safety realpath", tc.gitC)
 		}
 		// fixed git invocations
@@ -85,7 +85,7 @@ func TestRestoreSiblingScriptContent(t *testing.T) {
 			t.Errorf("non-upkeep variant must not contain UK did")
 		}
 		// Ensure re-verification uses same checks as initial (outside root, not regular, contains ..)
-		if !strings.Contains(s, `expected2=$(realpath -e "$root"`) {
+		if !strings.Contains(s, `expected2=$({ [ -e "$root" ] && realpath "$root"; }`) {
 			t.Errorf("gitC %q missing re-verification expected2", tc.gitC)
 		}
 		if !strings.Contains(s, `[ -f "$orig2" ]`) {
@@ -95,7 +95,7 @@ func TestRestoreSiblingScriptContent(t *testing.T) {
 			t.Errorf("gitC %q missing re-verification .. check", tc.gitC)
 		}
 		// Ensure no simple realpath check without provenance remains
-		if strings.Contains(s, `realpath -e "$root/.uf/sibling-repos.yaml" >/dev/null 2>&1 || echo "sibling restore re-verification failed: $root: re-verification: substituted"`) {
+		if strings.Contains(s, `realpath "$root/.uf/sibling-repos.yaml" >/dev/null 2>&1 || echo "sibling restore re-verification failed: $root: re-verification: substituted"`) {
 			t.Errorf("gitC %q contains old weak re-verification", tc.gitC)
 		}
 	}
@@ -270,5 +270,21 @@ func TestSiblingRestoreEmbeddedInScripts(t *testing.T) {
 	// is emitted exactly when a restore happened (design.md Decision 6).
 	if s := upkeepScript("/tmp/checkout", false); !strings.Contains(s, `restored: predicate true"; echo "UK did restore sibling churn"`) {
 		t.Errorf("upkeepScript must emit the UK did from the restore success arm:\n%s", s)
+	}
+}
+
+// TestSiblingRestoreScriptPortable pins the two GNU-isms that broke the
+// restore on macOS (BSD awk, BSD realpath) so they cannot creep back in
+// on a Linux-only edit: BSD awk reads `0x7F` as `0` concatenated with an
+// unset variable, turning every byte comparison into a string comparison,
+// and BSD realpath has no -e flag.
+func TestSiblingRestoreScriptPortable(t *testing.T) {
+	if strings.Contains(siblingChurnAwkProgram, "0x") || strings.Contains(siblingChurnAwkProgram, "0X") {
+		t.Errorf("awk program uses a hex literal; BSD awk does not parse them, write it in decimal")
+	}
+	for _, gitC := range []string{"", `-C "$o" `} {
+		if s := restoreSiblingScript(gitC, ""); strings.Contains(s, "realpath -") {
+			t.Errorf("gitC %q: restore script passes a flag to realpath; BSD realpath takes none portable with GNU", gitC)
+		}
 	}
 }
