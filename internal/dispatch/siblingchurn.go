@@ -32,6 +32,9 @@ const siblingChurnAwkProgram = `
 # (overlong forms, surrogates, over-range forms, truncations): the Go twin
 # enforces the same set through its utf8.ValidString gate, so a valid
 # codepoint set is normative across both (DCF-FR-004).
+# Numeric constants are decimal: BSD awk (macOS) does not parse hex
+# literals: it reads one as 0 concatenated with an unset variable, so
+# every byte comparison would silently become a string comparison.
 BEGIN {
   for (b = 0; b < 256; b++) ord[sprintf("%c", b)] = b
   head_n = 0
@@ -49,26 +52,26 @@ BEGIN {
 function has_control(s,    i, b, b2, b3, b4, cp, clen) {
   for (i = 1; i <= length(s);) {
     b = ord[substr(s, i, 1)]
-    if (b <= 0x7F) { cp = b; clen = 1 }
-    else if (b >= 0xC2 && b <= 0xDF) {
+    if (b <= 127) { cp = b; clen = 1 }
+    else if (b >= 194 && b <= 223) {
       if (i + 1 > length(s)) return 1
       b2 = ord[substr(s, i + 1, 1)]
-      if (b2 < 0x80 || b2 > 0xBF) return 1
-      cp = (b - 0xC0) * 64 + (b2 - 0x80); clen = 2
-    } else if (b >= 0xE0 && b <= 0xEF) {
+      if (b2 < 128 || b2 > 191) return 1
+      cp = (b - 192) * 64 + (b2 - 128); clen = 2
+    } else if (b >= 224 && b <= 239) {
       if (i + 2 > length(s)) return 1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 1
-      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 1
-      cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
-    } else if (b >= 0xF0 && b <= 0xF4) {
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return 1
+      if ((b == 224 && b2 < 160) || (b == 237 && b2 > 159)) return 1
+      cp = (b - 224) * 4096 + (b2 - 128) * 64 + (b3 - 128); clen = 3
+    } else if (b >= 240 && b <= 244) {
       if (i + 3 > length(s)) return 1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]; b4 = ord[substr(s, i + 3, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 1
-      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 1
-      cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 1
+      if ((b == 240 && b2 < 144) || (b == 244 && b2 > 143)) return 1
+      cp = (b - 240) * 262144 + (b2 - 128) * 4096 + (b3 - 128) * 64 + (b4 - 128); clen = 4
     } else return 1
-    if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 1
+    if (cp <= 31 || cp == 127 || (cp >= 128 && cp <= 159)) return 1
     i += clen
   }
   return 0
@@ -89,23 +92,23 @@ function codepoint_count(s,    i, b, b2, b3, b4, clen, cnt) {
   cnt = 0
   for (i = 1; i <= length(s);) {
     b = ord[substr(s, i, 1)]
-    if (b <= 0x7F) clen = 1
-    else if (b >= 0xC2 && b <= 0xDF) {
+    if (b <= 127) clen = 1
+    else if (b >= 194 && b <= 223) {
       if (i + 1 > length(s)) return -1
       b2 = ord[substr(s, i + 1, 1)]
-      if (b2 < 0x80 || b2 > 0xBF) return -1
+      if (b2 < 128 || b2 > 191) return -1
       clen = 2
-    } else if (b >= 0xE0 && b <= 0xEF) {
+    } else if (b >= 224 && b <= 239) {
       if (i + 2 > length(s)) return -1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return -1
-      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return -1
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return -1
+      if ((b == 224 && b2 < 160) || (b == 237 && b2 > 159)) return -1
       clen = 3
-    } else if (b >= 0xF0 && b <= 0xF4) {
+    } else if (b >= 240 && b <= 244) {
       if (i + 3 > length(s)) return -1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]; b4 = ord[substr(s, i + 3, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return -1
-      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return -1
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return -1
+      if ((b == 240 && b2 < 144) || (b == 244 && b2 > 143)) return -1
       clen = 4
     } else return -1
     cnt++; i += clen
@@ -144,26 +147,26 @@ function is_single_quoted(s,    inner, i, c, b, b2, b3, b4, cp, clen, decoded) {
       decoded++; i += 2; continue
     }
     b = ord[c]
-    if (b <= 0x7F) { cp = b; clen = 1 }
-    else if (b >= 0xC2 && b <= 0xDF) {
+    if (b <= 127) { cp = b; clen = 1 }
+    else if (b >= 194 && b <= 223) {
       if (i + 1 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]
-      if (b2 < 0x80 || b2 > 0xBF) return 0
-      cp = (b - 0xC0) * 64 + (b2 - 0x80); clen = 2
-    } else if (b >= 0xE0 && b <= 0xEF) {
+      if (b2 < 128 || b2 > 191) return 0
+      cp = (b - 192) * 64 + (b2 - 128); clen = 2
+    } else if (b >= 224 && b <= 239) {
       if (i + 2 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 0
-      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 0
-      cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
-    } else if (b >= 0xF0 && b <= 0xF4) {
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return 0
+      if ((b == 224 && b2 < 160) || (b == 237 && b2 > 159)) return 0
+      cp = (b - 224) * 4096 + (b2 - 128) * 64 + (b3 - 128); clen = 3
+    } else if (b >= 240 && b <= 244) {
       if (i + 3 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]; b4 = ord[substr(inner, i + 3, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 0
-      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 0
-      cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
+      if ((b == 240 && b2 < 144) || (b == 244 && b2 > 143)) return 0
+      cp = (b - 240) * 262144 + (b2 - 128) * 4096 + (b3 - 128) * 64 + (b4 - 128); clen = 4
     } else return 0
-    if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 0
+    if (cp <= 31 || cp == 127 || (cp >= 128 && cp <= 159)) return 0
     decoded++; i += clen
   }
   if (decoded == 0 || decoded > 4096) return 0
@@ -185,26 +188,26 @@ function is_double_quoted(s,    inner, i, c, b, b2, b3, b4, cp, clen, decoded, n
     }
     if (c == "\"") return 0
     b = ord[c]
-    if (b <= 0x7F) { cp = b; clen = 1 }
-    else if (b >= 0xC2 && b <= 0xDF) {
+    if (b <= 127) { cp = b; clen = 1 }
+    else if (b >= 194 && b <= 223) {
       if (i + 1 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]
-      if (b2 < 0x80 || b2 > 0xBF) return 0
-      cp = (b - 0xC0) * 64 + (b2 - 0x80); clen = 2
-    } else if (b >= 0xE0 && b <= 0xEF) {
+      if (b2 < 128 || b2 > 191) return 0
+      cp = (b - 192) * 64 + (b2 - 128); clen = 2
+    } else if (b >= 224 && b <= 239) {
       if (i + 2 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 0
-      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 0
-      cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
-    } else if (b >= 0xF0 && b <= 0xF4) {
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) return 0
+      if ((b == 224 && b2 < 160) || (b == 237 && b2 > 159)) return 0
+      cp = (b - 224) * 4096 + (b2 - 128) * 64 + (b3 - 128); clen = 3
+    } else if (b >= 240 && b <= 244) {
       if (i + 3 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]; b4 = ord[substr(inner, i + 3, 1)]
-      if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 0
-      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 0
-      cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
+      if (b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 || b4 < 128 || b4 > 191) return 0
+      if ((b == 240 && b2 < 144) || (b == 244 && b2 > 143)) return 0
+      cp = (b - 240) * 262144 + (b2 - 128) * 4096 + (b3 - 128) * 64 + (b4 - 128); clen = 4
     } else return 0
-    if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 0
+    if (cp <= 31 || cp == 127 || (cp >= 128 && cp <= 159)) return 0
     decoded++; i += clen
   }
   if (decoded == 0 || decoded > 4096) return 0
@@ -403,7 +406,9 @@ func gitCVariable(gitC string) (string, bool) {
 
 // restoreSiblingScript restores .uf/sibling-repos.yaml only when the
 // DCF-FR-007 path-safety verification passes and the predicate holds.
-// It generates shell with path-safety verification (realpath -e), narrow
+// It generates shell with path-safety verification (`[ -e ]` then
+// realpath, which behaves alike under BSD and GNU realpath; BSD realpath
+// has no -e flag), narrow
 // predicate check for purely added local_paths lines, fixed relative-path
 // git checkout HEAD -- for the sibling file (no git clean), and
 // post-restore re-verification, all invoked with fixed argument list
@@ -425,12 +430,12 @@ func restoreSiblingScript(gitC, didMid string) string {
 	if root != "" {
 		rootExpr = `root="` + root + `"`
 	}
-	verifyInitial := "sibling_failed=0; orig=$(realpath -e \"$root/" + siblingFile + "\" 2>/dev/null) || { echo \"sibling restore verification failed: $root: verification: realpath\" >&2; sibling_failed=1; }; " +
-		"expected=$(realpath -e \"$root\" 2>/dev/null)/" + siblingFile + "; [ \"$orig\" = \"$expected\" ] || { echo \"sibling restore verification failed: $root: verification: outside root\" >&2; sibling_failed=1; }; " +
+	verifyInitial := "sibling_failed=0; orig=$({ [ -e \"$root/" + siblingFile + "\" ] && realpath \"$root/" + siblingFile + "\"; } 2>/dev/null) || { echo \"sibling restore verification failed: $root: verification: realpath\" >&2; sibling_failed=1; }; " +
+		"expected=$({ [ -e \"$root\" ] && realpath \"$root\"; } 2>/dev/null)/" + siblingFile + "; [ \"$orig\" = \"$expected\" ] || { echo \"sibling restore verification failed: $root: verification: outside root\" >&2; sibling_failed=1; }; " +
 		"[ -f \"$orig\" ] || { echo \"sibling restore verification failed: $root: verification: not regular\" >&2; sibling_failed=1; }; " +
 		"case \"$orig\" in *\"..\"*) echo \"sibling restore verification failed: $root: verification: contains ..\" >&2; sibling_failed=1;; esac; "
-	verifyRe := "orig2=$(realpath -e \"$root/" + siblingFile + "\" 2>/dev/null) || { echo \"sibling restore re-verification failed: $root: re-verification: realpath\" >&2; }; " +
-		"expected2=$(realpath -e \"$root\" 2>/dev/null)/" + siblingFile + "; [ \"$orig2\" = \"$expected2\" ] || { echo \"sibling restore re-verification failed: $root: re-verification: outside root\" >&2; }; " +
+	verifyRe := "orig2=$({ [ -e \"$root/" + siblingFile + "\" ] && realpath \"$root/" + siblingFile + "\"; } 2>/dev/null) || { echo \"sibling restore re-verification failed: $root: re-verification: realpath\" >&2; }; " +
+		"expected2=$({ [ -e \"$root\" ] && realpath \"$root\"; } 2>/dev/null)/" + siblingFile + "; [ \"$orig2\" = \"$expected2\" ] || { echo \"sibling restore re-verification failed: $root: re-verification: outside root\" >&2; }; " +
 		"[ -f \"$orig2\" ] || echo \"sibling restore re-verification failed: $root: re-verification: not regular\" >&2; " +
 		"case \"$orig2\" in *\"..\"*) echo \"sibling restore re-verification failed: $root: re-verification: contains ..\" >&2;; esac; "
 	return rootExpr + "; " +
