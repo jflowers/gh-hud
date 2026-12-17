@@ -3,6 +3,7 @@ package dispatch
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -56,5 +57,41 @@ func TestIssueByLabel(t *testing.T) {
 		if c.Task == TaskIssue && c.Cmd != "/dewey-distill-auto #{num}" {
 			t.Errorf("menu shows %q", c.Cmd)
 		}
+	}
+}
+
+// A dewey-distill issue stays open between weekly runs: after a run that
+// went well it waits for the workflow's next trigger comment, which
+// updates the issue and starts it again. An ordinary issue, or a labelled
+// one whose run didn't go well, still comes to you.
+func TestLabelledIssueWaitsForNextTrigger(t *testing.T) {
+	now := time.Now()
+	tasks := distillTasks()
+	tasks["issue"] = func(tc config.TaskConfig) config.TaskConfig { tc.Auto = true; return tc }(tasks["issue"])
+	am := config.AutoMergeConfig{}
+	distill := model.Item{Kind: model.KindIssue, Repo: "jflowers/gh-hud", Num: 337, Title: "Weekly dewey-distill", Labels: []string{"dewey-distill"}, UpdatedAt: now.Add(-2 * time.Hour)}
+	plain := model.Item{Kind: model.KindIssue, Repo: "jflowers/gh-hud", Num: 338, Title: "a feature", Tagged: true, UpdatedAt: now.Add(-2 * time.Hour)}
+	ran := func(it model.Item, status RunStatus) []Run {
+		return []Run{{Task: TaskIssue, Ref: it.Ref(), Status: status, StartedAt: now.Add(-time.Hour), Fingerprint: fingerprint(TaskIssue, it)}}
+	}
+	for _, c := range []struct {
+		name string
+		it   model.Item
+		runs []Run
+		want Stage
+	}{
+		{"distill ran well", distill, ran(distill, RunOK), Stage{Kind: StageWait, Task: TaskIssue, Reason: reasonAwaitsTrigger}},
+		{"distill failed", distill, ran(distill, RunFailed), Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: reasonRunFailed}},
+		{"plain issue ran well", plain, ran(plain, RunOK), Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "ran, nothing changed"}},
+	} {
+		if got := stageOf(c.it, c.runs, tasks, am, nil, now); got != c.want {
+			t.Errorf("%s: stageOf = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	// The next trigger comment updates the issue: it runs again.
+	retriggered := distill
+	retriggered.UpdatedAt = now.Add(-time.Minute)
+	if got := stageOf(retriggered, ran(distill, RunOK), tasks, am, nil, now); got.Kind != StageNext {
+		t.Errorf("retriggered distill: stageOf = %+v, want next", got)
 	}
 }

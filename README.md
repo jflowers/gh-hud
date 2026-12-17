@@ -2321,7 +2321,11 @@ auto = true                                # optional; else the task's auto
 The first matching rule wins, in config order. `orgs`, `mine` and
 `max_rounds` still come from `[dispatch.issue]`. The Plan tab names the rule
 on the row (`next free slot · dewey-distill`), and the agent menu shows the
-command that will run. Rules on other tasks, or without a label or command,
+command that will run. A labelled issue can stay open between runs (the
+weekly `dewey-distill` workflow comments on its open issue rather than
+opening another), so after a run that went well it waits
+(`ran; waits for its next trigger`) instead of coming to you; the next
+trigger comment updates the issue and starts it again. Rules on other tasks, or without a label or command,
 stop the config from loading, naming the entry. gh-hud also searches your
 `orgs` for open issues carrying each rule's label, assigned or not, since a
 scheduled workflow opens its issue as `GITHUB_TOKEN`, which can't assign

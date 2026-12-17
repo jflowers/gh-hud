@@ -278,6 +278,10 @@ const (
 	reasonRunUnclear = "last run unclear"
 )
 
+// reasonAwaitsTrigger is a labelled issue's wait after a run that went
+// well: the issue's workflow starts the next run.
+const reasonAwaitsTrigger = "ran; waits for its next trigger"
+
 // autoCooldown is how long a task waits before running again on the same
 // PR, even when the PR changed.
 const autoCooldown = 30 * time.Minute
@@ -388,7 +392,7 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 			return Stage{Kind: StageNeedsYou, Task: task, Reason: g.reason()}
 		}
 	}
-	tc, _, _ := taskConfig(tasks, task, it)
+	tc, rule, _ := taskConfig(tasks, task, it)
 	n := 0
 	var last *Run
 	for i := range ofRef {
@@ -434,6 +438,14 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 			case RunUnknown:
 				return Stage{Kind: StageNeedsYou, Task: task, Reason: reasonRunUnclear}
 			default:
+				// A labelled issue (a by_label rule, such as the weekly
+				// dewey-distill trigger) stays open between runs: its
+				// workflow comments on it to start the next one, which
+				// changes the fingerprint. A run that finished well is
+				// done until then, not stuck on you.
+				if task == TaskIssue && rule != "" && last.Status == RunOK {
+					return Stage{Kind: StageWait, Task: task, Reason: reasonAwaitsTrigger}
+				}
 				return Stage{Kind: StageNeedsYou, Task: task, Reason: "ran, nothing changed"}
 			}
 		}
