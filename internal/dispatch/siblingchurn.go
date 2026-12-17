@@ -35,9 +35,6 @@ const siblingChurnAwkProgram = `
 # (overlong forms, surrogates, over-range forms, truncations): the Go twin
 # enforces the same set through its utf8.ValidString gate, so a valid
 # codepoint set is normative across both (DCF-FR-004).
-# Numeric constants are decimal: BSD awk (macOS) does not parse hex
-# literals: it reads one as 0 concatenated with an unset variable, so
-# every byte comparison would silently become a string comparison.
 BEGIN {
   for (b = 0; b < 256; b++) ord[sprintf("%c", b)] = b
   head_n = 0
