@@ -249,3 +249,34 @@ func TestReadFixRunsSettles(t *testing.T) {
 		t.Errorf("read a settled run again: %v", f.paths[n:])
 	}
 }
+
+// AutoDispatch reads a waiting post's fix run itself: without the read,
+// every run is unknown and the timers decide as if the feature weren't
+// there.
+func TestAutoDispatch_ReadsFixRuns(t *testing.T) {
+	d, _ := fullsendDispatcher(t)
+	conflict := coderPR(func(it *model.Item) { it.Merge = "⚠️" })
+	at := time.Now().Add(-20 * time.Minute)
+	d.mu.Lock()
+	d.fixes = append(d.fixes, fixPost{Ref: "acme/app#40", Task: TaskRebase, Head: coderHead, At: at})
+	d.mu.Unlock()
+	f := &fakeRuns{runs: []ghRun{fsRun(1, conflict.Title, at.Add(10*time.Second), "in_progress", "")},
+		jobs: map[int64][]ghJob{1: fixJobs("in_progress", "", time.Time{})}}
+	d.ghREST = f.rest
+	d.AutoDispatch(context.Background(), []model.Item{conflict})
+	read := false
+	for _, p := range f.paths {
+		if strings.Contains(p, "repos/acme/app/actions/runs?event=issue_comment") {
+			read = true
+		}
+	}
+	if !read {
+		t.Fatalf("AutoDispatch listed no fix runs: %v", f.paths)
+	}
+	if r := d.fixRunOf("acme/app#40", at); r.State != fixRunLive {
+		t.Fatalf("run = %+v, want live", r)
+	}
+	if st := d.Stage(conflict, nil); st.Kind != StageWait || !strings.Contains(st.Reason, "fullsend's fix agent is running") {
+		t.Fatalf("stage = %+v", st)
+	}
+}
