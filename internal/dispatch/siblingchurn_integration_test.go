@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,8 +60,30 @@ func TestPreflightRestoresSiblingChurn(t *testing.T) {
 	}
 
 	d := newTestDispatcher(t, "refuse")
-	if _, err := d.preflight(context.Background(), d.localMachine(), work, TaskIssue, "acme/r#1"); err != nil {
-		t.Fatalf("preflight with sibling churn should pass: %v", err)
+	// The preflight provenance prints are Go-side fmt.Fprintf(os.Stderr, ...)
+	// calls; swap os.Stderr for a pipe to capture them. Subprocesses keep the
+	// real fd 2, so only the Go-side prints land in the pipe.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = pw
+	_, perr := d.preflight(context.Background(), d.localMachine(), work, TaskIssue, "acme/r#1")
+	os.Stderr = origStderr
+	pw.Close()
+	captured, _ := io.ReadAll(pr)
+	if perr != nil {
+		t.Fatalf("preflight with sibling churn should pass: %v", perr)
+	}
+	// Success path must record the restore and nothing else (DCF-FR-006).
+	if !strings.Contains(string(captured), "restored: predicate true") {
+		t.Errorf("missing restore success provenance, stderr %q", string(captured))
+	}
+	for _, absent := range []string{"verification failed", "re-verification failed", "sibling restore failed", "status refresh failed", "predicate false"} {
+		if strings.Contains(string(captured), absent) {
+			t.Errorf("success path must not emit %q, stderr %q", absent, string(captured))
+		}
 	}
 
 	if b, _ := os.ReadFile(filepath.Join(work, siblingFile)); string(b) != base {
@@ -385,6 +408,13 @@ func TestRestoreSiblingScriptShellExecution(t *testing.T) {
 				} else if strings.Contains(combined.String(), "OV did") || strings.Contains(combined.String(), "UK did") {
 					t.Errorf("silent variant must not emit did provenance, out %q", combined.String())
 				}
+				// Success path must carry no failure record (DCF-FR-006
+				// presence/absence pairs).
+				for _, absent := range []string{"verification failed", "re-verification failed", "checkout failed", "unobtainable diff", "predicate false"} {
+					if strings.Contains(combined.String(), absent) {
+						t.Errorf("churn success must not emit %q, out %q", absent, combined.String())
+					}
+				}
 			})
 
 			// Real edit → untouched + predicate false.
@@ -507,6 +537,387 @@ func TestRestoreSiblingScriptShellExecution(t *testing.T) {
 	})
 }
 
+// writeGitShim writes a PATH-fronted git wrapper used to force the
+// sibling-restore arms that no real git state transition can reach.
+// swapCheckout (when non-empty) is shell that replaces the
+// `git checkout HEAD -- <siblingFile>` invocation instead of running it —
+// standing in for the adversarial substitution between predicate and
+// restore that DCF-FR-007's re-verification exists to catch. A real
+// checkout can never produce it through a passing predicate: checking out
+// a symlink (mode 120000) requires a typechange in HEAD, and a typechange
+// diff always carries removed lines, failing the predicate first. When
+// failStatusN is positive, the Nth `status --porcelain
+// --untracked-files=all` invocation exits 1, forcing the preflight's
+// post-restore status-refresh failure (DCF-FR-002). Every other
+// invocation delegates to the real git.
+func writeGitShim(t *testing.T, swapCheckout string, failStatusN int) string {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("lookpath git: %v", err)
+	}
+	checkoutBranch := ""
+	if swapCheckout != "" {
+		checkoutBranch = "if [ \"$1\" = \"checkout\" ] && [ \"$2\" = \"HEAD\" ] && [ \"$3\" = \"--\" ] && [ \"$4\" = \"" + siblingFile + "\" ]; then\n" +
+			swapCheckout + "\nexit 0\nfi\n"
+	}
+	script := "#!/bin/sh\n" +
+		"REAL=" + shellQuote(realGit) + "\n" +
+		"C=\"$(dirname \"$0\")/count\"\n" +
+		"if [ \"$1\" = \"status\" ] && [ \"$2\" = \"--porcelain\" ] && [ \"$3\" = \"--untracked-files=all\" ]; then\n" +
+		"n=$(cat \"$C\" 2>/dev/null || echo 0); n=$((n + 1)); echo \"$n\" > \"$C\"\n" +
+		"if [ \"$n\" -eq " + strconv.Itoa(failStatusN) + " ]; then echo \"git-shim: status unavailable\" >&2; exit 1; fi\n" +
+		"fi\n" +
+		checkoutBranch +
+		"exec \"$REAL\" \"$@\"\n"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// runRestoreScript executes the silent restoreSiblingScript variant in dir
+// via bash and returns the combined stdout+stderr, so failure-arm tests can
+// assert provenance records (DCF-FR-006).
+func runRestoreScript(t *testing.T, dir string) string {
+	t.Helper()
+	wrapped := "cd " + shellQuote(dir) + "\n" + restoreSiblingScript("", "")
+	var combined strings.Builder
+	cmd := exec.Command("bash", "-c", wrapped)
+	cmd.Stdout = &combined
+	cmd.Stderr = &combined
+	_ = cmd.Run()
+	return combined.String()
+}
+
+// assertRestoreRecords asserts each want record is present and each absent
+// record is missing from captured restore output — presence/absence pairs,
+// not string containment alone (DCF-FR-006).
+func assertRestoreRecords(t *testing.T, out string, want, absent []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing provenance record %q, output:\n%s", w, out)
+		}
+	}
+	for _, a := range absent {
+		if strings.Contains(out, a) {
+			t.Errorf("unexpected provenance record %q, output:\n%s", a, out)
+		}
+	}
+}
+
+// TestSiblingRestoreShellFailureArms forces every failure arm of the
+// sibling restore shell script to fire and asserts each arm's exact
+// provenance record plus absence of unrelated records (DCF-FR-006:
+// "Tests MUST assert the record in every path, for success and failure
+// alike"). The arms past the predicate — checkout materializing a file
+// that fails re-verification — cannot be produced by any real git state
+// transition, so they are forced with a PATH-fronted git shim performing
+// the substitution at the checkout step.
+func TestSiblingRestoreShellFailureArms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test spawns git/awk/bash subprocesses")
+	}
+	base := siblingBaseContent()
+	churn := base + "      - /tmp/churn-one\n"
+	sib := func(dir string) string { return filepath.Join(dir, siblingFile) }
+	initRepo := func(t *testing.T) string {
+		dir := t.TempDir()
+		gitRun(t, dir, "init", "-q", "-b", "main")
+		return dir
+	}
+
+	t.Run("verification realpath", func(t *testing.T) {
+		dir := initRepo(t)
+		trackSibling(t, dir, base)
+		if err := os.Remove(sib(dir)); err != nil {
+			t.Fatal(err)
+		}
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore verification failed: .: verification: realpath"},
+			[]string{"restored: predicate true", "sibling restore: .: predicate false", "re-verification", "unobtainable diff", "checkout failed"})
+		if _, err := os.Lstat(sib(dir)); !os.IsNotExist(err) {
+			t.Errorf("deleted file must stay deleted, stat err %v", err)
+		}
+	})
+
+	t.Run("verification outside root", func(t *testing.T) {
+		dir := initRepo(t)
+		trackSibling(t, dir, base)
+		outside := filepath.Join(t.TempDir(), "outside.yaml")
+		if err := os.WriteFile(outside, []byte("evil\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(sib(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, sib(dir)); err != nil {
+			t.Fatal(err)
+		}
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore verification failed: .: verification: outside root"},
+			[]string{"restored: predicate true", "sibling restore verification failed: .: verification: realpath", "sibling restore verification failed: .: verification: not regular", "sibling restore verification failed: .: verification: contains ..", "re-verification", "checkout failed"})
+		if fi, err := os.Lstat(sib(dir)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("symlink must remain, fi %v err %v", fi, err)
+		}
+	})
+
+	t.Run("verification not regular", func(t *testing.T) {
+		dir := initRepo(t)
+		trackSibling(t, dir, base)
+		if err := os.Remove(sib(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(sib(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore verification failed: .: verification: not regular"},
+			[]string{"restored: predicate true", "sibling restore verification failed: .: verification: outside root", "sibling restore verification failed: .: verification: realpath", "sibling restore verification failed: .: verification: contains ..", "re-verification", "checkout failed"})
+		if fi, err := os.Lstat(sib(dir)); err != nil || !fi.IsDir() {
+			t.Errorf("directory must remain, fi %v err %v", fi, err)
+		}
+	})
+
+	t.Run("verification contains ..", func(t *testing.T) {
+		// A ".." inside a path component is what the case-arm matches;
+		// canonicalization never leaves ".." as a segment, so the arm
+		// fires on component names like this one.
+		dir := filepath.Join(t.TempDir(), "base..dir")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "init", "-q", "-b", "main")
+		trackSibling(t, dir, base)
+		writeFile(t, sib(dir), churn)
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore verification failed: .: verification: contains .."},
+			[]string{"restored: predicate true", "sibling restore verification failed: .: verification: outside root", "sibling restore verification failed: .: verification: not regular", "sibling restore verification failed: .: verification: realpath", "re-verification", "checkout failed"})
+		if b, _ := os.ReadFile(sib(dir)); string(b) != churn {
+			t.Errorf("fail-closed verification must leave churn untouched, got %q", b)
+		}
+	})
+
+	t.Run("predicate unobtainable diff", func(t *testing.T) {
+		dir := t.TempDir() // deliberately not a git repository
+		if err := os.MkdirAll(filepath.Dir(sib(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, sib(dir), churn)
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore failed: .: predicate: unobtainable diff", "sibling restore: .: predicate false: unobtainable diff"},
+			[]string{"restored: predicate true", "sibling restore verification failed", "checkout failed", "re-verification"})
+	})
+
+	t.Run("restore checkout failed", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission-based fixture is unreliable as root")
+		}
+		dir := initRepo(t)
+		trackSibling(t, dir, base)
+		writeFile(t, sib(dir), churn)
+		ufDir := filepath.Join(dir, ".uf")
+		if err := os.Chmod(ufDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(sib(dir), 0o400); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = os.Chmod(ufDir, 0o755)
+			_ = os.Chmod(sib(dir), 0o644)
+		})
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out,
+			[]string{"sibling restore failed: .: restore: checkout failed"},
+			[]string{"restored: predicate true", "sibling restore: .: predicate false", "re-verification", "unobtainable"})
+		if b, _ := os.ReadFile(sib(dir)); string(b) != churn {
+			t.Errorf("failed restore must leave churn untouched, got %q", b)
+		}
+	})
+
+	// The re-verification arms: the shim substitutes the checked-out file
+	// at the checkout step, so the script's re-verification runs against
+	// each swapped state exactly as it would after a real substitution.
+	// The realpath arm's empty orig2 also trips the outside-root and
+	// not-regular checks (each records independently); those cascade
+	// records are deliberately left unasserted.
+	swapArm := func(t *testing.T, swap string, want, absent []string, wantTarget string) {
+		dir := initRepo(t)
+		trackSibling(t, dir, base)
+		writeFile(t, sib(dir), churn)
+		shimDir := writeGitShim(t, swap, 0)
+		t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out := runRestoreScript(t, dir)
+		assertRestoreRecords(t, out, append([]string{"sibling restore: .: restored: predicate true"}, want...), absent)
+		fi, err := os.Lstat(sib(dir))
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("checkout must leave the substituted symlink, fi %v err %v", fi, err)
+		}
+		if got, _ := os.Readlink(sib(dir)); got != wantTarget {
+			t.Errorf("substituted symlink target = %q want %q", got, wantTarget)
+		}
+	}
+
+	t.Run("re-verification realpath", func(t *testing.T) {
+		swapArm(t,
+			"rm -f "+siblingFile+"; ln -s /nonexistent-shim-target "+siblingFile,
+			[]string{"sibling restore re-verification failed: .: re-verification: realpath"},
+			[]string{"sibling restore verification failed", "sibling restore failed: .: restore: checkout failed"},
+			"/nonexistent-shim-target")
+	})
+
+	t.Run("re-verification outside root", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "outside.yaml")
+		if err := os.WriteFile(outside, []byte("evil\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		swapArm(t,
+			"rm -f "+siblingFile+"; ln -s "+shellQuote(outside)+" "+siblingFile,
+			[]string{"sibling restore re-verification failed: .: re-verification: outside root"},
+			[]string{"sibling restore re-verification failed: .: re-verification: realpath", "sibling restore re-verification failed: .: re-verification: not regular", "sibling restore re-verification failed: .: re-verification: contains .."},
+			outside)
+	})
+
+	t.Run("re-verification not regular", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "outside-dir")
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		swapArm(t,
+			"rm -f "+siblingFile+"; ln -s "+shellQuote(target)+" "+siblingFile,
+			[]string{"sibling restore re-verification failed: .: re-verification: outside root", "sibling restore re-verification failed: .: re-verification: not regular"},
+			[]string{"sibling restore re-verification failed: .: re-verification: realpath", "sibling restore re-verification failed: .: re-verification: contains .."},
+			target)
+	})
+
+	// The subtest name must not contain "..": t.TempDir() embeds the test
+	// name in the repo path, and a ".." there would fire the initial
+	// verification arm before the checkout ever runs. The esc..ape target
+	// supplies the dots the re-verification case-arm must match.
+	t.Run("re-verification contains dotdot", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "esc..ape", "outside")
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte("evil\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		swapArm(t,
+			"rm -f "+siblingFile+"; ln -s "+shellQuote(target)+" "+siblingFile,
+			[]string{"sibling restore re-verification failed: .: re-verification: outside root", "sibling restore re-verification failed: .: re-verification: contains .."},
+			[]string{"sibling restore re-verification failed: .: re-verification: realpath", "sibling restore re-verification failed: .: re-verification: not regular"},
+			target)
+	})
+}
+
+// TestPreflightRestoreReverifyFailureKeepsDirty forces the Go preflight's
+// post-restore re-verification arm (DCF-FR-002 fail closed): a PATH-fronted
+// git shim substitutes a symlink at the checkout step — the same
+// substitution TestSiblingRestoreShellFailureArms forces shell-side — so
+// the restore completes, re-verification fails, the failure is recorded
+// (DCF-FR-006), and the checkout stays counted dirty.
+func TestPreflightRestoreReverifyFailureKeepsDirty(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test spawns git/awk/bash subprocesses")
+	}
+	upstream, work := setupClone(t)
+	base := siblingBaseContent()
+	trackSibling(t, upstream, base)
+	gitRun(t, work, "pull", "-q", "--ff-only")
+	writeFile(t, filepath.Join(work, siblingFile), base+"      - /tmp/churn-one\n")
+
+	shimDir := writeGitShim(t, "rm -f "+siblingFile+"; ln -s /nonexistent-shim-target "+siblingFile, 0)
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	d := newTestDispatcher(t, "refuse")
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = pw
+	_, perr := d.preflight(context.Background(), d.localMachine(), work, TaskIssue, "acme/r#1")
+	os.Stderr = origStderr
+	pw.Close()
+	captured, _ := io.ReadAll(pr)
+
+	if perr == nil || !strings.Contains(perr.Error(), "dirty checkout") {
+		t.Fatalf("re-verification failure must keep the checkout dirty, got %v", perr)
+	}
+	if fi, err := os.Lstat(filepath.Join(work, siblingFile)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("substituted symlink must remain, fi %v err %v", fi, err)
+	}
+	out := string(captured)
+	for _, want := range []string{"sibling restore re-verification failed", "re-verification: sibling file is symlink"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing re-verification provenance %q, stderr %q", want, out)
+		}
+	}
+	for _, absent := range []string{"restored: predicate true", "status refresh failed", "sibling restore failed:", "sibling restore verification failed"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("re-verification arm must not emit %q, stderr %q", absent, out)
+		}
+	}
+}
+
+// TestPreflightStatusRefreshFailureKeepsDirty forces the status-refresh
+// failure flag (DCF-FR-002): the shim fails exactly the second
+// `status --porcelain --untracked-files=all` — the post-restore refresh —
+// so the restore stands, the pre-restore status stays authoritative (never
+// trusted as clean), the sibling file counts as dirty, and the failure is
+// recorded (DCF-FR-006).
+func TestPreflightStatusRefreshFailureKeepsDirty(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test spawns git/awk/bash subprocesses")
+	}
+	upstream, work := setupClone(t)
+	base := siblingBaseContent()
+	trackSibling(t, upstream, base)
+	gitRun(t, work, "pull", "-q", "--ff-only")
+	writeFile(t, filepath.Join(work, siblingFile), base+"      - /tmp/churn-one\n")
+
+	shimDir := writeGitShim(t, "", 2)
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	d := newTestDispatcher(t, "refuse")
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = pw
+	_, perr := d.preflight(context.Background(), d.localMachine(), work, TaskIssue, "acme/r#1")
+	os.Stderr = origStderr
+	pw.Close()
+	captured, _ := io.ReadAll(pr)
+
+	if perr == nil || !strings.Contains(perr.Error(), "dirty checkout") {
+		t.Fatalf("refresh failure must keep the checkout dirty, got %v", perr)
+	}
+	if b, _ := os.ReadFile(filepath.Join(work, siblingFile)); string(b) != base {
+		t.Errorf("restore must stand when only the refresh fails, got %q", b)
+	}
+	out := string(captured)
+	for _, want := range []string{"restored: predicate true", "status refresh failed"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing status-refresh provenance %q, stderr %q", want, out)
+		}
+	}
+	for _, absent := range []string{"re-verification failed", "sibling restore failed:", "sibling restore verification failed"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("refresh arm must not emit %q, stderr %q", absent, out)
+		}
+	}
+}
+
 // TestSiblingDiffNotInterpolated verifies shell scripts never interpolate diff content.
 func TestSiblingDiffNotInterpolated(t *testing.T) {
 	if testing.Short() {
@@ -610,6 +1021,11 @@ func TestPreflightRestoreFailureKeepsDirty(t *testing.T) {
 	}
 	if !strings.Contains(string(captured), "sibling restore failed") || !strings.Contains(string(captured), ": restore:") {
 		t.Errorf("missing restore-failure provenance, stderr %q", string(captured))
+	}
+	for _, absent := range []string{"restored: predicate true", "status refresh failed", "re-verification failed", "predicate false"} {
+		if strings.Contains(string(captured), absent) {
+			t.Errorf("checkout-failure arm must not emit %q, stderr %q", absent, string(captured))
+		}
 	}
 }
 
