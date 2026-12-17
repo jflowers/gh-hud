@@ -115,8 +115,16 @@ func TestFullsendCase(t *testing.T) {
 	if st := d.Stage(stuck, nil); st.Kind != StageNeedsYou || st.Reason != "fullsend waits for a maintainer (needs-human)" {
 		t.Errorf("open case: %+v", st)
 	}
-	if !strings.Contains(fullsendBrief(cs[0], stuck, "acme/app#100", 1, ""), "a piece of the epic\nacme/app#100") {
-		t.Errorf("brief doesn't name the epic")
+	brief := fullsendBrief(cs[0], stuck, "acme/app#100", 1, "")
+	for _, want := range []string{
+		"a piece of the epic\nacme/app#100",
+		"3. dispatch review: start gh-hud's uf review on the PR",
+		`{"kind": "dispatch", "task": "review", "summary": "<why>"}`,
+		"A dispatch runs at once (no approval needed",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("brief lacks %q", want)
+		}
 	}
 
 	dec, err := caseAnswer{Kind: "command", Command: "fs-fix", Instruction: "drop the retry in sync.go:40", Summary: "the loop keeps retrying"}.decision(cs[0])
@@ -167,6 +175,143 @@ func TestFullsendCaseScope(t *testing.T) {
 	}
 }
 
+// A dispatch answer starts the owner's own review agent on the case's PR at
+// once: no approval step. The guards refuse a closed case, a moved head, a
+// PR gone from the latest refresh, and any task but review.
+func TestFullsendCaseDispatchGuards(t *testing.T) {
+	d, _ := fullsendCaseDispatcher(t, "propose")
+	ctx := context.Background()
+	hand := Decision{Case: fullsendCaseID("acme/app", 40), Kind: DecideDispatch, Command: "review",
+		Facts: CaseFacts{Stamp: coderHead + "|needs-human"}}
+	if err := d.dispatchForCase(ctx, hand); err == nil || err.Error() != "no refresh yet" {
+		t.Fatalf("no refresh: %v", err)
+	}
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	cs := d.Cases()
+	if len(cs) != 1 {
+		t.Fatalf("cases = %+v", cs)
+	}
+	dec, err := caseAnswer{Kind: "dispatch", Task: "review", Summary: "s"}.decision(cs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The case gone from the map is a closed case.
+	d.updateTrain([]model.Item{coderPR(nil)})
+	if err := d.dispatchForCase(ctx, dec); err == nil || !strings.Contains(err.Error(), `case "fullsend_pr|acme/app|#40" is closed`) {
+		t.Errorf("closed: %v", err)
+	}
+	// Reopened on the same head: only the task is left to refuse.
+	d.updateTrain([]model.Item{stuck})
+	rebase := dec
+	rebase.Command = "rebase"
+	if err := d.dispatchForCase(ctx, rebase); err == nil || !strings.Contains(err.Error(), `dispatch task "rebase" isn't review`) {
+		t.Errorf("task: %v", err)
+	}
+	// The PR dropped out of the latest refresh — only reachable white-box:
+	// updateTrain builds the case map and the open map from one item list.
+	d.mu.Lock()
+	it := d.train.open["acme/app#40"]
+	delete(d.train.open, "acme/app#40")
+	d.mu.Unlock()
+	if err := d.dispatchForCase(ctx, dec); err == nil || !strings.Contains(err.Error(), "the PR isn't in the latest refresh") {
+		t.Errorf("refresh: %v", err)
+	}
+	d.mu.Lock()
+	d.train.open["acme/app#40"] = it
+	d.mu.Unlock()
+	// Happy path: the guards pass and the dispatch runs — on the empty
+	// index it finds no target for the PR, which is the proof it ran.
+	if err := d.dispatchForCase(ctx, dec); err == nil || !strings.Contains(err.Error(), "no dispatch target for acme/app#40") {
+		t.Errorf("dispatch: %v", err)
+	}
+	// A moved head changes the stamp: the answer was for the old PR.
+	moved := stuck
+	moved.HeadOID = "d00d000000000000000000000000000000000000"
+	d.updateTrain([]model.Item{moved})
+	if err := d.dispatchForCase(ctx, dec); err == nil || !strings.Contains(err.Error(), "the PR changed since the supervisor looked") {
+		t.Errorf("stale: %v", err)
+	}
+}
+
+// A dispatch answer from a live run applies at once in propose mode, where
+// a command answer would wait for approval; the refusal lands in the note.
+func TestFullsendCaseDispatchRun(t *testing.T) {
+	d, _ := fullsendCaseDispatcher(t, "propose")
+	f := &fakeSupervisor{answers: [][]byte{answer(map[string]any{"kind": "dispatch", "task": "review", "summary": "only medium findings"})}}
+	d.supervisorRun = f.run
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	if notes := d.superviseRuns(); len(notes) != 1 || notes[0] != "supervisor: looking at acme/app#40 (needs-human)" {
+		t.Fatalf("notes = %v", notes)
+	}
+	p := settled(t, d)
+	if p.Status != ProposalRefused || !strings.Contains(p.Note, "no dispatch target for acme/app#40") {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if p.Decision.Kind != DecideDispatch || p.Decision.Command != "review" {
+		t.Errorf("decision = %+v", p.Decision)
+	}
+	if notes := d.superviseRuns(); len(notes) != 1 || !strings.Contains(notes[0], "supervisor's dispatch review on acme/app#40 (needs-human) failed: no dispatch target") {
+		t.Errorf("note = %v", notes)
+	}
+	if st := d.Stage(stuck, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "needs-human: no dispatch target") {
+		t.Errorf("stage: %+v", st)
+	}
+}
+
+// An applied dispatch shows as the supervisor's dispatched review.
+func TestFullsendCaseDispatchApplied(t *testing.T) {
+	d, _ := fullsendCaseDispatcher(t, "propose")
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	cs := d.Cases()
+	if len(cs) != 1 {
+		t.Fatalf("cases = %+v", cs)
+	}
+	dec, err := caseAnswer{Kind: "dispatch", Task: "review", Summary: "only medium findings"}.decision(cs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Proposal{ID: "p1", Decision: dec, Status: ProposalApplied, Created: time.Now()}
+	d.mu.Lock()
+	d.proposals = append(d.proposals, p)
+	d.resupLocked()
+	d.mu.Unlock()
+	if st := d.Stage(stuck, nil); st.Kind != StageWait || st.Reason != "dispatched review (supervisor)" {
+		t.Errorf("stage = %+v", st)
+	}
+	if note := proposalNote(p, cs[0]); note != "supervisor dispatched review on acme/app#40 (needs-human): only medium findings" {
+		t.Errorf("note = %q", note)
+	}
+}
+
+// Approving a pending dispatch dispatches it: runFullsendCase never files
+// one (it dispatches at once), so the settle arm is the defensive path.
+func TestFullsendCaseDispatchSettle(t *testing.T) {
+	d, _ := fullsendCaseDispatcher(t, "propose")
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	cs := d.Cases()
+	if len(cs) != 1 {
+		t.Fatalf("cases = %+v", cs)
+	}
+	dec, err := caseAnswer{Kind: "dispatch", Task: "review", Summary: "s"}.decision(cs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	d.proposals = append(d.proposals, Proposal{ID: "p9", Decision: dec, Status: ProposalPending, Created: time.Now()})
+	d.resupLocked()
+	d.mu.Unlock()
+	if err := d.Approve("p9"); err == nil || !strings.Contains(err.Error(), "no dispatch target for acme/app#40") {
+		t.Fatalf("approve: %v", err)
+	}
+	if ps := d.Proposals(); len(ps) != 1 || ps[0].Status != ProposalRefused || !strings.Contains(ps[0].Note, "no dispatch target") {
+		t.Errorf("proposals = %+v", ps)
+	}
+}
+
 func TestCaseAnswer(t *testing.T) {
 	review := Case{ID: "fullsend_pr|acme/app|#40", Kind: CaseFullsend, Repo: "acme/app", PR: 40, Check: "requires-manual-review"}
 	human := review
@@ -176,20 +321,22 @@ func TestCaseAnswer(t *testing.T) {
 		c    Case
 		a    caseAnswer
 		cmd  string
+		kind DecisionKind
 		err  string
 	}{
-		{"review", review, caseAnswer{Kind: "command", Command: "fs-review", Summary: "settled"}, "/fs-review", ""},
-		{"review with a slash", review, caseAnswer{Kind: "command", Command: "/fs-review", Summary: "settled"}, "/fs-review", ""},
-		{"bare fix", human, caseAnswer{Kind: "command", Command: "fs-fix", Summary: "s"}, "/fs-fix", ""},
-		{"review on needs-human", human, caseAnswer{Kind: "command", Command: "fs-review", Summary: "s"}, "", "only answers requires-manual-review"},
-		{"review with text", review, caseAnswer{Kind: "command", Command: "fs-review", Instruction: "x", Summary: "s"}, "", "takes no instruction"},
-		{"another command", review, caseAnswer{Kind: "command", Command: "ok-to-test", Summary: "s"}, "", "isn't fs-review or fs-fix"},
-		{"too long", human, caseAnswer{Kind: "command", Command: "fs-fix", Instruction: strings.Repeat("x", 10001), Summary: "s"}, "", "up to 10000"},
-		{"no summary", human, caseAnswer{Kind: "escalate"}, "", "summary is empty"},
-		{"escalate", human, caseAnswer{Kind: "escalate", Summary: "a design call", Options: []string{"a", "b"}}, "", ""},
-		{"dispatch review", review, caseAnswer{Kind: "dispatch", Task: "review", Summary: "protected path needs maintainer review"}, "review", ""},
-		{"dispatch bad task", review, caseAnswer{Kind: "dispatch", Task: "rebase", Summary: "s"}, "", "isn't review"},
-		{"unknown kind", human, caseAnswer{Kind: "wait", Summary: "s"}, "", "isn't command, dispatch or escalate"},
+		{"review", review, caseAnswer{Kind: "command", Command: "fs-review", Summary: "settled"}, "/fs-review", DecideCommand, ""},
+		{"review with a slash", review, caseAnswer{Kind: "command", Command: "/fs-review", Summary: "settled"}, "/fs-review", DecideCommand, ""},
+		{"bare fix", human, caseAnswer{Kind: "command", Command: "fs-fix", Summary: "s"}, "/fs-fix", DecideCommand, ""},
+		{"review on needs-human", human, caseAnswer{Kind: "command", Command: "fs-review", Summary: "s"}, "", "", "only answers requires-manual-review"},
+		{"review with text", review, caseAnswer{Kind: "command", Command: "fs-review", Instruction: "x", Summary: "s"}, "", "", "takes no instruction"},
+		{"another command", review, caseAnswer{Kind: "command", Command: "ok-to-test", Summary: "s"}, "", "", "isn't fs-review or fs-fix"},
+		{"too long", human, caseAnswer{Kind: "command", Command: "fs-fix", Instruction: strings.Repeat("x", 10001), Summary: "s"}, "", "", "up to 10000"},
+		{"no summary", human, caseAnswer{Kind: "escalate"}, "", "", "summary is empty"},
+		{"escalate", human, caseAnswer{Kind: "escalate", Summary: "a design call", Options: []string{"a", "b"}}, "", DecideEscalate, ""},
+		{"dispatch review", review, caseAnswer{Kind: "dispatch", Task: "review", Summary: "protected path needs maintainer review"}, "review", DecideDispatch, ""},
+		{"dispatch on needs-human", human, caseAnswer{Kind: "dispatch", Task: "review", Summary: "s"}, "review", DecideDispatch, ""},
+		{"dispatch bad task", review, caseAnswer{Kind: "dispatch", Task: "rebase", Summary: "s"}, "", "", "isn't review"},
+		{"unknown kind", human, caseAnswer{Kind: "wait", Summary: "s"}, "", "", "isn't command, dispatch or escalate"},
 	}
 	for _, c := range cases {
 		dec, err := c.a.decision(c.c)
@@ -200,10 +347,15 @@ func TestCaseAnswer(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 		case c.err == "" && dec.Command != c.cmd:
 			t.Errorf("%s: command = %q, want %q", c.name, dec.Command, c.cmd)
+		case c.err == "" && dec.Kind != c.kind:
+			t.Errorf("%s: kind = %q, want %q", c.name, dec.Kind, c.kind)
 		}
 	}
 	if !actsAlone(Decision{Kind: DecideCommand, Command: "/fs-review"}) || actsAlone(Decision{Kind: DecideCommand, Command: "/fs-fix x"}) {
 		t.Error("only /fs-review acts alone")
+	}
+	if actsAlone(Decision{Kind: DecideDispatch, Command: "review"}) {
+		t.Error("a dispatch never acts alone")
 	}
 }
 
