@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,14 @@ func TestRestoreSiblingScriptContent(t *testing.T) {
 			}
 		} else if strings.Contains(s, "UK did") {
 			t.Errorf("non-upkeep variant must not contain UK did")
+		}
+		// macOS's BSD realpath has no -e: every resolution site must use the
+		// existence test, and none may fall back to -e.
+		if !strings.Contains(s, `expected=$({ [ -e "$root" ] && realpath "$root"; }`) {
+			t.Errorf("gitC %q missing verification expected", tc.gitC)
+		}
+		if strings.Contains(s, "realpath -e") {
+			t.Errorf("gitC %q uses realpath -e, which macOS's realpath lacks", tc.gitC)
 		}
 		// Ensure re-verification uses same checks as initial (outside root, not regular, contains ..)
 		if !strings.Contains(s, `expected2=$({ [ -e "$root" ] && realpath "$root"; }`) {
@@ -286,5 +295,15 @@ func TestSiblingRestoreScriptPortable(t *testing.T) {
 		if s := restoreSiblingScript(gitC, ""); strings.Contains(s, "realpath -") {
 			t.Errorf("gitC %q: restore script passes a flag to realpath; BSD realpath takes none portable with GNU", gitC)
 		}
+	}
+}
+
+// TestSiblingChurnAwkProgramDecimalOnly keeps the awk program runnable
+// under macOS's BSD awk, which reads 0x7F as 0 followed by a variable
+// named x7F. gawk and mawk accept hex, so only this check catches a hex
+// constant on Linux CI.
+func TestSiblingChurnAwkProgramDecimalOnly(t *testing.T) {
+	if hex := regexp.MustCompile(`\b0[xX][0-9A-Fa-f]+\b`).FindAllString(siblingChurnAwkProgram, -1); len(hex) > 0 {
+		t.Fatalf("awk program has hex constants %v; BSD awk on macOS can't read them, write them in decimal", hex)
 	}
 }
