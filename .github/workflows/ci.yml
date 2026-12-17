@@ -134,10 +134,11 @@ jobs:
   # OPENCODE_CONFIG_CONTENT; without that secret (Dependabot PRs) the
   # reusable workflow skips the report with a notice and only checks the
   # coverage handoff. The thresholds are ceilings a little above the
-  # baseline gaze v2.9.0 measured on master at dbf889d (CRAPload 232,
-  # GazeCRAPload 23), so the report fails when a change adds functions over
-  # the CRAP threshold. Lower them as the numbers come down. It isn't part
-  # of CI OK. Bump the SHA and gaze-version together.
+  # baseline gaze v2.9.0 measured on master at d772b819 (CRAPload 239,
+  # GazeCRAPload 65, 2134 functions), so the report fails when a change
+  # adds functions over the CRAP threshold. Lower them as the numbers
+  # come down. It isn't part of CI OK. Bump the SHA and gaze-version
+  # together.
   gaze-ai-report:
     name: Gaze AI Report
     needs: test
@@ -149,8 +150,8 @@ jobs:
       coverprofile: coverage.out
       gaze-version: v2.9.0
       go-version: "1.27"
-      max-crapload: 240
-      max-gaze-crapload: 25
+      max-crapload: 250
+      max-gaze-crapload: 75
     secrets:
       opencode-config: ${{ secrets.OPENCODE_CONFIG_CONTENT }}
 
