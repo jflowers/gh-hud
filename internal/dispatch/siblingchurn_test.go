@@ -98,6 +98,22 @@ func siblingChurnCases() []siblingChurnCase {
 			diff: buildSiblingDiff(sameLineHead, []string{"       - /tmp/a"}),
 			head: sameLineHead, avail: true, want: false,
 		},
+		// Divergent byte encodings: the awk twin's decoder must reject
+		// exactly what Go's utf8.ValidString gate rejects (surrogates,
+		// overlongs, over-range forms, truncations) and accept the valid
+		// codepoint boundaries (DCF-FR-004).
+		{name: "valid 4-byte scalar churn", diff: churn("       - /tmp/emoji-\xf0\x9f\x98\x80"), head: head, avail: true, want: true},
+		{name: "4-byte scalar at U+10FFFF churn", diff: churn("       - \xf4\x8f\xbf\xbf"), head: head, avail: true, want: true},
+		{name: "3-byte scalar at U+D7FF churn", diff: churn("       - \xed\x9f\xbf"), head: head, avail: true, want: true},
+		{name: "single-quoted 4-byte scalar churn", diff: churn("       - '\xf0\x9f\x98\x80'"), head: head, avail: true, want: true},
+		{name: "truncated 2-byte scalar not churn", diff: churn("       - /tmp/caf\xc3"), head: head, avail: true, want: false},
+		{name: "truncated 3-byte scalar not churn", diff: churn("       - /tmp/caf\xe2\x82"), head: head, avail: true, want: false},
+		{name: "truncated 4-byte scalar not churn", diff: churn("       - /tmp/caf\xf0\x9f\x98"), head: head, avail: true, want: false},
+		{name: "surrogate scalar not churn", diff: churn("       - /tmp/caf\xed\xa0\x80bad"), head: head, avail: true, want: false},
+		{name: "over-range scalar not churn", diff: churn("       - \xf4\x90\x80\x80"), head: head, avail: true, want: false},
+		{name: "overlong 3-byte scalar not churn", diff: churn("       - \xe0\x81\x80"), head: head, avail: true, want: false},
+		{name: "overlong 4-byte scalar not churn", diff: churn("       - \xf0\x81\x80\x80"), head: head, avail: true, want: false},
+		{name: "double-quoted surrogate not churn", diff: churn("       - \"\xed\xa0\x80\""), head: head, avail: true, want: false},
 	}
 }
 
