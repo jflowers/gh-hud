@@ -30,6 +30,29 @@ func buildSiblingDiff(head string, added []string) string {
 	return b.String()
 }
 
+// buildSiblingDiffWindowed builds a git-realistic single-hunk diff whose
+// context begins mid-file at oldStart (oldStart > 1, like git emits for
+// edits below the file top): entry-only context above the added lines, so
+// the mapping key lives only in HEAD and attribution must fall back to the
+// HEAD walk instead of the in-hunk walk. Counts are computed so the
+// fixture stays a faithful git artifact.
+func buildSiblingDiffWindowed(oldStart int, context, added []string) string {
+	var b strings.Builder
+	b.WriteString("diff --git a/.uf/sibling-repos.yaml b/.uf/sibling-repos.yaml\n")
+	b.WriteString("index 123..456 100644\n")
+	b.WriteString("--- a/.uf/sibling-repos.yaml\n")
+	b.WriteString("+++ b/.uf/sibling-repos.yaml\n")
+	b.WriteString("@@ -" + strconv.Itoa(oldStart) + "," + strconv.Itoa(len(context)) +
+		" +" + strconv.Itoa(oldStart) + "," + strconv.Itoa(len(context)+len(added)) + " @@\n")
+	for _, l := range context {
+		b.WriteString(" " + l + "\n")
+	}
+	for _, a := range added {
+		b.WriteString("+" + a + "\n")
+	}
+	return b.String()
+}
+
 // siblingChurnCase is one row of the shared predicate corpus: the Go
 // predicate (TestSiblingChurn) and the awk twin
 // (TestSiblingChurnAwkParity) must agree on every row (design.md
@@ -114,6 +137,48 @@ func siblingChurnCases() []siblingChurnCase {
 		{name: "overlong 3-byte scalar not churn", diff: churn("       - \xe0\x81\x80"), head: head, avail: true, want: false},
 		{name: "overlong 4-byte scalar not churn", diff: churn("       - \xf0\x81\x80\x80"), head: head, avail: true, want: false},
 		{name: "double-quoted surrogate not churn", diff: churn("       - \"\xed\xa0\x80\""), head: head, avail: true, want: false},
+		// HEAD-fallback attribution: git-realistic hunks that begin
+		// mid-file (oldStart > 1) with entry-only context, so the mapping
+		// key lives only in HEAD and the upward walk must attribute
+		// through it — including the fail-closed arms (DCF-FR-004).
+		{
+			name: "HEAD fallback attributes below hunk context",
+			diff: buildSiblingDiffWindowed(4, []string{"       - /tmp/base"}, []string{"       - /tmp/new"}),
+			head: "siblings:\n  - name: example\n    local_paths:\n       - /tmp/base\n", avail: true, want: true,
+		},
+		{
+			name: "HEAD fallback with head unavailable fail-closed",
+			diff: buildSiblingDiffWindowed(4, []string{"       - /tmp/base"}, []string{"       - /tmp/new"}),
+			head: "siblings:\n  - name: example\n    local_paths:\n       - /tmp/base\n", avail: false, want: false,
+		},
+		{
+			name: "HEAD fallback finds non-local_paths key fail-closed",
+			diff: buildSiblingDiffWindowed(2, []string{"       - /tmp/base"}, []string{"       - /tmp/new"}),
+			head: "tags:\n       - /tmp/base\n", avail: true, want: false,
+		},
+		{
+			name: "HEAD fallback reaches file start fail-closed",
+			diff: buildSiblingDiffWindowed(2, []string{"       - /tmp/keep"}, []string{"       - /tmp/new"}),
+			head: "       - /tmp/base\n       - /tmp/keep\n", avail: true, want: false,
+		},
+		{
+			name: "new-file diff walks empty head fail-closed",
+			diff: "diff --git a/.uf/sibling-repos.yaml b/.uf/sibling-repos.yaml\n" +
+				"index 123..456 100644\n" +
+				"--- a/.uf/sibling-repos.yaml\n" +
+				"+++ b/.uf/sibling-repos.yaml\n" +
+				"@@ -0,0 +1,1 @@\n" +
+				"+       - /tmp/new-top\n",
+			head: "", avail: true, want: false,
+		},
+		{
+			name: "multi-hunk per-hunk oldStart churn",
+			diff: buildSiblingDiff(
+				"siblings:\n  - name: example\n    local_paths:\n       - /tmp/base\n       - /tmp/other\n",
+				[]string{"       - /tmp/churn-one"},
+			) + "@@ -5,1 +6,2 @@\n       - /tmp/other\n+       - /tmp/churn-two\n",
+			head: "siblings:\n  - name: example\n    local_paths:\n       - /tmp/base\n       - /tmp/other\n", avail: true, want: true,
+		},
 	}
 }
 
