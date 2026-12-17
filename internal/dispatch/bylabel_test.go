@@ -91,7 +91,8 @@ func TestLabelledIssueWaitsForNextTrigger(t *testing.T) {
 	// The next trigger comment updates the issue: it runs again.
 	retriggered := distill
 	retriggered.UpdatedAt = now.Add(-time.Minute)
-	if got := stageOf(retriggered, ran(distill, RunOK), tasks, am, nil, now); got.Kind != StageNext {
-		t.Errorf("retriggered distill: stageOf = %+v, want next", got)
+	want := Stage{Kind: StageNext, Task: TaskIssue}
+	if got := stageOf(retriggered, ran(distill, RunOK), tasks, am, nil, now); got != want {
+		t.Errorf("retriggered distill: stageOf = %+v, want %+v", got, want)
 	}
 }
