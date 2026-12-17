@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,34 +71,66 @@ func TestWaitRestartsOnceSettledAndRunning(t *testing.T) {
 }
 
 func TestWaitWaitsForTheBinaryToSettle(t *testing.T) {
+	// Wait is stepped one check at a time on a fake clock: real sleeps and
+	// wall-clock timestamps taken around the writes made this flaky on a
+	// loaded CI runner (the test's "last write" stamp could land well after
+	// the write itself).
 	bin, w := fixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	var mu sync.Mutex
+	now := time.Unix(1_700_000_000, 0)
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	ticks := make(chan time.Time)
+	checked := make(chan struct{})
 	got := waitAsync(ctx, Options{
-		Watch:  w,
-		Every:  10 * time.Millisecond,
-		Settle: 300 * time.Millisecond,
-		Verify: func(context.Context, string) error { return nil },
+		Watch:   w,
+		Settle:  300 * time.Millisecond,
+		Verify:  func(context.Context, string) error { return nil },
+		Now:     func() time.Time { mu.Lock(); defer mu.Unlock(); return now },
+		ticks:   ticks,
+		checked: func() { checked <- struct{}{} },
 	})
-	// A build still writing: the binary keeps changing for a while.
-	start := time.Now()
-	var last time.Time
+	// check runs one check of Wait's and waits for it to finish; it
+	// reports whether Wait returned, and what.
+	check := func() (string, bool) {
+		t.Helper()
+		select {
+		case ticks <- time.Time{}:
+		case <-ctx.Done():
+			t.Fatal("Wait stopped taking checks")
+		}
+		select {
+		case <-checked:
+			return "", false
+		case p := <-got:
+			return p, true
+		case <-ctx.Done():
+			t.Fatal("Wait's check never finished")
+		}
+		return "", false
+	}
+
+	// A build still writing: the binary keeps changing, a check every 100ms.
 	for i := 0; i < 5; i++ {
 		if i > 0 {
-			time.Sleep(100 * time.Millisecond)
+			advance(100 * time.Millisecond)
 		}
 		if err := os.WriteFile(bin, []byte("v2-partial"[:3+i]), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		last = time.Now()
-	}
-	select {
-	case <-got:
-		if since := time.Since(last); since < 250*time.Millisecond {
-			t.Errorf("restarted %v after the last write (%v after the first), want the settle time", since, time.Since(start))
+		if p, done := check(); done {
+			t.Fatalf("restarted into %q %d writes in, while the binary was still changing", p, i+1)
 		}
-	case <-ctx.Done():
-		t.Fatal("no restart once the binary settled")
+	}
+	// Unchanged since the last write, but not yet for the settle time.
+	advance(299 * time.Millisecond)
+	if p, done := check(); done {
+		t.Fatalf("restarted into %q 299ms after the last write, want the 300ms settle time", p)
+	}
+	advance(time.Millisecond)
+	if p, done := check(); !done || p != bin {
+		t.Fatalf("Wait = %q, %v once the binary settled; want %q", p, done, bin)
 	}
 }
 

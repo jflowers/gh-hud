@@ -33,6 +33,11 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Now is the clock (default time.Now).
 	Now func() time.Time
+	// ticks, when set, replaces the Every ticker, and checked is called
+	// after each check that did not end Wait: together they let a test
+	// step Wait one check at a time.
+	ticks   <-chan time.Time
+	checked func()
 }
 
 // Wait blocks until the gh-hud a fresh start would run differs from the
@@ -57,45 +62,58 @@ func Wait(ctx context.Context, o Options) string {
 	}
 	var seen, rejected string // the candidate's identity, and the last one that failed
 	var since time.Time
-	t := time.NewTicker(o.Every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ""
-		case <-t.C:
-		}
+	ticks := o.ticks
+	if ticks == nil {
+		t := time.NewTicker(o.Every)
+		defer t.Stop()
+		ticks = t.C
+	}
+	// check looks at the binary once; done means Wait returns path.
+	check := func() (path string, done bool) {
 		what, path := o.Watch.Changed()
 		if what == "" {
 			seen = ""
-			continue
+			return "", false
 		}
 		fi, err := os.Stat(path)
 		if err != nil {
-			continue
+			return "", false
 		}
 		id := fmt.Sprintf("%s %d %d", path, fi.Size(), fi.ModTime().UnixNano())
 		switch {
 		case id == rejected:
-			continue
+			return "", false
 		case id != seen:
 			if seen == "" {
 				o.Logf("%s: restarting into it once it settles and the hub is idle", what)
 			}
 			seen, since = id, o.Now()
-			continue
+			return "", false
 		case o.Now().Sub(since) < o.Settle:
-			continue
+			return "", false
 		}
 		if err := o.Verify(ctx, path); err != nil {
 			if ctx.Err() != nil {
-				return ""
+				return "", true
 			}
 			o.Logf("not restarting: %s -version failed (%v); still running the old gh-hud", path, err)
 			rejected, seen = id, ""
-			continue
+			return "", false
 		}
-		return path
+		return path, true
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-ticks:
+		}
+		if path, done := check(); done {
+			return path
+		}
+		if o.checked != nil {
+			o.checked()
+		}
 	}
 }
 
