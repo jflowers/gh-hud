@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -389,5 +390,30 @@ func TestSlotFree_RacingStartsTakeOneSlot(t *testing.T) {
 	}
 	if len(took) != 1 {
 		t.Errorf("%d starts took the one slot: %v", len(took), took)
+	}
+}
+
+// The slot check guards dispatches only when dispatchCore wires it in
+// after its own reserve. This drives the production path, so deleting
+// that call, or moving it above the reserve, stops counting the start
+// ahead and the refusal this asserts stops happening.
+func TestDispatchIn_RefusesWhenStartsFillSlots(t *testing.T) {
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = map[string]config.TaskConfig{"rebase": {Command: "/uf.rebase-pr {num}"}}
+	// One agent live on the hub — the local runner is live while the pid
+	// runs — and one start reserved but not yet on record.
+	d.records = []Record{{Ref: "acme/r#9", Dir: "/w/run", PID: os.Getpid()}}
+	release, err := d.reserve(TaskRebase, "acme/r#8", testLocalMachine, "/w/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 150, HeadBranch: "pr-head"}
+	co := ghws.Checkout{Dir: work, Workspace: "acme@luna", Repo: "acme/r", Instance: true}
+	_, err = d.DispatchIn(context.Background(), TaskRebase, it, testLocalMachine, co, false)
+	if err == nil || err.Error() != "max_concurrent reached on hub (1 agents running, 1 starting, 2 slots)" {
+		t.Fatalf("err = %v, want the starting-count refusal", err)
 	}
 }
