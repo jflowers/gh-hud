@@ -3119,8 +3119,9 @@ chose passed, so it is the one check `master` should require. On code
 pull requests and after merge, `Gaze AI Report` runs gaze's reusable
 workflow over the Linux coverage: CRAP load and contract coverage, in the
 job summary (it needs the `OPENCODE_CONFIG_CONTENT` secret, and skips with
-a notice without it). It is advisory: no thresholds yet, and not part of
-`CI OK`.
+a notice without it). It fails when CRAPload goes over 240 or
+GazeCRAPload over 25, ceilings a little above master's baseline, but it
+is advisory: not part of `CI OK`.
 
 One more workflow runs on pull requests, advisory for now: `vibe-check
 structural gate` fails when package coupling or cohesion gets worse. It needs a vibe-check release built with gh-hud's Go or newer;
