@@ -439,8 +439,9 @@ func (d *Dispatcher) postCaseCommand(ctx context.Context, dec Decision) error {
 	return err
 }
 
-// dispatchForCase dispatches a task (review) on the case's PR. The case
-// must still be open with the same facts.
+// dispatchForCase dispatches a gate review on the case's PR: the review
+// runs with --body-only --result so the gate reads the output and posts
+// /fs-fix or approves. The case must still be open with the same facts.
 func (d *Dispatcher) dispatchForCase(ctx context.Context, dec Decision) error {
 	tp := d.trainSnapshot()
 	if tp == nil {
@@ -457,14 +458,12 @@ func (d *Dispatcher) dispatchForCase(ctx context.Context, dec Decision) error {
 	if !ok {
 		return errors.New("the PR isn't in the latest refresh")
 	}
-	var task Task
 	switch dec.Command {
 	case string(TaskReview):
-		task = TaskReview
 	default:
 		return fmt.Errorf("dispatch task %q isn't review", dec.Command)
 	}
-	_, err := d.Dispatch(ctx, task, it, false)
+	_, err := d.startGateReview(ctx, it)
 	return err
 }
 
