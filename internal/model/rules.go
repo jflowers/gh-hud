@@ -79,8 +79,14 @@ func (i Item) ReviewQueueRules(me string, window time.Duration, bots *BotFilter,
 			turn.Met = true
 			turn.Detail = fmt.Sprintf("your change request on %s holds it up; head is %s", short(i.MyChangesAt), short(i.HeadOID))
 		}
+		approved := i.MyApprovalStands()
 		rs = append(rs,
 			Rule{Text: "Its author isn't a bot", Met: !bot, Detail: whenNot(bot, i.Author+" is a bot")},
+			// Its author acting last (a reply, a re-request) doesn't make a
+			// head I've approved worth another review: there's nothing new
+			// in it, and the review would post nothing.
+			Rule{Text: "You haven't already approved its head", Met: !approved,
+				Detail: whenNot(approved, "you approved "+short(i.HeadOID))},
 			turn,
 		)
 	}

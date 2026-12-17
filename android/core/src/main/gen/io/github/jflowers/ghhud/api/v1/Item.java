@@ -56,6 +56,7 @@ public  final class Item extends
     comments_ = emptyProtobufList();
     missingChecks_ = emptyProtobufList();
     myChangesAt_ = "";
+    myApprovedAt_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -3992,6 +3993,78 @@ public  final class Item extends
   private void clearReviewAsk() {
     reviewAsk_ = null;
     bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int MY_APPROVED_AT_FIELD_NUMBER = 70;
+  private java.lang.String myApprovedAt_;
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @return The myApprovedAt.
+   */
+  @java.lang.Override
+  public java.lang.String getMyApprovedAt() {
+    return myApprovedAt_;
+  }
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @return The bytes for myApprovedAt.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMyApprovedAtBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(myApprovedAt_);
+  }
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @param value The myApprovedAt to set.
+   */
+  private void setMyApprovedAt(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    myApprovedAt_ = value;
+  }
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   */
+  private void clearMyApprovedAt() {
+
+    myApprovedAt_ = getDefaultInstance().getMyApprovedAt();
+  }
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @param value The bytes for myApprovedAt to set.
+   */
+  private void setMyApprovedAtBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    myApprovedAt_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.Item parseFrom(
@@ -8154,6 +8227,80 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+     * @return The myApprovedAt.
+     */
+    @java.lang.Override
+    public java.lang.String getMyApprovedAt() {
+      return instance.getMyApprovedAt();
+    }
+    /**
+     * <pre>
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+     * @return The bytes for myApprovedAt.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMyApprovedAtBytes() {
+      return instance.getMyApprovedAtBytes();
+    }
+    /**
+     * <pre>
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+     * @param value The myApprovedAt to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMyApprovedAt(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setMyApprovedAt(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMyApprovedAt() {
+      copyOnWrite();
+      instance.clearMyApprovedAt();
+      return this;
+    }
+    /**
+     * <pre>
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * </pre>
+     *
+     * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+     * @param value The bytes for myApprovedAt to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMyApprovedAtBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setMyApprovedAtBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -8242,9 +8389,10 @@ public  final class Item extends
             "doneThreads_",
             "needsHumanThreads_",
             "reviewAsk_",
+            "myApprovedAt_",
           };
           java.lang.String info =
-              "\u0000E\u0000\u0001\u0001EE\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0000F\u0000\u0001\u0001FF\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
               "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
               "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
               "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
@@ -8252,7 +8400,7 @@ public  final class Item extends
               "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
               "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
               "9\u0208:\u021a;\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021aD\u021a" +
-              "E\u1009\u0002";
+              "E\u1009\u0002F\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

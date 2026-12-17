@@ -5794,7 +5794,10 @@ type Item struct {
 	// A mention of you asking for your review of someone else's PR, from
 	// someone with triage access or more (model/reviewask.go); unset when
 	// there's none.
-	ReviewAsk     *ItemReviewAsk `protobuf:"bytes,69,opt,name=review_ask,json=reviewAsk,proto3" json:"review_ask,omitempty"`
+	ReviewAsk *ItemReviewAsk `protobuf:"bytes,69,opt,name=review_ask,json=reviewAsk,proto3" json:"review_ask,omitempty"`
+	// The commit your standing approval was made on: your latest
+	// approve-or-request review approves. "" when it doesn't.
+	MyApprovedAt  string `protobuf:"bytes,70,opt,name=my_approved_at,json=myApprovedAt,proto3" json:"my_approved_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6310,6 +6313,13 @@ func (x *Item) GetReviewAsk() *ItemReviewAsk {
 		return x.ReviewAsk
 	}
 	return nil
+}
+
+func (x *Item) GetMyApprovedAt() string {
+	if x != nil {
+		return x.MyApprovedAt
+	}
+	return ""
 }
 
 // ItemReview is one reviewer's latest review of a PR.
@@ -11923,7 +11933,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xe1\x12\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x87\x13\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -12013,7 +12023,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x0echecks_running\x18? \x01(\x03R\rchecksRunning\x12\"\n" +
 	"\rmy_changes_at\x18@ \x01(\tR\vmyChangesAt\x126\n" +
 	"\n" +
-	"review_ask\x18E \x01(\v2\x17.ghhud.v1.ItemReviewAskR\treviewAsk\"R\n" +
+	"review_ask\x18E \x01(\v2\x17.ghhud.v1.ItemReviewAskR\treviewAsk\x12$\n" +
+	"\x0emy_approved_at\x18F \x01(\tR\fmyApprovedAt\"R\n" +
 	"\n" +
 	"ItemReview\x12\x16\n" +
 	"\x06author\x18\x01 \x01(\tR\x06author\x12\x14\n" +

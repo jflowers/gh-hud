@@ -917,6 +917,9 @@ message Item {
   // someone with triage access or more (model/reviewask.go); unset when
   // there's none.
   ItemReviewAsk review_ask = 69;
+  // The commit your standing approval was made on: your latest
+  // approve-or-request review approves. "" when it doesn't.
+  string my_approved_at = 70;
 }
 
 // ItemReview is one reviewer's latest review of a PR.

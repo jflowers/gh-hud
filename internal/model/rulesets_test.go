@@ -90,6 +90,9 @@ func TestMyStandingChanges(t *testing.T) {
 		]}
 	}`)
 	it := BuildPRItem(n, "me", NewBotFilter(nil))
+	if it.MyApprovedAt != "" {
+		t.Errorf("a change request stands, yet approved at %q", it.MyApprovedAt)
+	}
 	if it.MyChangesAt != "aaaaaaaaaa" || !it.MyChangesDue() {
 		t.Errorf("a comment after my change request leaves it standing: at %q, due %v", it.MyChangesAt, it.MyChangesDue())
 	}
@@ -107,6 +110,40 @@ func TestMyStandingChanges(t *testing.T) {
 	n.Reviews.Nodes = append(n.Reviews.Nodes, reviewNode{State: "APPROVED", Author: author{Login: "me"}})
 	if at := BuildPRItem(n, "me", NewBotFilter(nil)).MyChangesAt; at != "" {
 		t.Errorf("approved since, still standing at %q", at)
+	}
+}
+
+func TestMyStandingApproval(t *testing.T) {
+	n := prNodeFromJSON(t, `{
+		"number": 9, "url": "u", "repository": {"nameWithOwner": "acme/r"},
+		"author": {"login": "ella"}, "headRefOid": "bbbbbbbbbb",
+		"reviews": {"nodes": [
+			{"state": "CHANGES_REQUESTED", "author": {"login": "me"}, "commit": {"oid": "0000000000"}},
+			{"state": "APPROVED", "author": {"login": "Me"}, "commit": {"oid": "bbbbbbbbbb"}},
+			{"state": "COMMENTED", "author": {"login": "me"}, "commit": {"oid": "cccccccccc"}},
+			{"state": "CHANGES_REQUESTED", "author": {"login": "wayne"}, "commit": {"oid": "bbbbbbbbbb"}}
+		]}
+	}`)
+	it := BuildPRItem(n, "me", NewBotFilter(nil))
+	if it.MyApprovedAt != "bbbbbbbbbb" || !it.MyApprovalStands() {
+		t.Errorf("a comment after my approval leaves it standing: at %q, stands %v", it.MyApprovedAt, it.MyApprovalStands())
+	}
+	if it.MyChangesAt != "" {
+		t.Errorf("an approval stands, yet changes at %q", it.MyChangesAt)
+	}
+	// New commits since: the approval is of an older head.
+	it.HeadOID = "dddddddddd"
+	if it.MyApprovalStands() {
+		t.Error("stands with the head moved on")
+	}
+	// A later change request of mine replaces it.
+	n.Reviews.Nodes = append(n.Reviews.Nodes, reviewNode{State: "CHANGES_REQUESTED", Author: author{Login: "me"}})
+	if at := BuildPRItem(n, "me", NewBotFilter(nil)).MyApprovedAt; at != "" {
+		t.Errorf("changes requested since, approval still standing at %q", at)
+	}
+	// No login: nothing is mine.
+	if at := BuildPRItem(n, "", NewBotFilter(nil)).MyApprovedAt; at != "" {
+		t.Errorf("no login, approved at %q", at)
 	}
 }
 

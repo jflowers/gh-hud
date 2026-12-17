@@ -225,20 +225,38 @@ func runningChecks(checks []checkContext) int {
 // myStandingChanges is the commit my latest approve-or-request review was
 // on when it requests changes, "" when it doesn't (or I haven't reviewed).
 func myStandingChanges(reviews []reviewNode, me string) string {
-	if me == "" {
-		return ""
+	if state, at := myStandingVerdict(reviews, me); state == "CHANGES_REQUESTED" {
+		return at
 	}
-	at := ""
+	return ""
+}
+
+// myStandingApproval is the commit my latest approve-or-request review
+// was made on when it approves, else "".
+func myStandingApproval(reviews []reviewNode, me string) string {
+	if state, at := myStandingVerdict(reviews, me); state == "APPROVED" {
+		return at
+	}
+	return ""
+}
+
+// myStandingVerdict is my latest approve-or-request review: its state and
+// the commit it was made on ("" when GitHub doesn't say), or "", "" when I
+// haven't given one.
+func myStandingVerdict(reviews []reviewNode, me string) (state, at string) {
+	if me == "" {
+		return "", ""
+	}
 	for _, r := range reviews {
 		if !strings.EqualFold(r.Author.Login, me) || (r.State != "APPROVED" && r.State != "CHANGES_REQUESTED") {
 			continue
 		}
-		at = ""
-		if r.State == "CHANGES_REQUESTED" && r.Commit != nil {
+		state, at = r.State, ""
+		if r.Commit != nil {
 			at = r.Commit.Oid
 		}
 	}
-	return at
+	return state, at
 }
 
 // CCEmoji ports the codecov/patch column: ✅ only on SUCCESS, ❌ otherwise,

@@ -1071,4 +1071,26 @@ public interface ItemOrBuilder extends
    * @return The reviewAsk.
    */
   io.github.jflowers.ghhud.api.v1.ItemReviewAsk getReviewAsk();
+
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @return The myApprovedAt.
+   */
+  java.lang.String getMyApprovedAt();
+  /**
+   * <pre>
+   * The commit your standing approval was made on: your latest
+   * approve-or-request review approves. "" when it doesn't.
+   * </pre>
+   *
+   * <code>string my_approved_at = 70 [json_name = "myApprovedAt"];</code>
+   * @return The bytes for myApprovedAt.
+   */
+  com.google.protobuf.ByteString
+      getMyApprovedAtBytes();
 }
