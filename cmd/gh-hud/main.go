@@ -324,15 +324,15 @@ func runServe(cfg *config.Config, cfgPath string, client *gh.Client, dir, sock s
 	}
 	restart := make(chan string, 1) // the binary to exec, once the hub has stopped
 	watch := selfrestart.New()
-	// restartInto hands the binary to exec over and stops the hub; false
-	// when another restart got there first.
-	restartInto := func(path string) bool {
+	// restartInto hands the binary to exec over and stops the hub; when
+	// another restart got there first the send is dropped and the hub
+	// keeps running.
+	restartInto := func(path string) {
 		select {
 		case restart <- path:
 			stop()
-			return true
 		default:
-			return false
+			// Another restart already claimed the slot.
 		}
 	}
 	go func() {
