@@ -159,12 +159,21 @@ jobs:
   # per-leg check, so this always runs and fails unless scope succeeded and
   # lint, test and vuln all passed (code PRs) or were all skipped (chore
   # PRs). See jflowers/ship's README, "pr-scope.yml".
+  #
+  # One exception: a macOS test leg that GitHub cancelled without ever
+  # giving it a runner (no runner, no steps: "The job was not acquired by
+  # Runner of type hosted even after multiple attempts", when hosted macOS
+  # capacity runs short) counts as skipped, with a warning. A macOS leg
+  # that ran and failed, or was cancelled while running, still fails, and
+  # so does any Linux leg that didn't pass.
   ci-ok:
     name: CI OK
     needs: [scope, lint, test, vuln]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
       - name: Verify scope passed and the jobs it chose ran
         env:
@@ -173,13 +182,45 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           VULN: ${{ needs.vuln.result }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
+          # test_legs prints the test matrix's result with a macOS leg that
+          # never got a runner left out: success when every other leg
+          # passed, else the first leg's conclusion that didn't.
+          test_legs() {
+            local legs
+            legs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+              -q '.jobs[] | select(.name | startswith("Test (")) | [.name, (.conclusion // .status), (.runner_name // ""), (.steps | length | tostring)] | join("|")') || {
+              echo "::error::couldn't read the test legs" >&2
+              return 1
+            }
+            local result=success name conclusion runner steps
+            while IFS='|' read -r name conclusion runner steps; do
+              [ -n "$name" ] || continue
+              if [ "$conclusion" = success ]; then
+                continue
+              fi
+              if [ "$name" = "Test (macos-latest)" ] && [ "$conclusion" = cancelled ] && [ -z "$runner" ] && [ "$steps" = 0 ]; then
+                echo "::warning::$name never got a hosted runner (GitHub cancelled it unstarted); counting it as skipped" >&2
+                continue
+              fi
+              echo "::error::$name is $conclusion" >&2
+              [ "$result" != success ] || result=$conclusion
+            done <<<"$legs"
+            echo "$result"
+          }
           [ "$SCOPE" = success ] || { echo "::error::scope: $SCOPE"; exit 1; }
           case "$CODE" in
             true) want=success ;;
             false) want=skipped ;;
             *) echo "::error::scope code '$CODE'"; exit 1 ;;
           esac
+          if [ "$want" = success ] && [ "$TEST" = cancelled ]; then
+            TEST=$(test_legs) || exit 1
+          fi
           for pair in "lint=$LINT" "test=$TEST" "vuln=$VULN"; do
             if [ "${pair#*=}" != "$want" ]; then
               echo "::error::${pair%%=*} is ${pair#*=}, expected $want (code=$CODE)"
