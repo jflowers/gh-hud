@@ -3,7 +3,10 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -292,5 +295,99 @@ func TestFeedbackSkipsAnsweredThreads(t *testing.T) {
 	it.ThreadOpen, it.WaitingOn = 0, "me"
 	if got := pipelineTasks(it, queueTasks()); len(got) != 1 || got[0] != TaskFeedback {
 		t.Errorf("reviewer acted after me: %v", got)
+	}
+}
+
+func TestSlotFree_CountsStartsAhead(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	m := Machine{Name: "lap1", Max: 2}
+	running := Record{Ref: "acme/r#9", Machine: "lap1", PID: os.Getpid()}
+	recs := []Record{running}
+
+	var releases []func()
+	for i, ref := range []string{"acme/r#1", "acme/r#2", "acme/r#3"} {
+		release, err := d.reserve(TaskReview, ref, m, fmt.Sprintf("/w/%d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+
+	// One running, none ahead: the first start gets the last slot.
+	if err := d.slotFree(m, "acme/r#1", recs, nil); err != nil {
+		t.Errorf("first start: %v", err)
+	}
+	// The second counts the first, still in preflight.
+	err := d.slotFree(m, "acme/r#2", recs, nil)
+	if err == nil || err.Error() != "max_concurrent reached on lap1 (1 agents running, 1 starting, 2 slots)" {
+		t.Errorf("second start = %v", err)
+	}
+
+	// The first is on record before its claim goes: counted once, as running.
+	recs = append(recs, Record{Ref: "acme/r#1", Machine: "lap1", PID: os.Getpid()})
+	err = d.slotFree(m, "acme/r#2", recs, nil)
+	if err == nil || err.Error() != "max_concurrent reached on lap1 (2 agents running)" {
+		t.Errorf("second start, first on record = %v", err)
+	}
+
+	// The first's claim goes and the other run ends: the second fits.
+	releases[0]()
+	recs = recs[1:]
+	if err := d.slotFree(m, "acme/r#2", recs, nil); err != nil {
+		t.Errorf("second start after a slot freed: %v", err)
+	}
+	// Another machine's starts never count here.
+	if err := d.slotFree(Machine{Name: "lap2", Max: 1}, "acme/r#3", nil, nil); err != nil {
+		t.Errorf("start on another machine: %v", err)
+	}
+	releases[1]()
+	releases[2]()
+	if len(d.starting) != 0 {
+		t.Errorf("starts outlived release: %v", d.starting)
+	}
+}
+
+func TestSlotFree_RacingStartsTakeOneSlot(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	m := Machine{Name: "lap1", Max: 1}
+	const n = 8
+	var reserved, checked, done sync.WaitGroup
+	reserved.Add(n)
+	checked.Add(n)
+	var mu sync.Mutex
+	var took []string
+	errs := make([]error, n)
+	for i := range n {
+		done.Go(func() {
+			ref := fmt.Sprintf("acme/r#%d", i)
+			release, err := d.reserve(TaskReview, ref, m, fmt.Sprintf("/w/%d", i))
+			reserved.Done()
+			if err != nil {
+				errs[i] = err
+				checked.Done()
+				return
+			}
+			// Every start is in preflight at once, as when the hub tries a
+			// batch of starts by hand together, and none is on record yet:
+			// each holds its claim until all have checked.
+			reserved.Wait()
+			if err := d.slotFree(m, ref, nil, nil); err == nil {
+				mu.Lock()
+				took = append(took, ref)
+				mu.Unlock()
+			}
+			checked.Done()
+			checked.Wait()
+			release()
+		})
+	}
+	done.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("reserve %d: %v", i, err)
+		}
+	}
+	if len(took) != 1 {
+		t.Errorf("%d starts took the one slot: %v", len(took), took)
 	}
 }
