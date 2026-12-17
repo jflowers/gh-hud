@@ -70,30 +70,24 @@ func TestWaitRestartsOnceSettledAndRunning(t *testing.T) {
 	}
 }
 
-func TestWaitWaitsForTheBinaryToSettle(t *testing.T) {
-	// Wait is stepped one check at a time on a fake clock: real sleeps and
-	// wall-clock timestamps taken around the writes made this flaky on a
-	// loaded CI runner (the test's "last write" stamp could land well after
-	// the write itself).
-	bin, w := fixture(t)
+// stepper runs Wait one check at a time on a fake clock: advance moves the
+// clock, check runs one check and waits for it to finish, reporting whether
+// Wait returned, and what. Real sleeps and wall-clock assertions flake on a
+// loaded CI runner under -race.
+func stepper(t *testing.T, o Options) (advance func(time.Duration), check func() (string, bool)) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	var mu sync.Mutex
 	now := time.Unix(1_700_000_000, 0)
-	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
 	ticks := make(chan time.Time)
 	checked := make(chan struct{})
-	got := waitAsync(ctx, Options{
-		Watch:   w,
-		Settle:  300 * time.Millisecond,
-		Verify:  func(context.Context, string) error { return nil },
-		Now:     func() time.Time { mu.Lock(); defer mu.Unlock(); return now },
-		ticks:   ticks,
-		checked: func() { checked <- struct{}{} },
-	})
-	// check runs one check of Wait's and waits for it to finish; it
-	// reports whether Wait returned, and what.
-	check := func() (string, bool) {
+	o.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	o.ticks = ticks
+	o.checked = func() { checked <- struct{}{} }
+	got := waitAsync(ctx, o)
+	advance = func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	check = func() (string, bool) {
 		t.Helper()
 		select {
 		case ticks <- time.Time{}:
@@ -110,6 +104,16 @@ func TestWaitWaitsForTheBinaryToSettle(t *testing.T) {
 		}
 		return "", false
 	}
+	return advance, check
+}
+
+func TestWaitWaitsForTheBinaryToSettle(t *testing.T) {
+	bin, w := fixture(t)
+	advance, check := stepper(t, Options{
+		Watch:  w,
+		Settle: 300 * time.Millisecond,
+		Verify: func(context.Context, string) error { return nil },
+	})
 
 	// A build still writing: the binary keeps changing, a check every 100ms.
 	for i := 0; i < 5; i++ {
@@ -136,13 +140,10 @@ func TestWaitWaitsForTheBinaryToSettle(t *testing.T) {
 
 func TestWaitSkipsABinaryThatFailsUntilItChanges(t *testing.T) {
 	bin, w := fixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	var calls atomic.Int32
 	var good atomic.Bool
-	got := waitAsync(ctx, Options{
+	advance, check := stepper(t, Options{
 		Watch:  w,
-		Every:  10 * time.Millisecond,
 		Settle: 30 * time.Millisecond,
 		Verify: func(context.Context, string) error {
 			calls.Add(1)
@@ -155,11 +156,15 @@ func TestWaitSkipsABinaryThatFailsUntilItChanges(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	select {
-	case p := <-got:
-		t.Fatalf("restarted into a binary that fails: %q", p)
-	default:
+	if _, done := check(); done || calls.Load() != 0 {
+		t.Fatalf("on first sight: done %v, verified %d times; want neither before the settle time", done, calls.Load())
+	}
+	// Settled: verified once, fails, and stays skipped while unchanged.
+	for i := 0; i < 5; i++ {
+		advance(30 * time.Millisecond)
+		if p, done := check(); done {
+			t.Fatalf("restarted into a binary that fails: %q", p)
+		}
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("verified the broken binary %d times, want once", n)
@@ -169,13 +174,15 @@ func TestWaitSkipsABinaryThatFailsUntilItChanges(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("fixed-build"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case p := <-got:
-		if p != bin {
-			t.Errorf("Wait = %q, want %q", p, bin)
-		}
-	case <-ctx.Done():
-		t.Fatal("no restart after the binary was fixed")
+	if _, done := check(); done {
+		t.Fatal("restarted into the fixed binary before it settled")
+	}
+	advance(30 * time.Millisecond)
+	if p, done := check(); !done || p != bin {
+		t.Fatalf("Wait = %q, %v once the fixed binary settled; want %q", p, done, bin)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("verified %d times in all, want 2", n)
 	}
 }
 
