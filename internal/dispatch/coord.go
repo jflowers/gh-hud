@@ -403,10 +403,10 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		}
 	}
 	// A ci run's finding that still holds: the PR waits on the base branch
-	// or the fix, not on you (findings.go).
+	// or the fix, or needs a person to act on GitHub (findings.go).
 	if task == TaskCI {
 		if f, ok := tp.liveFinding(it, last); ok {
-			return Stage{Kind: StageWait, Task: task, Reason: f.reason()}
+			return f.stage(task)
 		}
 	}
 	// Some rounds run for as long as they take (noRoundLimit): my PR's

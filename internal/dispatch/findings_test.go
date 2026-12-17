@@ -62,6 +62,9 @@ func TestFindingCheck(t *testing.T) {
 		{"fix", Finding{Kind: FindFixedBy, PR: 9}, one, "", ""},
 		{"fix is itself", Finding{Kind: FindFixedBy, PR: 1}, one, "names the PR itself", ""},
 		{"no pr", Finding{Kind: FindFixedBy}, one, "needs pr", ""},
+		{"needs a person", Finding{Kind: FindNeedsPerson, Check: "Lint"}, two, "", "Lint"},
+		{"needs a person, the only check", Finding{Kind: FindNeedsPerson}, one, "", "Build"},
+		{"needs a person, not failing", Finding{Kind: FindNeedsPerson, Check: "Test"}, two, "isn't one of the PR's failing checks", ""},
 		{"unknown", Finding{Kind: "merge_it"}, one, "isn't supported", ""},
 	}
 	for _, c := range cases {
@@ -301,5 +304,40 @@ func TestSupervisorSkipsSettledRuns(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := len(f.calls()); n != 0 {
 		t.Fatalf("read %d runs", n)
+	}
+}
+
+// A ci run that finds a check only a person can pass (a fork PR's
+// /ok-to-test gate) stops the PR at "needs you" with the check named, and
+// keeps it there while the PR is touched without a new push: on
+// fullsend-ai/agents#1677 each comment or label otherwise started another
+// ci run that hit the same gate. A new head lapses it.
+func TestNeedsPersonFindingHoldsUntilANewPush(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
+	pr := failingPR(1, "m1", "functional-tests-complete")
+	d.updateTrain([]model.Item{pr})
+	run := ciRun(d, pr, "Fork PR: the functional tests wait on a writer's /ok-to-test.\ngh-hud-finding: {\"kind\": \"needs_person\", \"why\": \"not authorized to run on pull_request\"}")
+	if run.Finding == nil || run.Finding.Kind != FindNeedsPerson || run.Finding.Check != "functional-tests-complete" {
+		t.Fatalf("finding not recorded: %+v (note %q)", run.Finding, run.FindingNote)
+	}
+	want := Stage{Kind: StageNeedsYou, Task: TaskCI, Reason: "needs a person: functional-tests-complete"}
+	if st := d.Stage(pr, []Run{run}); st != want {
+		t.Errorf("stage = %+v, want %+v", st, want)
+	}
+
+	touched := pr
+	touched.UpdatedAt = pr.UpdatedAt.Add(time.Hour)
+	d.updateTrain([]model.Item{touched})
+	if st := d.Stage(touched, []Run{run}); st != want {
+		t.Errorf("touched without a push: stage = %+v, want %+v", st, want)
+	}
+
+	pushed := touched
+	pushed.HeadOID = "new-head"
+	d.updateTrain([]model.Item{pushed})
+	if st := d.Stage(pushed, []Run{run}); st.Kind == StageNeedsYou && strings.HasPrefix(st.Reason, "needs a person") {
+		t.Errorf("a new push should lapse the finding: %+v", st)
 	}
 }

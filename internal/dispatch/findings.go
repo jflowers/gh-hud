@@ -11,11 +11,15 @@ package dispatch
 //     supervisor reading that message.
 //   - blocked_by_base {check}: the check fails because the base branch is
 //     broken, not because of the PR. fixed_by {pr}: another open PR in the
-//     repo fixes it.
+//     repo fixes it. needs_person {check}: the check passes only after a
+//     person acts on GitHub (a fork PR's /ok-to-test, a deployment
+//     approval); no change, rebase or rerun can pass it.
 //   - A finding goes through the same checks as a supervisor decision: the
 //     check must be one the PR was failing, the PR open and not this one.
 //     It only ever holds work: the PR waits ("main broken: lint", "fix in
-//     #N") instead of stopping at "needs you", and nothing merges.
+//     #N") instead of stopping at "needs you", and nothing merges. A
+//     needs_person finding stops it at "needs you" with the check named,
+//     and no ci agent starts while it holds.
 //   - It lapses when its basis changes: a new head, a new base commit, or
 //     other failing checks; a fixed_by also lapses once its PR is no longer
 //     open. The PR then goes on as usual, and a check the base branch
@@ -40,6 +44,7 @@ type FindingKind string
 const (
 	FindBlockedByBase FindingKind = "blocked_by_base"
 	FindFixedBy       FindingKind = "fixed_by"
+	FindNeedsPerson   FindingKind = "needs_person"
 	// findNone is the supervisor's "nothing to record"; never stored.
 	findNone FindingKind = "none"
 )
@@ -116,13 +121,13 @@ func (f *Finding) check(b FindingBasis, num int) error {
 		f.Why = f.Why[:findingWhyMax-1] + "…"
 	}
 	switch f.Kind {
-	case FindBlockedByBase:
+	case FindBlockedByBase, FindNeedsPerson:
 		f.Check = strings.TrimSpace(f.Check)
 		if f.Check == "" && len(b.Checks) == 1 {
 			f.Check = b.Checks[0]
 		}
 		if !slices.Contains(b.Checks, f.Check) {
-			return fmt.Errorf("blocked_by_base names %q, which isn't one of the PR's failing checks (%s)", f.Check, strings.Join(b.Checks, ", "))
+			return fmt.Errorf("%s names %q, which isn't one of the PR's failing checks (%s)", f.Kind, f.Check, strings.Join(b.Checks, ", "))
 		}
 		f.PR = 0
 	case FindFixedBy:
@@ -134,7 +139,7 @@ func (f *Finding) check(b FindingBasis, num int) error {
 		}
 		f.Check = ""
 	default:
-		return fmt.Errorf("finding kind %q isn't supported (blocked_by_base, fixed_by)", f.Kind)
+		return fmt.Errorf("finding kind %q isn't supported (blocked_by_base, fixed_by, needs_person)", f.Kind)
 	}
 	f.Facts = b
 	return nil
@@ -158,7 +163,18 @@ func (f *Finding) holds(it model.Item, open map[string]model.Item) bool {
 	return true
 }
 
-// reason is the stage reason a PR waiting on the finding shows.
+// stage is the stage a PR shows while the finding holds: it waits on
+// the base branch or the fix, or needs a person to act on GitHub. No ci
+// agent starts either way.
+func (f *Finding) stage(task Task) Stage {
+	kind := StageWait
+	if f.Kind == FindNeedsPerson {
+		kind = StageNeedsYou
+	}
+	return Stage{Kind: kind, Task: task, Reason: f.reason()}
+}
+
+// reason is the stage reason a PR held by the finding shows.
 func (f *Finding) reason() string {
 	if f.Kind == FindFixedBy {
 		return fmt.Sprintf("fix in #%d", f.PR)
@@ -166,6 +182,9 @@ func (f *Finding) reason() string {
 	name := strings.TrimSpace(f.Check)
 	if len(name) > 28 {
 		name = name[:27] + "…"
+	}
+	if f.Kind == FindNeedsPerson {
+		return "needs a person: " + name
 	}
 	return "main broken: " + name
 }
@@ -178,6 +197,8 @@ func (f *Finding) Text() string {
 		s = fmt.Sprintf("fixed by #%d", f.PR)
 	case FindBlockedByBase:
 		s = fmt.Sprintf("blocked by the base branch: %s fails there", f.Check)
+	case FindNeedsPerson:
+		s = fmt.Sprintf("needs a person: %s passes only after someone acts on GitHub", f.Check)
 	default:
 		s = string(f.Kind)
 	}
@@ -430,7 +451,12 @@ func findingBrief(rec Record, it model.Item, items []model.Item) string {
 2. fixed_by: another open PR in this repo fixes the failure; this PR should
    wait for it. Only with evidence, ideally that PR's own run of the check.
    {"kind": "fixed_by", "pr": <number>, "why": "<one sentence of evidence>"}
-3. none: the agent found nothing of the kind, the evidence is weak, or the
+3. needs_person: the check can pass only after a person acts on GitHub,
+   such as a writer's /ok-to-test comment authorizing a fork PR's tests or
+   a deployment approval; no code change, rebase or rerun can pass it.
+   Name the check exactly as listed above.
+   {"kind": "needs_person", "check": "<check>", "why": "<one sentence of evidence>"}
+4. none: the agent found nothing of the kind, the evidence is weak, or the
    failure is this PR's own.
    {"kind": "none", "why": "<one sentence>"}
 

@@ -1488,25 +1488,31 @@ are kept in `proposals.json`.
 ### What a ci run found
 
 A `ci` agent sometimes works out that a failure isn't the PR's to fix: main
-is broken, or another PR already fixes it. gh-hud keeps that conclusion as
+is broken, another PR already fixes it, or the check passes only after a
+person acts on GitHub. gh-hud keeps that conclusion as
 a finding and acts on it, instead of stopping the PR at "needs you" because
 the run changed nothing.
 
 - **From the agent.** A run can end its last message with one line:
   `gh-hud-finding: {"kind": "blocked_by_base", "check": "Build", "why": "main's run fails the same test"}`
-  or `gh-hud-finding: {"kind": "fixed_by", "pr": 1031}`.
+  or `gh-hud-finding: {"kind": "fixed_by", "pr": 1031}`, or
+  `gh-hud-finding: {"kind": "needs_person", "check": "functional-tests-complete"}`
+  for a check only a person can pass, such as a fork PR's tests waiting on
+  a writer's `/ok-to-test` comment or a deployment approval.
 - **From the supervisor.** With the supervisor on, a `ci` run that pushed
   nothing and left no finding line is read by the supervisor agent. It gets
   the PR's failing checks, what main fails, the other open PRs in the repo
-  and the agent's last message. It answers `blocked_by_base`, `fixed_by` or
-  `none`. While it reads, the PR shows `▸ci supervisor reading the run`.
-- **Checked like a decision.** A `blocked_by_base` must name one of the
+  and the agent's last message. It answers `blocked_by_base`, `fixed_by`,
+  `needs_person` or `none`. While it reads, the PR shows `▸ci supervisor reading the run`.
+- **Checked like a decision.** A `blocked_by_base` or `needs_person` must name one of the
   checks the PR was failing; the check can be left out when there was only
   one. A `fixed_by` must name another PR that gh-hud sees open. A refused
   finding is noted on the run and the PR stops as before.
 - **What it does.** The PR waits, `▸ci main broken: Build` or
   `▸ci fix in #1031`. It doesn't need you, no ci agent starts, and it doesn't
-  merge.
+  merge. A `needs_person` finding stops the PR at needs-you instead,
+  `▸ci needs a person: functional-tests-complete`, and no ci agent starts
+  while it holds, however often the PR is touched.
 - **When it lapses.** Each run records what it started from: the PR's head,
   main's commit and the failing checks. The finding lapses when any of
   those change, or when the `fixed_by` PR is no longer open. Then the run
