@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -164,7 +165,8 @@ func (d *Dispatcher) refreshFollowerLocked() {
 
 // reserve claims a PR/issue and a checkout for one dispatch until release
 // is called. It fails when either is already claimed by a dispatch still
-// in preflight or launch.
+// in preflight or launch. It also lines the dispatch up among the starts
+// on m, so the slot check counts those claimed before it (startsAhead).
 func (d *Dispatcher) reserve(task Task, ref string, m Machine, dir string) (func(), error) {
 	refKey := "ref|" + ref
 	dirKey := "dir|" + m.key() + "|" + dir
@@ -181,12 +183,62 @@ func (d *Dispatcher) reserve(task Task, ref string, m Machine, dir string) (func
 	}
 	d.claims[refKey] = string(task) + " " + ref
 	d.claims[dirKey] = string(task) + " " + ref
+	if d.starting == nil {
+		d.starting = map[string][]string{}
+	}
+	d.starting[m.key()] = append(d.starting[m.key()], ref)
 	return func() {
 		d.mu.Lock()
 		delete(d.claims, refKey)
 		delete(d.claims, dirKey)
+		d.starting[m.key()] = slices.DeleteFunc(d.starting[m.key()], func(r string) bool { return r == ref })
+		if len(d.starting[m.key()]) == 0 {
+			delete(d.starting, m.key())
+		}
 		d.mu.Unlock()
 	}, nil
+}
+
+// startsAhead counts the dispatches to machine key that reserved before
+// ref and are not yet among the live refs there: each is in preflight or
+// launch and will take a slot that the run records don't show yet. Only
+// those ahead count, so of starts racing for the last slot the first to
+// reserve gets it, rather than each refusing for the others.
+func (d *Dispatcher) startsAhead(key, ref string, live map[string]bool) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for _, r := range d.starting[key] {
+		if r == ref {
+			break
+		}
+		if !live[r] {
+			n++
+		}
+	}
+	return n
+}
+
+// slotFree refuses a dispatch of ref to m when the agents live there and
+// the starts ahead of it in preflight or launch fill m's slots. recs and
+// agents are the run records and m's agent list.
+func (d *Dispatcher) slotFree(m Machine, ref string, recs []Record, agents []herdrAgent) error {
+	live := map[string]bool{}
+	running := 0
+	for _, r := range recs {
+		if r.Machine == m.key() && recordLive(r, agents) {
+			live[r.Ref] = true
+			running++
+		}
+	}
+	starting := d.startsAhead(m.key(), ref, live)
+	if running+starting < m.Max {
+		return nil
+	}
+	if starting == 0 {
+		return fmt.Errorf("max_concurrent reached on %s (%d agents running)", machineLabel(m), m.Max)
+	}
+	return fmt.Errorf("max_concurrent reached on %s (%d agents running, %d starting, %d slots)", machineLabel(m), running, starting, m.Max)
 }
 
 // reserved reports whether a dispatch for ref is in preflight or launch.

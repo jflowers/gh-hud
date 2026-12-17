@@ -419,8 +419,11 @@ type Dispatcher struct {
 	capNoted  map[string]bool // task|ref already reported as out of rounds
 
 	// Coordination (coord.go). claims and stateMod are guarded by mu.
-	claims   map[string]string // ref|… and dir|… → the dispatch holding them
-	stateMod time.Time         // state.json mtime at the last load or save
+	claims map[string]string // ref|… and dir|… → the dispatch holding them
+	// starting is, per machine key, the refs reserved there and not yet
+	// released, in the order they reserved (reserve, startsAhead).
+	starting map[string][]string
+	stateMod time.Time // state.json mtime at the last load or save
 	ownMu    sync.Mutex
 	// optsMu guards opts, which SetOptions swaps on a config reload; read
 	// it through o(). retired are machines a reload removed, kept so runs
@@ -1013,14 +1016,8 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 	mark(ctx, "agents")
 
-	live := 0
-	for _, r := range recs {
-		if r.Machine == m.key() && recordLive(r, agents) {
-			live++
-		}
-	}
-	if live >= m.Max {
-		return Record{}, fmt.Errorf("max_concurrent reached on %s (%d agents running)", machineLabel(m), m.Max)
+	if err := d.slotFree(m, ref, recs, agents); err != nil {
+		return Record{}, err
 	}
 	if r, ok := liveOnRef(recs, ref, m.key(), agents, snaps); ok {
 		return Record{}, fmt.Errorf("%s already running on %s", ref, recordMachineLabel(r))
