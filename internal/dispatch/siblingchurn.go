@@ -28,6 +28,10 @@ const siblingChurnAwkProgram = `
 # isDoubleQuotedScalar): design.md Decision 5 keeps both implementations
 # in lockstep, and TestSiblingChurnAwkParity runs the shared corpus
 # through both. When editing one twin, edit the other in the same change.
+# The UTF-8 decoders below reject exactly what Go's utf8.ValidString rejects
+# (overlong forms, surrogates, over-range forms, truncations): the Go twin
+# enforces the same set through its utf8.ValidString gate, so a valid
+# codepoint set is normative across both (DCF-FR-004).
 BEGIN {
   for (b = 0; b < 256; b++) ord[sprintf("%c", b)] = b
   head_n = 0
@@ -55,11 +59,13 @@ function has_control(s,    i, b, b2, b3, b4, cp, clen) {
       if (i + 2 > length(s)) return 1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 1
+      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 1
       cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
     } else if (b >= 0xF0 && b <= 0xF4) {
       if (i + 3 > length(s)) return 1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]; b4 = ord[substr(s, i + 3, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 1
+      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 1
       cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
     } else return 1
     if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 1
@@ -93,11 +99,13 @@ function codepoint_count(s,    i, b, b2, b3, b4, clen, cnt) {
       if (i + 2 > length(s)) return -1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return -1
+      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return -1
       clen = 3
     } else if (b >= 0xF0 && b <= 0xF4) {
       if (i + 3 > length(s)) return -1
       b2 = ord[substr(s, i + 1, 1)]; b3 = ord[substr(s, i + 2, 1)]; b4 = ord[substr(s, i + 3, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return -1
+      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return -1
       clen = 4
     } else return -1
     cnt++; i += clen
@@ -146,11 +154,13 @@ function is_single_quoted(s,    inner, i, c, b, b2, b3, b4, cp, clen, decoded) {
       if (i + 2 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 0
+      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 0
       cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
     } else if (b >= 0xF0 && b <= 0xF4) {
       if (i + 3 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]; b4 = ord[substr(inner, i + 3, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 0
+      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 0
       cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
     } else return 0
     if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 0
@@ -185,11 +195,13 @@ function is_double_quoted(s,    inner, i, c, b, b2, b3, b4, cp, clen, decoded, n
       if (i + 2 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF) return 0
+      if ((b == 0xE0 && b2 < 0xA0) || (b == 0xED && b2 > 0x9F)) return 0
       cp = (b - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80); clen = 3
     } else if (b >= 0xF0 && b <= 0xF4) {
       if (i + 3 > length(inner)) return 0
       b2 = ord[substr(inner, i + 1, 1)]; b3 = ord[substr(inner, i + 2, 1)]; b4 = ord[substr(inner, i + 3, 1)]
       if (b2 < 0x80 || b2 > 0xBF || b3 < 0x80 || b3 > 0xBF || b4 < 0x80 || b4 > 0xBF) return 0
+      if ((b == 0xF0 && b2 < 0x90) || (b == 0xF4 && b2 > 0x8F)) return 0
       cp = (b - 0xF0) * 262144 + (b2 - 0x80) * 4096 + (b3 - 0x80) * 64 + (b4 - 0x80); clen = 4
     } else return 0
     if (cp <= 0x1F || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F)) return 0
