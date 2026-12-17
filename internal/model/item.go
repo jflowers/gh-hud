@@ -212,7 +212,11 @@ type Item struct {
 	// latest approve-or-request review requests changes. "" when it
 	// doesn't, or I haven't reviewed.
 	MyChangesAt string
-	MyAppr      bool // my latest review is an approval
+	// MyApprovedAt is the commit my standing approval was made on: my
+	// latest approve-or-request review approves. "" when it doesn't, or I
+	// haven't reviewed.
+	MyApprovedAt string
+	MyAppr       bool // my latest review is an approval
 	// BotReviewDue is true while BotLogin hasn't reviewed the head commit,
 	// or its review there asked for changes and I've answered since.
 	BotReviewDue bool
@@ -335,6 +339,13 @@ func (i Item) MyMaintainerReady() bool {
 func (i Item) MyChangesDue() bool {
 	return i.ReviewDecision == "CHANGES_REQUESTED" && i.MyChangesAt != "" &&
 		i.HeadOID != "" && i.HeadOID != i.MyChangesAt
+}
+
+// MyApprovalStands reports whether my standing approval is of the PR's
+// head: I've reviewed what's there and said yes, so another review of
+// mine has nothing new to look at.
+func (i Item) MyApprovalStands() bool {
+	return i.MyApprovedAt != "" && i.MyApprovedAt == i.HeadOID
 }
 
 // InBotOrg reports whether BotLogin reviews my PRs in the item's repo: one

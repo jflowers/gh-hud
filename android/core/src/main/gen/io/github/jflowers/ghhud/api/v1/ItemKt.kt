@@ -2374,6 +2374,33 @@ public object ItemKt {
 
     public val ItemKt.Dsl.reviewAskOrNull: io.github.jflowers.ghhud.api.v1.ItemReviewAsk?
       get() = _builder.reviewAskOrNull
+
+    /**
+     * ```
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * ```
+     *
+     * `string my_approved_at = 70 [json_name = "myApprovedAt"];`
+     */
+    public var myApprovedAt: kotlin.String
+      @kotlin.jvm.JvmName("getMyApprovedAt")
+        get() = _builder.myApprovedAt
+      @kotlin.jvm.JvmName("setMyApprovedAt")
+        set(value) {
+        _builder.myApprovedAt = value
+      }
+    /**
+     * ```
+     * The commit your standing approval was made on: your latest
+     * approve-or-request review approves. "" when it doesn't.
+     * ```
+     *
+     * `string my_approved_at = 70 [json_name = "myApprovedAt"];`
+     */
+    public fun clearMyApprovedAt() {
+      _builder.clearMyApprovedAt()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =

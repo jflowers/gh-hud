@@ -85,6 +85,11 @@ func TestReviewQueueReady(t *testing.T) {
 		{"bot author", func(i *Item) { i.Author = "dependabot[bot]" }, false},
 		{"stale beyond window", func(i *Item) { i.UpdatedAt = time.Now().Add(-72 * time.Hour) }, false},
 		{"issue kind", func(i *Item) { i.Kind = KindIssue }, false},
+		// fullsend-ai/fullsend#10329: the author commented after my
+		// approval of the head; three runs found nothing to post.
+		{"my approval stands on the head", func(i *Item) { i.HeadOID, i.MyApprovedAt = "80acb2d", "80acb2d" }, false},
+		{"I approved an older commit", func(i *Item) { i.HeadOID, i.MyApprovedAt = "9240cff", "80acb2d" }, true},
+		{"I haven't approved", func(i *Item) { i.HeadOID = "80acb2d" }, true},
 	}
 	for _, tc := range cases {
 		it := base

@@ -526,6 +526,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.MyAppr = myLatestApproves(human, me)
 	it.OtherAppr = me != "" && n.Author.Login != me && anyApprove(human, me)
 	it.MyChangesAt = myStandingChanges(n.Reviews.Nodes, me)
+	it.MyApprovedAt = myStandingApproval(n.Reviews.Nodes, me)
 	it.Bot = botReviewCell(ReviewEmoji(bot, ""), n.UpdatedAt)
 	it.BotReviewDue = botReviewDue(n, me)
 	// GitHub counts a bot's change request only when its verdict holds the
