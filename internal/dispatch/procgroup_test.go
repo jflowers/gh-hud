@@ -145,6 +145,7 @@ func TestSSHArgsKeepAlive(t *testing.T) {
 	got := sshArgs(Machine{SSH: "mini2"}, "echo hi")
 	want := []string{
 		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=15",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=4",
 		"mini2", remoteCommand("echo hi"),

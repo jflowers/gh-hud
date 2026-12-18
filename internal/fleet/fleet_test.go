@@ -63,6 +63,7 @@ func (f *fakeGH) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, e
 type fakeRunner struct {
 	applied    map[string]string // machine → applied sha ("" = never)
 	statusErr  map[string]error  // machine → --status failure
+	statusHang map[string]bool   // machine → --status never answers (until ctx ends)
 	applyErr   map[string]error  // machine → apply exec failure
 	applyFail  map[string]string // machine → failure output printed on apply
 	checkErr   map[string]error  // machine → --check failure
@@ -107,6 +108,10 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 	}
 	switch argv[1] {
 	case "--status":
+		if f.statusHang[machine] {
+			<-ctx.Done()
+			return "", "", errors.New("signal: killed")
+		}
 		if err := f.statusErr[machine]; err != nil {
 			return "", "", err
 		}
@@ -582,6 +587,43 @@ func TestRolloutUnreachableSkipped(t *testing.T) {
 	}
 	if len(h.run.applyCalls) != 3 {
 		t.Errorf("applyCalls = %v, want all three machines applied", h.run.applyCalls)
+	}
+}
+
+// TestRolloutHungProbeSkipped: a status probe that never answers (an ssh
+// stuck resolving the machine's name) times out, so that machine is
+// bypassed like an unreachable one instead of holding the rest of the
+// fleet at pending.
+func TestRolloutHungProbeSkipped(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{
+		"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA,
+	})
+	h.coord.probeTimeout = 20 * time.Millisecond
+	h.run.statusHang = map[string]bool{"lap1": true}
+
+	done := make(chan struct{})
+	go func() {
+		h.coord.poll(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("poll still blocked on lap1's hung probe")
+	}
+
+	snap := h.coord.Snapshot()
+	ms := stateOf(t, snap, "lap1")
+	if ms.State != StateUnreachable && ms.State != StateSkipped {
+		t.Fatalf("lap1 state = %s, want unreachable/skipped", ms.State)
+	}
+	if !strings.Contains(ms.LastErr, "no answer in") {
+		t.Errorf("lap1 error = %q, want it to say the probe got no answer", ms.LastErr)
+	}
+	for _, name := range []string{"lap2", "hub"} {
+		if ms := stateOf(t, snap, name); ms.State != StateCurrent {
+			t.Errorf("%s state = %s, want current (hung lap1 skipped)", name, ms.State)
+		}
 	}
 }
 

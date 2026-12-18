@@ -41,8 +41,14 @@ const (
 	drainCheckEvery = 5 * time.Second  // drain gate re-check cadence
 	applyTimeout    = 30 * time.Minute // fleet-apply can install toolchains
 	verifyTimeout   = 2 * time.Minute
-	errTailLines    = 20 // last output lines kept for a failure
-	errTailMax      = 2000
+	// probeTimeout bounds the status probe and the drain gate's agent
+	// count. Both run on the rollout's own goroutine, so one that never
+	// returns (an ssh stuck resolving the machine's name, which neither
+	// ConnectTimeout nor keepalives cover) would hold every machine after
+	// it at pending, with no error, until someone killed the ssh.
+	probeTimeout = 2 * time.Minute
+	errTailLines = 20 // last output lines kept for a failure
+	errTailMax   = 2000
 )
 
 // Scheduler is the dispatch surface the coordinator needs: draining a
@@ -86,7 +92,9 @@ type Coordinator struct {
 	opts      Options
 	pollEvery time.Duration
 	maxWait   time.Duration
-	isLocal   map[string]bool
+	// probeTimeout bounds a probe (the const; tests shorten it).
+	probeTimeout time.Duration
+	isLocal      map[string]bool
 
 	mu              sync.Mutex
 	target          string
@@ -195,12 +203,13 @@ func New(opts Options) (*Coordinator, error) {
 		}
 	}
 	c := &Coordinator{
-		opts:      opts,
-		pollEvery: poll,
-		maxWait:   maxWait,
-		isLocal:   map[string]bool{},
-		ci:        CIResult{Status: CIUnknown, Detail: "target not polled yet"},
-		wake:      make(chan struct{}, 1),
+		opts:         opts,
+		pollEvery:    poll,
+		maxWait:      maxWait,
+		probeTimeout: probeTimeout,
+		isLocal:      map[string]bool{},
+		ci:           CIResult{Status: CIUnknown, Detail: "target not polled yet"},
+		wake:         make(chan struct{}, 1),
 	}
 	for _, m := range opts.Machines {
 		c.isLocal[m.Name] = m.Local
@@ -407,7 +416,12 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	c.mu.Lock()
 	target := c.target
 	c.mu.Unlock()
-	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
+	pctx, cancel := context.WithTimeout(ctx, c.probeTimeout)
+	out, _, err := c.opts.Runner.Run(pctx, name, "fleet-apply", "--status")
+	if err != nil && errors.Is(pctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("fleet-apply --status: no answer in %s", shortDur(c.probeTimeout))
+	}
+	cancel()
 	applied := parseStatus(out)
 	drainWhy := ""
 	if err == nil && applied != target {
@@ -467,7 +481,9 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 	var records, agents int
 	var ok bool
 	if c.opts.Scheduler != nil && !noDrain {
-		records, agents, ok = c.opts.Scheduler.LiveOn(ctx, name)
+		lctx, cancel := context.WithTimeout(ctx, c.probeTimeout)
+		records, agents, ok = c.opts.Scheduler.LiveOn(lctx, name)
+		cancel()
 	}
 	c.mu.Lock()
 	ms := c.machineLocked(name)

@@ -58,15 +58,21 @@ func remoteCommand(script string) string {
 // within about a minute. Without them the connection looks open until
 // TCP gives up, hours later, and whatever waits on it (a Dewey reindex,
 // which holds the hub's restart) waits that long.
+//
+// Keepalives start only once the connection is up, so sshConnectWait
+// bounds the TCP connect too. Neither covers ssh resolving the host's
+// name: callers that must not hang put a deadline on ctx.
 const (
 	sshAliveEvery  = 15 * time.Second
 	sshAliveMisses = 4
+	sshConnectWait = 15 * time.Second
 )
 
 // sshArgs is the ssh command line that runs script on m.
 func sshArgs(m Machine, script string) []string {
 	return []string{
 		"-o", "BatchMode=yes",
+		"-o", fmt.Sprintf("ConnectTimeout=%d", int(sshConnectWait/time.Second)),
 		"-o", fmt.Sprintf("ServerAliveInterval=%d", int(sshAliveEvery/time.Second)),
 		"-o", fmt.Sprintf("ServerAliveCountMax=%d", sshAliveMisses),
 		m.SSH, remoteCommand(script),
