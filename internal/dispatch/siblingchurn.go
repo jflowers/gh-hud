@@ -277,7 +277,7 @@ function parse_added_entry(raw,    ind, trimmed, afterDash, scalar) {
 }
 {
   line = $0
-  if (substr(line, 1, 9) == "diff --git" || substr(line, 1, 6) == "index " || substr(line, 1, 4) == "--- " || substr(line, 1, 4) == "+++ ") next
+  if (substr(line, 1, 10) == "diff --git" || substr(line, 1, 6) == "index " || substr(line, 1, 4) == "--- " || substr(line, 1, 4) == "+++ ") next
   if (substr(line, 1, 2) == "@@") {
     hunk_count++
     dash = index(line, "-")
