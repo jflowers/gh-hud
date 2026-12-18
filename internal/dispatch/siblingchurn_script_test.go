@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -305,5 +306,23 @@ func TestSiblingRestoreScriptPortable(t *testing.T) {
 func TestSiblingChurnAwkProgramDecimalOnly(t *testing.T) {
 	if hex := regexp.MustCompile(`\b0[xX][0-9A-Fa-f]+\b`).FindAllString(siblingChurnAwkProgram, -1); len(hex) > 0 {
 		t.Fatalf("awk program has hex constants %v; BSD awk on macOS can't read them, write them in decimal", hex)
+	}
+}
+
+// TestSiblingChurnAwkPrefixLengths keeps every awk prefix check honest:
+// substr(s, 1, N) compared with a string literal only ever matches when N
+// is the literal's length. A short N (once 9 for the 10-byte
+// "diff --git") turns the check into one that can never be true.
+func TestSiblingChurnAwkPrefixLengths(t *testing.T) {
+	re := regexp.MustCompile(`substr\([a-zA-Z_]+, 1, (\d+)\) [!=]= "((?:[^"\\]|\\.)*)"`)
+	matches := re.FindAllStringSubmatch(siblingChurnAwkProgram, -1)
+	if len(matches) == 0 {
+		t.Fatal("found no substr prefix checks; the pattern no longer fits the awk program")
+	}
+	for _, m := range matches {
+		lit := strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\t`, "\t").Replace(m[2])
+		if want := strconv.Itoa(len(lit)); m[1] != want {
+			t.Errorf("%s: compares %s bytes with a %s-byte literal", m[0], m[1], want)
+		}
 	}
 }
