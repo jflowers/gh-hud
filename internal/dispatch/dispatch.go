@@ -126,7 +126,8 @@ func autoWants(tc config.TaskConfig, task Task, it model.Item) bool {
 }
 
 // asked reports whether task is a review someone with triage access or
-// more asked you for by mentioning you (model.ReviewAsk). Each ask is
+// more asked you for by mentioning you or requesting your review
+// (model.ReviewAsk). Each ask is
 // answered by your review, so it has no round limit.
 func asked(task Task, it model.Item) bool {
 	return task == TaskReview && it.Asked()

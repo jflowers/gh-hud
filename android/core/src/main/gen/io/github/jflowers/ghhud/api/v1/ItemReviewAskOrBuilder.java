@@ -55,7 +55,7 @@ public interface ItemReviewAskOrBuilder extends
 
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -64,7 +64,7 @@ public interface ItemReviewAskOrBuilder extends
   java.lang.String getUrl();
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -72,4 +72,14 @@ public interface ItemReviewAskOrBuilder extends
    */
   com.google.protobuf.ByteString
       getUrlBytes();
+
+  /**
+   * <pre>
+   * a GitHub review request, not a mention
+   * </pre>
+   *
+   * <code>bool requested = 5 [json_name = "requested"];</code>
+   * @return The requested.
+   */
+  boolean getRequested();
 }

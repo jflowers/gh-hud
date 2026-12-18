@@ -7,8 +7,8 @@ package io.github.jflowers.ghhud.api.v1;
 
 /**
  * <pre>
- * ItemReviewAsk is who asked for your review by mentioning you, with
- * what role on the repo, when, and where.
+ * ItemReviewAsk is who asked for your review, by mentioning you or by a
+ * GitHub review request, with what role on the repo, when, and where.
  * </pre>
  *
  * Protobuf type {@code ghhud.v1.ItemReviewAsk}
@@ -190,7 +190,7 @@ public  final class ItemReviewAsk extends
   private java.lang.String url_;
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -202,7 +202,7 @@ public  final class ItemReviewAsk extends
   }
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -215,7 +215,7 @@ public  final class ItemReviewAsk extends
   }
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -229,7 +229,7 @@ public  final class ItemReviewAsk extends
   }
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -240,7 +240,7 @@ public  final class ItemReviewAsk extends
   }
   /**
    * <pre>
-   * the comment or review; the PR's own URL for its body
+   * the comment or review; the PR's own URL for its body or a review request
    * </pre>
    *
    * <code>string url = 4 [json_name = "url"];</code>
@@ -251,6 +251,44 @@ public  final class ItemReviewAsk extends
     checkByteStringIsUtf8(value);
     url_ = value.toStringUtf8();
 
+  }
+
+  public static final int REQUESTED_FIELD_NUMBER = 5;
+  private boolean requested_;
+  /**
+   * <pre>
+   * a GitHub review request, not a mention
+   * </pre>
+   *
+   * <code>bool requested = 5 [json_name = "requested"];</code>
+   * @return The requested.
+   */
+  @java.lang.Override
+  public boolean getRequested() {
+    return requested_;
+  }
+  /**
+   * <pre>
+   * a GitHub review request, not a mention
+   * </pre>
+   *
+   * <code>bool requested = 5 [json_name = "requested"];</code>
+   * @param value The requested to set.
+   */
+  private void setRequested(boolean value) {
+    
+    requested_ = value;
+  }
+  /**
+   * <pre>
+   * a GitHub review request, not a mention
+   * </pre>
+   *
+   * <code>bool requested = 5 [json_name = "requested"];</code>
+   */
+  private void clearRequested() {
+
+    requested_ = false;
   }
 
   public static io.github.jflowers.ghhud.api.v1.ItemReviewAsk parseFrom(
@@ -338,8 +376,8 @@ public  final class ItemReviewAsk extends
 
   /**
    * <pre>
-   * ItemReviewAsk is who asked for your review by mentioning you, with
-   * what role on the repo, when, and where.
+   * ItemReviewAsk is who asked for your review, by mentioning you or by a
+   * GitHub review request, with what role on the repo, when, and where.
    * </pre>
    *
    * Protobuf type {@code ghhud.v1.ItemReviewAsk}
@@ -522,7 +560,7 @@ public  final class ItemReviewAsk extends
 
     /**
      * <pre>
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * </pre>
      *
      * <code>string url = 4 [json_name = "url"];</code>
@@ -534,7 +572,7 @@ public  final class ItemReviewAsk extends
     }
     /**
      * <pre>
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * </pre>
      *
      * <code>string url = 4 [json_name = "url"];</code>
@@ -547,7 +585,7 @@ public  final class ItemReviewAsk extends
     }
     /**
      * <pre>
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * </pre>
      *
      * <code>string url = 4 [json_name = "url"];</code>
@@ -562,7 +600,7 @@ public  final class ItemReviewAsk extends
     }
     /**
      * <pre>
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * </pre>
      *
      * <code>string url = 4 [json_name = "url"];</code>
@@ -575,7 +613,7 @@ public  final class ItemReviewAsk extends
     }
     /**
      * <pre>
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * </pre>
      *
      * <code>string url = 4 [json_name = "url"];</code>
@@ -586,6 +624,46 @@ public  final class ItemReviewAsk extends
         com.google.protobuf.ByteString value) {
       copyOnWrite();
       instance.setUrlBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * a GitHub review request, not a mention
+     * </pre>
+     *
+     * <code>bool requested = 5 [json_name = "requested"];</code>
+     * @return The requested.
+     */
+    @java.lang.Override
+    public boolean getRequested() {
+      return instance.getRequested();
+    }
+    /**
+     * <pre>
+     * a GitHub review request, not a mention
+     * </pre>
+     *
+     * <code>bool requested = 5 [json_name = "requested"];</code>
+     * @param value The requested to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRequested(boolean value) {
+      copyOnWrite();
+      instance.setRequested(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * a GitHub review request, not a mention
+     * </pre>
+     *
+     * <code>bool requested = 5 [json_name = "requested"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRequested() {
+      copyOnWrite();
+      instance.clearRequested();
       return this;
     }
 
@@ -610,10 +688,11 @@ public  final class ItemReviewAsk extends
             "role_",
             "at_",
             "url_",
+            "requested_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u1009\u0000\u0004\u0208";
+              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u1009\u0000\u0004\u0208\u0005\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

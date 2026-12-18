@@ -76,18 +76,22 @@ described under [Agent dispatch](#agent-dispatch) and
   sets neither), so it holds what review auto-dispatch would take. With
   `[dispatch.review] auto = true` these drain automatically as agent slots
   free up (see [Configuring dispatch](#configuring-dispatch)).
-  *Review asks*: in `fullsend-ai`, a PR whose newest mention of you asks
-  for your review also enters the Queue, in any repo outside
-  `[dispatch.review]`'s `exclude_repos`, whoever acted last, chore or not.
-  The mention must come from an org member with the triage role or above
-  on the repo, and read as an ask ("review", "PTAL", "take another look",
-  "ready for you", "do you approve", ...). A slash command naming you
-  doesn't count. Once you review the PR, or if you've already approved its
-  head, the ask is answered, and only a new mention asks again. Asked
-  reviews have no round limit. The rules view names who asked, and when.
-  A looked-up repo role is trusted for an hour, so a role change can take
-  that long to count, and only a PR's last 30 comments and 30 reviews are
-  read for asks.
+  *Review asks*: in `fullsend-ai`, a PR someone asks you to review also
+  enters the Queue, in any repo outside `[dispatch.review]`'s
+  `exclude_repos`, whoever acted last, bot author or not, chore or not.
+  They can ask in two ways. A mention: the newest mention of you must come
+  from an org member and read as an ask ("review", "PTAL", "take another
+  look", "ready for you", "do you approve", ...); a slash command naming
+  you doesn't count. A review request: GitHub's own request for your
+  review, or a re-request after you've reviewed, while it's still pending;
+  a bot's request (a CODEOWNERS one on a bot's PR) doesn't count. Either
+  way the asker needs the triage role or above on the repo, and when both
+  ask, the newer one counts. Once you review the PR, or if you've already
+  approved its head, the ask is answered, and only a new mention or
+  request asks again. Asked reviews have no round limit. The rules view
+  names who asked, how, and when. A looked-up repo role is trusted for an
+  hour, so a role change can take that long to count, and only a PR's last
+  30 comments and 30 reviews are read for asks.
 
 Your own sections (Mine, Review, Issues and the `by_label` issues) read
 every match, page by page, up to 300 each: auto-merge, the merge train,

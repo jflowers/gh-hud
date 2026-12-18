@@ -12,8 +12,8 @@ public inline fun itemReviewAsk(block: io.github.jflowers.ghhud.api.v1.ItemRevie
   io.github.jflowers.ghhud.api.v1.ItemReviewAskKt.Dsl._create(io.github.jflowers.ghhud.api.v1.ItemReviewAsk.newBuilder()).apply { block() }._build()
 /**
  * ```
- * ItemReviewAsk is who asked for your review by mentioning you, with
- * what role on the repo, when, and where.
+ * ItemReviewAsk is who asked for your review, by mentioning you or by a
+ * GitHub review request, with what role on the repo, when, and where.
  * ```
  *
  * Protobuf type `ghhud.v1.ItemReviewAsk`
@@ -105,7 +105,7 @@ public object ItemReviewAskKt {
 
     /**
      * ```
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * ```
      *
      * `string url = 4 [json_name = "url"];`
@@ -119,13 +119,38 @@ public object ItemReviewAskKt {
       }
     /**
      * ```
-     * the comment or review; the PR's own URL for its body
+     * the comment or review; the PR's own URL for its body or a review request
      * ```
      *
      * `string url = 4 [json_name = "url"];`
      */
     public fun clearUrl() {
       _builder.clearUrl()
+    }
+
+    /**
+     * ```
+     * a GitHub review request, not a mention
+     * ```
+     *
+     * `bool requested = 5 [json_name = "requested"];`
+     */
+    public var requested: kotlin.Boolean
+      @kotlin.jvm.JvmName("getRequested")
+        get() = _builder.requested
+      @kotlin.jvm.JvmName("setRequested")
+        set(value) {
+        _builder.requested = value
+      }
+    /**
+     * ```
+     * a GitHub review request, not a mention
+     * ```
+     *
+     * `bool requested = 5 [json_name = "requested"];`
+     */
+    public fun clearRequested() {
+      _builder.clearRequested()
     }
   }
 }

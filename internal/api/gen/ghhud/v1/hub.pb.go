@@ -6383,14 +6383,15 @@ func (x *ItemReview) GetCommit() string {
 	return ""
 }
 
-// ItemReviewAsk is who asked for your review by mentioning you, with
-// what role on the repo, when, and where.
+// ItemReviewAsk is who asked for your review, by mentioning you or by a
+// GitHub review request, with what role on the repo, when, and where.
 type ItemReviewAsk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	By            string                 `protobuf:"bytes,1,opt,name=by,proto3" json:"by,omitempty"`
 	Role          string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"` // triage, write, maintain, admin or a custom role
 	At            *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=at,proto3" json:"at,omitempty"`
-	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"` // the comment or review; the PR's own URL for its body
+	Url           string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`              // the comment or review; the PR's own URL for its body or a review request
+	Requested     bool                   `protobuf:"varint,5,opt,name=requested,proto3" json:"requested,omitempty"` // a GitHub review request, not a mention
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6451,6 +6452,13 @@ func (x *ItemReviewAsk) GetUrl() string {
 		return x.Url
 	}
 	return ""
+}
+
+func (x *ItemReviewAsk) GetRequested() bool {
+	if x != nil {
+		return x.Requested
+	}
+	return false
 }
 
 // ItemComment is one comment on an issue: who and when.
@@ -12029,12 +12037,13 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"ItemReview\x12\x16\n" +
 	"\x06author\x18\x01 \x01(\tR\x06author\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
-	"\x06commit\x18\x03 \x01(\tR\x06commit\"q\n" +
+	"\x06commit\x18\x03 \x01(\tR\x06commit\"\x8f\x01\n" +
 	"\rItemReviewAsk\x12\x0e\n" +
 	"\x02by\x18\x01 \x01(\tR\x02by\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12*\n" +
 	"\x02at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x10\n" +
-	"\x03url\x18\x04 \x01(\tR\x03url\"Q\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12\x1c\n" +
+	"\trequested\x18\x05 \x01(\bR\trequested\"Q\n" +
 	"\vItemComment\x12\x16\n" +
 	"\x06author\x18\x01 \x01(\tR\x06author\x12*\n" +
 	"\x02at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"\x8e\x04\n" +

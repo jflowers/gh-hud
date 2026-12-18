@@ -221,20 +221,30 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 		cutoff := start.Add(-time.Duration(cfg.QueueWindowHours) * time.Hour)
 		prSection("queue-sweep", orgs+"-author:@me updated:>"+cutoff.Format("2006-01-02"), 0, cfg.Limit)
 	}
-	// Review asks: someone else's PRs in ReviewAskOrgs that mention me,
-	// updated in the queue window (the queue takes nothing older), and
-	// which of them ask for my review (reviewask.go).
+	// Review asks: someone else's PRs in ReviewAskOrgs that mention me or
+	// request my review, updated in the queue window (the queue takes
+	// nothing older), and which of them ask for my review (reviewask.go).
+	// A PR both searches find is read once.
 	asks := map[string]*ReviewAsk{}
 	if me != "" {
 		cutoff := start.Add(-time.Duration(cfg.QueueWindowHours) * time.Hour)
-		prSection("review-asks", orgQualifier(ReviewAskOrgs)+"mentions:@me -author:@me updated:>"+cutoff.Format("2006-01-02"), 0, cfg.Limit,
-			func(ctx context.Context, nodes []prNode) error {
-				found, err := fetchReviewAsks(ctx, c, nodes, me, bots, timeout)
-				mu.Lock()
-				defer mu.Unlock()
-				maps.Copy(asks, found)
-				return err
-			})
+		askedAbout := map[string]bool{}
+		readAsks := func(ctx context.Context, nodes []prNode) error {
+			mu.Lock()
+			nodes = slices.DeleteFunc(slices.Clone(nodes), func(n prNode) bool { return askedAbout[n.URL] })
+			for _, n := range nodes {
+				askedAbout[n.URL] = true
+			}
+			mu.Unlock()
+			found, err := fetchReviewAsks(ctx, c, nodes, me, bots, timeout)
+			mu.Lock()
+			defer mu.Unlock()
+			maps.Copy(asks, found)
+			return err
+		}
+		scope := orgQualifier(ReviewAskOrgs) + "-author:@me updated:>" + cutoff.Format("2006-01-02")
+		prSection("review-asks", "mentions:@me "+scope, 0, cfg.Limit, readAsks)
+		prSection("review-request-asks", "user-review-requested:@me "+scope, 0, cfg.Limit, readAsks)
 	}
 	issueSection("assigned-issues", orgs+"assignee:@me")
 	issueSection("mentioned-issues", orgs+"mentions:@me")
