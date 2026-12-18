@@ -319,6 +319,56 @@ func (p askPR) texts(me string) (texts []askText, reviewedAt time.Time, approved
 // askBatch is how many PRs one review-ask query reads.
 const askBatch = 10
 
+// askRead is one PR's last ask evaluation: what the search reported
+// about it (updatedAt, head) and what reading it found (the ask, or
+// none). While both stay what they were, reading again cannot find a
+// different ask, so the read is skipped and the stored ask replayed.
+type askRead struct {
+	updatedAt time.Time
+	head      string
+	ask       *ReviewAsk
+}
+
+var (
+	askMu    sync.Mutex
+	askReads = map[string]askRead{} // PR URL -> its last read
+)
+
+// unreadAsks returns the prs that need a per-PR read, replaying the
+// stored ask of each one that doesn't into out. A PR needs a read only
+// when its UpdatedAt or head moved since the last one; anything that
+// could change the ask — a mention, comment, review, request or push —
+// moves at least one of them (the api-rate-budget guard).
+func unreadAsks(prs []prNode, out map[string]*ReviewAsk) []prNode {
+	askMu.Lock()
+	defer askMu.Unlock()
+	fresh := make([]prNode, 0, len(prs))
+	for _, n := range prs {
+		e, ok := askReads[n.URL]
+		if !ok || !e.updatedAt.Equal(n.UpdatedAt) || e.head != n.HeadRefOid {
+			fresh = append(fresh, n)
+			continue
+		}
+		if e.ask != nil {
+			a := *e.ask
+			out[n.URL] = &a
+		}
+	}
+	return fresh
+}
+
+// recordAsk stores what one PR's read found, so later refreshes can
+// skip it. ask may be nil: "no ask" is also a finding worth replaying.
+func recordAsk(n prNode, head string, ask *ReviewAsk) {
+	if ask != nil {
+		a := *ask
+		ask = &a
+	}
+	askMu.Lock()
+	defer askMu.Unlock()
+	askReads[n.URL] = askRead{updatedAt: n.UpdatedAt, head: head, ask: ask}
+}
+
 // fetchReviewAsks finds the review asks on prs ("owner/name", number by
 // URL): for each PR with one, the ask. An asker whose role can't be read
 // is skipped and the error returned with the asks found.
@@ -327,6 +377,10 @@ func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string,
 	if me == "" {
 		return out, nil
 	}
+	// The per-PR read is the section's whole cost, and a PR that hasn't
+	// changed since its last read cannot have a new ask: skip it and
+	// replay what that read found.
+	prs = unreadAsks(prs, out)
 	var errs []string
 	for start := 0; start < len(prs); start += askBatch {
 		batch := prs[start:min(start+askBatch, len(prs))]
@@ -359,19 +413,21 @@ func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string,
 			}
 			texts, reviewedAt, approvedHead := r.PullRequest.texts(me)
 			t, ok := askCandidate(texts, me, bots, reviewedAt, approvedHead)
-			if !ok {
-				continue
+			ask := (*ReviewAsk)(nil)
+			if ok {
+				rctx, cancel := context.WithTimeout(ctx, timeout)
+				role, perm, err := repoRole(rctx, c, n.Repo.NameWithOwner, t.By)
+				cancel()
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("%s's role on %s: %v", t.By, n.Repo.NameWithOwner, err))
+					continue // an incomplete evaluation reads again next refresh
+				}
+				if roleAsks(role, perm) {
+					ask = &ReviewAsk{By: t.By, Role: role, At: t.At, URL: t.URL, Requested: t.Request}
+					out[n.URL] = ask
+				}
 			}
-			rctx, cancel := context.WithTimeout(ctx, timeout)
-			role, perm, err := repoRole(rctx, c, n.Repo.NameWithOwner, t.By)
-			cancel()
-			if err != nil {
-				errs = append(errs, fmt.Sprintf("%s's role on %s: %v", t.By, n.Repo.NameWithOwner, err))
-				continue
-			}
-			if roleAsks(role, perm) {
-				out[n.URL] = &ReviewAsk{By: t.By, Role: role, At: t.At, URL: t.URL, Requested: t.Request}
-			}
+			recordAsk(n, r.PullRequest.HeadOID, ask)
 		}
 	}
 	if len(errs) > 0 {
