@@ -366,6 +366,16 @@ func resetRoleCache(t *testing.T) {
 	roleCache = map[string]roleEntry{}
 }
 
+// resetAskReads empties the package-level ask-read cache so tests that
+// touch the fetchReviewAsks guard stay independent of each other and of
+// -shuffle=on order.
+func resetAskReads(t *testing.T) {
+	t.Helper()
+	askMu.Lock()
+	defer askMu.Unlock()
+	askReads = map[string]askRead{}
+}
+
 // askPRJSON builds one "pN": {...} graphql payload member: PR number's
 // only ask is a MEMBER comment from login at a fixed time.
 func askPRJSON(i, number int, login string) string {
@@ -393,6 +403,7 @@ func prNodeFor(t *testing.T, n int) prNode {
 // plus the REST permission route the ask's role lookup takes.
 func TestFetchReviewAsks_PinsTheQueryAndItsVariables(t *testing.T) {
 	resetRoleCache(t)
+	resetAskReads(t)
 	s := &scriptGh{t: t, script: []scriptEntry{
 		{stdout: `{"data":{` + askPRJSON(0, 1, "maint") + `}}`},
 		{stdout: `{"permission":"maintain","role_name":"maintain"}`},
@@ -433,6 +444,7 @@ func TestFetchReviewAsks_PinsTheQueryAndItsVariables(t *testing.T) {
 // someone with triage or more is an ask, marked Requested, at the PR's URL.
 func TestFetchReviewAsks_ReviewRequest(t *testing.T) {
 	resetRoleCache(t)
+	resetAskReads(t)
 	pr := `"p0":{"pullRequest":{
 		"url": "https://github.com/fullsend-ai/agents/pull/1",
 		"body": "", "createdAt": "2026-12-01T00:00:00Z", "authorAssociation": "NONE",
@@ -463,11 +475,97 @@ func TestFetchReviewAsks_ReviewRequest(t *testing.T) {
 	}
 }
 
+// TestFetchReviewAsks_SkipsUnchangedPRs pins the change-detection guard:
+// a PR whose updatedAt and head are unchanged since its last read is not
+// read again — its stored ask replays with zero gh calls, and a stored
+// no-ask replays as no ask — while a PR whose head moved reads again.
+func TestFetchReviewAsks_SkipsUnchangedPRs(t *testing.T) {
+	resetRoleCache(t)
+	resetAskReads(t)
+	askPR := `"p0":{"pullRequest":{
+		"url": "https://github.com/fullsend-ai/agents/pull/1",
+		"body": "", "createdAt": "2026-12-01T00:00:00Z", "authorAssociation": "NONE",
+		"author": {"login": "fullsend-ai-coder", "__typename": "Bot"}, "headRefOid": "head1",
+		"comments": {"nodes": []}, "reviews": {"nodes": []},
+		"reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+		"timelineItems": {"nodes": [{"createdAt": "2026-12-10T10:00:00Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {"login": "me"}}]}
+	}}`
+	noAskPR := `"p1":{"pullRequest":{
+		"url": "https://github.com/fullsend-ai/agents/pull/2",
+		"body": "", "createdAt": "2026-12-01T00:00:00Z", "authorAssociation": "NONE",
+		"author": {"login": "author1", "__typename": "User"}, "headRefOid": "head2",
+		"comments": {"nodes": []}, "reviews": {"nodes": []},
+		"reviewRequests": {"nodes": []}, "timelineItems": {"nodes": []}
+	}}`
+	want := map[string]*ReviewAsk{
+		"https://github.com/fullsend-ai/agents/pull/1": {
+			By:        "maint",
+			Role:      "triage",
+			At:        time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			URL:       "https://github.com/fullsend-ai/agents/pull/1",
+			Requested: true,
+		},
+	}
+	at := time.Date(2026, 12, 10, 11, 0, 0, 0, time.UTC)
+	askNode := prNodeFor(t, 1)
+	askNode.UpdatedAt = at
+	askNode.HeadRefOid = "head1"
+	noAskNode := prNodeFor(t, 2)
+	noAskNode.UpdatedAt = at
+	noAskNode.HeadRefOid = "head2"
+	nodes := []prNode{askNode, noAskNode}
+
+	// First evaluation: both PRs read, the ask lands, both reads stored.
+	s := &scriptGh{t: t, script: []scriptEntry{
+		{stdout: `{"data":{` + askPR + `,` + noAskPR + `}}`},
+		{stdout: `{"permission":"write","role_name":"triage"}`},
+	}}
+	out, err := fetchReviewAsks(context.Background(), gh.NewWithRunner(s.run), nodes, "me", NewBotFilter(nil), 5*time.Second)
+	if err != nil {
+		t.Fatalf("first evaluation: %v", err)
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Fatalf("first evaluation: got %+v want %+v", out, want)
+	}
+	if len(s.calls) != 2 {
+		t.Fatalf("first evaluation: gh invoked %d times, want 2 (graphql + role REST): %+v", len(s.calls), s.calls)
+	}
+
+	// Second evaluation, unchanged PRs: the stored ask replays, the
+	// stored no-ask stays absent, and no gh call happens at all.
+	none := &scriptGh{t: t} // any invocation fails the test
+	out, err = fetchReviewAsks(context.Background(), gh.NewWithRunner(none.run), nodes, "me", NewBotFilter(nil), 5*time.Second)
+	if err != nil {
+		t.Fatalf("second evaluation: %v", err)
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Fatalf("second evaluation: got %+v want %+v", out, want)
+	}
+	if len(none.calls) != 0 {
+		t.Errorf("second evaluation: gh invoked %+v, want none (the stored reads replay)", none.calls)
+	}
+
+	// A moved head reads again; the role answer rides the 1h role cache.
+	nodes[0].HeadRefOid = "head1-new"
+	s = &scriptGh{t: t, script: []scriptEntry{{stdout: `{"data":{` + strings.Replace(askPR, "head1", "head1-new", 1) + `}}`}}}
+	out, err = fetchReviewAsks(context.Background(), gh.NewWithRunner(s.run), nodes, "me", NewBotFilter(nil), 5*time.Second)
+	if err != nil {
+		t.Fatalf("changed head: %v", err)
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Fatalf("changed head: got %+v want %+v", out, want)
+	}
+	if len(s.calls) != 1 {
+		t.Errorf("changed head: gh invoked %d times, want 1 graphql read (role cached): %+v", len(s.calls), s.calls)
+	}
+}
+
 // TestFetchReviewAsks_BatchesAtTen pins the batch boundary: 11 PRs ride
 // exactly two graphql queries — ten in the first, one in the second — and
 // the aliases and variables restart per batch.
 func TestFetchReviewAsks_BatchesAtTen(t *testing.T) {
 	resetRoleCache(t)
+	resetAskReads(t)
 	var prs []prNode
 	for i := 1; i <= 11; i++ {
 		prs = append(prs, prNodeFor(t, i))
@@ -562,6 +660,7 @@ func TestFetchReviewAsks_ReturnsTheAsksFoundWithTheAggregatedError(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resetRoleCache(t)
+			resetAskReads(t)
 			s := &scriptGh{t: t, script: tc.script}
 			out, err := fetchReviewAsks(context.Background(), gh.NewWithRunner(s.run), tc.prs, "me", NewBotFilter(nil), 5*time.Second)
 			if !reflect.DeepEqual(out, tc.want) {
