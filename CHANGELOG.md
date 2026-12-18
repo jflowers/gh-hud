@@ -16,7 +16,10 @@ under [Unreleased] until a release tags them.
   `OPENCODE_CONFIG_CONTENT`) never to name it or file website documentation
   trackers for its features. The epic progress-block markers are now
   `<!-- epic:status -->` / `<!-- /epic:status -->`; the old `gh-hud:status`
-  ones still read.
+  ones still read. It doesn't cover the escalation playbook dotfiles
+  installs, the uf toolkit's own prompts, or an `OPENCODE_CONFIG_CONTENT` a
+  pane already sets (a guarded dispatch replaces it); scrubbing learnings
+  needs `perl`.
 
 - Supervisor case actions (#322). An `escalate` decision can carry `actions`:
   typed, executable steps alongside its prose options. Six kinds run against
@@ -44,9 +47,100 @@ under [Unreleased] until a release tags them.
   `actions` array that old snapshots never carried. The supervisor prompt's
   third answer format (escalate with `actions`) is additive too: decisions
   without actions parse as before.
-- Supervisor dispatch review (#414). A fullsend case's supervisor can answer
-  `{"kind": "dispatch", "task": "review"}` to start gh-hud's uf review on the
-  case's PR, which acts as the maintainer's review. The dispatch runs at once —
-  no approval step — but only while the case is open with the facts the
-  supervisor saw: a closed case, a moved head, or a PR gone from the latest
-  refresh refuses it, and the refusal lands in the case's note.
+- Supervisor dispatch review (#414, #480). A fullsend case's supervisor can
+  answer `{"kind": "dispatch", "task": "review"}` to start gh-hud's uf review
+  on the case's PR, which acts as the maintainer's review. It runs as the uf
+  review gate does on `ready-for-merge`: changes requested posts `/fs-fix`
+  with the findings, and a clean review approves as you. The dispatch runs at
+  once — no approval step — but only while the case is open with the facts
+  the supervisor saw: a closed case, a moved head, or a PR gone from the
+  latest refresh refuses it, and the refusal lands in the case's note. The
+  Plan tab shows `dispatched review (supervisor)` while it runs.
+- Review asks in `fullsend-ai` (#358). A PR whose newest mention of you asks
+  for a review enters the review Queue in any repo outside
+  `[dispatch.review]`'s `exclude_repos`, whoever acted last, chore or not;
+  with `auto = true`, auto-dispatch reviews it. The mention must come from an
+  org member with the triage role or above on the repo and read as an ask; a
+  slash command naming you doesn't count. Your review answers it, and only a
+  new mention asks again. Asked reviews have no round limit. Repo roles are
+  trusted for an hour once looked up, and only a PR's last 30 comments and 30
+  reviews are read for asks.
+- Stall sweep (#359). Some stops rest on something gh-hud recorded rather than
+  on GitHub: a gate review that left no verdict, a `/fs-fix` that left the
+  head where it was, a run that failed or ended unclear on an unchanged PR.
+  Every 15 minutes, a PR that has sat at one of these for 6 hours with nothing
+  running is read again and, unless your approval already stands on its head,
+  retried once per head (once per PR state, for a run). A second stop is
+  yours. Supervisor cases, round caps, fullsend's spent fix runs, the human
+  gate, a run that asked a question and a run that left work are left alone.
+  The stage says when the retry is due and when it was made, each retry is a
+  notice, and retries are kept in `recoveries.json` in the state directory.
+- gh-hud follows a `/fs-fix` it posts to its fullsend fix run (#425), the
+  run of `fullsend.yaml` the comment started, and reads its `dispatch / Fix`
+  job instead of waiting a fixed hour. A running fix waits with no limit. A
+  failed, cancelled or timed-out fix needs you, and the stall sweep posts
+  `/fs-fix` again on its next look. A fix that finished without moving the
+  head, or no fix run 10 minutes after the post, needs you and isn't
+  retried. An unreadable or ambiguous match falls back to the 1-hour timer.
+- `superseded` run status (#356, glyph ⊘). A run gh-hud cancels because it's
+  no longer needed (new commits, PR merged) was stored as `failed`; it's now
+  `superseded`, and one that left work behind is `left-work`. `hud_runs`,
+  `hud_run`, notifications and the apps show it, muted, and the apps clear
+  its tag after a day, as for `ok`.
+- A `needs_person` ci finding (#484) for a check only a person can pass, such
+  as a fork PR's `/ok-to-test` gate or a deployment approval. While it holds,
+  the PR stops at `needs a person: <check>` and no `ci` agent starts,
+  however often it's touched; a new head, base commit or set of failing
+  checks lapses it. The supervisor can record it, and so can a `ci` agent's
+  `gh-hud-finding:` line.
+- fullsend's protected-path PRs reach the uf review gate (#332). fullsend
+  labels a PR that touches a protected path (`Makefile`, `scripts/`,
+  `skills/`, …) `requires-manual-review`, never `ready-for-merge`. When
+  fullsend's newest review of the head doesn't ask for changes and every
+  finding is resolved, the gate runs as on `ready-for-merge`, and its
+  approval, posted as you, is the one fullsend waits for. Otherwise the
+  supervisor's case opens, as before.
+
+### Changed
+
+- No round limit on reviews in `fullsend-ai` (#357), where a maintainer who
+  has reviewed a PR is bound to see it through. Auto-dispatch keeps reviewing
+  such a PR past 2 rounds, even past an explicit `max_rounds`, and the rules
+  view drops "Under its round limit" for it. Feedback on someone else's
+  `fullsend-ai` PR keeps its limit, and so does every other org (2 by
+  default).
+- A review that posted nothing isn't a round (#345). It still stops the PR as
+  `last run failed` until the PR changes, so it doesn't retry in a loop.
+- Feedback is offered only while something is left to answer (#344): a
+  thread whose last word isn't yours, a reviewer acting after you, an open
+  bot thread, or a bot asking for changes. A standing changes-requested
+  decision with every thread answered no longer counts, so such a PR offers
+  review only and can't be queued for feedback; the Start dialog still
+  starts it by hand.
+- The review Queue leaves out someone else's PR when your approval stands on
+  its head (#461), however often its author replies; new commits make it due
+  again. The wire carries it as `Item.my_approved_at`.
+- An issue a `by_label` rule matched whose last run went well waits for its
+  next trigger (`ran; waits for its next trigger`) instead of needing you
+  (#481). The trigger comment starts it again.
+- The explain view lists only the `[comments.*]` commands whose `orgs` or
+  `repos` cover the item's repo (#423).
+
+### Fixed
+
+- The uf review gate counts your standing review when uf review skips posting
+  a duplicate (#335), so an approval that already stands on the head passes
+  the gate instead of failing the run.
+- The hub rescans its own checkouts every minute (#331), as it does a
+  worker's. A checkout ghws added after `gh-hud serve` started was missing
+  from placement, upkeep and `hud_workspaces` until a restart.
+- uf's machine-local `local_paths` additions to `.uf/sibling-repos.yaml` are
+  churn (#422): they no longer mark runs left-work or hold overlays, while
+  any other edit to the file still counts as work. The restore script runs
+  on macOS too (#460, #467).
+- A burst of starts can't overfill a machine (#455). Starts on their way
+  through preflight count against its slots, and the refusal says how many
+  are starting: `max_concurrent reached on lap1 (1 agents running, 1
+  starting, 2 slots)`.
+- The explain view's failed chore rule says `it's a chore` (#456), rather
+  than reading as if the PR isn't one.

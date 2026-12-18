@@ -247,7 +247,7 @@ type Report struct {
 	Piece    string    `json:"piece"`  // owner/repo#N
 	RunID    string    `json:"run_id"` // the run it's about
 	On       string    `json:"on"`     // where it ran
-	Status   string    `json:"status"` // ok, failed, left-work, unknown
+	Status   string    `json:"status"` // open set: runStatus's ok, failed, left-work, superseded, unknown
 	Finished time.Time `json:"finished"`
 	Summary  string    `json:"summary,omitempty"` // the agent's last message, clipped
 	Reason   string    `json:"reason,omitempty"`  // why it failed, if known
