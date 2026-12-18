@@ -1,22 +1,32 @@
 package model
 
 // Review asks: in ReviewAskOrgs, someone with triage access or more who
-// @-mentions you on a PR asking for a review puts the PR in the Agent
-// review queue, as a review request would, whatever [dispatch.review]'s
-// orgs and repos say (exclude_repos still holds). The newest mention of
-// you on the PR (its body, a comment or a review) is the one that counts:
+// asks for your review of a PR puts the PR in the Agent review queue,
+// whatever [dispatch.review]'s orgs and repos say (exclude_repos still
+// holds). They ask in one of two ways.
+//
+// By mention: the newest mention of you on the PR (its body, a comment or
+// a review) is the one that counts:
 //
 //   - its author is an org member (authorAssociation MEMBER or OWNER), not
-//     you and not a bot, and their role on the repo is triage, write,
-//     maintain or admin;
+//     you and not a bot;
 //   - it reads as a review ask (reviewAskWords: "review", "take another
 //     look", "ready for you", "do you approve", ...), and isn't a slash
-//     command (/fs-fix Address @you's review ...);
-//   - you haven't reviewed the PR since, and your standing verdict isn't
-//     an approval of its head.
+//     command (/fs-fix Address @you's review ...).
+//
+// By review request: GitHub's own request for your review (the Reviewers
+// box, or re-requesting after you've reviewed) that's still pending. The
+// newest request of you counts; its requester must be someone other than
+// you, and not a bot (a CODEOWNERS request a bot's PR makes for itself
+// isn't anyone asking).
+//
+// Either way, the asker's role on the repo must be triage, write, maintain
+// or admin, you mustn't have reviewed the PR since, and your standing
+// verdict mustn't be an approval of its head. When both kinds ask, the
+// newer one is the ask.
 //
 // Your review answers the ask, so the next refresh drops it; only a new
-// mention asks again.
+// mention or request asks again.
 
 import (
 	"context"
@@ -30,16 +40,26 @@ import (
 	"github.com/jflowers/gh-hud/internal/gh"
 )
 
-// ReviewAskOrgs are the orgs where a review ask by mention (see above)
-// starts a review.
+// ReviewAskOrgs are the orgs where a review ask (see above) starts a
+// review.
 var ReviewAskOrgs = []string{"fullsend-ai"}
 
-// ReviewAsk is a mention of you asking you to review a PR.
+// ReviewAsk is someone asking you to review a PR: a mention, or GitHub's
+// review request.
 type ReviewAsk struct {
-	By   string    // the asker's login
-	Role string    // their role on the repo: triage, write, maintain, admin or a custom role
-	At   time.Time // when they asked
-	URL  string    // the comment or review that asks; the PR's own URL for its body
+	By        string    // the asker's login
+	Role      string    // their role on the repo: triage, write, maintain, admin or a custom role
+	At        time.Time // when they asked
+	URL       string    // the comment or review that asks; the PR's own URL for its body or a review request
+	Requested bool      // a GitHub review request, not a mention
+}
+
+// Verb is how the ask was made, for "<who> <verb> <when> ago".
+func (a ReviewAsk) Verb() string {
+	if a.Requested {
+		return "requested your review"
+	}
+	return "asked"
 }
 
 // InReviewAskOrg reports whether the item's repo is owned by one of
@@ -78,43 +98,69 @@ func mentionsLogin(body, login string) bool {
 	return false
 }
 
-// askText is one piece of a PR's text that can mention you: its body, a
-// comment or a review.
+// askText is one way a PR can ask me: its body, a comment or a review
+// that may mention me, or a pending GitHub request for my review
+// (Request).
 type askText struct {
-	By    string
-	Bot   bool
-	Assoc string // authorAssociation: OWNER, MEMBER, COLLABORATOR, ...
-	Body  string
-	At    time.Time
-	URL   string
+	By      string
+	Bot     bool
+	Assoc   string // authorAssociation: OWNER, MEMBER, COLLABORATOR, ...; "" for a request
+	Body    string
+	At      time.Time
+	URL     string
+	Request bool // a pending review request of me, not a text
 }
 
-// askCandidate is the newest mention of me in texts if it reads as a
-// review ask by an org member and I haven't answered it: no review of
-// mine since (reviewedAt), and my verdict isn't an approval of the head
+// askCandidate is the newer of the newest mention of me in texts, if it
+// reads as a review ask by an org member, and the newest pending review
+// request of me by someone else, if I haven't answered either: no review
+// of mine since (reviewedAt), and my verdict isn't an approval of the head
 // (approvedHead). Whether the asker's role is high enough is checked
 // after, since that needs GitHub.
 func askCandidate(texts []askText, me string, bots *BotFilter, reviewedAt time.Time, approvedHead bool) (askText, bool) {
-	var newest *askText
+	if approvedHead {
+		return askText{}, false
+	}
+	var mention, request *askText
 	for i, t := range texts {
-		if t.Bot || strings.EqualFold(t.By, me) || bots.IsBot(t.By) || !mentionsLogin(t.Body, me) {
+		if t.By == "" || t.Bot || strings.EqualFold(t.By, me) || bots.IsBot(t.By) {
+			continue // a deleted account, a bot or me
+		}
+		newest := &mention
+		if t.Request {
+			newest = &request
+		} else if !mentionsLogin(t.Body, me) {
 			continue
 		}
-		if newest == nil || t.At.After(newest.At) {
-			newest = &texts[i]
+		if *newest == nil || t.At.After((*newest).At) {
+			*newest = &texts[i]
 		}
 	}
-	switch {
-	case newest == nil, approvedHead, !newest.At.After(reviewedAt):
-		return askText{}, false
-	case strings.HasPrefix(strings.TrimSpace(newest.Body), "/"):
-		return askText{}, false // a slash command to a bot that names me
-	case newest.Assoc != "MEMBER" && newest.Assoc != "OWNER":
-		return askText{}, false
-	case !reviewAskWords.MatchString(newest.Body):
+	if mention != nil && !mentionAsks(*mention) {
+		mention = nil
+	}
+	var ask *askText
+	for _, a := range []*askText{mention, request} {
+		if a != nil && a.At.After(reviewedAt) && (ask == nil || a.At.After(ask.At)) {
+			ask = a
+		}
+	}
+	if ask == nil {
 		return askText{}, false
 	}
-	return *newest, true
+	return *ask, true
+}
+
+// mentionAsks reports whether a mention of me reads as a review ask by an
+// org member.
+func mentionAsks(t askText) bool {
+	switch {
+	case strings.HasPrefix(strings.TrimSpace(t.Body), "/"):
+		return false // a slash command to a bot that names me
+	case t.Assoc != "MEMBER" && t.Assoc != "OWNER":
+		return false
+	}
+	return reviewAskWords.MatchString(t.Body)
 }
 
 // askRoles are the repo roles that may ask: triage and above.
@@ -172,6 +218,8 @@ const askFields = `
         headRefOid
         comments(last: 30) { nodes { url body createdAt authorAssociation author { login __typename } } }
         reviews(last: 30) { nodes { url body submittedAt state authorAssociation author { login __typename } commit { oid } } }
+        reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
+        timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt actor { login __typename } requestedReviewer { ... on User { login } } } } }
 `
 
 type askAuthor struct {
@@ -208,6 +256,21 @@ type askPR struct {
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"reviews"`
+	ReviewRequests struct {
+		Nodes []askRequest `json:"nodes"`
+	} `json:"reviewRequests"`
+	Timeline struct {
+		Nodes []struct {
+			CreatedAt time.Time  `json:"createdAt"`
+			Actor     *askAuthor `json:"actor"`
+			Reviewer  *askAuthor `json:"requestedReviewer"`
+		} `json:"nodes"`
+	} `json:"timelineItems"`
+}
+
+// askRequest is a pending review request; a team's has no login.
+type askRequest struct {
+	Reviewer *askAuthor `json:"requestedReviewer"`
 }
 
 func (a *askAuthor) login() string {
@@ -219,8 +282,9 @@ func (a *askAuthor) login() string {
 
 func (a *askAuthor) bot() bool { return a != nil && a.Typename == "Bot" }
 
-// texts are the PR's body, comments and reviews, and when I last reviewed
-// it and whether my standing verdict approves its head.
+// texts are the PR's body, comments and reviews, the requests of my
+// review while one is pending, and when I last reviewed it and whether my
+// standing verdict approves its head.
 func (p askPR) texts(me string) (texts []askText, reviewedAt time.Time, approvedHead bool) {
 	texts = append(texts, askText{By: p.Author.login(), Bot: p.Author.bot(), Assoc: p.Assoc, Body: p.Body, At: p.CreatedAt, URL: p.URL})
 	for _, c := range p.Comments.Nodes {
@@ -237,6 +301,17 @@ func (p askPR) texts(me string) (texts []askText, reviewedAt time.Time, approved
 			continue
 		}
 		texts = append(texts, askText{By: r.Author.login(), Bot: r.Author.bot(), Assoc: r.Assoc, Body: r.Body, At: r.Submitted, URL: r.URL})
+	}
+	// A request event stands only while GitHub still lists me as a
+	// requested reviewer: my review, or the requester taking it back,
+	// clears it.
+	if !slices.ContainsFunc(p.ReviewRequests.Nodes, func(r askRequest) bool { return strings.EqualFold(r.Reviewer.login(), me) }) {
+		return texts, reviewedAt, approvedHead
+	}
+	for _, e := range p.Timeline.Nodes {
+		if strings.EqualFold(e.Reviewer.login(), me) {
+			texts = append(texts, askText{By: e.Actor.login(), Bot: e.Actor.bot(), At: e.CreatedAt, URL: p.URL, Request: true})
+		}
 	}
 	return texts, reviewedAt, approvedHead
 }
@@ -295,7 +370,7 @@ func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string,
 				continue
 			}
 			if roleAsks(role, perm) {
-				out[n.URL] = &ReviewAsk{By: t.By, Role: role, At: t.At, URL: t.URL}
+				out[n.URL] = &ReviewAsk{By: t.By, Role: role, At: t.At, URL: t.URL, Requested: t.Request}
 			}
 		}
 	}

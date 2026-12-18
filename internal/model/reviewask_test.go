@@ -62,6 +62,7 @@ func TestAskCandidate(t *testing.T) {
 	bots := NewBotFilter([]string{"coderabbitai"})
 	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	ask := askText{By: "maint", Assoc: "MEMBER", Body: "@me could you review this?", At: t0}
+	req := askText{By: "maint", At: t0, URL: "pr", Request: true}
 	at := func(t askText, d time.Duration) askText { t.At = t0.Add(d); return t }
 	with := func(t askText, f func(*askText)) askText { f(&t); return t }
 	for _, tc := range []struct {
@@ -87,6 +88,16 @@ func TestAskCandidate(t *testing.T) {
 		{"a newer mention that isn't an ask wins", []askText{ask, at(with(ask, func(a *askText) { a.Body = "never mind @me, thanks" }), time.Hour)}, time.Time{}, false, false},
 		{"an older non-ask doesn't hide a newer ask", []askText{at(with(ask, func(a *askText) { a.Body = "thanks @me" }), -time.Hour), ask}, time.Time{}, false, true},
 		{"a newer non-mention doesn't matter", []askText{ask, at(with(ask, func(a *askText) { a.Body = "pushed a fix" }), time.Hour)}, time.Time{}, false, true},
+		{"a review request", []askText{req}, time.Time{}, false, true},
+		{"a review request by a non-member", []askText{with(req, func(a *askText) { a.By = "outsider" })}, time.Time{}, false, true}, // the role check decides
+		{"a review request by a bot account", []askText{with(req, func(a *askText) { a.Bot = true })}, time.Time{}, false, false},
+		{"a review request by a known bot", []askText{with(req, func(a *askText) { a.By = "coderabbitai" })}, time.Time{}, false, false},
+		{"a review request by a deleted account", []askText{with(req, func(a *askText) { a.By = "" })}, time.Time{}, false, false},
+		{"a review request I made", []askText{with(req, func(a *askText) { a.By = "me" })}, time.Time{}, false, false},
+		{"I reviewed since the request", []askText{req}, t0.Add(time.Minute), false, false},
+		{"I approved the head before the request", []askText{req}, time.Time{}, true, false},
+		{"a request after my review asks again", []askText{at(req, time.Hour)}, t0.Add(time.Minute), false, true},
+		{"a newer non-ask mention doesn't cancel a request", []askText{req, at(with(ask, func(a *askText) { a.Body = "thanks @me" }), time.Hour)}, time.Time{}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, ok := askCandidate(tc.texts, "me", bots, tc.reviewedAt, tc.approvedHead)
@@ -94,6 +105,28 @@ func TestAskCandidate(t *testing.T) {
 				t.Errorf("got %v want %v", ok, tc.want)
 			}
 		})
+	}
+}
+
+// TestAskCandidate_NewerKindWins pins which ask counts when a mention and
+// a review request both ask: the newer one, since it's the asker's latest
+// word.
+func TestAskCandidate_NewerKindWins(t *testing.T) {
+	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	mention := askText{By: "asker1", Assoc: "MEMBER", Body: "@me PTAL", At: t0, URL: "comment"}
+	request := askText{By: "asker2", At: t0.Add(time.Hour), URL: "pr", Request: true}
+	bots := NewBotFilter(nil)
+
+	if a, ok := askCandidate([]askText{mention, request}, "me", bots, time.Time{}, false); !ok || !a.Request || a.By != "asker2" {
+		t.Errorf("a newer request: got %+v %v, want asker2's request", a, ok)
+	}
+	request.At = t0.Add(-time.Hour)
+	if a, ok := askCandidate([]askText{mention, request}, "me", bots, time.Time{}, false); !ok || a.Request || a.By != "asker1" {
+		t.Errorf("a newer mention: got %+v %v, want asker1's mention", a, ok)
+	}
+	// My review between them answers the older; the newer still asks.
+	if a, ok := askCandidate([]askText{mention, request}, "me", bots, t0.Add(-time.Minute), false); !ok || a.By != "asker1" {
+		t.Errorf("reviewed between: got %+v %v, want asker1's mention", a, ok)
 	}
 }
 
@@ -159,6 +192,62 @@ func TestAskPRTexts(t *testing.T) {
 	}
 }
 
+// TestAskPRTexts_ReviewRequests replays fullsend-ai/fullsend#10410: a
+// request, my review answering it, and a re-request after. Only the
+// requests of me count, and only while GitHub still lists me as a
+// requested reviewer.
+func TestAskPRTexts_ReviewRequests(t *testing.T) {
+	const raw = `{
+	  "url": "https://github.com/fullsend-ai/fullsend/pull/10410",
+	  "body": "",
+	  "createdAt": "2026-12-12T16:32:39Z",
+	  "authorAssociation": "NONE",
+	  "author": {"login": "fullsend-ai-coder", "__typename": "Bot"},
+	  "headRefOid": "head2",
+	  "comments": {"nodes": []},
+	  "reviews": {"nodes": [
+	    {"url": "u#r1", "body": "", "submittedAt": "2026-12-17T14:53:37Z", "state": "CHANGES_REQUESTED", "authorAssociation": "MEMBER", "author": {"login": "me", "__typename": "User"}, "commit": {"oid": "head1"}}
+	  ]},
+	  "reviewRequests": {"nodes": [
+	    {"requestedReviewer": {"login": "waynesun09"}},
+	    {"requestedReviewer": {}},
+	    {"requestedReviewer": {"login": "me"}}
+	  ]},
+	  "timelineItems": {"nodes": [
+	    {"createdAt": "2026-12-15T18:01:01Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {"login": "me"}},
+	    {"createdAt": "2026-12-16T16:07:42Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {}},
+	    {"createdAt": "2026-12-17T13:08:59Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {"login": "waynesun09"}},
+	    {"createdAt": "2026-12-18T15:47:18Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {"login": "me"}}
+	  ]}
+	}`
+	var p askPR
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	texts, reviewedAt, approvedHead := p.texts("me")
+	var requests []askText
+	for _, x := range texts {
+		if x.Request {
+			requests = append(requests, x)
+		}
+	}
+	if len(requests) != 2 {
+		t.Fatalf("got %d requests, want the 2 of me (not the team's or waynesun09's): %+v", len(requests), requests)
+	}
+	a, ok := askCandidate(texts, "me", NewBotFilter([]string{"fullsend-ai-coder"}), reviewedAt, approvedHead)
+	want := time.Date(2026, 12, 18, 15, 47, 18, 0, time.UTC)
+	if !ok || !a.Request || a.By != "maint" || !a.At.Equal(want) || a.URL != p.URL {
+		t.Errorf("got %+v %v, want maint's re-request at %v", a, ok, want)
+	}
+
+	// My review cleared the request, and nobody asked again.
+	p.ReviewRequests.Nodes = p.ReviewRequests.Nodes[:2]
+	texts, reviewedAt, approvedHead = p.texts("me")
+	if a, ok := askCandidate(texts, "me", NewBotFilter(nil), reviewedAt, approvedHead); ok {
+		t.Errorf("a request GitHub no longer lists still asks: %+v", a)
+	}
+}
+
 func TestReviewQueueRulesAsked(t *testing.T) {
 	now := time.Now()
 	it := Item{Kind: KindPR, Repo: "fullsend-ai/agents", Author: "fullsend-ai-coder", Title: "chore: bump", CI: CIOK, Merge: " ",
@@ -177,6 +266,17 @@ func TestReviewQueueRulesAsked(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("rules should name the asker: %+v", rs)
+	}
+
+	it.ReviewAsk.Requested = true
+	found = false
+	for _, r := range it.ReviewQueueRules("me", 24*time.Hour, bots, now) {
+		if strings.Contains(r.Detail, "maint (maintain) requested your review") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("rules should say a request was one: %+v", rs)
 	}
 
 	it.Draft = true
@@ -204,6 +304,8 @@ const wantAskQuery = `query($o0: String!, $n0: String!, $k0: Int!) {
         headRefOid
         comments(last: 30) { nodes { url body createdAt authorAssociation author { login __typename } } }
         reviews(last: 30) { nodes { url body submittedAt state authorAssociation author { login __typename } commit { oid } } }
+        reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
+        timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt actor { login __typename } requestedReviewer { ... on User { login } } } } }
 } }
 }`
 
@@ -320,6 +422,40 @@ func TestFetchReviewAsks_PinsTheQueryAndItsVariables(t *testing.T) {
 			Role: "maintain",
 			At:   time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
 			URL:  "https://github.com/fullsend-ai/agents/pull/1#issuecomment-1",
+		},
+	}
+	if !reflect.DeepEqual(out, want) {
+		t.Errorf("asks: got %+v want %+v", out, want)
+	}
+}
+
+// TestFetchReviewAsks_ReviewRequest: a pending review request of me by
+// someone with triage or more is an ask, marked Requested, at the PR's URL.
+func TestFetchReviewAsks_ReviewRequest(t *testing.T) {
+	resetRoleCache(t)
+	pr := `"p0":{"pullRequest":{
+		"url": "https://github.com/fullsend-ai/agents/pull/1",
+		"body": "", "createdAt": "2026-12-01T00:00:00Z", "authorAssociation": "NONE",
+		"author": {"login": "fullsend-ai-coder", "__typename": "Bot"}, "headRefOid": "head1",
+		"comments": {"nodes": []}, "reviews": {"nodes": []},
+		"reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+		"timelineItems": {"nodes": [{"createdAt": "2026-12-10T10:00:00Z", "actor": {"login": "maint", "__typename": "User"}, "requestedReviewer": {"login": "me"}}]}
+	}}`
+	s := &scriptGh{t: t, script: []scriptEntry{
+		{stdout: `{"data":{` + pr + `}}`},
+		{stdout: `{"permission":"write","role_name":"triage"}`},
+	}}
+	out, err := fetchReviewAsks(context.Background(), gh.NewWithRunner(s.run), []prNode{prNodeFor(t, 1)}, "me", NewBotFilter(nil), 5*time.Second)
+	if err != nil {
+		t.Fatalf("fetchReviewAsks: %v", err)
+	}
+	want := map[string]*ReviewAsk{
+		"https://github.com/fullsend-ai/agents/pull/1": {
+			By:        "maint",
+			Role:      "triage",
+			At:        time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC),
+			URL:       "https://github.com/fullsend-ai/agents/pull/1",
+			Requested: true,
 		},
 	}
 	if !reflect.DeepEqual(out, want) {

@@ -313,14 +313,14 @@ func reviewAskToPB(a *model.ReviewAsk) *pb.ItemReviewAsk {
 	if a == nil {
 		return nil
 	}
-	return &pb.ItemReviewAsk{By: a.By, Role: a.Role, At: ts(a.At), Url: a.URL}
+	return &pb.ItemReviewAsk{By: a.By, Role: a.Role, At: ts(a.At), Url: a.URL, Requested: a.Requested}
 }
 
 func reviewAskFromPB(p *pb.ItemReviewAsk) *model.ReviewAsk {
 	if p == nil {
 		return nil
 	}
-	return &model.ReviewAsk{By: p.GetBy(), Role: p.GetRole(), At: fromTS(p.GetAt()), URL: p.GetUrl()}
+	return &model.ReviewAsk{By: p.GetBy(), Role: p.GetRole(), At: fromTS(p.GetAt()), URL: p.GetUrl(), Requested: p.GetRequested()}
 }
 
 // enumFromPB undoes the +1 offset (an unspecified value reads as zero).

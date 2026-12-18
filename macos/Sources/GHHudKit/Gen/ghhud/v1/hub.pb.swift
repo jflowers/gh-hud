@@ -2734,8 +2734,8 @@ public nonisolated struct Ghhud_V1_ItemReview: Sendable {
   public init() {}
 }
 
-/// ItemReviewAsk is who asked for your review by mentioning you, with
-/// what role on the repo, when, and where.
+/// ItemReviewAsk is who asked for your review, by mentioning you or by a
+/// GitHub review request, with what role on the repo, when, and where.
 public nonisolated struct Ghhud_V1_ItemReviewAsk: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2755,8 +2755,11 @@ public nonisolated struct Ghhud_V1_ItemReviewAsk: Sendable {
   /// Clears the value of `at`. Subsequent reads from it will return its default value.
   public mutating func clearAt() {self._at = nil}
 
-  /// the comment or review; the PR's own URL for its body
+  /// the comment or review; the PR's own URL for its body or a review request
   public var url: String = String()
+
+  /// a GitHub review request, not a mention
+  public var requested: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9349,7 +9352,7 @@ nonisolated extension Ghhud_V1_ItemReview: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_ItemReviewAsk: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ItemReviewAsk"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}by\0\u{1}role\0\u{1}at\0\u{1}url\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}by\0\u{1}role\0\u{1}at\0\u{1}url\0\u{1}requested\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9361,6 +9364,7 @@ nonisolated extension Ghhud_V1_ItemReviewAsk: SwiftProtobuf.Message, SwiftProtob
       case 2: try { try decoder.decodeSingularStringField(value: &self.role) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._at) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.url) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.requested) }()
       default: break
       }
     }
@@ -9383,6 +9387,9 @@ nonisolated extension Ghhud_V1_ItemReviewAsk: SwiftProtobuf.Message, SwiftProtob
     if !self.url.isEmpty {
       try visitor.visitSingularStringField(value: self.url, fieldNumber: 4)
     }
+    if self.requested != false {
+      try visitor.visitSingularBoolField(value: self.requested, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9391,6 +9398,7 @@ nonisolated extension Ghhud_V1_ItemReviewAsk: SwiftProtobuf.Message, SwiftProtob
     if lhs.role != rhs.role {return false}
     if lhs._at != rhs._at {return false}
     if lhs.url != rhs.url {return false}
+    if lhs.requested != rhs.requested {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

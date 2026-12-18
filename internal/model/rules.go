@@ -54,7 +54,7 @@ func (i Item) ReviewQueueRules(me string, window time.Duration, bots *BotFilter,
 		// turn, whoever opened it.
 		a := i.ReviewAsk
 		rs = append(rs, Rule{Text: "Someone with triage access or more asked for your review, and you haven't reviewed since",
-			Met: true, Detail: fmt.Sprintf("%s (%s) asked %s ago", a.By, a.Role, ago(now.Sub(a.At)))})
+			Met: true, Detail: fmt.Sprintf("%s (%s) %s %s ago", a.By, a.Role, a.Verb(), ago(now.Sub(a.At)))})
 	case i.Dependabot():
 		armed, org := i.ShipArmed(), i.InBotOrg()
 		rs = append(rs,

@@ -8,6 +8,15 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- A GitHub review request is a review ask (`internal/model/reviewask.go`).
+  In `fullsend-ai`, a pending request for your review, or a re-request
+  after you've reviewed, by someone with the triage role or above puts the
+  PR in the Queue as a mention asking for your review already did, bot
+  author or not. Before, a request only listed the PR under Review, so a
+  re-request on a bot's PR (fullsend-ai/fullsend#10410) started nothing.
+  Requests are read from a `user-review-requested:@me` search beside the
+  mentions one; the rules view says "requested your review" for them.
+
 - gh-hud never names itself in the `unbound-force` or `zero-dot-force` orgs
   (`internal/nameguard`). It refuses comments, replies, issues, labels, PR
   text and commit messages there that match `gh[-_ ]?hud`, rewrites the

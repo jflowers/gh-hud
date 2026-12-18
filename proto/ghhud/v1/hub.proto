@@ -929,13 +929,14 @@ message ItemReview {
   string commit = 3;
 }
 
-// ItemReviewAsk is who asked for your review by mentioning you, with
-// what role on the repo, when, and where.
+// ItemReviewAsk is who asked for your review, by mentioning you or by a
+// GitHub review request, with what role on the repo, when, and where.
 message ItemReviewAsk {
   string by = 1;
   string role = 2; // triage, write, maintain, admin or a custom role
   google.protobuf.Timestamp at = 3;
-  string url = 4; // the comment or review; the PR's own URL for its body
+  string url = 4; // the comment or review; the PR's own URL for its body or a review request
+  bool requested = 5; // a GitHub review request, not a mention
 }
 
 // ItemComment is one comment on an issue: who and when.
