@@ -244,9 +244,10 @@ review of the head is settled goes to the gate instead (phase 4). Case.Check is 
 head|label, not the updated time, so posting the answer doesn't reopen the
 case.
 
-The supervisor answers in one of three ways:
+The supervisor answers in one of four ways:
 - `command fs-review` (manual review only);
 - `command fs-fix` with an instruction (≤10,000 bytes);
+- `dispatch review` (#414), sent as `{"kind": "dispatch", "task": "review"}`;
 - `escalate`.
 
 What happens to the answer:
@@ -254,6 +255,10 @@ What happens to the answer:
   Approving posts them as you, after checking the case still has the same
   facts.
 - **In act mode**, only `/fs-review` posts without you.
+- **Dispatch review** applies at once, with no approval: `dispatchForCase`
+  checks the case still has the same facts, then starts the uf review gate
+  (`startGateReview`, #480), whose result posts `/fs-fix` or approves. A
+  failed start marks the proposal refused, with the reason in its note.
 - **Escalations** apply at once: the PR needs you, with the summary.
 
 The Mac and Android apps title the case `owner/repo#N <label>`, and show

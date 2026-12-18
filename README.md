@@ -85,6 +85,9 @@ described under [Agent dispatch](#agent-dispatch) and
   doesn't count. Once you review the PR, or if you've already approved its
   head, the ask is answered, and only a new mention asks again. Asked
   reviews have no round limit. The rules view names who asked, and when.
+  A looked-up repo role is trusted for an hour, so a role change can take
+  that long to count, and only a PR's last 30 comments and 30 reviews are
+  read for asks.
 
 Your own sections (Mine, Review, Issues and the `by_label` issues) read
 every match, page by page, up to 300 each: auto-merge, the merge train,
@@ -879,6 +882,20 @@ gh-hud keeps to that in three ways (`internal/nameguard`):
   (and overlays whose upstream is one) have every mention rewritten to
   "the dispatcher" before they're committed, file names included; a
   learnings PR that would still name gh-hud waits.
+
+Some text is outside gh-hud's reach, so the guard doesn't cover it:
+
+- The escalation playbook dotfiles installs
+  (`~/.config/opencode/auto-question/escalation-gh-hud.md`) names gh-hud
+  in its text and file name. The injected rule covers what agents write,
+  not what the playbook itself says.
+- The uf toolkit's `/uf.*` commands and the review council's prompts live
+  in the unbound-force toolkit. Agents get the rule only through the
+  injected instructions.
+- A pane that already sets `OPENCODE_CONFIG_CONTENT` loses its value: a
+  guarded dispatch replaces it.
+- Scrubbing learnings needs `perl` on the machine. Without it the
+  learnings PR fails and the files wait.
 
 ### Review identity
 
@@ -1787,16 +1804,26 @@ other org keeps the default, `"agent"`.
   `needs-human` (the fix loop is near its cap) or `requires-manual-review`
   (fullsend's reviewers disagreed, or a finding is still open on a PR
   that touches a protected path) opens a `fullsend_pr` case. The
-  supervisor reads the PR and answers in one of three ways:
+  supervisor reads the PR and answers in one of four ways:
   - `/fs-review` (only for requires-manual-review);
   - `/fs-fix` with one instruction, written for a fix agent that reads
     only its review and that instruction;
+  - dispatch review: gh-hud's uf review of the PR, standing in for your
+    review as a maintainer, for when fullsend's review left only medium or
+    low findings or a protected path needs a maintainer's approval;
   - or it hands the PR to you.
 
   A command waits for your approval: `Y` in the Plan tab, or Approve in
   the Mac and Android apps. Approving posts it as you, and `N` posts nothing. In act mode `/fs-review` posts on
-  its own; `/fs-fix` always waits. An answer holds for the PR's head and
-  label: a new commit or a new label opens the case again.
+  its own; `/fs-fix` always waits. A dispatch review starts at once, with
+  no approval, and runs as the uf review gate below does: changes
+  requested posts `/fs-fix` with the findings, and a clean review approves
+  as you. It starts only while the case still has the facts the
+  supervisor saw; a closed case, a moved head or a PR missing from the
+  latest refresh refuses it, and the case's note says why. The Plan tab
+  shows `dispatched review (supervisor)` while it runs. An answer holds
+  for the PR's head and label: a new commit or a new label opens the case
+  again.
 - **Findings fullsend leaves to you.** fullsend's fix agent settles each
   review-bot finding as fixed, declined or needs_human. It resolves the
   first two, and leaves a needs_human thread open, which holds the merge
