@@ -142,9 +142,11 @@ func (c *Coordinator) measure(ctx context.Context, rolling map[string]bool, prev
 			d = s.Drift(ctx, t, tr)
 			c.stepMu.Unlock()
 			if d.Status == DriftNone {
-				// Saved with the pass.
+				// Saved with the pass. A tool that sets force counts only
+				// once its forced pass ran: without it, the user-owned
+				// files it writes weren't looked at.
 				c.mu.Lock()
-				c.noteVerifiedLocked(t.Label(), tr)
+				c.noteVerifiedLocked(t.Label(), verifiable(tr, d.staleChecked))
 				c.mu.Unlock()
 			}
 		}
@@ -205,8 +207,8 @@ func (c *Coordinator) fixDrift(target string) {
 		case err != nil:
 			d.FixErr = err.Error()
 		case res.Status == StatusCurrent:
-			d.Status, d.Files, d.Added, d.Deleted, d.Held, d.Behind = DriftNone, nil, 0, 0, false, nil
-			c.noteVerifiedLocked(target, runs)
+			d.Status, d.Files, d.Added, d.Deleted, d.Held, d.Behind, d.Stale = DriftNone, nil, 0, 0, false, nil, nil
+			c.noteVerifiedLocked(target, verifiable(runs, res.StaleChecked))
 		case res.Status == StatusOpened, res.Status == StatusExists, res.Status == StatusPushed, res.Status == StatusHeld:
 			d.Fix = res.Detail
 			note = target + ": " + string(res.Status) + " " + res.Detail
@@ -253,5 +255,7 @@ func (c *Coordinator) scaffoldAtPins(ctx context.Context, target string) (Result
 	tr := For(t, runs)
 	c.stepMu.Lock()
 	defer c.stepMu.Unlock()
-	return s.Scaffold(ctx, t, tr, Options{}), tr, nil
+	// The fix refreshes stale user-owned files too: they're why a
+	// stale-only target drifted.
+	return s.Scaffold(ctx, t, tr, Options{RefreshStale: true}), tr, nil
 }

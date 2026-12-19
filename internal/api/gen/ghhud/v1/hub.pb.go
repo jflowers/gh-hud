@@ -10437,8 +10437,9 @@ type ToolkitDrift struct {
 	Fix           string                 `protobuf:"bytes,11,opt,name=fix,proto3" json:"fix,omitempty"` // the fix's PR (or pushed branch)
 	FixError      string                 `protobuf:"bytes,12,opt,name=fix_error,json=fixError,proto3" json:"fix_error,omitempty"`
 	Fixing        bool                   `protobuf:"varint,13,opt,name=fixing,proto3" json:"fixing,omitempty"`
-	Summary       string                 `protobuf:"bytes,14,opt,name=summary,proto3" json:"summary,omitempty"`  // what drifted, on one line
-	Fixable       bool                   `protobuf:"varint,15,opt,name=fixable,proto3" json:"fixable,omitempty"` // ToolkitFixDrift would act
+	Summary       string                 `protobuf:"bytes,14,opt,name=summary,proto3" json:"summary,omitempty"`   // what drifted, on one line
+	Fixable       bool                   `protobuf:"varint,15,opt,name=fixable,proto3" json:"fixable,omitempty"`  // ToolkitFixDrift would act
+	Accepted      []string               `protobuf:"bytes,16,rep,name=accepted,proto3" json:"accepted,omitempty"` // stale files the target's accept_stale keeps as deliberate customizations
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10576,6 +10577,13 @@ func (x *ToolkitDrift) GetFixable() bool {
 		return x.Fixable
 	}
 	return false
+}
+
+func (x *ToolkitDrift) GetAccepted() []string {
+	if x != nil {
+		return x.Accepted
+	}
+	return nil
 }
 
 type ToolkitTool struct {
@@ -12465,7 +12473,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\bdrift_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\adriftAt\x12%\n" +
 	"\x0edrift_checking\x18\b \x01(\bR\rdriftChecking\x12\x1f\n" +
 	"\vdrift_error\x18\t \x01(\tR\n" +
-	"driftError\"\x8f\x03\n" +
+	"driftError\"\xab\x03\n" +
 	"\fToolkitDrift\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
@@ -12482,7 +12490,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\tfix_error\x18\f \x01(\tR\bfixError\x12\x16\n" +
 	"\x06fixing\x18\r \x01(\bR\x06fixing\x12\x18\n" +
 	"\asummary\x18\x0e \x01(\tR\asummary\x12\x18\n" +
-	"\afixable\x18\x0f \x01(\bR\afixable\"\xe0\x01\n" +
+	"\afixable\x18\x0f \x01(\bR\afixable\x12\x1a\n" +
+	"\baccepted\x18\x10 \x03(\tR\baccepted\"\xe0\x01\n" +
 	"\vToolkitTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\arelease\x18\x02 \x01(\tR\arelease\x12\x10\n" +

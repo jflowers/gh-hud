@@ -371,6 +371,13 @@ func (m *Model) driftLines() []string {
 			}
 			lines = append(lines, "      "+comment.Render(truncatePlain(f, 70)+" (the init skips it)"))
 		}
+		for j, f := range d.Accepted {
+			if j == maxDriftFiles {
+				lines = append(lines, dim.Render(fmt.Sprintf("      … and %d more customized on purpose", len(d.Accepted)-j)))
+				break
+			}
+			lines = append(lines, "      "+dim.Render(truncatePlain(f, 70)+" (customized on purpose)"))
+		}
 		if d.FixErr != "" {
 			lines = append(lines, "      "+bad.Render("fix failed: "+truncatePlain(d.FixErr, 80)))
 		}
@@ -402,7 +409,7 @@ func driftGlyph(d toolkit.Drift) (string, lipgloss.Color) {
 	case d.Drifted():
 		return "≠", cYellow
 	case d.Status == toolkit.DriftFound:
-		return "~", cComment // only user-owned files, or a missed rollout with nothing to change
+		return "~", cComment // only a missed rollout with nothing to change
 	}
 	return "·", cDim
 }

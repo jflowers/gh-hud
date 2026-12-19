@@ -8,6 +8,24 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The drift check now finds user-owned scaffold files that have fallen
+  behind the release (`internal/toolkit/drift.go`). A tool's `stale_paths`
+  (`stale_paths = [".opencode/agents/"]` beside `force = ["--force"]`)
+  narrows its forced pass. Each forced init runs on its own over the
+  scratch tree. Only changes under those paths count as stale, and
+  everything else force rewrote is reverted. That covers files a repo
+  customizes on purpose, like uf's review and model matrices,
+  sibling-repos and the `-custom` packs. A target's `accept_stale` lists
+  the files it customizes on purpose (get-out's `divisor-curator.md`):
+  they show as accepted, not stale, and a fix leaves them alone. Stale
+  files now count as drift. A stale-only target is announced, it's
+  `Fixable`, and its fix refreshes the stale files (the PR is held for a
+  look). A tool that sets force is noted verified at the pin only once
+  its forced pass ran. Before this, jflowers/get-out read as matching uf
+  0.26.0 with April agent definitions: uf had no forced pass, the plain
+  init skips existing agents, and the clean result was recorded as
+  verified.
+
 - The fleet rollout runs the OS layer (#258, `internal/fleet/ansible.go`).
   A commit range that changes `ansible/` in the dotfiles repo, or one that
   can't be read, puts each machine in a new state, `patching`, after its

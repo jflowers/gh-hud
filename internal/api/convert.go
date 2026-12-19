@@ -1088,6 +1088,7 @@ func toolkitToPB(t toolkit.Snapshot) *pb.ToolkitSnapshot {
 				Target: d.Target, Status: string(d.Status), Detail: d.Detail, Behind: d.Behind, Files: d.Files,
 				Added: int64(d.Added), Deleted: int64(d.Deleted), Held: d.Held, Stale: d.Stale, Checked: ts(d.Checked),
 				Fix: d.Fix, FixError: d.FixErr, Fixing: d.Fixing, Summary: d.Summary(), Fixable: d.Fixable(),
+				Accepted: d.Accepted,
 			}
 		}),
 		Tools: mapSlice(t.Tools, func(x toolkit.ToolStatus) *pb.ToolkitTool {
@@ -1129,7 +1130,7 @@ func toolkitFromPB(p *pb.ToolkitSnapshot) toolkit.Snapshot {
 				Target: d.GetTarget(), Status: toolkit.DriftStatus(d.GetStatus()), Detail: d.GetDetail(),
 				Behind: strs(d.GetBehind()), Files: strs(d.GetFiles()), Added: int(d.GetAdded()), Deleted: int(d.GetDeleted()),
 				Held: d.GetHeld(), Stale: strs(d.GetStale()), Checked: fromTS(d.GetChecked()),
-				Fix: d.GetFix(), FixErr: d.GetFixError(), Fixing: d.GetFixing(),
+				Fix: d.GetFix(), FixErr: d.GetFixError(), Fixing: d.GetFixing(), Accepted: strs(d.GetAccepted()),
 			}
 		}),
 		Tools: mapSlice(p.GetTools(), func(x *pb.ToolkitTool) toolkit.ToolStatus {
