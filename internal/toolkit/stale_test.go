@@ -60,6 +60,148 @@ func TestDriftStalePaths(t *testing.T) {
 	}
 }
 
+// Two tools set force: each gets its own add, forced init, diff and
+// revert, and a later tool's forced init never measures what an
+// earlier one wrote — the revert between the passes saw to that.
+// Collapsing the loop back to one all-at-once forced pass breaks the
+// order these lines pin.
+func TestDriftStaleTwoForceTools(t *testing.T) {
+	a := prAnswers()
+	a["git diff --cached --numstat"] = ""
+	f := &fakeRunner{t: t, answers: a, seq: map[string][]string{
+		"git diff --name-only": {
+			".opencode/agents/divisor-new.md\n.uf/review-matrix.yaml\n", // uf --force wrote
+			".gaze/config.yaml\n", // gaze --force wrote
+		},
+		"git ls-files --others": {".uf/packs/new.md\n", ""},
+	}}
+	s, tg, runs := staleRuns(t, f)
+	runs[1].Tool.Force = []string{"--force"} // gaze sets no stale_paths: all of it counts
+	d := s.Drift(context.Background(), tg, runs)
+	if d.Status != DriftFound || len(d.Files) != 0 || len(d.Accepted) != 0 ||
+		!slices.Equal(d.Stale, []string{".opencode/agents/divisor-new.md", ".gaze/config.yaml"}) ||
+		!slices.Equal(d.staleChecked, []string{"uf", "gaze"}) {
+		t.Fatalf("drift %+v", d)
+	}
+	keep := func(line string) bool {
+		return line == "git add -A" ||
+			strings.HasPrefix(line, "/bin/") ||
+			strings.HasPrefix(line, "git diff --") ||
+			strings.HasPrefix(line, "git ls-files --others") ||
+			strings.HasPrefix(line, "git checkout -q --") ||
+			strings.HasPrefix(line, "git clean -fq --")
+	}
+	var got []string
+	for _, c := range f.calls {
+		if keep(c.line) {
+			got = append(got, c.line)
+		}
+	}
+	want := []string{
+		"/bin/uf init",
+		"/bin/gaze init --ci --gaze-version v2.4.0",
+		"git add -A",
+		"git diff --cached --numstat --no-renames",
+		"git add -A",
+		"/bin/uf init --force",
+		"git diff --name-only --no-renames",
+		"git ls-files --others --exclude-standard",
+		"git checkout -q -- .opencode/agents/divisor-new.md .uf/review-matrix.yaml",
+		"git clean -fq -- .uf/packs/new.md",
+		"git add -A",
+		"/bin/gaze init --ci --gaze-version v2.4.0 --force",
+		"git diff --name-only --no-renames",
+		"git ls-files --others --exclude-standard",
+		"git checkout -q -- .gaze/config.yaml",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the passes ran:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// Every command the forced pass runs can fail, and each failure is the
+// drift row's reason: nothing after the failing command runs.
+func TestDriftForcePassFailures(t *testing.T) {
+	cases := []struct {
+		name       string
+		fails      map[string]bool
+		seq        map[string][]string
+		answers    map[string]string
+		wantDetail string
+		didRun     string
+		notRun     string
+	}{
+		{
+			name:       "staging still adds, the forced pass's add fails",
+			fails:      map[string]bool{"git add -A": true},
+			seq:        map[string][]string{"git add -A": {""}},
+			wantDetail: "git add -A: failed",
+			didRun:     "git diff --cached --numstat",
+			notRun:     "/bin/uf init --force",
+		},
+		{
+			name:       "the forced init fails",
+			fails:      map[string]bool{"/bin/uf init --force": true},
+			wantDetail: "uf 0.22.0: /bin/uf init --force: failed",
+			didRun:     "/bin/uf init --force",
+			notRun:     "git diff --name-only",
+		},
+		{
+			name:       "the diff of the forced pass fails",
+			fails:      map[string]bool{"git diff --name-only": true},
+			wantDetail: "git diff --name-only --no-renames: failed",
+			didRun:     "git diff --name-only",
+			notRun:     "git ls-files --others",
+		},
+		{
+			name:       "the untracked listing fails",
+			fails:      map[string]bool{"git ls-files --others": true},
+			wantDetail: "git ls-files --others --exclude-standard: failed",
+			didRun:     "git ls-files --others",
+			notRun:     "git checkout -q --",
+		},
+		{
+			name:  "the revert of tracked writes fails",
+			fails: map[string]bool{"git checkout -q --": true},
+			answers: map[string]string{
+				"git diff --name-only":  ".uf/review-matrix.yaml\n",
+				"git ls-files --others": ".uf/packs/new.md\n",
+			},
+			wantDetail: "git checkout -q -- .uf/review-matrix.yaml: failed",
+			didRun:     "git checkout -q --",
+			notRun:     "git clean -fq --",
+		},
+		{
+			name:       "the clean of untracked writes fails",
+			fails:      map[string]bool{"git clean -fq --": true},
+			answers:    map[string]string{"git ls-files --others": ".uf/packs/new.md\n"},
+			wantDetail: "git clean -fq -- .uf/packs/new.md: failed",
+			didRun:     "git clean -fq --",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := prAnswers()
+			a["git diff --cached --numstat"] = ""
+			for k, v := range c.answers {
+				a[k] = v
+			}
+			f := &fakeRunner{t: t, answers: a, fails: c.fails, seq: c.seq}
+			s, tg, runs := staleRuns(t, f)
+			d := s.Drift(context.Background(), tg, runs)
+			if d.Status != DriftFailed || d.Drifted() || !strings.Contains(d.Detail, c.wantDetail) {
+				t.Fatalf("drift %+v", d)
+			}
+			if c.didRun != "" && len(f.ran(c.didRun)) == 0 {
+				t.Errorf("%s never ran", c.didRun)
+			}
+			if c.notRun != "" && len(f.ran(c.notRun)) != 0 {
+				t.Errorf("%s ran past the failure: %+v", c.notRun, f.ran(c.notRun))
+			}
+		})
+	}
+}
+
 // Only the accepted customization differs: the repo matches the pin.
 func TestDriftStaleAllAccepted(t *testing.T) {
 	a := prAnswers()
@@ -102,6 +244,24 @@ func TestScaffoldRefreshStale(t *testing.T) {
 	s2.Scaffold(context.Background(), tg2, runs2, Options{DryRun: true})
 	if got := f2.ran("/bin/uf init --force"); len(got) != 0 {
 		t.Errorf("a plain scaffold forced: %+v", got)
+	}
+}
+
+// A refresh scaffold whose forced pass fails leaves nothing behind:
+// no commit, no push, no PR.
+func TestScaffoldRefreshStaleFails(t *testing.T) {
+	a := prAnswers()
+	a["git diff --cached --numstat"] = ""
+	f := &fakeRunner{t: t, answers: a, fails: map[string]bool{"/bin/uf init --force": true}}
+	s, tg, runs := staleRuns(t, f)
+	res := s.Scaffold(context.Background(), tg, runs, Options{RefreshStale: true})
+	if res.Status != StatusFailed || !strings.Contains(res.Detail, "uf 0.22.0: /bin/uf init --force") {
+		t.Fatalf("result %+v", res)
+	}
+	for _, write := range []string{"git commit", "git push", "gh pr create"} {
+		if got := f.ran(write); len(got) > 0 {
+			t.Errorf("ran %s", got[0].line)
+		}
 	}
 }
 
@@ -242,5 +402,34 @@ func TestCoordinatorFixCurrentClearsStale(t *testing.T) {
 	waitFixed(t, fx.c)
 	if d := fx.c.Snapshot().Drift[0]; d.Status != DriftNone || len(d.Stale) != 0 {
 		t.Fatalf("drift %+v", d)
+	}
+}
+
+// A fix whose scaffold changes nothing clears the stale list, and a
+// tool that sets force counts as verified only because the fix's
+// forced pass ran: the StatusCurrent branch consumes StaleChecked.
+func TestCoordinatorFixCurrentVerifiesForceTool(t *testing.T) {
+	fx := staleCoord(t)
+	fx.c.mu.Lock()
+	fx.c.drift = []Drift{{Target: "acme/app", Status: DriftFound, Stale: []string{".opencode/agents/x.md"}}}
+	fx.c.mu.Unlock()
+	fx.f.answers["git diff --cached --numstat"] = ""
+	fx.f.answers["git diff --name-only"] = ""
+	if err := fx.c.FixDrift("acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	waitFixed(t, fx.c)
+	if d := fx.c.Snapshot().Drift[0]; d.Status != DriftNone || len(d.Stale) != 0 || d.FixErr != "" || d.Fix != "" {
+		t.Fatalf("drift %+v", d)
+	}
+	m, err := Load(fx.c.opts.ManifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := fx.c.scaffolder(m).Verified; v["acme/app"]["uf"] != "0.22.0" {
+		t.Errorf("the force tool didn't verify through the fix's forced pass: %v", v)
+	}
+	if got := fx.f.ran("/bin/uf init --force"); len(got) != 1 {
+		t.Errorf("the fix ran %d forced passes", len(got))
 	}
 }
