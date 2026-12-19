@@ -29,6 +29,7 @@ public  final class ToolkitDrift extends
     fix_ = "";
     fixError_ = "";
     summary_ = "";
+    accepted_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int TARGET_FIELD_NUMBER = 1;
@@ -959,6 +960,135 @@ public  final class ToolkitDrift extends
   private void clearFixable() {
 
     fixable_ = false;
+  }
+
+  public static final int ACCEPTED_FIELD_NUMBER = 16;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> accepted_;
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @return A list containing the accepted.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getAcceptedList() {
+    return accepted_;
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @return The count of accepted.
+   */
+  @java.lang.Override
+  public int getAcceptedCount() {
+    return accepted_.size();
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param index The index of the element to return.
+   * @return The accepted at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getAccepted(int index) {
+    return accepted_.get(index);
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the accepted at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAcceptedBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        accepted_.get(index));
+  }
+  private void ensureAcceptedIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        accepted_;  if (!tmp.isModifiable()) {
+      accepted_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param index The index to set the value at.
+   * @param value The accepted to set.
+   */
+  private void setAccepted(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureAcceptedIsMutable();
+    accepted_.set(index, value);
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param value The accepted to add.
+   */
+  private void addAccepted(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureAcceptedIsMutable();
+    accepted_.add(value);
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param values The accepted to add.
+   */
+  private void addAllAccepted(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureAcceptedIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, accepted_);
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   */
+  private void clearAccepted() {
+    accepted_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param value The bytes of the accepted to add.
+   */
+  private void addAcceptedBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureAcceptedIsMutable();
+    accepted_.add(value.toStringUtf8());
   }
 
   public static io.github.jflowers.ghhud.api.v1.ToolkitDrift parseFrom(
@@ -2012,6 +2142,134 @@ public  final class ToolkitDrift extends
       return this;
     }
 
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @return A list containing the accepted.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getAcceptedList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getAcceptedList());
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @return The count of accepted.
+     */
+    @java.lang.Override
+    public int getAcceptedCount() {
+      return instance.getAcceptedCount();
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param index The index of the element to return.
+     * @return The accepted at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getAccepted(int index) {
+      return instance.getAccepted(index);
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the accepted at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAcceptedBytes(int index) {
+      return instance.getAcceptedBytes(index);
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param index The index to set the value at.
+     * @param value The accepted to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccepted(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setAccepted(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param value The accepted to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAccepted(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addAccepted(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param values The accepted to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllAccepted(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllAccepted(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAccepted() {
+      copyOnWrite();
+      instance.clearAccepted();
+      return this;
+    }
+    /**
+     * <pre>
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * </pre>
+     *
+     * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+     * @param value The bytes of the accepted to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAcceptedBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addAcceptedBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ToolkitDrift)
   }
   @java.lang.Override
@@ -2044,11 +2302,12 @@ public  final class ToolkitDrift extends
             "fixing_",
             "summary_",
             "fixable_",
+            "accepted_",
           };
           java.lang.String info =
-              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0003\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0010\u0000\u0001\u0001\u0010\u0010\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u021a\u0005\u021a\u0006\u0002\u0007\u0002\b\u0007\t\u021a\n\u1009" +
-              "\u0000\u000b\u0208\f\u0208\r\u0007\u000e\u0208\u000f\u0007";
+              "\u0000\u000b\u0208\f\u0208\r\u0007\u000e\u0208\u000f\u0007\u0010\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

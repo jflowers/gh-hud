@@ -4779,61 +4779,109 @@ public nonisolated struct Ghhud_V1_ToolkitSnapshot: Sendable {
 
 /// ToolkitDrift is one target's scaffold measured against the pins: a dry
 /// run of its inits at the pinned versions.
-public nonisolated struct Ghhud_V1_ToolkitDrift: Sendable {
+public nonisolated struct Ghhud_V1_ToolkitDrift: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var target: String = String()
+  public var target: String {
+    get {_storage._target}
+    set {_uniqueStorage()._target = newValue}
+  }
 
   /// matches the pin, drifted, ahead of the pin, rolling out, failed
-  public var status: String = String()
+  public var status: String {
+    get {_storage._status}
+    set {_uniqueStorage()._status = newValue}
+  }
 
-  public var detail: String = String()
+  public var detail: String {
+    get {_storage._detail}
+    set {_uniqueStorage()._detail = newValue}
+  }
 
   /// tools last scaffolded below the pin ("uf 0.21.0 < 0.22.0")
-  public var behind: [String] = []
+  public var behind: [String] {
+    get {_storage._behind}
+    set {_uniqueStorage()._behind = newValue}
+  }
 
   /// tool-owned files a scaffold at the pins changes
-  public var files: [String] = []
+  public var files: [String] {
+    get {_storage._files}
+    set {_uniqueStorage()._files = newValue}
+  }
 
-  public var added: Int64 = 0
+  public var added: Int64 {
+    get {_storage._added}
+    set {_uniqueStorage()._added = newValue}
+  }
 
-  public var deleted: Int64 = 0
+  public var deleted: Int64 {
+    get {_storage._deleted}
+    set {_uniqueStorage()._deleted = newValue}
+  }
 
   /// agent commands or definitions among files
-  public var held: Bool = false
+  public var held: Bool {
+    get {_storage._held}
+    set {_uniqueStorage()._held = newValue}
+  }
 
   /// user-owned files the inits skip that differ from the release
-  public var stale: [String] = []
+  public var stale: [String] {
+    get {_storage._stale}
+    set {_uniqueStorage()._stale = newValue}
+  }
 
   public var checked: SwiftProtobuf.Google_Protobuf_Timestamp {
-    get {_checked ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
-    set {_checked = newValue}
+    get {_storage._checked ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._checked = newValue}
   }
   /// Returns true if `checked` has been explicitly set.
-  public var hasChecked: Bool {self._checked != nil}
+  public var hasChecked: Bool {_storage._checked != nil}
   /// Clears the value of `checked`. Subsequent reads from it will return its default value.
-  public mutating func clearChecked() {self._checked = nil}
+  public mutating func clearChecked() {_uniqueStorage()._checked = nil}
 
   /// the fix's PR (or pushed branch)
-  public var fix: String = String()
+  public var fix: String {
+    get {_storage._fix}
+    set {_uniqueStorage()._fix = newValue}
+  }
 
-  public var fixError: String = String()
+  public var fixError: String {
+    get {_storage._fixError}
+    set {_uniqueStorage()._fixError = newValue}
+  }
 
-  public var fixing: Bool = false
+  public var fixing: Bool {
+    get {_storage._fixing}
+    set {_uniqueStorage()._fixing = newValue}
+  }
 
   /// what drifted, on one line
-  public var summary: String = String()
+  public var summary: String {
+    get {_storage._summary}
+    set {_uniqueStorage()._summary = newValue}
+  }
 
   /// ToolkitFixDrift would act
-  public var fixable: Bool = false
+  public var fixable: Bool {
+    get {_storage._fixable}
+    set {_uniqueStorage()._fixable = newValue}
+  }
+
+  /// stale files the target's accept_stale keeps as deliberate customizations
+  public var accepted: [String] {
+    get {_storage._accepted}
+    set {_uniqueStorage()._accepted = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _checked: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Ghhud_V1_ToolkitTool: Sendable {
@@ -12538,103 +12586,174 @@ nonisolated extension Ghhud_V1_ToolkitSnapshot: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Ghhud_V1_ToolkitDrift: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolkitDrift"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{1}status\0\u{1}detail\0\u{1}behind\0\u{1}files\0\u{1}added\0\u{1}deleted\0\u{1}held\0\u{1}stale\0\u{1}checked\0\u{1}fix\0\u{3}fix_error\0\u{1}fixing\0\u{1}summary\0\u{1}fixable\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{1}status\0\u{1}detail\0\u{1}behind\0\u{1}files\0\u{1}added\0\u{1}deleted\0\u{1}held\0\u{1}stale\0\u{1}checked\0\u{1}fix\0\u{3}fix_error\0\u{1}fixing\0\u{1}summary\0\u{1}fixable\0\u{1}accepted\0")
+
+  fileprivate class _StorageClass {
+    var _target: String = String()
+    var _status: String = String()
+    var _detail: String = String()
+    var _behind: [String] = []
+    var _files: [String] = []
+    var _added: Int64 = 0
+    var _deleted: Int64 = 0
+    var _held: Bool = false
+    var _stale: [String] = []
+    var _checked: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _fix: String = String()
+    var _fixError: String = String()
+    var _fixing: Bool = false
+    var _summary: String = String()
+    var _fixable: Bool = false
+    var _accepted: [String] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _target = source._target
+      _status = source._status
+      _detail = source._detail
+      _behind = source._behind
+      _files = source._files
+      _added = source._added
+      _deleted = source._deleted
+      _held = source._held
+      _stale = source._stale
+      _checked = source._checked
+      _fix = source._fix
+      _fixError = source._fixError
+      _fixing = source._fixing
+      _summary = source._summary
+      _fixable = source._fixable
+      _accepted = source._accepted
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.target) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.status) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.detail) }()
-      case 4: try { try decoder.decodeRepeatedStringField(value: &self.behind) }()
-      case 5: try { try decoder.decodeRepeatedStringField(value: &self.files) }()
-      case 6: try { try decoder.decodeSingularInt64Field(value: &self.added) }()
-      case 7: try { try decoder.decodeSingularInt64Field(value: &self.deleted) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.held) }()
-      case 9: try { try decoder.decodeRepeatedStringField(value: &self.stale) }()
-      case 10: try { try decoder.decodeSingularMessageField(value: &self._checked) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.fix) }()
-      case 12: try { try decoder.decodeSingularStringField(value: &self.fixError) }()
-      case 13: try { try decoder.decodeSingularBoolField(value: &self.fixing) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self.summary) }()
-      case 15: try { try decoder.decodeSingularBoolField(value: &self.fixable) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._target) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._detail) }()
+        case 4: try { try decoder.decodeRepeatedStringField(value: &_storage._behind) }()
+        case 5: try { try decoder.decodeRepeatedStringField(value: &_storage._files) }()
+        case 6: try { try decoder.decodeSingularInt64Field(value: &_storage._added) }()
+        case 7: try { try decoder.decodeSingularInt64Field(value: &_storage._deleted) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._held) }()
+        case 9: try { try decoder.decodeRepeatedStringField(value: &_storage._stale) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._checked) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._fix) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._fixError) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._fixing) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._summary) }()
+        case 15: try { try decoder.decodeSingularBoolField(value: &_storage._fixable) }()
+        case 16: try { try decoder.decodeRepeatedStringField(value: &_storage._accepted) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.target.isEmpty {
-      try visitor.visitSingularStringField(value: self.target, fieldNumber: 1)
-    }
-    if !self.status.isEmpty {
-      try visitor.visitSingularStringField(value: self.status, fieldNumber: 2)
-    }
-    if !self.detail.isEmpty {
-      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 3)
-    }
-    if !self.behind.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.behind, fieldNumber: 4)
-    }
-    if !self.files.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.files, fieldNumber: 5)
-    }
-    if self.added != 0 {
-      try visitor.visitSingularInt64Field(value: self.added, fieldNumber: 6)
-    }
-    if self.deleted != 0 {
-      try visitor.visitSingularInt64Field(value: self.deleted, fieldNumber: 7)
-    }
-    if self.held != false {
-      try visitor.visitSingularBoolField(value: self.held, fieldNumber: 8)
-    }
-    if !self.stale.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.stale, fieldNumber: 9)
-    }
-    try { if let v = self._checked {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
-    } }()
-    if !self.fix.isEmpty {
-      try visitor.visitSingularStringField(value: self.fix, fieldNumber: 11)
-    }
-    if !self.fixError.isEmpty {
-      try visitor.visitSingularStringField(value: self.fixError, fieldNumber: 12)
-    }
-    if self.fixing != false {
-      try visitor.visitSingularBoolField(value: self.fixing, fieldNumber: 13)
-    }
-    if !self.summary.isEmpty {
-      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 14)
-    }
-    if self.fixable != false {
-      try visitor.visitSingularBoolField(value: self.fixable, fieldNumber: 15)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._target.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._target, fieldNumber: 1)
+      }
+      if !_storage._status.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 2)
+      }
+      if !_storage._detail.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._detail, fieldNumber: 3)
+      }
+      if !_storage._behind.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._behind, fieldNumber: 4)
+      }
+      if !_storage._files.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._files, fieldNumber: 5)
+      }
+      if _storage._added != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._added, fieldNumber: 6)
+      }
+      if _storage._deleted != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._deleted, fieldNumber: 7)
+      }
+      if _storage._held != false {
+        try visitor.visitSingularBoolField(value: _storage._held, fieldNumber: 8)
+      }
+      if !_storage._stale.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._stale, fieldNumber: 9)
+      }
+      try { if let v = _storage._checked {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
+      if !_storage._fix.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._fix, fieldNumber: 11)
+      }
+      if !_storage._fixError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._fixError, fieldNumber: 12)
+      }
+      if _storage._fixing != false {
+        try visitor.visitSingularBoolField(value: _storage._fixing, fieldNumber: 13)
+      }
+      if !_storage._summary.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._summary, fieldNumber: 14)
+      }
+      if _storage._fixable != false {
+        try visitor.visitSingularBoolField(value: _storage._fixable, fieldNumber: 15)
+      }
+      if !_storage._accepted.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._accepted, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ghhud_V1_ToolkitDrift, rhs: Ghhud_V1_ToolkitDrift) -> Bool {
-    if lhs.target != rhs.target {return false}
-    if lhs.status != rhs.status {return false}
-    if lhs.detail != rhs.detail {return false}
-    if lhs.behind != rhs.behind {return false}
-    if lhs.files != rhs.files {return false}
-    if lhs.added != rhs.added {return false}
-    if lhs.deleted != rhs.deleted {return false}
-    if lhs.held != rhs.held {return false}
-    if lhs.stale != rhs.stale {return false}
-    if lhs._checked != rhs._checked {return false}
-    if lhs.fix != rhs.fix {return false}
-    if lhs.fixError != rhs.fixError {return false}
-    if lhs.fixing != rhs.fixing {return false}
-    if lhs.summary != rhs.summary {return false}
-    if lhs.fixable != rhs.fixable {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._target != rhs_storage._target {return false}
+        if _storage._status != rhs_storage._status {return false}
+        if _storage._detail != rhs_storage._detail {return false}
+        if _storage._behind != rhs_storage._behind {return false}
+        if _storage._files != rhs_storage._files {return false}
+        if _storage._added != rhs_storage._added {return false}
+        if _storage._deleted != rhs_storage._deleted {return false}
+        if _storage._held != rhs_storage._held {return false}
+        if _storage._stale != rhs_storage._stale {return false}
+        if _storage._checked != rhs_storage._checked {return false}
+        if _storage._fix != rhs_storage._fix {return false}
+        if _storage._fixError != rhs_storage._fixError {return false}
+        if _storage._fixing != rhs_storage._fixing {return false}
+        if _storage._summary != rhs_storage._summary {return false}
+        if _storage._fixable != rhs_storage._fixable {return false}
+        if _storage._accepted != rhs_storage._accepted {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

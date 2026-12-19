@@ -92,6 +92,11 @@ type Result struct {
 	// Branch and Base are set for an overlay commit held on a branch:
 	// "remote/branch" and the "remote/default" it should merge into.
 	Branch, Base string
+	// Refreshed are user-owned files the init skips that this run
+	// brought back to the release (Options.RefreshStale), and
+	// StaleChecked the tools whose forced pass ran.
+	Refreshed    []string
+	StaleChecked []string
 }
 
 // Options tune a scaffold run.
@@ -106,6 +111,11 @@ type Options struct {
 	// newer than what the target holds may shrink it; that's the
 	// release, not a repo that's ahead.
 	Since map[string]string
+	// RefreshStale also brings the stale files of each tool that sets
+	// force (those under its stale_paths, less the target's accept_stale)
+	// back to the release, as the drift check finds them. A change that
+	// refreshes any is held for a look: those files are the repo's own.
+	RefreshStale bool
 }
 
 // Scaffolder re-scaffolds targets.
@@ -281,6 +291,13 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 	if err != nil {
 		return fail(StatusFailed, "%v", err)
 	}
+	if o.RefreshStale {
+		stale, err := s.forcePass(ctx, wt, t, runs, true)
+		if err != nil {
+			return fail(StatusFailed, "%v", err)
+		}
+		res.Refreshed, res.StaleChecked = stale.Stale, stale.Checked
+	}
 
 	if _, err := w("add", "-A"); err != nil {
 		return fail(StatusFailed, "%v", err)
@@ -293,7 +310,7 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 	if len(res.Files) == 0 {
 		return fail(StatusCurrent, "")
 	}
-	res.Held = held(res.Files, s.Manifest.HoldPaths)
+	res.Held = held(res.Files, s.Manifest.HoldPaths) || len(res.Refreshed) > 0
 	if res.Deleted > 500 && res.Deleted > 2*res.Added && !o.AllowShrink && !upgrades(runs, had, o.Since) {
 		return fail(StatusRefused, "deletes %d lines and adds %d, and nothing says the repo is older than %s: it may be ahead (rerun with --allow-shrink if that's intended)",
 			res.Deleted, res.Added, versionsText(runs))
@@ -682,6 +699,17 @@ func prBody(runs []Run, ran []string, res Result, holdLabel string) string {
 		b.WriteString("- `" + f + "`\n")
 	}
 	b.WriteString("\n</details>\n\n")
+	if len(res.Refreshed) > 0 {
+		fmt.Fprintf(&b, "**%d user-owned file(s) refreshed** from the release: the init skips them once they exist, so they had fallen behind it. If one is customized on purpose, close this and add it to the target's `accept_stale`.\n\n", len(res.Refreshed))
+		for i, f := range res.Refreshed {
+			if i == maxListedFiles {
+				fmt.Fprintf(&b, "- … and %d more\n", len(res.Refreshed)-maxListedFiles)
+				break
+			}
+			b.WriteString("- `" + f + "`\n")
+		}
+		b.WriteString("\n")
+	}
 	if res.Held {
 		fmt.Fprintf(&b, "**Held for a look** (`%s`): this changes agent commands or definitions. Remove the label to let it auto-merge.\n\n", holdLabel)
 	} else {

@@ -1568,6 +1568,7 @@ message ToolkitDrift {
   bool fixing = 13;
   string summary = 14; // what drifted, on one line
   bool fixable = 15; // ToolkitFixDrift would act
+  repeated string accepted = 16; // stale files the target's accept_stale keeps as deliberate customizations
 }
 
 message ToolkitTool {

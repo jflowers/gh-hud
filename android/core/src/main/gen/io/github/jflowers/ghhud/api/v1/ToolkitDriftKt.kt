@@ -581,7 +581,105 @@ public object ToolkitDriftKt {
     public fun clearFixable() {
       _builder.clearFixable()
     }
-  }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class AcceptedProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @return A list containing the accepted.
+     */
+    public val accepted: com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.acceptedList
+      )
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @param value The accepted to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAccepted")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.add(value: kotlin.String) {
+      _builder.addAccepted(value)
+    }
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @param value The accepted to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAccepted")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @param values The accepted to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllAccepted")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllAccepted(values)
+    }
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @param values The accepted to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllAccepted")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     * @param index The index to set the value at.
+     * @param value The accepted to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setAccepted")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setAccepted(index, value)
+    }/**
+     * ```
+     * stale files the target's accept_stale keeps as deliberate customizations
+     * ```
+     *
+     * `repeated string accepted = 16 [json_name = "accepted"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setAccepted")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, AcceptedProxy>.clear() {
+      _builder.clearAccepted()
+    }}
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ToolkitDrift.copy(block: `io.github.jflowers.ghhud.api.v1`.ToolkitDriftKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ToolkitDrift =
   `io.github.jflowers.ghhud.api.v1`.ToolkitDriftKt.Dsl._create(this.toBuilder()).apply { block() }._build()

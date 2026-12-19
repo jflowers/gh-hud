@@ -277,4 +277,45 @@ public interface ToolkitDriftOrBuilder extends
    * @return The fixable.
    */
   boolean getFixable();
+
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @return A list containing the accepted.
+   */
+  java.util.List<java.lang.String>
+      getAcceptedList();
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @return The count of accepted.
+   */
+  int getAcceptedCount();
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param index The index of the element to return.
+   * @return The accepted at the given index.
+   */
+  java.lang.String getAccepted(int index);
+  /**
+   * <pre>
+   * stale files the target's accept_stale keeps as deliberate customizations
+   * </pre>
+   *
+   * <code>repeated string accepted = 16 [json_name = "accepted"];</code>
+   * @param index The index of the element to return.
+   * @return The accepted at the given index.
+   */
+  com.google.protobuf.ByteString
+      getAcceptedBytes(int index);
 }

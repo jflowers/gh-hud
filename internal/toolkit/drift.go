@@ -41,9 +41,16 @@ type Drift struct {
 	Deleted int      `json:"deleted,omitempty"`
 	Held    bool     `json:"held,omitempty"` // the change touches a hold path
 	// Stale are user-owned files the inits skip that differ from what the
-	// pins write (only for tools whose manifest entry sets force).
-	Stale   []string  `json:"stale,omitempty"`
-	Checked time.Time `json:"checked"`
+	// pins write (only for tools whose manifest entry sets force; for a
+	// tool that also sets stale_paths, only files under those paths).
+	Stale []string `json:"stale,omitempty"`
+	// Accepted are stale files the target's accept_stale keeps as a
+	// deliberate customization: they differ, and that's meant.
+	Accepted []string  `json:"accepted,omitempty"`
+	Checked  time.Time `json:"checked"`
+	// staleChecked names the tools whose forced pass ran: of the tools
+	// that set force, only those count as verified at the pin.
+	staleChecked []string
 	// Fix is the scaffold PR opened to bring it back to the pins, and
 	// FixErr why that failed.
 	Fix    string `json:"fix,omitempty"`
@@ -51,8 +58,13 @@ type Drift struct {
 	Fixing bool   `json:"-"`
 }
 
-// Drifted reports whether a scaffold at the pins would change the repo.
-func (d Drift) Drifted() bool { return d.Status == DriftFound && len(d.Files) > 0 }
+// Drifted reports whether a scaffold at the pins would change the repo:
+// a tool-owned file differs, or a user-owned file the init skips differs
+// from the release and the target doesn't accept that (the fix
+// refreshes it).
+func (d Drift) Drifted() bool {
+	return d.Status == DriftFound && (len(d.Files) > 0 || len(d.Stale) > 0)
+}
 
 // Fixable reports whether FixDrift would act now.
 func (d Drift) Fixable() bool { return d.Drifted() && d.Fix == "" && !d.Fixing }
@@ -144,22 +156,14 @@ func (s *Scaffolder) Drift(ctx context.Context, t Target, runs []Run) Drift {
 	}
 	d.Held = held(d.Files, s.Manifest.HoldPaths)
 
-	if slices.ContainsFunc(runs, func(r Run) bool { return len(r.Tool.Force) > 0 }) {
-		// Again with force, over the first run: what changes now is a
-		// user-owned file the init left alone.
-		if _, err := s.runInits(ctx, wt, t, runs, true); err != nil {
-			return fail(err)
-		}
-		all, _, _, err := staged()
-		if err != nil {
-			return fail(err)
-		}
-		for _, f := range all {
-			if !slices.Contains(d.Files, f) {
-				d.Stale = append(d.Stale, f)
-			}
-		}
+	// Again with force, one tool at a time over the first run: what
+	// changes now is a user-owned file the init left alone. Nothing it
+	// writes is kept.
+	stale, err := s.forcePass(ctx, wt, t, runs, false)
+	if err != nil {
+		return fail(err)
 	}
+	d.Stale, d.Accepted, d.staleChecked = stale.Stale, stale.Accepted, stale.Checked
 
 	d.Status = DriftNone
 	if len(d.Files) == 0 && len(d.Stale) == 0 {
@@ -171,6 +175,119 @@ func (s *Scaffolder) Drift(ctx context.Context, t Target, runs []Run) Drift {
 		d.Status = DriftFound
 	}
 	return d
+}
+
+// staleResult is what a forced pass found.
+type staleResult struct {
+	Stale    []string // differ, under the tool's stale paths, not accepted
+	Accepted []string // differ, but the target accepts them
+	Checked  []string // tools whose forced pass ran
+}
+
+// forcePass runs each tool that sets force again in wt with it, one at a
+// time over what's there now, and lists the files each forced init
+// changes under the tool's stale paths (any file, when it sets none),
+// apart from those the target accepts. Every other change is reverted,
+// so each tool starts from the same tree and a forced init never lands
+// a file outside its stale paths (uf --force rewrites the review and
+// model matrices, sibling-repos and the -custom packs). With keep, the
+// stale files keep what the forced init wrote (the fix's refresh);
+// without it, they are reverted too.
+func (s *Scaffolder) forcePass(ctx context.Context, wt string, t Target, runs []Run, keep bool) (staleResult, error) {
+	var res staleResult
+	w := func(args ...string) (string, error) { return s.Run.Run(ctx, wt, "git", args...) }
+	for _, r := range runs {
+		if len(r.Tool.Force) == 0 {
+			continue
+		}
+		// What the index holds is what the forced init is measured from.
+		if _, err := w("add", "-A"); err != nil {
+			return res, err
+		}
+		if _, err := s.runInits(ctx, wt, t, []Run{r}, true); err != nil {
+			return res, err
+		}
+		tracked, err := w("diff", "--name-only", "--no-renames")
+		if err != nil {
+			return res, err
+		}
+		untracked, err := w("ls-files", "--others", "--exclude-standard")
+		if err != nil {
+			return res, err
+		}
+		var revertTracked, revertNew []string
+		sortOut := func(files []string, revert *[]string) {
+			for _, f := range files {
+				stale := len(r.Tool.StalePaths) == 0 || underAny(f, r.Tool.StalePaths)
+				switch {
+				case stale && underAny(f, t.AcceptStale):
+					res.Accepted = appendNew(res.Accepted, f)
+				case stale:
+					res.Stale = appendNew(res.Stale, f)
+					if keep {
+						continue
+					}
+				}
+				*revert = append(*revert, f)
+			}
+		}
+		sortOut(nonEmptyLines(tracked), &revertTracked)
+		sortOut(nonEmptyLines(untracked), &revertNew)
+		if len(revertTracked) > 0 {
+			if _, err := w(append([]string{"checkout", "-q", "--"}, revertTracked...)...); err != nil {
+				return res, err
+			}
+		}
+		if len(revertNew) > 0 {
+			if _, err := w(append([]string{"clean", "-fq", "--"}, revertNew...)...); err != nil {
+				return res, err
+			}
+		}
+		res.Checked = append(res.Checked, r.Tool.Name)
+	}
+	return res, nil
+}
+
+// underAny reports whether path is one of paths or under one: "a/" and
+// "a" both cover "a/b".
+func underAny(path string, paths []string) bool {
+	for _, p := range paths {
+		p = strings.TrimSuffix(p, "/")
+		if p != "" && (path == p || strings.HasPrefix(path, p+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// verifiable is runs less the tools that set force whose forced pass
+// didn't run: a scaffold that changed nothing says nothing about the
+// user-owned files such a tool writes, so it isn't verified at the pin.
+func verifiable(runs []Run, checked []string) []Run {
+	var out []Run
+	for _, r := range runs {
+		if len(r.Tool.Force) == 0 || slices.Contains(checked, r.Tool.Name) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func nonEmptyLines(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func appendNew(list []string, s string) []string {
+	if slices.Contains(list, s) {
+		return list
+	}
+	return append(list, s)
 }
 
 // maxLogs bounds LogDir: the oldest go first.

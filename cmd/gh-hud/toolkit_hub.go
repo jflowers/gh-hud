@@ -199,6 +199,9 @@ func printDrift(s toolkit.Snapshot, w io.Writer) {
 		for _, f := range d.Stale {
 			fmt.Fprintln(w, "    skipped by the init, differs from the release:", f)
 		}
+		for _, f := range d.Accepted {
+			fmt.Fprintln(w, "    customized on purpose (accept_stale):", f)
+		}
 	}
 }
 

@@ -68,14 +68,22 @@ func TestDriftAhead(t *testing.T) {
 // the release are listed apart.
 func TestDriftStaleUserOwned(t *testing.T) {
 	a := prAnswers()
-	f := &fakeRunner{t: t, answers: a, seq: map[string][]string{
-		"git diff --cached --numstat": {"3\t1\t.uf/schemas/a.json\n", "3\t1\t.uf/schemas/a.json\n5\t0\t.gaze/config.yaml\n"},
-	}}
+	a["git diff --cached --numstat"] = "3\t1\t.uf/schemas/a.json\n"
+	a["git diff --name-only"] = ".gaze/config.yaml\n"
+	f := &fakeRunner{t: t, answers: a}
 	s, runs := newScaffolder(t, f)
 	runs[1].Tool.Force = []string{"--force"} // gaze
 	d := s.Drift(context.Background(), s.Manifest.Targets[0], runs)
 	if d.Status != DriftFound || d.Held || !slices.Equal(d.Files, []string{".uf/schemas/a.json"}) || !slices.Equal(d.Stale, []string{".gaze/config.yaml"}) {
 		t.Fatalf("drift %+v", d)
+	}
+	// Stale alone is drift: the fix refreshes it.
+	if !d.Drifted() || !slices.Equal(d.staleChecked, []string{"gaze"}) {
+		t.Errorf("drifted %v, checked %v", d.Drifted(), d.staleChecked)
+	}
+	// What force wrote doesn't stay in the scratch tree.
+	if got := f.ran("git checkout -q -- .gaze/config.yaml"); len(got) != 1 {
+		t.Errorf("not reverted: %+v", f.ran("git checkout"))
 	}
 	if g := f.ran("/bin/gaze init"); len(g) != 2 || g[1].line != "/bin/gaze init --ci --gaze-version v2.4.0 --force" {
 		t.Errorf("gaze ran %+v", g)

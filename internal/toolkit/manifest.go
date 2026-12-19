@@ -34,6 +34,14 @@ type Tool struct {
 	// Only the drift check uses it: it says which of those files differ
 	// from the release. Without it, the check doesn't look at them.
 	Force []string `toml:"force"`
+	// StalePaths narrows what the forced pass reports: only files under
+	// these path prefixes count as stale, and every other change force
+	// makes is thrown away. For a tool whose force also overwrites files
+	// a repo customizes on purpose (uf's review and model matrices,
+	// sibling-repos, the -custom packs), this names the user-owned files
+	// that should still track the release (uf's agent definitions).
+	// Without it, any file force changes is stale. It needs force.
+	StalePaths []string `toml:"stale_paths"`
 	// Problems are regular expressions for lines in the init's output
 	// that mean it didn't do its whole job, though it exited 0: uf
 	// reports a review plugin activation that failed or was skipped in
@@ -115,6 +123,10 @@ type Target struct {
 	// Args adds per-tool init arguments for this target. "{version}" is
 	// replaced by the tool's version.
 	Args map[string][]string `toml:"args"`
+	// AcceptStale are paths (a file, or a directory prefix) this target
+	// customizes on purpose: the drift check lists them as accepted
+	// instead of stale, and a fix never refreshes them.
+	AcceptStale []string `toml:"accept_stale"`
 }
 
 // Takes reports whether the target runs tool: it lists it, and it isn't
@@ -234,6 +246,8 @@ func (m *Manifest) check() error {
 			errs = append(errs, fmt.Errorf("tool %q: pin has no {version}", t.Name))
 		case len(t.Problems) > 0 && !t.Scaffolds():
 			errs = append(errs, fmt.Errorf("tool %q: problems, but no init to run", t.Name))
+		case len(t.StalePaths) > 0 && len(t.Force) == 0:
+			errs = append(errs, fmt.Errorf("tool %q: stale_paths, but no force to check them with", t.Name))
 		}
 		for _, p := range t.Problems {
 			if _, err := regexp.Compile(p); err != nil {
