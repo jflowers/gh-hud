@@ -14,7 +14,8 @@ under [Unreleased] until a release tags them.
   drain and before its `fleet-apply`. Meanwhile the hub runs the repo's
   `ansible/fleet-ansible <machine>`, exported at the target commit from its
   dotfiles clone. A `fleet-ansible: FAIL` verdict, or no verdict, fails the
-  machine and pauses the rollout like a failed apply. The verdict shows
+  machine and pauses the rollout like a failed apply; a run past gh-hud's
+  3-hour bound fails the same way. The verdict shows
   under the machine in every client (`ansible_note`), and `hud_rollout`
   has it. `[fleet] ansible = "off"` turns it off. jflowers/dotfiles#263
   holds the script: `site.yml`, `patch.yml` once per `patch_epoch`, and

@@ -27,12 +27,15 @@ type fakeGH struct {
 	headErr  error
 	checkErr error
 	// compare is base...head → comparison; a range missing here fails,
-	// so the machine drains.
-	compare map[string]Comparison
-	files   map[string]string // "ref:path" → contents
+	// so the machine drains. compareCalls counts Compare calls, so tests
+	// can pin doProbe's one-compare-per-probe contract (fleet.go).
+	compare      map[string]Comparison
+	compareCalls int
+	files        map[string]string // "ref:path" → contents
 }
 
 func (f *fakeGH) Compare(ctx context.Context, repo, base, head string) (Comparison, error) {
+	f.compareCalls++
 	if c, ok := f.compare[base+"..."+head]; ok {
 		return c, nil
 	}
@@ -72,11 +75,16 @@ type fakeRunner struct {
 	pruneErr   map[string]error  // machine → prune exec failure
 	pruneCalls []string          // machines pruned, in order
 	envCalls   []string          // "machine NAME=value" for each env-prefixed command
-	// ansibleOut is machine → fleet-ansible output (default: ok, not an
-	// Ansible host); ansibleCalls is "runs-on machine sha hub-flag" for
-	// each run (ansible.go).
-	ansibleOut   map[string]string
-	ansibleCalls []string
+	// ansibleOut is machine → fleet-ansible output (default: the real
+	// bootstrap's no-fleet-ansible ok verdict); ansibleCalls is
+	// "runs-on machine sha hub-flag" for each run (ansible.go).
+	// ansibleErr is machine → exec failure, independent of the verdict;
+	// ansibleDotfiles records the clone path ($3) each run handed the
+	// bootstrap.
+	ansibleOut      map[string]string
+	ansibleCalls    []string
+	ansibleErr      map[string]error
+	ansibleDotfiles []string
 	// calls is every rollout command in order — "ansible <runs-on>
 	// <machine> <sha> <flag>" and "apply <machine> <sha>" — so tests can
 	// pin fleet-ansible ahead of each apply (#258).
@@ -85,11 +93,12 @@ type fakeRunner struct {
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
 	return &fakeRunner{
-		applied:   applied,
-		statusErr: map[string]error{},
-		applyErr:  map[string]error{},
-		applyFail: map[string]string{},
-		checkErr:  map[string]error{},
+		applied:    applied,
+		statusErr:  map[string]error{},
+		applyErr:   map[string]error{},
+		applyFail:  map[string]string{},
+		checkErr:   map[string]error{},
+		ansibleErr: map[string]error{},
 	}
 }
 
@@ -108,13 +117,20 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 		sha, name, flag := argv[4], argv[5], argv[7]
 		f.ansibleCalls = append(f.ansibleCalls, strings.Join([]string{machine, name, sha, flag}, " "))
 		f.calls = append(f.calls, "ansible "+strings.Join([]string{machine, name, sha, flag}, " "))
-		if out, ok := f.ansibleOut[name]; ok {
+		f.ansibleDotfiles = append(f.ansibleDotfiles, argv[6])
+		out, hasOut := f.ansibleOut[name]
+		if err := f.ansibleErr[name]; err != nil {
+			return out, "", err
+		}
+		if hasOut {
 			if strings.Contains(out, ansibleFail) {
 				return out, "", errors.New("exit status 1")
 			}
 			return out, "", nil
 		}
-		return ansibleOK + name + " not an Ansible host\n", "", nil
+		// The default mirrors the real bootstrap's silent-skip verdict,
+		// so tests assert the production contract (ansible.go).
+		return ansibleOK + name + ": no ansible/fleet-ansible at this commit\n", "", nil
 	}
 	if len(argv) > 0 && argv[0] == "env" {
 		i := 1

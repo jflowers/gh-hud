@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/fleet"
@@ -285,6 +286,29 @@ func TestFleetViewPatchingAndAnsibleNote(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("fleet view missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// A FAIL verdict styles the ansible note in the bad color, and a note
+// longer than the 82-column bound truncates (view.go).
+func TestFleetViewAnsibleFailNoteTruncates(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Machines[0] = fleet.MachineStatus{Name: "lap1", State: fleet.StateFailed, Reachable: true,
+		Ansible: "FAIL lap1 patch.yml: Stop here: something refused"}
+	snap.Machines[1] = fleet.MachineStatus{Name: "lap2", State: fleet.StatePatching, Reachable: true,
+		Ansible: strings.Repeat("y", 100)}
+	m := &Model{cfg: config.Default(), width: 140, height: 30, fleetMode: true, fleetSnap: snap}
+	out := m.fleetView()
+	bad := lipgloss.NewStyle().Foreground(cRed)
+	if want := bad.Render("    ansible: " + truncatePlain(snap.Machines[0].Ansible, 82)); !strings.Contains(out, want) {
+		t.Errorf("fleet view missing bad-styled FAIL note %q:\n%s", want, out)
+	}
+	if strings.Contains(out, strings.Repeat("y", 100)) {
+		t.Error("fleet view rendered an untruncated ansible note")
+	}
+	comment := lipgloss.NewStyle().Foreground(cComment)
+	if want := comment.Render("    ansible: " + truncatePlain(snap.Machines[1].Ansible, 82)); !strings.Contains(out, want) {
+		t.Errorf("fleet view missing truncated ansible note %q:\n%s", want, out)
 	}
 }
 

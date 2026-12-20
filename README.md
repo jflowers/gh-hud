@@ -2669,9 +2669,10 @@ Its last line is the verdict, `fleet-ansible: ok <machine> <what>` or
 `fleet-ansible: FAIL <machine> <why>`. The fleet view shows it under the
 machine ("ansible: …"). A FAIL, or no verdict, fails the machine like a
 failed apply: the rollout pauses, the machine stays drained, and you're
-notified. That happens after any rollback the script ran. A target without
-`ansible/fleet-ansible` runs nothing, and `[fleet] ansible = "off"` turns
-this off.
+notified. That happens after any rollback the script ran. A run past gh-hud's
+3-hour bound fails the same way, its error naming the bound ("fleet-ansible
+timed out after 3h…"). A target without `ansible/fleet-ansible` runs
+nothing, and `[fleet] ansible = "off"` turns this off.
 
 The fleet view also says what the rollout rolls out. When the first
 machine off the target is probed, gh-hud reads the commit range from its

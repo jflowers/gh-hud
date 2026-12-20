@@ -1,10 +1,13 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -88,5 +91,25 @@ func TestRunToolkitPrimeUsage(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "gh-hud toolkit prime") {
 		t.Errorf("usage doesn't mention prime:\n%s", errb.String())
+	}
+}
+
+func TestDotfilesClone(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := config.Default()
+	c.Toolkit.Dotfiles = "/srv/chezmoi"
+	if got := dotfilesClone(c); got != "/srv/chezmoi" {
+		t.Errorf("dotfilesClone with [toolkit] dotfiles: got %q want /srv/chezmoi", got)
+	}
+	c.Toolkit.Dotfiles = "~/pins"
+	if got := dotfilesClone(c); got != filepath.Join(home, "pins") {
+		t.Errorf("dotfilesClone with a ~ path: got %q want %q", got, filepath.Join(home, "pins"))
+	}
+	c.Toolkit.Dotfiles = ""
+	if got := dotfilesClone(c); got != filepath.Join(home, ".local", "share", "chezmoi") {
+		t.Errorf("dotfilesClone default: got %q want the chezmoi source", got)
 	}
 }
