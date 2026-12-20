@@ -98,6 +98,26 @@ class CaseRowActionsTest {
     }
 
     @Test
+    fun aReleaseActionGetsNoChipAndTheOthersKeepTheirIndex() {
+        // #550: the hub never runs a release action; it's cut from the Mac
+        // app's release sheet.
+        val c = case {
+            id = "release_due|acme/api|v1.2.0"
+            kind = "release_due"
+            repo = "acme/api"
+            check = "v1.2.0"
+            decision = decision {
+                kind = "escalate"
+                summary = "Release v1.3.0 now: the features are done"
+                by = "hud-supervisor"
+                actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_RELEASE; label = "Cut Release v1.3.0…"; repo = "acme/api"; tag = "v1.3.0" }
+                actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_REINSPECT; label = "Re-read the PRs"; repo = "acme/api" }
+            }
+        }
+        assertEquals(listOf(1 to "Re-read the PRs"), CaseRow.of(c).actions.map { it.index to it.label })
+    }
+
+    @Test
     fun aCaseWithoutActionsRendersAsBefore() {
         // The dashboard fixture's escalated case, exactly: no actions, so
         // no chips — and the card's words unchanged (SC-004).

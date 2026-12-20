@@ -695,6 +695,20 @@ func (c *Client) ReleasePlan(ctx context.Context, repo, tag string) (*releases.P
 	return ReleasePlanFromPB(resp.Msg), nil
 }
 
+func (c *Client) SnoozeRelease(ctx context.Context, repo string, days int) (dispatch.ReleaseSnooze, error) {
+	ctx, cancel := withDeadline(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := c.rpc.SnoozeRelease(ctx, connect.NewRequest(&pb.SnoozeReleaseRequest{Repo: repo, Days: clamp32(days)}))
+	if err != nil {
+		return dispatch.ReleaseSnooze{}, fromConnect(err)
+	}
+	sn := dispatch.ReleaseSnooze{Repo: resp.Msg.GetRepo(), Latest: resp.Msg.GetLatest()}
+	if resp.Msg.GetUntil() != nil {
+		sn.Until = resp.Msg.GetUntil().AsTime()
+	}
+	return sn, nil
+}
+
 func (c *Client) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
 	ctx, cancel := withDeadline(ctx, 3*time.Minute) // the hub plans again, dispatches and looks for the run
 	defer cancel()

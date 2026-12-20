@@ -660,6 +660,8 @@ func caseActionKindToPB(k dispatch.CaseActionKind) pb.CaseActionKind {
 		return pb.CaseActionKind_CASE_ACTION_KIND_NOOP_PUSH
 	case dispatch.CaseActionDispatch:
 		return pb.CaseActionKind_CASE_ACTION_KIND_DISPATCH
+	case dispatch.CaseActionRelease:
+		return pb.CaseActionKind_CASE_ACTION_KIND_RELEASE
 	}
 	return pb.CaseActionKind(0)
 }
@@ -681,6 +683,8 @@ func caseActionKindFromPB(k pb.CaseActionKind) dispatch.CaseActionKind {
 		return dispatch.CaseActionNoopPush
 	case pb.CaseActionKind_CASE_ACTION_KIND_DISPATCH:
 		return dispatch.CaseActionDispatch
+	case pb.CaseActionKind_CASE_ACTION_KIND_RELEASE:
+		return dispatch.CaseActionRelease
 	}
 	return ""
 }
@@ -696,6 +700,7 @@ func caseActionToPB(a dispatch.CaseAction) *pb.CaseAction {
 		Comment:   a.Comment,
 		Branch:    a.Branch,
 		Check:     a.Check,
+		Tag:       a.Tag,
 	}
 }
 
@@ -710,6 +715,7 @@ func caseActionFromPB(p *pb.CaseAction) dispatch.CaseAction {
 		Comment:   p.GetComment(),
 		Branch:    p.GetBranch(),
 		Check:     p.GetCheck(),
+		Tag:       p.GetTag(),
 	}
 }
 
@@ -1174,6 +1180,10 @@ func releasesToPB(r releases.Snapshot) *pb.ReleasesSnapshot {
 				Latest: x.Latest, ReleasedAt: ts(x.ReleasedAt), ReleaseUrl: x.ReleaseURL,
 				Ahead:      int32(max(min(x.Ahead, math.MaxInt32), -1)), //nolint:gosec // clamped
 				CompareUrl: x.CompareURL, Error: x.Err,
+				Rules: &pb.ReleaseRules{Off: x.Rules.Off, MaxAhead: clamp32(x.Rules.MaxAhead), MaxAge: dur(x.Rules.MaxAge),
+					MinChanges: clamp32(x.Rules.MinChanges)},
+				Pending: &pb.ReleasePending{Feats: clamp32(x.Pending.Feats), Fixes: clamp32(x.Pending.Fixes),
+					Breaking: clamp32(x.Pending.Breaking), Oldest: ts(x.Pending.Oldest)},
 			}
 			if run := x.LastRun; run != nil {
 				out.LastRun = &pb.ReleaseRun{
@@ -1197,6 +1207,10 @@ func releasesFromPB(p *pb.ReleasesSnapshot) releases.Snapshot {
 				Repo: x.GetRepo(), Kinds: x.GetKinds(), Workflow: x.GetWorkflow(), Ship: x.GetShip(),
 				Latest: x.GetLatest(), ReleasedAt: fromTS(x.GetReleasedAt()), ReleaseURL: x.GetReleaseUrl(),
 				Ahead: int(x.GetAhead()), CompareURL: x.GetCompareUrl(), Err: x.GetError(),
+				Rules: releases.Rules{Off: x.GetRules().GetOff(), MaxAhead: int(x.GetRules().GetMaxAhead()),
+					MaxAge: fromDur(x.GetRules().GetMaxAge()), MinChanges: int(x.GetRules().GetMinChanges())},
+				Pending: releases.Pending{Feats: int(x.GetPending().GetFeats()), Fixes: int(x.GetPending().GetFixes()),
+					Breaking: int(x.GetPending().GetBreaking()), Oldest: fromTS(x.GetPending().GetOldest())},
 			}
 			if run := x.GetLastRun(); run != nil {
 				out.LastRun = &releases.Run{

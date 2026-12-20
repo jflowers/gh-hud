@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	pb "github.com/jflowers/gh-hud/internal/api/gen/ghhud/v1"
+	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/releases"
@@ -84,5 +85,26 @@ func TestReleaseErrorsMapToCodes(t *testing.T) {
 		if got := connect.CodeOf(toConnect(c.err)); got != c.code {
 			t.Errorf("%v: %v, want %v", c.err, got, c.code)
 		}
+	}
+}
+
+// SnoozeRelease goes over the wire both ways, and a case action that would
+// cut a release is refused as a failed precondition.
+func TestSnoozeRelease_OverTheSocket(t *testing.T) {
+	fake := &hubtest.Fake{}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	sn, err := c.SnoozeRelease(t.Context(), "acme/tool", 7)
+	if err != nil || sn.Repo != "acme/tool" || fake.Called("SnoozeRelease acme/tool 7") != 1 {
+		t.Errorf("snooze = %+v, %v, calls %q", sn, err, fake.Calls)
+	}
+	if code, ok := caseActionCode(fmt.Errorf("x: %w", dispatch.ErrReleaseAction)); !ok || code != connect.CodeFailedPrecondition {
+		t.Errorf("ErrReleaseAction → %v, %v", code, ok)
+	}
+}
+
+func TestCaseAction_ReleaseRoundTrips(t *testing.T) {
+	a := dispatch.CaseAction{Kind: dispatch.CaseActionRelease, Label: "Cut Release v1.3.0…", Repo: "acme/tool", Tag: "v1.3.0"}
+	if got := caseActionFromPB(caseActionToPB(a)); !reflect.DeepEqual(got, a) {
+		t.Errorf("round trip = %+v", got)
 	}
 }

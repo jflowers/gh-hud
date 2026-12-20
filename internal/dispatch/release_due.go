@@ -1,0 +1,358 @@
+package dispatch
+
+// release_due cases (#550, slice 2 of #548). The hub's Releases watcher
+// reads how much unreleased work each repo in ship's repos.yaml holds and
+// repos.yaml's rules for when that makes a release due
+// (releases.Repo.Due). Each due repo opens a release_due case, unless:
+//
+//   - a release run is going for it;
+//   - you snoozed it (SnoozeRelease), for a while or until its next
+//     release;
+//   - an enrolled epic in the repo is still open: that work is how the
+//     release gets wrapped up.
+//
+// The case is tied to the repo's latest release, not its head: new
+// commits don't reopen it, a release closes it.
+//
+// The supervisor answers with an escalation, which orders nothing. Its
+// summary says to release now (with a release action carrying the tag),
+// or what to wrap up first. The release action is a client's to show as
+// Cut Release…, which opens the release sheet with that tag: the hub
+// never runs it (ExecuteCaseAction refuses it), so a release still takes
+// every check passing and your confirmation there.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
+
+	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/releases"
+)
+
+const (
+	// CaseReleaseDue is a repo whose release is due.
+	CaseReleaseDue CaseKind = "release_due"
+
+	releaseSnoozesName = "release-snoozes.json"
+	// maxSnooze is the longest a release can be snoozed for.
+	maxSnooze = 90 * 24 * time.Hour
+)
+
+// ErrReleaseAction refuses running a release action as a case action: a
+// release is cut from the release sheet, after its checks and your go.
+var ErrReleaseAction = errors.New("a release is cut from Cut Release…, which checks it and asks you first; a case action never cuts one")
+
+// ReleaseSource is where release_due cases come from: the hub's Releases
+// watcher.
+type ReleaseSource interface {
+	Snapshot() releases.Snapshot
+}
+
+// SetReleases sets where release_due cases come from; nil turns them off.
+// They show from the next refresh.
+func (d *Dispatcher) SetReleases(src ReleaseSource) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.relSrc = src
+}
+
+// releaseCase is a due repo as its case holds it.
+type releaseCase struct {
+	Repo    string
+	Latest  string
+	Ahead   int
+	Why     string
+	Next    string // the tag the commits call for
+	Pending releases.Pending
+	Compare string // the compare page
+}
+
+// ReleaseSnooze holds a repo's release_due case.
+type ReleaseSnooze struct {
+	Repo string `json:"repo"`
+	// Until is when it ends; zero means at the repo's next release.
+	Until time.Time `json:"until,omitzero"`
+	// Latest is the release it was snoozed at: a newer one ends it.
+	Latest string `json:"latest"`
+}
+
+// holds reports whether the snooze holds a case at latest and now.
+func (s ReleaseSnooze) holds(latest string, now time.Time) bool {
+	if s.Latest != latest {
+		return false
+	}
+	return s.Until.IsZero() || now.Before(s.Until)
+}
+
+// releaseCasesLocked are the due repos, by case id. Caller holds d.mu.
+func (d *Dispatcher) releaseCasesLocked(now time.Time) map[string]releaseCase {
+	if d.relSrc == nil {
+		return nil
+	}
+	snaps := d.releaseSnoozesLocked()
+	out := map[string]releaseCase{}
+	for _, r := range d.relSrc.Snapshot().Repos {
+		due, why := releases.Due(r, now)
+		if !due {
+			continue
+		}
+		if r.LastRun != nil && r.LastRun.Status != "completed" {
+			continue
+		}
+		if s, ok := snaps[r.Repo]; ok && s.holds(r.Latest, now) {
+			continue
+		}
+		if d.openEpicInLocked(r.Repo) {
+			continue
+		}
+		out[caseID(CaseReleaseDue, r.Repo, r.Latest)] = releaseCase{
+			Repo: r.Repo, Latest: r.Latest, Ahead: r.Ahead, Why: why, Pending: r.Pending,
+			Next: releases.NextTagFor(r.Latest, r.Pending), Compare: r.CompareURL,
+		}
+	}
+	return out
+}
+
+// openEpicInLocked reports whether an enrolled epic in repo is still
+// open. Caller holds d.mu.
+func (d *Dispatcher) openEpicInLocked(repo string) bool {
+	return slices.ContainsFunc(d.epics, func(e epic.Epic) bool {
+		r, _, _ := strings.Cut(e.Ref, "#")
+		return r == repo && e.State != epic.StateClosed
+	})
+}
+
+// releaseCaseFacts are a release_due case's facts: its latest release.
+func releaseCaseFacts(rc releaseCase) CaseFacts {
+	return CaseFacts{Stamp: rc.Latest}
+}
+
+// ---------------------------------------------------------------------------
+// snoozes
+
+func (d *Dispatcher) releaseSnoozesPath() string {
+	return filepath.Join(d.o().StateDir, releaseSnoozesName)
+}
+
+// releaseSnoozesLocked reads the snoozes. Caller holds d.mu.
+func (d *Dispatcher) releaseSnoozesLocked() map[string]ReleaseSnooze {
+	out := map[string]ReleaseSnooze{}
+	data, err := os.ReadFile(d.releaseSnoozesPath())
+	if err != nil {
+		return out
+	}
+	var list []ReleaseSnooze
+	if json.Unmarshal(data, &list) != nil {
+		return out
+	}
+	for _, s := range list {
+		out[s.Repo] = s
+	}
+	return out
+}
+
+// SnoozeRelease holds repo's release_due case for the duration, or until
+// its next release with zero; a negative duration lifts the snooze. Only a
+// repo the Releases view lists can be snoozed. It only holds work, so the
+// agent token may call it.
+func (d *Dispatcher) SnoozeRelease(repo string, dur time.Duration, now time.Time) (ReleaseSnooze, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.relSrc == nil {
+		return ReleaseSnooze{}, errors.New("no Releases view on this hub: set [releases] manifest")
+	}
+	i := slices.IndexFunc(d.relSrc.Snapshot().Repos, func(r releases.Repo) bool { return r.Repo == repo })
+	if i < 0 {
+		return ReleaseSnooze{}, fmt.Errorf("%s isn't a repo ship releases", repo)
+	}
+	if dur > maxSnooze {
+		return ReleaseSnooze{}, fmt.Errorf("a snooze is at most %s", releases.Days(maxSnooze))
+	}
+	latest := d.relSrc.Snapshot().Repos[i].Latest
+	snaps := d.releaseSnoozesLocked()
+	for k, s := range snaps { // drop the spent ones
+		if !s.holds(d.relLatestLocked(k), now) {
+			delete(snaps, k)
+		}
+	}
+	s := ReleaseSnooze{Repo: repo, Latest: latest}
+	switch {
+	case dur < 0:
+		delete(snaps, repo)
+	case dur > 0:
+		s.Until = now.Add(dur)
+		snaps[repo] = s
+	default:
+		snaps[repo] = s
+	}
+	list := make([]ReleaseSnooze, 0, len(snaps))
+	for _, v := range snaps {
+		list = append(list, v)
+	}
+	slices.SortFunc(list, func(a, b ReleaseSnooze) int { return strings.Compare(a.Repo, b.Repo) })
+	data, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return ReleaseSnooze{}, err
+	}
+	if !writeAtomic(d.releaseSnoozesPath(), data) {
+		return ReleaseSnooze{}, fmt.Errorf("write %s", d.releaseSnoozesPath())
+	}
+	if d.train != nil {
+		cp := *d.train
+		cp.release = d.releaseCasesLocked(now)
+		d.train = &cp
+	}
+	return s, nil
+}
+
+// relLatestLocked is repo's latest release as the watcher last read it.
+func (d *Dispatcher) relLatestLocked(repo string) string {
+	for _, r := range d.relSrc.Snapshot().Repos {
+		if r.Repo == repo {
+			return r.Latest
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// the supervisor's answer
+
+// releaseAnswer is what the supervisor answers a release_due case with.
+type releaseAnswer struct {
+	Kind    string   `json:"kind"` // release or wrap_up
+	Tag     string   `json:"tag"`  // release: the tag to cut
+	Issues  []int    `json:"issues"`
+	Summary string   `json:"summary"`
+	Options []string `json:"options"`
+}
+
+// decision checks the answer against the case and turns it into an
+// escalation: release carries a release action, wrap_up names the work.
+func (a releaseAnswer) decision(c Case, rc releaseCase) (Decision, error) {
+	sum := strings.TrimSpace(a.Summary)
+	if sum == "" {
+		return Decision{}, errors.New("the answer needs a summary")
+	}
+	if len(sum) > 300 || len(a.Options) > 5 {
+		return Decision{}, errors.New("summary over 300 characters or more than 5 options")
+	}
+	dec := Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Options: a.Options}
+	switch a.Kind {
+	case "release":
+		tag := strings.TrimSpace(a.Tag)
+		if !semver.IsValid(tag) || semver.Canonical(tag) != strings.SplitN(tag, "+", 2)[0] || semver.Compare(tag, rc.Latest) <= 0 {
+			return Decision{}, fmt.Errorf("tag %q isn't a vX.Y.Z newer than %s", a.Tag, rc.Latest)
+		}
+		dec.Summary = "Release " + tag + " now: " + sum
+		dec.Actions = []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + tag + "…", Repo: rc.Repo, Tag: tag}}
+	case "wrap_up":
+		if len(a.Issues) == 0 || len(a.Issues) > 10 {
+			return Decision{}, errors.New("wrap_up names 1 to 10 issues or PRs")
+		}
+		refs := make([]string, len(a.Issues))
+		for i, n := range a.Issues {
+			if n <= 0 {
+				return Decision{}, errors.New("wrap_up issues must be positive numbers")
+			}
+			refs[i] = fmt.Sprintf("#%d", n)
+		}
+		dec.Summary = "Wrap up " + strings.Join(refs, ", ") + " first, then release: " + sum
+		dec.Actions = []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + rc.Next + " anyway…", Repo: rc.Repo, Tag: rc.Next}}
+	default:
+		return Decision{}, fmt.Errorf("kind %q isn't release or wrap_up", a.Kind)
+	}
+	if err := dec.Actions[0].Validate(nil); err != nil {
+		return Decision{}, err
+	}
+	return dec, nil
+}
+
+// runReleaseCase asks the supervisor about a release_due case and files
+// its escalation on the case.
+func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
+	timeout := time.Duration(d.o().Supervisor.TimeoutSecs) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now(), Status: ProposalApplied}
+	var dec Decision
+	ask := d.releaseAsk
+	if ask == nil {
+		ask = d.askAgent
+	}
+	log, err := ask(ctx, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), func(out []byte) error {
+		block, err := agentJSON(out)
+		if err != nil {
+			return err
+		}
+		var a releaseAnswer
+		if err := json.Unmarshal([]byte(block), &a); err != nil {
+			return fmt.Errorf("the json block doesn't parse: %w", err)
+		}
+		dec, err = a.decision(c, rc)
+		return err
+	})
+	p.Log = log
+	if err != nil {
+		p.NoAnswer, p.Note = true, err.Error()
+		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
+			Summary: "the supervisor found no answer: " + clip(err.Error(), 200),
+			Actions: []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + rc.Next + "…", Repo: rc.Repo, Tag: rc.Next}}}
+	}
+	dec.Decided = time.Now()
+	p.Decision = dec
+
+	d.mu.Lock()
+	delete(d.supRunning, c.ID)
+	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
+	d.proposals = append(d.proposals, p)
+	d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: %s", rc.Repo, p.Decision.Summary))
+	d.saveProposalsLocked()
+	d.resupLocked()
+	d.mu.Unlock()
+}
+
+func releaseBrief(rc releaseCase) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# A release of %s is due\n\n", rc.Repo)
+	fmt.Fprintf(&b, "%s's latest release is %s. Since it: %s.\n", rc.Repo, rc.Latest, rc.Why)
+	fmt.Fprintf(&b, "Unreleased: %d breaking, %d features, %d fixes, %d commits in all.\n",
+		rc.Pending.Breaking, rc.Pending.Feats, rc.Pending.Fixes, rc.Ahead)
+	fmt.Fprintf(&b, "The conventional commits call for %s.\n", rc.Next)
+	if rc.Compare != "" {
+		fmt.Fprintf(&b, "Compare: %s\n", rc.Compare)
+	}
+	fmt.Fprintf(&b, `
+The owner releases through jflowers/ship. Your answer is shown to the owner,
+who decides; nothing you answer releases anything.
+
+## How to look
+- gh api repos/%[1]s/compare/%[2]s...HEAD --jq '.commits[].commit.message' for
+  what is unreleased.
+- gh pr list -R %[1]s and gh issue list -R %[1]s for work in flight: an open
+  PR or issue that finishes a feature already half-released, or fixes a bug the
+  unreleased commits bring in, is worth waiting for.
+
+## Allowed answers (pick exactly one; end with it in a json block)
+1. release now, with the tag (vX.Y.Z, newer than %[2]s; %[3]s unless the
+   commits say otherwise):
+   {"kind": "release", "tag": "%[3]s", "summary": "<why now>"}
+2. wrap up first: the open issues or PRs (1 to 10, by number) that should land
+   before the release:
+   {"kind": "wrap_up", "issues": [12, 15], "summary": "<why they belong in it>"}
+`, rc.Repo, rc.Latest, rc.Next)
+	return b.String()
+}

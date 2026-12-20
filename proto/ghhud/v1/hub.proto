@@ -186,6 +186,9 @@ service HubService {
   // call CutRelease: a release is yours.
   rpc ReleasePlan(ReleasePlanRequest) returns (ReleasePlanResponse);
   rpc CutRelease(CutReleaseRequest) returns (CutReleaseResponse);
+  // SnoozeRelease holds a repo's release_due case (#550): for days, until
+  // its next release (0), or not any more (-1). It only holds work.
+  rpc SnoozeRelease(SnoozeReleaseRequest) returns (SnoozeReleaseResponse);
 }
 
 message GetSnapshotRequest {}
@@ -1155,6 +1158,9 @@ enum CaseActionKind {
   CASE_ACTION_KIND_POST_COMMENT = 4; // post a comment as you
   CASE_ACTION_KIND_NOOP_PUSH = 5; // push an empty commit to a PR head
   CASE_ACTION_KIND_DISPATCH = 6; // start a task on the case's PR
+  // a release_due case's answer: a client opens Cut Release… with tag;
+  // ExecuteCaseAction refuses it
+  CASE_ACTION_KIND_RELEASE = 7;
 }
 
 // CaseAction is one executable step an escalated decision carries
@@ -1171,6 +1177,7 @@ message CaseAction {
   string comment = 7; // post_comment: the comment exactly as it posts
   string branch = 8; // noop_push: the PR head branch it pushes to
   string check = 9; // the check it's about, for display
+  string tag = 10; // release: the tag to cut
 }
 
 // Proposal is the supervisor agent's answer to a case.
@@ -1535,6 +1542,7 @@ enum AlertType {
   ALERT_TYPE_TOOLKIT_TARGET = 5; // a repo in a tool rollout waits for you: held, refused, failed or CI failing (ref is its PR's owner/repo#N, else tool@version)
   ALERT_TYPE_REINDEX_FAILED = 6; // an automatic Dewey reindex of a checkout failed (ref is [machine:]workspace)
   ALERT_TYPE_UPKEEP_FAILED = 7; // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
+  ALERT_TYPE_RELEASE_DUE = 8; // the supervisor answered a release_due case (ref is owner/repo)
 }
 
 message Alert {
@@ -1659,6 +1667,24 @@ message ReleaseRepo {
   string compare_url = 9;
   ReleaseRun last_run = 10; // unset when its release workflow never ran
   string error = 11;
+  ReleaseRules rules = 12; // when its release is due (#550)
+  ReleasePending pending = 13; // what the unreleased commits hold
+}
+
+// ReleaseRules are repos.yaml's rules for when a repo's release is due.
+message ReleaseRules {
+  bool off = 1; // never due
+  int32 max_ahead = 2; // unreleased commits past this make it due
+  google.protobuf.Duration max_age = 3; // an oldest unreleased commit past this makes it due
+  int32 min_changes = 4; // user-facing commits it needs before either counts
+}
+
+// ReleasePending is a repo's unreleased commits by kind.
+message ReleasePending {
+  int32 feats = 1;
+  int32 fixes = 2; // fix and perf
+  int32 breaking = 3;
+  google.protobuf.Timestamp oldest = 4; // the oldest unreleased commit's date
 }
 
 // ReleaseRun is a release workflow's run.
@@ -1766,6 +1792,17 @@ message CutReleaseRequest {
   // head is the commit the plan you approved was for (ReleasePlanResponse
   // .head); the cut refuses when the branch moved since.
   string head = 3;
+}
+
+message SnoozeReleaseRequest {
+  string repo = 1;
+  int32 days = 2; // 1 to 90; 0: until the repo's next release; -1: lift it
+}
+
+message SnoozeReleaseResponse {
+  string repo = 1;
+  google.protobuf.Timestamp until = 2; // unset: until the next release
+  string latest = 3; // the release it was snoozed at
 }
 
 message CutReleaseResponse {

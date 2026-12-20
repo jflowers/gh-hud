@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
 
@@ -46,6 +47,31 @@ func (h *Hub) ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan
 		return nil, err
 	}
 	return releases.NewPlan(ctx, api, releases.PlanOptions{Repo: repo, Tag: tag})
+}
+
+// SnoozeRelease holds repo's release_due case: for days (1 to 90), until
+// its next release (0), or not any more (-1).
+func (h *Hub) SnoozeRelease(ctx context.Context, repo string, days int) (dispatch.ReleaseSnooze, error) {
+	d, err := h.disp()
+	if err != nil {
+		return dispatch.ReleaseSnooze{}, err
+	}
+	var dur time.Duration
+	switch {
+	case days < -1:
+		return dispatch.ReleaseSnooze{}, fmt.Errorf("%w: days is -1 (lift), 0 (until the next release) or 1 to 90", releases.ErrRefused)
+	case days == -1:
+		dur = -1
+	case days > 0:
+		dur = time.Duration(days) * 24 * time.Hour
+	}
+	s, err := d.SnoozeRelease(repo, dur, h.opts.Now())
+	if err != nil {
+		return s, fmt.Errorf("%w: %w", releases.ErrRefused, err)
+	}
+	h.opts.Logf("release %s: snoozed (%d days, %s)", repo, days, Caller(ctx))
+	h.update(func(*Snapshot) {})
+	return s, nil
 }
 
 // CutRelease releases repo as tag, from the plan you approved for head:

@@ -102,6 +102,8 @@ var agentCalls = map[string]bool{
 	// ReleasePlan only reads; CutRelease is left out on purpose: a
 	// release is yours.
 	ghhudv1connect.HubServiceReleasePlanProcedure: false,
+	// SnoozeRelease only holds work: an agent may put a due release off.
+	ghhudv1connect.HubServiceSnoozeReleaseProcedure: true,
 	// true: it changes something, so the hub logs it.
 	ghhudv1connect.HubServiceRefreshProcedure:    true,
 	ghhudv1connect.HubServiceDispatchProcedure:   true,

@@ -304,3 +304,40 @@ func TestWorkspacesAlertOverlaysFailed(t *testing.T) {
 		t.Fatalf("alerts = %+v", got)
 	}
 }
+
+func TestReleaseDueAlertsOncePerAnswer(t *testing.T) {
+	a := NewAlerter(on())
+	answered := func(at time.Time, summary string) dispatch.Case {
+		return dispatch.Case{ID: "release_due|acme/tool|v1.2.0", Kind: dispatch.CaseReleaseDue, Repo: "acme/tool",
+			Decision: &dispatch.Decision{Kind: dispatch.DecideEscalate, Summary: summary, Decided: at}}
+	}
+	t0 := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	if got := a.ReleaseDue([]dispatch.Case{answered(t0, "old")}); got != nil {
+		t.Fatalf("the first call only seeds, got %q", texts(got))
+	}
+	open := dispatch.Case{ID: "release_due|acme/lib|v0.3.0", Kind: dispatch.CaseReleaseDue, Repo: "acme/lib"}
+	other := dispatch.Case{ID: "shared_failure|acme/tool|ci", Kind: dispatch.CaseSharedFailure, Decision: &dispatch.Decision{Summary: "x"}}
+	if got := a.ReleaseDue([]dispatch.Case{answered(t0, "old"), open, other}); got != nil {
+		t.Errorf("nothing new: %q", texts(got))
+	}
+	want := []string{"A release of acme/tool is due: Release v1.3.0 now: done"}
+	got := a.ReleaseDue([]dispatch.Case{answered(t0.Add(time.Hour), "Release v1.3.0 now:\n  done")})
+	if !reflect.DeepEqual(texts(got), want) || got[0].Type != AlertReleaseDue || got[0].Ref != "acme/tool" {
+		t.Errorf("a new answer: %+v", got)
+	}
+	if got := a.ReleaseDue([]dispatch.Case{answered(t0.Add(time.Hour), "Release v1.3.0 now: done")}); got != nil {
+		t.Errorf("alerted twice: %q", texts(got))
+	}
+	if r := []rune(clipText(strings.Repeat("é", 200), 10)); len(r) != 10 || r[9] != '…' {
+		t.Errorf("clipText = %q", string(r))
+	}
+}
+
+func TestReleaseDueQuietWithAlertsOff(t *testing.T) {
+	a := NewAlerter(&config.Config{})
+	a.ReleaseDue(nil)
+	c := dispatch.Case{ID: "release_due|acme/tool|v1.2.0", Kind: dispatch.CaseReleaseDue, Repo: "acme/tool", Decision: &dispatch.Decision{Summary: "s"}}
+	if got := a.ReleaseDue([]dispatch.Case{c}); got != nil {
+		t.Errorf("notify off: %q", texts(got))
+	}
+}

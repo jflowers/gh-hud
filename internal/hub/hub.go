@@ -33,6 +33,7 @@ type Dispatcher interface {
 	Plan(items []model.Item, runs []dispatch.Run) []dispatch.PlanRow
 	Queue() []dispatch.QueueEntry
 	Cases() []dispatch.Case
+	SnoozeRelease(repo string, d time.Duration, now time.Time) (dispatch.ReleaseSnooze, error)
 	Epics() []epic.Epic
 	// EpicsWithRuns is Epics with the pieces that have a run on them
 	// marked running (dispatch.EpicsWithRuns), fullsend's runs included.
@@ -299,6 +300,9 @@ type Backend interface {
 	// token can't cut a release (ErrAgentRelease).
 	ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error)
 	CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error)
+	// SnoozeRelease holds repo's release_due case for days (1 to 90),
+	// until its next release (0), or lifts the snooze (-1) (#550).
+	SnoozeRelease(ctx context.Context, repo string, days int) (dispatch.ReleaseSnooze, error)
 }
 
 // Options configures a Hub.
@@ -912,6 +916,12 @@ func (h *Hub) publish() {
 		alerts := h.alerter.Toolkit(*ts)
 		h.alertMu.Unlock()
 		defer h.post(alerts) // after the snapshot that shows them
+	}
+	if h.opts.Dispatcher != nil && h.ownsDispatch() {
+		h.alertMu.Lock()
+		alerts := h.alerter.ReleaseDue(cases)
+		h.alertMu.Unlock()
+		defer h.post(alerts)
 	}
 
 	h.subsMu.Lock()

@@ -498,7 +498,11 @@ type Dispatcher struct {
 	// epics are the enrolled epics (epics.go), guarded by mu; epicsMod is
 	// epics.json's mtime, epicReading the epics being read, epicChecking a
 	// status refresh in flight.
-	epics        []epic.Epic
+	epics []epic.Epic
+	// relSrc is where release_due cases come from (release_due.go);
+	// releaseAsk stands in for askAgent on them in tests.
+	relSrc       ReleaseSource
+	releaseAsk   func(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error)
 	epicsMod     time.Time
 	epicReading  map[string]bool
 	epicChecking bool

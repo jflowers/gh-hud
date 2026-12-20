@@ -42,7 +42,7 @@ final class DashboardState: ObservableObject {
     @Published var rolloutSelection: RolloutRow.ID?
     @Published var releaseSelection: ReleaseRow.ID?
     /// The repo the Cut Release sheet is for (#549).
-    @Published var cutting: ReleaseRow.ID?
+    @Published var cutting: CutTarget?
     /// The tool whose waiting release the notes sheet shows.
     @Published var release: String?
     @Published var releaseBusy = false
