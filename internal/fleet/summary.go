@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
 
 const (
@@ -25,6 +27,21 @@ const (
 	// summaryCommitsMax caps the commits the snapshot carries.
 	summaryCommitsMax = 50
 )
+
+// summaryAnsibleNote tells the agent about the patching step a range that
+// changes ansible/ takes (ansible.go), so the summary says when machines
+// get patched instead of guessing (jflowers/gh-hud#545).
+const summaryAnsibleNote = `
+This range changes ansible/, so in this same rollout each machine is
+drained and, before its chezmoi apply, the hub runs ansible/fleet-ansible
+for it from the new commit (not through chezmoi). On a Fedora worker that
+is site.yml, then patch.yml (dnf upgrade, a reboot if needed) once per
+patch_epoch in ansible/group_vars/all.yml, rolling the upgrade back if
+it fails; on the hub it is patch-hub --no-casks once per epoch; other
+machines do nothing. A failure pauses the rollout. Say whether this
+rollout patches machines: a new patch_epoch does; a change that leaves
+it alone only runs site.yml.
+`
 
 // Summarizer asks an agent for a short summary of a brief: plain text.
 type Summarizer func(ctx context.Context, title, brief string) (string, error)
@@ -100,7 +117,8 @@ func (c *Coordinator) setRangeLocked(ctx context.Context, base, target string, c
 		return
 	}
 	c.rolling.Pending = true
-	brief := summaryBrief(c.opts.Config.Repo, base, target, cmp)
+	ansible := c.opts.Config.Ansible != config.FleetAnsibleOff && ansibleFile(cmp.Files) != ""
+	brief := summaryBrief(c.opts.Config.Repo, base, target, cmp, ansible)
 	c.rollingWork.Add(1)
 	go func() {
 		defer c.rollingWork.Done()
@@ -135,14 +153,20 @@ func (c *Coordinator) resumeRange(ctx context.Context) {
 }
 
 // summaryBrief is the agent's brief: the range's commits, files and diff.
-func summaryBrief(repo, base, target string, cmp Comparison) string {
+// ansible says the range runs fleet-ansible on each machine first
+// (ansible.go), which the brief then explains.
+func summaryBrief(repo, base, target string, cmp Comparison, ansible bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `## Task
 gh-hud rolls the dotfiles repo %s out to a fleet of machines: each one
 runs chezmoi apply (plus its run scripts and mise installs) at the new
 commit. Say what this rollout changes for the machines, from %s to %s.
 Everything you need is below; you don't need any tool.
-
+`, repo, shortSHA(base), shortSHA(target))
+	if ansible {
+		b.WriteString(summaryAnsibleNote)
+	}
+	b.WriteString(`
 Write two to four plain sentences, under 500 characters, for the owner
 glancing at the rollout: which tools move to which versions, which
 config or scripts change and what that does. No markdown, no commit
@@ -150,7 +174,7 @@ shas, no preamble. Answer with exactly one fenced json block:
 {"summary": "<the sentences>"}
 
 ## Commits (oldest first)
-`, repo, shortSHA(base), shortSHA(target))
+`)
 	for _, k := range cmp.Commits {
 		fmt.Fprintf(&b, "- %s %s\n", shortSHA(k.SHA), strings.TrimSpace(k.Message))
 	}
