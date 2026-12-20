@@ -128,4 +128,26 @@ public interface CommentEventOrBuilder extends
    */
   com.google.protobuf.ByteString
       getEpicBytes();
+
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @return The assignError.
+   */
+  java.lang.String getAssignError();
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @return The bytes for assignError.
+   */
+  com.google.protobuf.ByteString
+      getAssignErrorBytes();
 }

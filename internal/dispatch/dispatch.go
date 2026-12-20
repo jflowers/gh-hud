@@ -512,6 +512,9 @@ type Dispatcher struct {
 	// guarded by mu; fullsendMod is fullsend-runs.json's mtime.
 	fullsend    []fullsendRun
 	fullsendMod time.Time
+	// viewer is your GitHub node ID, read once to assign fullsend's work
+	// to you (assign.go); guarded by mu.
+	viewer string
 	// fixes are the /fs-fix posts gh-hud made by rule (fullsend_cases.go),
 	// guarded by mu; fixesMod is fullsend-fixes.json's mtime.
 	fixes    []fixPost

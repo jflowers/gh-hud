@@ -56,6 +56,9 @@ type CommentEvent struct {
 	// Suggested: its rule held when it was posted.
 	Suggested bool   `json:"suggested,omitempty"`
 	Err       string `json:"error,omitempty"`
+	// AssignErr is why a posted /fs-code's issue couldn't be assigned to
+	// you (assign.go); the post itself went through.
+	AssignErr string `json:"assign_error,omitempty"`
 	// Epic is the epic gh-hud posted it for, running a piece through
 	// fullsend (epic_fullsend.go); "" for one you posted.
 	Epic string `json:"epic,omitempty"`
@@ -212,6 +215,11 @@ func (d *Dispatcher) PostComment(ctx context.Context, name string, it model.Item
 	ev.URL = url
 	if err != nil {
 		ev.Err = err.Error()
+	} else if it.Kind == model.KindIssue && isFsCode(ev.Text) {
+		// fullsend works the issue for you: it's yours (assign.go).
+		if aerr := d.assignItem(ctx, it); aerr != nil {
+			ev.AssignErr = aerr.Error()
+		}
 	}
 	d.recordCommentEvent(ev)
 	if err != nil {

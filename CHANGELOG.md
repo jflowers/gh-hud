@@ -8,6 +8,20 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- fullsend's work is assigned to you (`internal/dispatch/assign.go`).
+  When gh-hud posts `/fs-code` on an issue, for an epic piece or from the
+  comment command, it assigns the issue to you. When fullsend's code agent
+  opens the PR for an epic piece, gh-hud assigns that PR to you once, so
+  unassigning yourself sticks; a PR someone else opened for the piece is
+  left alone. An assigned PR comes in through the `assignee:@me` search,
+  which has no time window: before, a coder-bot PR was seen only through
+  the queue sweep, so a piece PR quiet for longer than
+  `queue_window_hours` (often one waiting on you) left the refresh, and
+  the uf review gate, its cases and auto-merge stopped acting on it.
+  Assignment is best effort: a refusal is an epic note, or `assign_error`
+  on the comment's History entry, never a failed post. fullsend's
+  workflows don't run on assignment.
+
 - The drift check now finds user-owned scaffold files that have fallen
   behind the release (`internal/toolkit/drift.go`). A tool's `stale_paths`
   (`stale_paths = [".opencode/agents/"]` beside `force = ["--force"]`)

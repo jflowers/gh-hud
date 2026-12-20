@@ -212,6 +212,33 @@ public object CommentEventKt {
     public fun clearEpic() {
       _builder.clearEpic()
     }
+
+    /**
+     * ```
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * ```
+     *
+     * `string assign_error = 9 [json_name = "assignError"];`
+     */
+    public var assignError: kotlin.String
+      @kotlin.jvm.JvmName("getAssignError")
+        get() = _builder.assignError
+      @kotlin.jvm.JvmName("setAssignError")
+        set(value) {
+        _builder.assignError = value
+      }
+    /**
+     * ```
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * ```
+     *
+     * `string assign_error = 9 [json_name = "assignError"];`
+     */
+    public fun clearAssignError() {
+      _builder.clearAssignError()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CommentEvent.copy(block: `io.github.jflowers.ghhud.api.v1`.CommentEventKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CommentEvent =
