@@ -13,6 +13,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
 var (
@@ -292,5 +293,22 @@ func TestCaseActionKinds_RoundTripBothDirections(t *testing.T) {
 		if back := caseActionKindFromPB(caseActionKindToPB(kind)); back != kind {
 			t.Errorf("kind %q did not survive the wire round trip — came back %q; the two switches have drifted", kind, back)
 		}
+	}
+}
+
+// The Mac and Android apps read a drift's accepted files from the wire;
+// without them they'd show a customized file as nothing at all.
+func TestToolkitDriftAcceptedRoundTrip(t *testing.T) {
+	in := toolkit.Snapshot{Drift: []toolkit.Drift{{
+		Target: "acme/app", Status: toolkit.DriftFound,
+		Stale:    []string{".opencode/agents/divisor-guard.md"},
+		Accepted: []string{".opencode/agents/divisor-curator.md"},
+	}}}
+	p := toolkitToPB(in)
+	if got := p.GetDrift()[0].GetAccepted(); !reflect.DeepEqual(got, in.Drift[0].Accepted) {
+		t.Errorf("on the wire: %v", got)
+	}
+	if got := toolkitFromPB(p).Drift[0]; !reflect.DeepEqual(got.Accepted, in.Drift[0].Accepted) || !reflect.DeepEqual(got.Stale, in.Drift[0].Stale) {
+		t.Errorf("back: %+v", got)
 	}
 }

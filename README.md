@@ -2805,13 +2805,15 @@ release = "unbound-force/unbound-force"                # release links, and its 
 mise = "go:github.com/unbound-force/unbound-force/cmd/unbound-force"
 bin = "unbound-force"
 init = ["init"]                                        # the default
-force = ["--force"]                                    # what makes init overwrite user-owned files (drift only)
+force = ["--force"]                                    # what makes init overwrite user-owned files (drift and fix only)
+stale_paths = [".opencode/agents/"]                    # where a forced change counts as stale; unset: anywhere force reaches
 problems = ['^✗ ', '^— review-plugins skipped']        # output lines that fail the run (below)
 
 [[target]]
 repo = "unbound-force/dewey"
 tools = ["uf", "replicator", "gaze", "dewey"]
 args.gaze = ["--ci", "--gaze-version", "{version}"]    # {version} is the release tag
+accept_stale = [".opencode/agents/divisor-curator.md"] # customized on purpose: not stale (needs a tool with force)
 
 [[target]]
 overlay = "fullsend-ai/.uf/fullsend"                   # relative to the ghws root
@@ -2819,6 +2821,13 @@ name = "fullsend-ai/fullsend (overlay)"
 tools = ["uf"]
 args.uf = ["--lang", "go"]
 ```
+
+`stale_paths` and `accept_stale` drive the stale check under [Scaffold
+drift](#scaffold-drift). `stale_paths` needs `force` on the same tool, and
+`accept_stale` needs a tool in the target's list that sets `force`;
+either one without it fails the manifest. An older gh-hud refuses a
+manifest with a key it doesn't know, so set these only once every hub
+runs a gh-hud that has them.
 
 An init can exit 0 having done only part of its job. uf finishes the
 scaffold when its review plugins fail to activate, or skips them when
@@ -2966,7 +2975,7 @@ status -hub mac` reads the rollouts on the hub the Mac app uses.
 Once a day the hub dry-runs every target's inits at the fleet's pins, in a
 scratch worktree, and keeps what it finds (issue #77; it survives restarts
 in `toolkit.json`). A repo **drifted** when that scaffold would change
-tool-owned files: a hand edit to a file a tool owns, or a rollout the repo
+tool-owned files, or when user-owned files are stale (below): a hand edit to a file a tool owns, or a rollout the repo
 missed ("missed a rollout: uf 0.21.0 < 0.22.0", read from its
 `Toolkit-Scaffold` trailers and scaffold PRs). A repo the pins' scaffold
 leaves alone matches the pin, whatever its records say. A repo scaffolded from a
@@ -2976,16 +2985,26 @@ fix.
 
 An init skips the user-owned files that already exist, so those never get
 a release's changes. For a tool whose manifest entry sets `force`, the
-check runs its init again with it and lists the user-owned files that
-differ from the release, apart from the drift: they're yours to merge by
-hand, and a fix leaves them alone.
+check runs its init again with it, on its own over the scratch tree, and
+lists the user-owned files that differ from the release as **stale**.
+With `stale_paths` set, only changes under those paths count, and the
+rest of what force rewrote (a repo's review or model matrix, say) is put
+back. A file the target lists in `accept_stale` shows as **customized on
+purpose**, not stale. Stale files count as drift. A tool that sets
+`force` is recorded as verified at the pin only once its forced pass ran.
+
+A fix refreshes the stale files from the release (never the accepted
+ones) and always holds its PR, since it overwrites files a person may
+have edited: read the diff before you merge it. The PR body lists the
+refreshed files; a change you want to keep goes back in by hand and into
+`accept_stale`. The fix's shrink check leaves the refreshed files out.
 
 Nothing is written outside the scratch worktree until you ask: `f` (twice)
 on a drifted repo in the toolkit view, **Fix…** in the Mac's Tools pane,
 **Fix** on the phone, or `gh-hud toolkit fix <repo>` (an overlay by its
 name without the note, such as `fullsend-ai/agents`). That runs `gh-hud
-toolkit scaffold` for that repo at the pins: a PR (held when agent commands
-or definitions change), or an overlay commit, as a rollout would. The agent
+toolkit scaffold` for that repo at the pins: a PR (held when it touches
+`hold_paths` or refreshes stale files), or an overlay commit, as a rollout would. The agent
 token can't. `X` (**Check Drift**, **Drift** on the phone) checks now, and a
 repo that newly drifts notifies.
 

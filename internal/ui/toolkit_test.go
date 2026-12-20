@@ -164,7 +164,8 @@ func TestToolkitDrift(t *testing.T) {
 	snap.Drift = []toolkit.Drift{
 		{Target: "a/b", Status: toolkit.DriftNone},
 		{Target: "a/c", Status: toolkit.DriftFound, Files: []string{".opencode/commands/uf.finale.md"}, Added: 3, Deleted: 1,
-			Behind: []string{"uf 0.20.0 < 0.21.0"}, Stale: []string{".uf/config.yaml"}},
+			Behind: []string{"uf 0.20.0 < 0.21.0"}, Stale: []string{".uf/config.yaml"},
+			Accepted: []string{".opencode/agents/divisor-curator.md"}},
 	}
 	fake.SetSnap(hub.Snapshot{Seq: 1, Toolkit: &snap})
 	m := New(config.Default(), fake)
@@ -173,7 +174,8 @@ func TestToolkitDrift(t *testing.T) {
 	m.toolkitSel = 4 // a/c's drift
 	out := m.toolkitView()
 	for _, want := range []string{"scaffold drift", "matches the pin", "missed a rollout: uf 0.20.0 < 0.21.0",
-		".opencode/commands/uf.finale.md", ".uf/config.yaml (the init skips it)", "X drift"} {
+		".opencode/commands/uf.finale.md", ".uf/config.yaml (the init skips it)",
+		".opencode/agents/divisor-curator.md (customized on purpose)", "X drift"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("drift view missing %q", want)
 		}

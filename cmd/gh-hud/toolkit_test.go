@@ -16,7 +16,8 @@ func TestPrintDrift(t *testing.T) {
 	printDrift(toolkit.Snapshot{
 		DriftAt: time.Date(2026, 11, 26, 9, 0, 0, 0, time.Local),
 		Drift: []toolkit.Drift{
-			{Target: "acme/app", Status: toolkit.DriftFound, Files: []string{".uf/a.json"}, Added: 2, Stale: []string{".uf/config.yaml"}},
+			{Target: "acme/app", Status: toolkit.DriftFound, Files: []string{".uf/a.json"}, Added: 2, Stale: []string{".uf/config.yaml"},
+				Accepted: []string{".opencode/agents/divisor-curator.md"}},
 			{Target: "acme/lib", Status: toolkit.DriftNone},
 			{Target: "acme/web", Status: toolkit.DriftFound, Files: []string{".uf/b"}, Fix: "https://github.com/acme/web/pull/4"},
 			{Target: "acme/agents (overlay)", Status: toolkit.DriftFound, Files: []string{".uf/c"}},
@@ -29,6 +30,7 @@ func TestPrintDrift(t *testing.T) {
 		"DRIFT (checked Nov 26 09:00)",
 		"acme/app  drifted  1 tool-owned file(s) differ (+2 −0); 1 user-owned file(s) the init skips differ from the release  (gh-hud toolkit fix acme/app)",
 		"    skipped by the init, differs from the release: .uf/config.yaml",
+		"    customized on purpose (accept_stale): .opencode/agents/divisor-curator.md",
 		"acme/lib  matches the pin\n",
 		"fix: https://github.com/acme/web/pull/4",
 		"(gh-hud toolkit fix acme/agents)",
