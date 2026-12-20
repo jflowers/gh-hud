@@ -78,6 +78,9 @@ type fullsendRun struct {
 	// AssignedPR is the piece's PR gh-hud last assigned to you, or left
 	// alone as not fullsend's (assign.go): each PR is handled once.
 	AssignedPR int `json:"assigned_pr,omitempty"`
+	// AssignTries counts the checks in a row GitHub refused to assign the
+	// piece's PR (assign.go).
+	AssignTries int `json:"assign_tries,omitempty"`
 }
 
 func (f fullsendRun) live() bool { return f.Status == RunRunning }
@@ -144,16 +147,17 @@ func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic
 	ev := CommentEvent{Name: "fs-code", Ref: it.Ref(), Text: body, URL: url, At: now, Epic: e.Ref}
 	if err != nil {
 		ev.Err = err.Error()
+	} else if aerr := d.assignItem(ctx, it); aerr != nil {
+		ev.AssignErr = clip(aerr.Error(), 200) // History keeps it; the note says it once
 	}
 	d.recordCommentEvent(ev)
 	if err != nil {
 		return Record{}, fmt.Errorf("post /fs-code on %s: %w", it.Ref(), err)
 	}
 	f := fullsendRun{Epic: e.Ref, Piece: it.Ref(), Started: now, URL: url, Status: RunRunning}
-	aerr := d.assignItem(ctx, it)
 	d.mu.Lock()
-	if aerr != nil {
-		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: posted /fs-code on %s but couldn't assign it to you: %s", e.Ref, it.Ref(), clip(aerr.Error(), 200)))
+	if ev.AssignErr != "" {
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: posted /fs-code on %s but couldn't assign it to you: %s", e.Ref, it.Ref(), ev.AssignErr))
 	}
 	d.fullsend = append(d.fullsend, f)
 	d.saveFullsendLocked()

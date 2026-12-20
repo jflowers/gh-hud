@@ -48,7 +48,8 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
     public let status: String
     public let tone: Tone
     /// One line: why a run failed or what it said; a checkout event's
-    /// outcome; the comment posted, or why it wasn't.
+    /// outcome; the comment posted, or why it wasn't (or why its issue
+    /// wasn't assigned to you).
     public let detail: String
     public let run: Ghhud_V1_Run?
     public let event: Ghhud_V1_CheckoutEvent?
@@ -104,8 +105,9 @@ public struct HistoryRow: Identifiable, Equatable, Sendable {
         self.at = at
         took = nil
         status = c.error.isEmpty ? "posted" : "failed"
-        tone = c.error.isEmpty ? .good : .bad
-        detail = HistoryList.firstLine(c.error.isEmpty ? c.text : c.error)
+        // A posted /fs-code whose issue GitHub wouldn't assign to you.
+        tone = !c.error.isEmpty ? .bad : c.assignError.isEmpty ? .good : .warn
+        detail = HistoryList.firstLine(!c.error.isEmpty ? c.error : c.assignError.isEmpty ? c.text : "not assigned to you: " + c.assignError)
         run = nil
         event = nil
         comment = c

@@ -12,7 +12,10 @@ package dispatch
 // acting on it.
 //
 //   - Assignment is best effort: the command was posted either way, so a
-//     refused assignment is a note, never a failed post or run.
+//     refused assignment is a note (and assign_error on the post's History
+//     entry), never a failed post or run. A piece's PR is tried on
+//     assignTries checks before it's left alone; a check cut off by its
+//     deadline doesn't count.
 //   - A piece's PR is assigned once (fullsendRun.AssignedPR), so
 //     unassigning yourself sticks. Only a PR fullsend's coder bot opened
 //     is assigned; another PR that closes the piece's issue is left alone.
@@ -127,6 +130,11 @@ type prToAssign struct {
 	pr      int
 }
 
+// assignTries is how many checks in a row an assignment GitHub refuses
+// is tried before the PR is left unassigned, with a note: a blip or a
+// rate limit passes, a refusal doesn't retry for ever.
+const assignTries = 3
+
 // assignFullsendPRs assigns you the open PR fullsend's code agent opened
 // for each piece a fullsend run was posted on, once per PR. It runs after
 // an epic status check, so the pieces' PRs are fresh.
@@ -154,31 +162,44 @@ func (d *Dispatcher) assignFullsendPRs(ctx context.Context) {
 		if f.Status != RunRunning && f.Status != RunOK {
 			continue
 		}
-		repo, _, _ := epic.ParseRef(piece)
+		repo, _, ok := epic.ParseRef(piece)
+		if !ok {
+			continue
+		}
 		want = append(want, prToAssign{epic: f.Epic, piece: piece, started: f.Started, repo: repo, pr: n.PR})
 	}
 	d.mu.Unlock()
 	slices.SortFunc(want, func(a, b prToAssign) int { return strings.Compare(a.piece, b.piece) })
 	for _, w := range want {
 		id, author, err := d.prAuthor(ctx, w.repo, w.pr)
+		if ctx.Err() != nil {
+			return // the check's deadline: the rest wait for the next one
+		}
 		if err != nil {
 			continue // asked again after the next check
 		}
-		note := ""
+		var aerr error
 		if isLogin(author, fullsendBot(w.repo, "coder")) {
-			if err := d.assignMe(ctx, id); err != nil {
-				note = fmt.Sprintf("epic %s: couldn't assign %s#%d, fullsend's PR for %s, to you: %s", w.epic, w.repo, w.pr, w.piece, clip(err.Error(), 200))
+			aerr = d.assignMe(ctx, id)
+			if aerr != nil && ctx.Err() != nil {
+				return // cut off, not refused: tried again next check
 			}
 		}
 		d.mu.Lock()
 		for i := len(d.fullsend) - 1; i >= 0; i-- {
-			if f := &d.fullsend[i]; f.Piece == w.piece && f.Started.Equal(w.started) {
-				f.AssignedPR = w.pr
-				break
+			f := &d.fullsend[i]
+			if f.Piece != w.piece || !f.Started.Equal(w.started) {
+				continue
 			}
-		}
-		if note != "" {
-			d.epicNotes = append(d.epicNotes, note)
+			if aerr != nil {
+				if f.AssignTries++; f.AssignTries < assignTries {
+					break // tried again next check
+				}
+				d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: couldn't assign %s#%d, fullsend's PR for %s, to you after %d tries: %s",
+					w.epic, w.repo, w.pr, w.piece, assignTries, clip(aerr.Error(), 200)))
+			}
+			f.AssignedPR, f.AssignTries = w.pr, 0
+			break
 		}
 		d.saveFullsendLocked()
 		d.mu.Unlock()

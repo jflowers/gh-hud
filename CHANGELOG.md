@@ -18,9 +18,11 @@ under [Unreleased] until a release tags them.
   the queue sweep, so a piece PR quiet for longer than
   `queue_window_hours` (often one waiting on you) left the refresh, and
   the uf review gate, its cases and auto-merge stopped acting on it.
-  Assignment is best effort: a refusal is an epic note, or `assign_error`
-  on the comment's History entry, never a failed post. fullsend's
-  workflows don't run on assignment.
+  Assignment is best effort: a refusal is an epic note and `assign_error`
+  on the post's History entry, which the Mac and Android apps show as
+  `not assigned to you`, never a failed post. A PR GitHub won't assign is
+  tried on 3 status checks before it's left alone. fullsend's workflows
+  don't run on assignment.
 
 - The drift check now finds user-owned scaffold files that have fallen
   behind the release (`internal/toolkit/drift.go`). A tool's `stale_paths`

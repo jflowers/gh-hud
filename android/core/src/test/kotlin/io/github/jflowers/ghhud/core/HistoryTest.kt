@@ -81,4 +81,15 @@ class HistoryTest {
         assertEquals("epic acme/r#29, by gh-hud", facts["for"])
         assertNull(HistoryDetail.facts(mine, now, ZoneOffset.UTC).firstOrNull { it.label == "for" })
     }
+
+    @Test
+    fun aPostedFsCodeWhoseIssueIsntYoursWarns() {
+        val s = snapshot {
+            commentHistory += commentEvent { name = "fs-code"; ref = "acme/r#30"; text = "/fs-code"; at = ts(3_000); assignError = "Resource not accessible" }
+        }
+        val row = HistoryList.rows(s, now = now).single()
+        assertEquals("posted" to Tone.WARN, row.status to row.tone)
+        assertEquals("not assigned to you: Resource not accessible", row.detail)
+        assertEquals(listOf("Posted", "Not assigned to you"), HistoryDetail.lists(row).map { it.title })
+    }
 }
