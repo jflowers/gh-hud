@@ -560,6 +560,78 @@ func TestFetchReviewAsks_SkipsUnchangedPRs(t *testing.T) {
 	}
 }
 
+// TestUnreadAsks_CapsReadsAtTheNewest pins the section-wide bound: of 25
+// changed PRs only the askReadCap most recently updated are read, and a
+// PR past the cap replays its last read until a later refresh reads it.
+func TestUnreadAsks_CapsReadsAtTheNewest(t *testing.T) {
+	resetAskReads(t)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	var prs []prNode
+	for i := 1; i <= 25; i++ {
+		n := prNodeFor(t, i)
+		n.UpdatedAt = now.Add(-time.Duration(i) * time.Minute) // #1 newest, #25 oldest
+		prs = append(prs, n)
+	}
+	// #25 was read before and had an ask; it has changed since.
+	stale := &ReviewAsk{By: "maint", Role: "maintain", At: now.Add(-time.Hour)}
+	recordAsk(prs[24], "old-head", stale, now)
+
+	out := map[string]*ReviewAsk{}
+	read := unreadAsks(prs, out, now)
+	if len(read) != askReadCap {
+		t.Fatalf("read %d PRs, want askReadCap (%d)", len(read), askReadCap)
+	}
+	for i, n := range read {
+		if n.Number != i+1 {
+			t.Errorf("read[%d] is #%d, want #%d: the newest are read first", i, n.Number, i+1)
+		}
+	}
+	if got := out[prs[24].URL]; !reflect.DeepEqual(got, stale) {
+		t.Errorf("a PR past the cap should replay its last read: got %+v want %+v", got, stale)
+	}
+	if len(out) != 1 {
+		t.Errorf("only the PR with a stored read replays: %+v", out)
+	}
+}
+
+// TestUnreadAsks_DropsReadsNoSearchReturns pins the stored reads' bound:
+// a read whose PR no search has returned for askReadTTL is dropped, and a
+// PR a search returns keeps its read alive.
+func TestUnreadAsks_DropsReadsNoSearchReturns(t *testing.T) {
+	resetAskReads(t)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	gone, kept, returned := prNodeFor(t, 1), prNodeFor(t, 2), prNodeFor(t, 3)
+	recordAsk(gone, "h", nil, now.Add(-askReadTTL-time.Minute))
+	recordAsk(kept, "h", nil, now.Add(-askReadTTL+time.Minute))
+	recordAsk(returned, "h", nil, now.Add(-askReadTTL+time.Second))
+
+	unreadAsks([]prNode{returned}, map[string]*ReviewAsk{}, now)
+	askMu.Lock()
+	defer askMu.Unlock()
+	if _, ok := askReads[gone.URL]; ok {
+		t.Error("a read no search returned for askReadTTL should be dropped")
+	}
+	if _, ok := askReads[kept.URL]; !ok {
+		t.Error("a read inside askReadTTL should be kept")
+	}
+	if e := askReads[returned.URL]; !e.seen.Equal(now) {
+		t.Errorf("a returned PR's read should be seen now: seen %v", e.seen)
+	}
+}
+
+// TestMentionRE_CompilesOncePerLogin: every text on every PR is checked
+// against the same login, so its pattern is compiled once and reused,
+// case ignored.
+func TestMentionRE_CompilesOncePerLogin(t *testing.T) {
+	a := mentionRE("jflowers")
+	if b := mentionRE("JFlowers"); a != b {
+		t.Error("the same login, any case, should reuse one compiled pattern")
+	}
+	if mentionRE("someone") == a {
+		t.Error("another login needs its own pattern")
+	}
+}
+
 // TestFetchReviewAsks_BatchesAtTen pins the batch boundary: 11 PRs ride
 // exactly two graphql queries — ten in the first, one in the second — and
 // the aliases and variables restart per batch.

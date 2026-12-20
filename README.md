@@ -88,10 +88,14 @@ described under [Agent dispatch](#agent-dispatch) and
   way the asker needs the triage role or above on the repo, and when both
   ask, the newer one counts. Once you review the PR, or if you've already
   approved its head, the ask is answered, and only a new mention or
-  request asks again. Asked reviews have no round limit. The rules view
+  request asks again. Asked reviews have no round limit. Like the rest of
+  the Queue, an asked PR drains by itself only with `auto = true`; with it
+  off, the PR waits in the Queue for you to dispatch it. The rules view
   names who asked, how, and when. A looked-up repo role is trusted for an
   hour, so a role change can take that long to count, and only a PR's last
-  30 comments and 30 reviews are read for asks.
+  30 comments and 30 reviews are read for asks. A PR is read again only
+  when it has changed, and each search reads at most 20 changed PRs a
+  refresh, newest first; the rest wait for a later refresh.
 
 Your own sections (Mine, Review, Issues and the `by_label` issues) read
 every match, page by page, up to 300 each: auto-merge, the merge train,

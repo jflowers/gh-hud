@@ -391,7 +391,11 @@ func TestMarkReadyQueueScope(t *testing.T) {
 		return it
 	}
 	items := []Item{pr("fullsend-ai/fullsend"), pr("fullsend-ai/rfe-creator"), asked("fullsend-ai/rfe-creator"), asked("fullsend-ai/excluded")}
-	markReady(items, "me", 48*time.Hour, bots, config.TaskConfig{Repos: []string{"fullsend-ai/fullsend"}, ExcludeRepos: []string{"fullsend-ai/excluded"}})
+	// auto is off on purpose: the Queue holds what review would take,
+	// asked or not, and auto only decides whether it drains by itself
+	// (dispatch's autoWants). An asked PR waits for you like any other.
+	review := config.TaskConfig{Repos: []string{"fullsend-ai/fullsend"}, ExcludeRepos: []string{"fullsend-ai/excluded"}}
+	markReady(items, "me", 48*time.Hour, bots, review)
 	if items[0].Cats&CatQueue == 0 {
 		t.Errorf("in-scope PR should be queued, got %s", items[0].Cats)
 	}
