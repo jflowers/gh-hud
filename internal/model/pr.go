@@ -45,6 +45,7 @@ const prFields = `
         labels(first: 20) { nodes { name } }
         headRefName
         headRefOid
+        baseRefName
         additions
         deletions
         changedFiles
@@ -150,6 +151,7 @@ type prNode struct {
 	} `json:"labels"`
 	HeadRefName string `json:"headRefName"`
 	HeadRefOid  string `json:"headRefOid"`
+	BaseRefName string `json:"baseRefName"`
 	Additions   int    `json:"additions"`
 	Deletions   int    `json:"deletions"`
 	Changed     int    `json:"changedFiles"`
@@ -461,6 +463,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		CreatedAt:  n.CreatedAt,
 		UpdatedAt:  n.UpdatedAt,
 		HeadBranch: n.HeadRefName,
+		BaseBranch: n.BaseRefName,
 		Merge:      " ",
 
 		NodeID:           n.ID,

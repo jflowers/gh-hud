@@ -923,6 +923,9 @@ message Item {
   // The commit your standing approval was made on: your latest
   // approve-or-request review approves. "" when it doesn't.
   string my_approved_at = 70;
+  // The branch the PR merges into: the default branch, or another PR's
+  // head when the PR is stacked on it.
+  string base_branch = 71;
 }
 
 // ItemReview is one reviewer's latest review of a PR.

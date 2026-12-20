@@ -2401,6 +2401,33 @@ public object ItemKt {
     public fun clearMyApprovedAt() {
       _builder.clearMyApprovedAt()
     }
+
+    /**
+     * ```
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * ```
+     *
+     * `string base_branch = 71 [json_name = "baseBranch"];`
+     */
+    public var baseBranch: kotlin.String
+      @kotlin.jvm.JvmName("getBaseBranch")
+        get() = _builder.baseBranch
+      @kotlin.jvm.JvmName("setBaseBranch")
+        set(value) {
+        _builder.baseBranch = value
+      }
+    /**
+     * ```
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * ```
+     *
+     * `string base_branch = 71 [json_name = "baseBranch"];`
+     */
+    public fun clearBaseBranch() {
+      _builder.clearBaseBranch()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =
