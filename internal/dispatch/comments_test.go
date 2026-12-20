@@ -179,9 +179,20 @@ type commentGitHub struct {
 	bodies []string
 	ids    []string
 	err    error
+	// assigned are the assignments, "subject→assignee"; assignErr refuses
+	// them.
+	assigned  []string
+	assignErr error
 }
 
 func (g *commentGitHub) mutate(_ context.Context, q string, vars map[string]any, out any) error {
+	if strings.Contains(q, "addAssigneesToAssignable") {
+		if g.assignErr != nil {
+			return g.assignErr
+		}
+		g.assigned = append(g.assigned, vars["id"].(string)+"→"+vars["me"].(string))
+		return nil
+	}
 	if !strings.Contains(q, "addComment") {
 		return errors.New("unexpected mutation")
 	}
@@ -202,6 +213,9 @@ func TestPostComment(t *testing.T) {
 	g := &commentGitHub{}
 	d.ghMutate = g.mutate
 	d.ghQuery = func(_ context.Context, q string, out any) error {
+		if q == "query { viewer { id } }" {
+			return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+		}
 		if !strings.Contains(q, "issueOrPullRequest(number: 8)") {
 			return errors.New("unexpected query " + q)
 		}
@@ -223,6 +237,11 @@ func TestPostComment(t *testing.T) {
 	}
 	if strings.Join(g.ids, " ") != "PR_7 I_8" || strings.Join(g.bodies, "|") != "/ok-to-test "+head+"|/fs-code" {
 		t.Errorf("posted %v %v", g.ids, g.bodies)
+	}
+	// /fs-code hands the issue to fullsend for you: it's assigned to you.
+	// No other command assigns.
+	if strings.Join(g.assigned, " ") != "I_8→U_me" {
+		t.Errorf("assigned %v, want only the /fs-code issue", g.assigned)
 	}
 
 	// Refusals post nothing and record nothing.
@@ -341,5 +360,26 @@ func TestAddCommentRefusesToolNameInGuardedOrgs(t *testing.T) {
 	}
 	if _, err := d.addComment(context.Background(), it, "Started by an automated run."); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A refused assignment leaves a posted /fs-code as it was: the post went
+// through, and History keeps why the issue isn't yours.
+func TestPostFsCodeAssignRefused(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), StateDir: t.TempDir(), Comments: fullsendComments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &commentGitHub{assignErr: errors.New("Could not resolve to a User")}
+	d.ghMutate = g.mutate
+	d.ghQuery = func(_ context.Context, q string, out any) error {
+		return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+	}
+	ev, err := d.PostComment(context.Background(), "fs-code", issue(func(it *model.Item) { it.NodeID = "I_8" }))
+	if err != nil || ev.URL == "" || ev.Err != "" || !strings.Contains(ev.AssignErr, "Could not resolve") {
+		t.Fatalf("event = %+v, err = %v", ev, err)
+	}
+	if h := d.CommentHistory(); len(h) != 1 || h[0].AssignErr == "" || h[0].Err != "" {
+		t.Errorf("history = %+v", h)
 	}
 }

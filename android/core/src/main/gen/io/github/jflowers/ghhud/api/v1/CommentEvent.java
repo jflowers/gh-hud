@@ -25,6 +25,7 @@ public  final class CommentEvent extends
     url_ = "";
     error_ = "";
     epic_ = "";
+    assignError_ = "";
   }
   private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
@@ -456,6 +457,78 @@ public  final class CommentEvent extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     epic_ = value.toStringUtf8();
+
+  }
+
+  public static final int ASSIGN_ERROR_FIELD_NUMBER = 9;
+  private java.lang.String assignError_;
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @return The assignError.
+   */
+  @java.lang.Override
+  public java.lang.String getAssignError() {
+    return assignError_;
+  }
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @return The bytes for assignError.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAssignErrorBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(assignError_);
+  }
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @param value The assignError to set.
+   */
+  private void setAssignError(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    assignError_ = value;
+  }
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   */
+  private void clearAssignError() {
+
+    assignError_ = getDefaultInstance().getAssignError();
+  }
+  /**
+   * <pre>
+   * Why a posted /fs-code's issue couldn't be assigned to you; the post
+   * itself went through.
+   * </pre>
+   *
+   * <code>string assign_error = 9 [json_name = "assignError"];</code>
+   * @param value The bytes for assignError to set.
+   */
+  private void setAssignErrorBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    assignError_ = value.toStringUtf8();
 
   }
 
@@ -1006,6 +1079,80 @@ public  final class CommentEvent extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * </pre>
+     *
+     * <code>string assign_error = 9 [json_name = "assignError"];</code>
+     * @return The assignError.
+     */
+    @java.lang.Override
+    public java.lang.String getAssignError() {
+      return instance.getAssignError();
+    }
+    /**
+     * <pre>
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * </pre>
+     *
+     * <code>string assign_error = 9 [json_name = "assignError"];</code>
+     * @return The bytes for assignError.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAssignErrorBytes() {
+      return instance.getAssignErrorBytes();
+    }
+    /**
+     * <pre>
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * </pre>
+     *
+     * <code>string assign_error = 9 [json_name = "assignError"];</code>
+     * @param value The assignError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAssignError(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAssignError(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * </pre>
+     *
+     * <code>string assign_error = 9 [json_name = "assignError"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAssignError() {
+      copyOnWrite();
+      instance.clearAssignError();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a posted /fs-code's issue couldn't be assigned to you; the post
+     * itself went through.
+     * </pre>
+     *
+     * <code>string assign_error = 9 [json_name = "assignError"];</code>
+     * @param value The bytes for assignError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAssignErrorBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAssignErrorBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.CommentEvent)
   }
   @java.lang.Override
@@ -1031,10 +1178,11 @@ public  final class CommentEvent extends
             "suggested_",
             "error_",
             "epic_",
+            "assignError_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u1009\u0000\u0006\u0007\u0007\u0208\b\u0208";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u1009\u0000\u0006\u0007\u0007\u0208\b\u0208\t\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

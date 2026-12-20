@@ -308,6 +308,9 @@ message CommentEvent {
   // The epic gh-hud posted it for, running a piece through fullsend; ""
   // for one you posted.
   string epic = 8;
+  // Why a posted /fs-code's issue couldn't be assigned to you; the post
+  // itself went through.
+  string assign_error = 9;
 }
 
 message ExplainItemRequest {

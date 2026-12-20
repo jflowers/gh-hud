@@ -75,6 +75,9 @@ type fullsendRun struct {
 	Reason    string     `json:"reason,omitempty"`  // why it failed, or why the outcome is unknown
 	Summary   string     `json:"summary,omitempty"` // fullsend's last comment on the issue since the post
 	PR        int        `json:"pr,omitempty"`      // the PR that ended it
+	// AssignedPR is the piece's PR gh-hud last assigned to you, or left
+	// alone as not fullsend's (assign.go): each PR is handled once.
+	AssignedPR int `json:"assigned_pr,omitempty"`
 }
 
 func (f fullsendRun) live() bool { return f.Status == RunRunning }
@@ -147,7 +150,11 @@ func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic
 		return Record{}, fmt.Errorf("post /fs-code on %s: %w", it.Ref(), err)
 	}
 	f := fullsendRun{Epic: e.Ref, Piece: it.Ref(), Started: now, URL: url, Status: RunRunning}
+	aerr := d.assignItem(ctx, it)
 	d.mu.Lock()
+	if aerr != nil {
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: posted /fs-code on %s but couldn't assign it to you: %s", e.Ref, it.Ref(), clip(aerr.Error(), 200)))
+	}
 	d.fullsend = append(d.fullsend, f)
 	d.saveFullsendLocked()
 	d.mu.Unlock()
@@ -289,9 +296,17 @@ func equalRun(a, b fullsendRun) bool {
 	return string(ja) == string(jb)
 }
 
-// trackFullsend reads each live fullsend run's issue and moves the run on.
-// It runs after an epic status check, so the pieces' states are fresh.
+// trackFullsend moves the live fullsend runs on and assigns you the PRs
+// they opened. It runs after an epic status check, so the pieces' states
+// are fresh.
 func (d *Dispatcher) trackFullsend(ctx context.Context) {
+	d.advanceFullsend(ctx)
+	d.assignFullsendPRs(ctx)
+}
+
+// advanceFullsend reads each live fullsend run's issue and moves the run
+// on.
+func (d *Dispatcher) advanceFullsend(ctx context.Context) {
 	d.mu.Lock()
 	nodes := map[string]epic.Node{}
 	var live []fullsendRun

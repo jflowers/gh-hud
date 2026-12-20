@@ -31,6 +31,9 @@ func fullsendDispatcher(t *testing.T) (*Dispatcher, *commentGitHub) {
 	g := &commentGitHub{}
 	d.ghMutate = g.mutate
 	d.ghQuery = func(_ context.Context, q string, out any) error {
+		if q == "query { viewer { id } }" {
+			return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+		}
 		if !strings.Contains(q, "issueOrPullRequest") {
 			return errors.New("test: GitHub isn't reachable")
 		}
@@ -61,6 +64,10 @@ func TestFullsendPieceStarts(t *testing.T) {
 	}
 	if !strings.HasPrefix(body, "/fs-code\n") {
 		t.Errorf("the command isn't the first word of the first line:\n%s", body)
+	}
+	// fullsend works the piece for you: the issue is assigned to you.
+	if strings.Join(g.assigned, " ") != "I_1→U_me" {
+		t.Errorf("assigned %v, want the piece's issue", g.assigned)
 	}
 	hist := d.CommentHistory()
 	if len(hist) != 1 || hist[0].Name != "fs-code" || hist[0].Epic != "acme/app#100" || hist[0].Ref != "acme/app#2" || hist[0].URL == "" {
