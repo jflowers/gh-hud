@@ -74,6 +74,9 @@ func run() int {
 	if len(args) > 0 && args[0] == "epic" {
 		return runEpic(args[1:], os.Stdout, os.Stderr)
 	}
+	if len(args) > 0 && args[0] == "release" {
+		return runRelease(args[1:], os.Stdout, os.Stderr)
+	}
 	if len(args) > 0 && args[0] == "branches" {
 		return runBranches(args[1:], os.Stdout, os.Stderr)
 	}
@@ -109,7 +112,7 @@ func run() int {
 		inProcess  = flag.Bool("no-attach", false, "run a hub in this process even when one is serving (it then only follows)")
 	)
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: gh-hud [flags]        the dashboard\n       gh-hud serve [flags]  the hub alone, on its socket\n       gh-hud epic …         enroll and manage epics (gh-hud epic for help)\n       gh-hud branches [-apply]  prune branches whose PR is done\n       gh-hud toolkit …      re-scaffold repos with the fleet's tools (gh-hud toolkit for help)\n       gh-hud dewey reindex <machine>|-all  reindex every Dewey vault there now (gh-hud dewey for help)\n       gh-hud workspaces     every fleet checkout's problem and leftovers (gh-hud workspaces -h)\n       gh-hud checkout pull|learnings|save|upkeep|reindex <machine> <checkout>\n                             act on one checkout now (gh-hud checkout for help)\n       gh-hud status|runs|choices|dispatch|queue|transcript|pane|rollout|restart …\n                             read and drive the hub, here or on another machine (gh-hud status -h)\n       gh-hud mcp [-read-only]  the hub as an MCP server on stdio, for agents (gh-hud mcp -h)\n\nflags:\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: gh-hud [flags]        the dashboard\n       gh-hud serve [flags]  the hub alone, on its socket\n       gh-hud epic …         enroll and manage epics (gh-hud epic for help)\n       gh-hud release <owner/repo> [tag]  cut a release of a repo in ship's repos.yaml\n       gh-hud branches [-apply]  prune branches whose PR is done\n       gh-hud toolkit …      re-scaffold repos with the fleet's tools (gh-hud toolkit for help)\n       gh-hud dewey reindex <machine>|-all  reindex every Dewey vault there now (gh-hud dewey for help)\n       gh-hud workspaces     every fleet checkout's problem and leftovers (gh-hud workspaces -h)\n       gh-hud checkout pull|learnings|save|upkeep|reindex <machine> <checkout>\n                             act on one checkout now (gh-hud checkout for help)\n       gh-hud status|runs|choices|dispatch|queue|transcript|pane|rollout|restart …\n                             read and drive the hub, here or on another machine (gh-hud status -h)\n       gh-hud mcp [-read-only]  the hub as an MCP server on stdio, for agents (gh-hud mcp -h)\n\nflags:\n")
 		flag.PrintDefaults()
 	}
 	if err := flag.CommandLine.Parse(args); err != nil {
@@ -560,6 +563,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	}
 	if rw := buildReleases(cfg.Releases, client); rw != nil {
 		hopts.Releases = rw
+		hopts.ReleaseAPI = client
 	}
 	h = hub.New(hopts)
 	quiet = func(ctx context.Context) {

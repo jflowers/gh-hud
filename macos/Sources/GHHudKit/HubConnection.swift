@@ -36,7 +36,8 @@ public final class HubConnection {
     /// The client for commands, made once per hub (a URLSession each).
     @ObservationIgnored private var commands: Ghhud_V1_HubServiceClient?
     /// The client for the nudge calls, which wait on gh-slack-notify over
-    /// ssh, and on a nudge's AI summary, longer than commandTimeout.
+    /// ssh, and on a nudge's AI summary, longer than commandTimeout, and
+    /// for the release calls, which read a repo and run its workflow.
     @ObservationIgnored private var slowCommands: Ghhud_V1_HubServiceClient?
 
     private static let firstRetry: Duration = .milliseconds(250)
@@ -416,6 +417,29 @@ public final class HubConnection {
         var req = Ghhud_V1_NudgeRequest()
         req.ref = ref
         return Self.result(await client.nudge(request: req, headers: hub.authHeaders))
+    }
+
+    /// What releasing a repo in ship's repos.yaml as tag ("" for the
+    /// suggested tag) would be, and the checks it needs (#549). It only
+    /// reads.
+    public func releasePlan(repo: String, tag: String) async -> Result<Ghhud_V1_ReleasePlanResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_ReleasePlanRequest()
+        req.repo = repo
+        req.tag = tag
+        return Self.result(await client.releasePlan(request: req, headers: hub.authHeaders))
+    }
+
+    /// Releases a repo as tag, from the plan you saw for head: the hub
+    /// plans again and refuses unless every check passes and the branch
+    /// hasn't moved, then runs the repo's release workflow.
+    public func cutRelease(repo: String, tag: String, head: String) async -> Result<Ghhud_V1_CutReleaseResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_CutReleaseRequest()
+        req.repo = repo
+        req.tag = tag
+        req.head = head
+        return Self.result(await client.cutRelease(request: req, headers: hub.authHeaders))
     }
 
     /// Opens a run's opencode session in a terminal on its machine.

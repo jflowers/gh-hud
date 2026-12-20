@@ -12,6 +12,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
@@ -44,6 +45,9 @@ type Fake struct {
 	// NudgeSt and Nudged are what NudgeStatus and Nudge return.
 	NudgeSt slacknotify.Status
 	Nudged  slacknotify.Result
+	// Plan and Cut are what ReleasePlan and CutRelease return.
+	Plan *releases.Plan
+	Cut  *releases.CutResult
 
 	// Snaps and Events, when set, are what Subscribe returns, so a test
 	// can stream; otherwise Subscribe's channels never deliver.
@@ -357,4 +361,18 @@ func (f *Fake) Nudge(_ context.Context, ref string) (slacknotify.Result, error) 
 		return slacknotify.Result{}, err
 	}
 	return f.Nudged, nil
+}
+
+func (f *Fake) ReleasePlan(_ context.Context, repo, tag string) (*releases.Plan, error) {
+	if err := f.call("ReleasePlan %s %s", repo, tag); err != nil {
+		return nil, err
+	}
+	return f.Plan, nil
+}
+
+func (f *Fake) CutRelease(_ context.Context, repo, tag, head string) (*releases.CutResult, error) {
+	if err := f.call("CutRelease %s %s %s", repo, tag, head); err != nil {
+		return nil, err
+	}
+	return f.Cut, nil
 }

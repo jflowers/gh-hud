@@ -16,6 +16,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/slacknotify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
@@ -62,8 +63,10 @@ func toConnect(err error) error {
 	}
 	switch {
 	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix), errors.Is(err, hub.ErrNoRestart),
-		errors.Is(err, slacknotify.ErrOff):
+		errors.Is(err, slacknotify.ErrOff), errors.Is(err, hub.ErrNoReleases), errors.Is(err, releases.ErrRefused):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, hub.ErrAgentRelease):
+		return connect.NewError(connect.CodePermissionDenied, err)
 	case errors.Is(err, model.ErrBadRef):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, model.ErrNotOpen):
@@ -662,4 +665,32 @@ func (s *Server) auditedAction(caseID string, index int) (dispatch.CaseAction, b
 		return c.Decision.Actions[index], true
 	}
 	return dispatch.CaseAction{}, false
+}
+
+// ReleasePlan reads what releasing a repo would be (#549). It only reads.
+func (s *Server) ReleasePlan(ctx context.Context, req *connect.Request[pb.ReleasePlanRequest]) (*connect.Response[pb.ReleasePlanResponse], error) {
+	p, err := s.b.ReleasePlan(ctx, req.Msg.GetRepo(), req.Msg.GetTag())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(ReleasePlanToPB(p)), nil
+}
+
+// CutRelease runs a repo's release workflow (#549). Like the case
+// actions, only a caller the listener vouched for as the owner gets
+// through: the agent token is refused here as well as at its partition,
+// and an unvouched caller fails closed.
+func (s *Server) CutRelease(ctx context.Context, req *connect.Request[pb.CutReleaseRequest]) (*connect.Response[pb.CutReleaseResponse], error) {
+	switch hub.Caller(ctx) {
+	case hub.CallerOwner:
+	case hub.CallerAgent:
+		return nil, connect.NewError(connect.CodePermissionDenied, hub.ErrAgentRelease)
+	default:
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may cut a release"))
+	}
+	res, err := s.b.CutRelease(ctx, req.Msg.GetRepo(), req.Msg.GetTag(), req.Msg.GetHead())
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(CutResultToPB(res)), nil
 }
