@@ -16,8 +16,15 @@ import (
 // failed check, a moved branch, no tag or head.
 var ErrRefused = errors.New("release refused")
 
-// activeRun is the run states that haven't finished.
-var activeRun = map[string]bool{"queued": true, "in_progress": true, "waiting": true, "pending": true, "requested": true}
+// runStateActive says a run state hasn't finished.
+func runStateActive(s string) bool {
+	switch s {
+	case "queued", "in_progress", "waiting", "pending", "requested":
+		return true
+	default:
+		return false
+	}
+}
 
 func runningCheck(ctx context.Context, api API, repo, wf string) (Check, error) {
 	var runs struct {
@@ -31,7 +38,7 @@ func runningCheck(ctx context.Context, api API, repo, wf string) (Check, error) 
 		return Check{}, fmt.Errorf("read %s's %s runs: %w", repo, wf, err)
 	}
 	for _, r := range runs.WorkflowRuns {
-		if activeRun[r.Status] {
+		if runStateActive(r.Status) {
 			return Check{Name: CheckRunning, Detail: fmt.Sprintf("%s is %s: %s", r.DisplayTitle, r.Status, r.HTMLURL)}, nil
 		}
 	}

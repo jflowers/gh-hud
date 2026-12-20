@@ -64,5 +64,5 @@ than changed in that PR:
   assertions; `-json` on `gh-hud release` (Constitution III).
 - `NextTag`/`readCommits` boundaries: the 250-commit truncation, the
   no-latest-tag Ahead cap at one page.
-- Package-level `activeRun` mutability (go CS-007), per-identifier GoDoc
-  on the check constants (DR-001), gaze baselines for the new code.
+- Per-identifier GoDoc on the check constants (DR-001), gaze baselines
+  for the new code.
