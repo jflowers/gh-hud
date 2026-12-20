@@ -8,6 +8,18 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The fleet rollout runs the OS layer (#258, `internal/fleet/ansible.go`).
+  A commit range that changes `ansible/` in the dotfiles repo, or one that
+  can't be read, puts each machine in a new state, `patching`, after its
+  drain and before its `fleet-apply`. Meanwhile the hub runs the repo's
+  `ansible/fleet-ansible <machine>`, exported at the target commit from its
+  dotfiles clone. A `fleet-ansible: FAIL` verdict, or no verdict, fails the
+  machine and pauses the rollout like a failed apply. The verdict shows
+  under the machine in every client (`ansible_note`), and `hud_rollout`
+  has it. `[fleet] ansible = "off"` turns it off. jflowers/dotfiles#263
+  holds the script: `site.yml`, `patch.yml` once per `patch_epoch`, and
+  `patch-rollback` on a failed patch.
+
 - A GitHub review request is a review ask (`internal/model/reviewask.go`).
   In `fullsend-ai`, a pending request for your review, or a re-request
   after you've reviewed, by someone with the triage role or above puts the

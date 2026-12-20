@@ -492,7 +492,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			summarize = disp.Summarize
 		}
 		c, err := fleet.New(fleet.Options{Config: cfg.Fleet, Machines: fleetMachines(cfg), Scheduler: sched, Dewey: dewey,
-			StateDir: stateDir, SelfRestart: selfRestart, Summarize: summarize})
+			StateDir: stateDir, SelfRestart: selfRestart, Summarize: summarize, Dotfiles: dotfilesClone(cfg)})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "fleet:", err)
 		} else {

@@ -1,0 +1,161 @@
+package fleet
+
+// The OS layer of a rollout (jflowers/gh-hud#258). A machine whose commit
+// range changes ansible/ in the dotfiles repo, or whose range can't be
+// read, runs the repo's ansible/fleet-ansible after its drain and before
+// its fleet-apply, in state "patching". The script decides what to run:
+// on a Fedora worker site.yml, then patch.yml once per patch_epoch, and
+// patch-rollback when patch.yml fails; on the hub patch-hub once per
+// epoch; elsewhere nothing. Its last line is the verdict, like
+// fleet-apply's: "fleet-ansible: ok <machine> <what>" or
+// "fleet-ansible: FAIL <machine> <why>". A FAIL pauses the rollout with
+// the machine drained, as a failed apply does.
+//
+// It always runs on the hub (Ansible reaches the workers from there),
+// from ansible/ exported at the target out of the hub's dotfiles clone:
+// the hub applies last, so the copy its own apply put in place is a
+// rollout behind. A target without ansible/fleet-ansible runs nothing.
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+)
+
+const (
+	// ansibleDirPrefix is the dotfiles directory whose changes run Ansible.
+	ansibleDirPrefix = "ansible/"
+	// ansibleTimeout bounds one fleet-ansible run: a dnf upgrade (up to an
+	// hour), a reboot, and a rollback with its own reboot.
+	ansibleTimeout = 3 * time.Hour
+	ansibleOK      = "fleet-ansible: ok "
+	ansibleFail    = "fleet-ansible: FAIL "
+)
+
+// ansibleBootstrap runs on the hub as `bash -c ansibleBootstrap
+// fleet-ansible <sha> <machine> <dotfiles clone or ""> <1 for the hub>`. It
+// fetches the target into the clone (its working tree isn't touched),
+// exports ansible/ to a temp dir and runs the script from there. gh-hud
+// may run with a GUI's PATH, so it puts Homebrew's and ~/.local/bin first.
+const ansibleBootstrap = `set -u
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+sha=$1 machine=$2 src=${3:-$HOME/.local/share/chezmoi} hub=$4
+if ! git -C "$src" fetch -q origin "$sha"; then
+	echo "fleet-ansible: FAIL $machine: git fetch of $sha into $src failed"
+	exit 1
+fi
+if ! git -C "$src" cat-file -e "$sha:ansible/fleet-ansible" 2>/dev/null; then
+	echo "fleet-ansible: ok $machine: no ansible/fleet-ansible at this commit"
+	exit 0
+fi
+d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+if ! git -C "$src" archive "$sha" ansible | tar -x -C "$d"; then
+	echo "fleet-ansible: FAIL $machine: can't export ansible/ at $sha"
+	exit 1
+fi
+if [ "$hub" = 1 ]; then
+	"$d/ansible/fleet-ansible" "$machine" --local
+else
+	"$d/ansible/fleet-ansible" "$machine"
+fi
+`
+
+// ansibleReason says why rolling the machine from applied to target runs
+// fleet-ansible, or "" when it doesn't: the range changes ansible/, or it
+// can't be read, which runs it to be safe (site.yml and patch.yml do
+// nothing they've done already).
+func (c *Coordinator) ansibleReason(ctx context.Context, applied, target string) string {
+	if c.opts.Config.Ansible == config.FleetAnsibleOff {
+		return ""
+	}
+	if applied == "" {
+		return "no applied commit to compare"
+	}
+	cmp, err := c.opts.GH.Compare(ctx, c.opts.Config.Repo, applied, target)
+	switch {
+	case err != nil:
+		return "compare: " + err.Error()
+	case cmp.Status != "ahead":
+		return "target is " + cmp.Status + " of the applied commit"
+	case cmp.Truncated:
+		return "too many changed files"
+	}
+	for _, f := range cmp.Files {
+		if strings.HasPrefix(f, ansibleDirPrefix) {
+			return "changes " + f
+		}
+	}
+	return ""
+}
+
+// doAnsible runs fleet-ansible for the machine on the hub, then its apply.
+// A FAIL verdict, no verdict or an exec error fails the machine and pauses
+// the rollout. Returns true when the rollout should wait.
+func (c *Coordinator) doAnsible(ctx context.Context, name, target string) bool {
+	actx, cancel := context.WithTimeout(ctx, ansibleTimeout)
+	defer cancel()
+	c.mu.Lock()
+	hub, onHub := c.localNameLocked(), c.isLocal[name]
+	c.mu.Unlock()
+	var out, errOut string
+	var err error
+	if hub == "" {
+		out = ansibleFail + name + ": no local hub machine to run it from"
+	} else {
+		flag := "0"
+		if onHub {
+			flag = "1"
+		}
+		out, errOut, err = c.opts.Runner.Run(actx, hub, "bash", "-c", ansibleBootstrap,
+			"fleet-ansible", target, name, c.opts.Dotfiles, flag)
+	}
+	verdict, ok := parseAnsibleVerdict(out)
+	c.mu.Lock()
+	ms := c.machineLocked(name)
+	if ms == nil {
+		c.mu.Unlock()
+		return true
+	}
+	ms.Ansible = verdict
+	if err != nil || !ok {
+		ms.State = StateFailed
+		ms.LastErr = failureDetail(out, errOut, err)
+		c.paused = true
+		c.persistLocked()
+		c.syncDrainLocked() // stays drained
+		c.notifyLocked("fleet rollout failed on "+name+" (Ansible)", ms.LastErr)
+		c.mu.Unlock()
+		return true
+	}
+	ms.State = StateApplying
+	c.persistLocked()
+	c.mu.Unlock()
+	return c.doApply(ctx, name, target, false)
+}
+
+// localNameLocked is the rollout's local (hub) machine, "" if none.
+func (c *Coordinator) localNameLocked() string {
+	for _, ms := range c.machines {
+		if c.isLocal[ms.Name] {
+			return ms.Name
+		}
+	}
+	return ""
+}
+
+// parseAnsibleVerdict reads fleet-ansible's last line: what it did after
+// "fleet-ansible: ok ", or the whole FAIL line. ok is false for a FAIL
+// and for output with no verdict.
+func parseAnsibleVerdict(out string) (verdict string, ok bool) {
+	line := lastNonEmptyLine(out)
+	switch {
+	case strings.HasPrefix(line, ansibleOK):
+		return strings.TrimPrefix(line, ansibleOK), true
+	case strings.HasPrefix(line, ansibleFail):
+		return strings.TrimPrefix(line, "fleet-ansible: "), false
+	}
+	return "", false
+}

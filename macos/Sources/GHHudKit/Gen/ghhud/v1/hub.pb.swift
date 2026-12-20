@@ -4588,6 +4588,15 @@ public nonisolated struct Ghhud_V1_FleetMachine: @unchecked Sendable {
     set {_uniqueStorage()._drainWhy = newValue}
   }
 
+  /// The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+  /// it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+  /// line; "" when none ran since the hub started. State "patching" is
+  /// fleet-ansible running, before the apply.
+  public var ansibleNote: String {
+    get {_storage._ansibleNote}
+    set {_uniqueStorage()._ansibleNote = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -12084,7 +12093,7 @@ nonisolated extension Ghhud_V1_FleetCommit: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FleetMachine"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0\u{3}reindex_running\0\u{3}no_drain\0\u{3}drain_why\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0\u{3}reindex_running\0\u{3}no_drain\0\u{3}drain_why\0\u{3}ansible_note\0")
 
   fileprivate class _StorageClass {
     var _name: String = String()
@@ -12104,6 +12113,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
     var _reindexRunning: Bool = false
     var _noDrain: Bool = false
     var _drainWhy: String = String()
+    var _ansibleNote: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12131,6 +12141,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       _reindexRunning = source._reindexRunning
       _noDrain = source._noDrain
       _drainWhy = source._drainWhy
+      _ansibleNote = source._ansibleNote
     }
   }
 
@@ -12166,6 +12177,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         case 15: try { try decoder.decodeSingularBoolField(value: &_storage._reindexRunning) }()
         case 16: try { try decoder.decodeSingularBoolField(value: &_storage._noDrain) }()
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._drainWhy) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._ansibleNote) }()
         default: break
         }
       }
@@ -12229,6 +12241,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._drainWhy.isEmpty {
         try visitor.visitSingularStringField(value: _storage._drainWhy, fieldNumber: 17)
       }
+      if !_storage._ansibleNote.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ansibleNote, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12255,6 +12270,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         if _storage._reindexRunning != rhs_storage._reindexRunning {return false}
         if _storage._noDrain != rhs_storage._noDrain {return false}
         if _storage._drainWhy != rhs_storage._drainWhy {return false}
+        if _storage._ansibleNote != rhs_storage._ansibleNote {return false}
         return true
       }
       if !storagesAreEqual {return false}

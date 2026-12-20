@@ -558,6 +558,37 @@ public object FleetMachineKt {
     public fun clearDrainWhy() {
       _builder.clearDrainWhy()
     }
+
+    /**
+     * ```
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * ```
+     *
+     * `string ansible_note = 18 [json_name = "ansibleNote"];`
+     */
+    public var ansibleNote: kotlin.String
+      @kotlin.jvm.JvmName("getAnsibleNote")
+        get() = _builder.ansibleNote
+      @kotlin.jvm.JvmName("setAnsibleNote")
+        set(value) {
+        _builder.ansibleNote = value
+      }
+    /**
+     * ```
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * ```
+     *
+     * `string ansible_note = 18 [json_name = "ansibleNote"];`
+     */
+    public fun clearAnsibleNote() {
+      _builder.clearAnsibleNote()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.FleetMachine.copy(block: `io.github.jflowers.ghhud.api.v1`.FleetMachineKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.FleetMachine =

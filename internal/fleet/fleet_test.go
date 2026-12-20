@@ -72,6 +72,11 @@ type fakeRunner struct {
 	pruneErr   map[string]error  // machine → prune exec failure
 	pruneCalls []string          // machines pruned, in order
 	envCalls   []string          // "machine NAME=value" for each env-prefixed command
+	// ansibleOut is machine → fleet-ansible output (default: ok, not an
+	// Ansible host); ansibleCalls is "runs-on machine sha hub-flag" for
+	// each run (ansible.go).
+	ansibleOut   map[string]string
+	ansibleCalls []string
 }
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
@@ -94,6 +99,17 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 			return out, "", nil
 		}
 		return "MP 0 100 100\n", "", nil
+	}
+	if len(argv) == 8 && argv[0] == "bash" && argv[1] == "-c" && argv[2] == ansibleBootstrap {
+		sha, name, flag := argv[4], argv[5], argv[7]
+		f.ansibleCalls = append(f.ansibleCalls, strings.Join([]string{machine, name, sha, flag}, " "))
+		if out, ok := f.ansibleOut[name]; ok {
+			if strings.Contains(out, ansibleFail) {
+				return out, "", errors.New("exit status 1")
+			}
+			return out, "", nil
+		}
+		return ansibleOK + name + " not an Ansible host\n", "", nil
 	}
 	if len(argv) > 0 && argv[0] == "env" {
 		i := 1

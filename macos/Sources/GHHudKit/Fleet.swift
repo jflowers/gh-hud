@@ -89,7 +89,7 @@ public enum FleetList {
         switch state {
         case "current": return .good
         case "pending": return .muted
-        case "draining", "applying", "reindexing", "verifying": return .pending
+        case "draining", "patching", "applying", "reindexing", "verifying": return .pending
         case "failed": return .bad
         default: return .warn // unreachable, skipped
         }

@@ -298,10 +298,7 @@ func buildToolkit(cfg *config.Config, stateDir string) *toolkit.Coordinator {
 		}
 		return nil
 	}
-	dotfiles := expandHome(tc.Dotfiles)
-	if dotfiles == "" {
-		dotfiles = expandHome("~/.local/share/chezmoi")
-	}
+	dotfiles := dotfilesClone(cfg)
 	root := expandHome(cfg.GhwsRoot)
 	if root == "" {
 		root = ghws.DefaultRoot()
@@ -343,4 +340,14 @@ func expandHome(p string) string {
 		}
 	}
 	return p
+}
+
+// dotfilesClone is the hub's clone of [fleet]'s repo: [toolkit] dotfiles,
+// else the chezmoi source. The toolkit cuts pin branches from it, and the
+// fleet coordinator exports ansible/ from it.
+func dotfilesClone(cfg *config.Config) string {
+	if d := expandHome(cfg.Toolkit.Dotfiles); d != "" {
+		return d
+	}
+	return expandHome("~/.local/share/chezmoi")
 }

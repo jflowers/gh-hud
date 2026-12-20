@@ -486,6 +486,9 @@ func TestFleetDefaults(t *testing.T) {
 	if !f.RequireCI || !f.Notify {
 		t.Error("Fleet require_ci/notify: want true by default")
 	}
+	if f.Ansible != FleetAnsibleAuto {
+		t.Errorf("Fleet ansible: got %q want %q", f.Ansible, FleetAnsibleAuto)
+	}
 	// Order is derived at Load time (it depends on [[machines]]).
 	c, err := Load(filepath.Join(t.TempDir(), "absent.toml"))
 	if err != nil {
@@ -563,6 +566,7 @@ func TestLoadFleetValidation(t *testing.T) {
 		{"bad max_wait", "[fleet]\nmax_wait = \"long\"\n", "max_wait"},
 		{"unknown order name", "[fleet]\norder = [\"ghost\"]\n", "not a configured machine"},
 		{"duplicate order", "[fleet]\norder = [\"local\", \"local\"]\n", "twice"},
+		{"bad ansible", "[fleet]\nansible = \"always\"\n", "ansible"},
 	}
 	for _, tc := range cases {
 		path := filepath.Join(t.TempDir(), "config.toml")

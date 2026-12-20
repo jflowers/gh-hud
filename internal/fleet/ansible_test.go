@@ -1,0 +1,169 @@
+package fleet
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jflowers/gh-hud/internal/config"
+)
+
+// ansibleRange makes oldSHA...targetSHA a range that changes ansible/.
+func ansibleRange(g *fakeGH) {
+	g.compare = map[string]Comparison{oldSHA + "..." + targetSHA: {Status: "ahead",
+		Files: []string{"ansible/group_vars/all.yml", "docs/fleet.md"}}}
+}
+
+// A range that changes ansible/ runs fleet-ansible on the hub for every
+// machine, after its drain and before its apply.
+func TestAnsible_RangeRunsItBeforeEachApply(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	ansibleRange(h.gh)
+	h.run.ansibleOut = map[string]string{"lap1": "PLAY [x]\nfleet-ansible: ok lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20\n"}
+	h.coord.poll(context.Background())
+
+	want := []string{"hub lap1 " + targetSHA + " 0", "hub lap2 " + targetSHA + " 0", "hub hub " + targetSHA + " 1"}
+	if !slices.Equal(h.run.ansibleCalls, want) {
+		t.Errorf("fleet-ansible runs = %v, want %v", h.run.ansibleCalls, want)
+	}
+	if len(h.run.applyCalls) != 3 {
+		t.Errorf("applies = %v, want one per machine", h.run.applyCalls)
+	}
+	lap1 := stateOf(t, h.coord.Snapshot(), "lap1")
+	if lap1.State != StateCurrent || lap1.Ansible != "lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20" {
+		t.Errorf("lap1 = %s ansible %q", lap1.State, lap1.Ansible)
+	}
+	if got := stateOf(t, h.coord.Snapshot(), "lap2").Ansible; got != "lap2 not an Ansible host" {
+		t.Errorf("lap2 ansible = %q", got)
+	}
+}
+
+// A range that leaves ansible/ alone doesn't run it.
+func TestAnsible_OtherRangeSkipsIt(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	h.gh.compare = map[string]Comparison{oldSHA + "..." + targetSHA: {Status: "ahead", Files: []string{"dot_bashrc"}}}
+	h.coord.poll(context.Background())
+	if len(h.run.ansibleCalls) != 0 {
+		t.Errorf("fleet-ansible runs = %v, want none", h.run.ansibleCalls)
+	}
+	if len(h.run.applyCalls) != 3 {
+		t.Errorf("applies = %v", h.run.applyCalls)
+	}
+}
+
+// A FAIL verdict fails the machine before its apply, pauses the rollout,
+// keeps the machine drained and notifies with the verdict.
+func TestAnsible_FailPausesBeforeTheApply(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	ansibleRange(h.gh)
+	fail := "fleet-ansible: FAIL lap1 patch.yml: Stop here: patch failed on lap1; patch-rollback: ok lap1 undid dnf transactions 9-9"
+	h.run.ansibleOut = map[string]string{"lap1": fail + "\n"}
+	h.coord.poll(context.Background())
+
+	snap := h.coord.Snapshot()
+	lap1 := stateOf(t, snap, "lap1")
+	if lap1.State != StateFailed || !snap.Paused {
+		t.Fatalf("lap1 = %s paused %v, want failed and paused", lap1.State, snap.Paused)
+	}
+	if !strings.HasPrefix(lap1.LastErr, "FAIL lap1 patch.yml") || !strings.HasPrefix(lap1.Ansible, "FAIL lap1 patch.yml") {
+		t.Errorf("lap1 error %q ansible %q, want the FAIL line first", lap1.LastErr, lap1.Ansible)
+	}
+	if len(h.run.applyCalls) != 0 {
+		t.Errorf("applies = %v, want none after the failure", h.run.applyCalls)
+	}
+	if !slices.Contains(h.sched.drain, "lap1") {
+		t.Errorf("drain set = %v, want lap1 kept out of placement", h.sched.drain)
+	}
+	if h.notes.count() != 1 || !strings.Contains(h.notes.notes[0], "fleet rollout failed on lap1 (Ansible)") {
+		t.Errorf("notifications = %v", h.notes.notes)
+	}
+}
+
+// Output without a verdict line fails the machine too.
+func TestAnsible_NoVerdictFails(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	ansibleRange(h.gh)
+	h.run.ansibleOut = map[string]string{"lap1": "Traceback (most recent call last):\n"}
+	h.coord.poll(context.Background())
+	if st := stateOf(t, h.coord.Snapshot(), "lap1").State; st != StateFailed {
+		t.Errorf("lap1 = %s, want failed", st)
+	}
+}
+
+// [fleet] ansible = "off" never runs it.
+func TestAnsible_Off(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
+		func(_ *harness, o *Options) { o.Config.Ansible = config.FleetAnsibleOff })
+	ansibleRange(h.gh)
+	h.coord.poll(context.Background())
+	if len(h.run.ansibleCalls) != 0 || len(h.run.applyCalls) != 3 {
+		t.Errorf("fleet-ansible runs %v, applies %v", h.run.ansibleCalls, h.run.applyCalls)
+	}
+}
+
+// A machine held mid-patch keeps its reason to run Ansible across a hub
+// restart, and runs it again on resume.
+func TestAnsible_Persists(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarness(t, dir, map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	h.coord.mu.Lock()
+	h.coord.target = targetSHA
+	ms := h.coord.machineLocked("lap1")
+	ms.State, ms.AnsibleWhy = StatePatching, "changes ansible/site.yml"
+	h.coord.persistLocked()
+	h.coord.mu.Unlock()
+
+	h2 := newHarness(t, dir, map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA})
+	if ms := h2.coord.machineLocked("lap1"); ms.State != StateDraining || ms.AnsibleWhy != "changes ansible/site.yml" {
+		t.Fatalf("restored lap1 = %s ansible why %q", ms.State, ms.AnsibleWhy)
+	}
+	h2.coord.poll(context.Background())
+	if !slices.Equal(h2.run.ansibleCalls, []string{"hub lap1 " + targetSHA + " 0"}) {
+		t.Errorf("fleet-ansible runs = %v", h2.run.ansibleCalls)
+	}
+	if st := stateOf(t, h2.coord.Snapshot(), "lap1").State; st != StateCurrent {
+		t.Errorf("lap1 = %s, want current", st)
+	}
+}
+
+func TestAnsibleReason(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		applied string
+		cmp     *Comparison
+		want    string
+	}{
+		{"ansible change", oldSHA, &Comparison{Status: "ahead", Files: []string{"dot_bashrc", "ansible/site.yml"}}, "changes ansible/site.yml"},
+		{"other change", oldSHA, &Comparison{Status: "ahead", Files: []string{"dot_bashrc", "ansible.md"}}, ""},
+		{"never applied", "", nil, "no applied commit to compare"},
+		{"compare fails", oldSHA, nil, "compare: compare: not found"},
+		{"diverged", oldSHA, &Comparison{Status: "diverged"}, "target is diverged of the applied commit"},
+		{"truncated", oldSHA, &Comparison{Status: "ahead", Truncated: true}, "too many changed files"},
+	} {
+		h := newHarness(t, t.TempDir(), map[string]string{})
+		if tc.cmp != nil {
+			h.gh.compare = map[string]Comparison{oldSHA + "..." + targetSHA: *tc.cmp}
+		}
+		if got := h.coord.ansibleReason(context.Background(), tc.applied, targetSHA); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestParseAnsibleVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		out, verdict string
+		ok           bool
+	}{
+		{"x\nfleet-ansible: ok lap1 site.yml ok\n\n", "lap1 site.yml ok", true},
+		{"fleet-ansible: FAIL lap1 site.yml: boom\n", "FAIL lap1 site.yml: boom", false},
+		{"fleet-ansible: ok lap1\nnoise\n", "", false},
+		{"", "", false},
+	} {
+		v, ok := parseAnsibleVerdict(tc.out)
+		if v != tc.verdict || ok != tc.ok {
+			t.Errorf("%q: got %q %v, want %q %v", tc.out, v, ok, tc.verdict, tc.ok)
+		}
+	}
+}

@@ -9882,7 +9882,12 @@ type FleetMachine struct {
 	NoDrain bool `protobuf:"varint,16,opt,name=no_drain,json=noDrain,proto3" json:"no_drain,omitempty"`
 	// Why a draining machine drains ("changes dot_config/…", "herdr pin
 	// changed (restarts its server)"); "" when it doesn't.
-	DrainWhy      string `protobuf:"bytes,17,opt,name=drain_why,json=drainWhy,proto3" json:"drain_why,omitempty"`
+	DrainWhy string `protobuf:"bytes,17,opt,name=drain_why,json=drainWhy,proto3" json:"drain_why,omitempty"`
+	// The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+	// it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+	// line; "" when none ran since the hub started. State "patching" is
+	// fleet-ansible running, before the apply.
+	AnsibleNote   string `protobuf:"bytes,18,opt,name=ansible_note,json=ansibleNote,proto3" json:"ansible_note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10032,6 +10037,13 @@ func (x *FleetMachine) GetNoDrain() bool {
 func (x *FleetMachine) GetDrainWhy() string {
 	if x != nil {
 		return x.DrainWhy
+	}
+	return ""
+}
+
+func (x *FleetMachine) GetAnsibleNote() string {
+	if x != nil {
+		return x.AnsibleNote
 	}
 	return ""
 }
@@ -12395,7 +12407,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x14\n" +
 	"\x05short\x18\x02 \x01(\tR\x05short\x12\x18\n" +
 	"\asubject\x18\x03 \x01(\tR\asubject\x12\x18\n" +
-	"\amessage\x18\x04 \x01(\tR\amessage\"\xda\x04\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\xfd\x04\n" +
 	"\fFleetMachine\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1c\n" +
@@ -12417,7 +12429,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"prune_note\x18\x0e \x01(\tR\tpruneNote\x12'\n" +
 	"\x0freindex_running\x18\x0f \x01(\bR\x0ereindexRunning\x12\x19\n" +
 	"\bno_drain\x18\x10 \x01(\bR\anoDrain\x12\x1b\n" +
-	"\tdrain_why\x18\x11 \x01(\tR\bdrainWhy\"\xcd\x02\n" +
+	"\tdrain_why\x18\x11 \x01(\tR\bdrainWhy\x12!\n" +
+	"\fansible_note\x18\x12 \x01(\tR\vansibleNote\"\xcd\x02\n" +
 	"\tDeweyPass\x12\x18\n" +
 	"\arunning\x18\x01 \x01(\bR\arunning\x12\x12\n" +
 	"\x04done\x18\x02 \x01(\x05R\x04done\x12\x14\n" +

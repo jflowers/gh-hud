@@ -282,4 +282,30 @@ public interface FleetMachineOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDrainWhyBytes();
+
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @return The ansibleNote.
+   */
+  java.lang.String getAnsibleNote();
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @return The bytes for ansibleNote.
+   */
+  com.google.protobuf.ByteString
+      getAnsibleNoteBytes();
 }
