@@ -154,7 +154,8 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacke
 // that ran and all passed. A head with no checks yet (just pushed) waits,
 // since CLEAN alone can't tell that from a repo without CI.
 func stackedMerge(it model.Item) bool {
-	return !it.MergeQueue && it.ReviewDecision == "APPROVED" && it.ThreadsClear() &&
+	return !it.MergeQueue && it.ReviewDecision == "APPROVED" &&
+		it.Thread == 0 && it.BotThread == 0 && !it.ThreadsMore &&
 		it.MergeState == "CLEAN" && it.CI == model.CIOK && it.ChecksRunning == 0 &&
 		len(it.CancelledChecks) == 0
 }
