@@ -229,13 +229,13 @@ func TestWrapUpRelease_Refuses(t *testing.T) {
 	}
 
 	// A malformed case id is refused before any lookup.
-	d, _, cs = wrapUpDispatcher(t)
+	d, _, _ = wrapUpDispatcher(t)
 	if _, err := d.WrapUpRelease(context.Background(), ""); !errors.Is(err, ErrBadCaseID) {
 		t.Errorf("empty case id: %v", err)
 	}
 
 	// A closed wrap-up epic doesn't hold the repo: a new one opens.
-	d, g, cs = wrapUpDispatcher(t)
+	d, _, cs = wrapUpDispatcher(t)
 	d.mu.Lock()
 	d.epics = append(d.epics, epic.Epic{Ref: "acme/old#9", State: epic.StateClosed, Release: &epic.Release{Repo: "acme/tool", Tag: "v1.2.0", Piece: "acme/tool#99"}})
 	d.mu.Unlock()
@@ -247,7 +247,7 @@ func TestWrapUpRelease_Refuses(t *testing.T) {
 	// The epic's own opening failing still names the piece it opened.
 	d, g, cs = wrapUpDispatcher(t)
 	g.failOn = "repos/acme/tool/issues"
-	ref, err = d.WrapUpRelease(context.Background(), cs.ID)
+	_, err = d.WrapUpRelease(context.Background(), cs.ID)
 	if err == nil || !strings.Contains(err.Error(), "opening the epic failed") || !strings.Contains(err.Error(), "acme/tool#201") {
 		t.Errorf("epic opening failed wrong: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestWrapUpRelease_Refuses(t *testing.T) {
 	}
 
 	// An epic that won't enroll is still opened and named.
-	d, g, cs = wrapUpDispatcher(t)
+	d, _, cs = wrapUpDispatcher(t)
 	d.mu.Lock()
 	d.epics = append(d.epics, epic.Epic{Ref: "acme/tool#202"})
 	d.mu.Unlock()
