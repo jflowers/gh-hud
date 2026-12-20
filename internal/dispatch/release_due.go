@@ -51,7 +51,7 @@ const (
 
 // ErrReleaseAction refuses running a release action as a case action: a
 // release is cut from the release sheet, after its checks and your go.
-var ErrReleaseAction = errors.New("a release is cut from Cut Release…, which checks it and asks you first; a case action never cuts one")
+var ErrReleaseAction = errors.New("a release is cut from Cut Release…, and its wrap-up started from Wrap Up First…, by you; a case action does neither")
 
 // ReleaseSource is where release_due cases come from: the hub's Releases
 // watcher.
@@ -280,8 +280,8 @@ func (a releaseAnswer) decision(c Case, rc releaseCase) (Decision, error) {
 		dec.Summary = "Release " + tag + " now: " + sum
 		dec.Actions = []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + tag + "…", Repo: rc.Repo, Tag: tag}}
 	case "wrap_up":
-		if len(a.Issues) == 0 || len(a.Issues) > 10 {
-			return Decision{}, errors.New("wrap_up names 1 to 10 issues or PRs")
+		if len(a.Issues) == 0 || len(a.Issues) > maxActionPRs {
+			return Decision{}, fmt.Errorf("wrap_up names 1 to %d open issues", maxActionPRs)
 		}
 		refs := make([]string, len(a.Issues))
 		for i, n := range a.Issues {
@@ -291,12 +291,21 @@ func (a releaseAnswer) decision(c Case, rc releaseCase) (Decision, error) {
 			refs[i] = fmt.Sprintf("#%d", n)
 		}
 		dec.Summary = "Wrap up " + strings.Join(refs, ", ") + " first, then release: " + sum
-		dec.Actions = []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + rc.Next + " anyway…", Repo: rc.Repo, Tag: rc.Next}}
+		nums := make([]int64, len(a.Issues))
+		for i, n := range a.Issues {
+			nums[i] = int64(n)
+		}
+		dec.Actions = []CaseAction{
+			{Kind: CaseActionWrapUp, Label: "Wrap Up First…", Repo: rc.Repo, Tag: rc.Next, PRNumbers: nums},
+			{Kind: CaseActionRelease, Label: "Cut Release " + rc.Next + " anyway…", Repo: rc.Repo, Tag: rc.Next},
+		}
 	default:
 		return Decision{}, fmt.Errorf("kind %q isn't release or wrap_up", a.Kind)
 	}
-	if err := dec.Actions[0].Validate(nil); err != nil {
-		return Decision{}, err
+	for _, act := range dec.Actions {
+		if err := act.Validate(nil); err != nil {
+			return Decision{}, err
+		}
 	}
 	return dec, nil
 }
@@ -374,8 +383,9 @@ who decides; nothing you answer releases anything.
 1. release now, with the tag (vX.Y.Z, newer than %[2]s; %[3]s unless the
    commits say otherwise):
    {"kind": "release", "tag": "%[3]s", "summary": "<why now>"}
-2. wrap up first: the open issues or PRs (1 to 10, by number) that should land
-   before the release:
+2. wrap up first: the open issues (1 to 5, by number; issues, not PRs: a PR
+   lands with the issue it closes) that should be done before the release.
+   The owner can turn them into an epic that ends in the release:
    {"kind": "wrap_up", "issues": [12, 15], "summary": "<why they belong in it>"}
 `, rc.Repo, rc.Latest, rc.Next)
 	return b.String()

@@ -373,6 +373,17 @@ func (f *Fake) ReleasePlan(_ context.Context, repo, tag string) (*releases.Plan,
 	return f.Release.Plan, nil
 }
 
+func (f *Fake) WrapUpRelease(_ context.Context, caseID string) (string, error) {
+	if err := f.call("WrapUpRelease %s", caseID); err != nil {
+		return "", err
+	}
+	repo := "acme/tool"
+	if f.Release != nil && f.Release.Plan != nil {
+		repo = f.Release.Plan.Repo // the epic opens in the repo the fake releases
+	}
+	return repo + "#202", nil
+}
+
 func (f *Fake) SnoozeRelease(_ context.Context, repo string, days int) (dispatch.ReleaseSnooze, error) {
 	if err := f.call("SnoozeRelease %s %d", repo, days); err != nil {
 		return dispatch.ReleaseSnooze{}, err

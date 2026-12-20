@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -106,5 +107,66 @@ func TestCaseAction_ReleaseRoundTrips(t *testing.T) {
 	a := dispatch.CaseAction{Kind: dispatch.CaseActionRelease, Label: "Cut Release v1.3.0…", Repo: "acme/tool", Tag: "v1.3.0"}
 	if got := caseActionFromPB(caseActionToPB(a)); !reflect.DeepEqual(got, a) {
 		t.Errorf("round trip = %+v", got)
+	}
+}
+
+// WrapUpRelease runs only as the vouched owner (#558), and a partial
+// failure comes back as a note with the epic's ref.
+func TestWrapUpRelease_RunsOnlyAsTheVouchedOwner(t *testing.T) {
+	for _, who := range []string{hub.CallerOwner, hub.CallerAgent, ""} {
+		fake := &hubtest.Fake{}
+		s := &Server{b: fake}
+		res, err := s.WrapUpRelease(callAs(t.Context(), who), connect.NewRequest(&pb.WrapUpReleaseRequest{CaseId: "release_due|acme/tool|v1.2.0"}))
+		if who == hub.CallerOwner {
+			if err != nil || res.Msg.GetEpic() != "acme/tool#202" || res.Msg.GetNote() != "" || fake.Called("WrapUpRelease release_due|acme/tool|v1.2.0") != 1 {
+				t.Errorf("owner: %v, %v, calls %q", res, err, fake.Calls)
+			}
+			continue
+		}
+		if connect.CodeOf(err) != connect.CodePermissionDenied || fake.Called("WrapUpRelease") != 0 {
+			t.Errorf("caller %q: %v, calls %q; want denied before the hub", who, err, fake.Calls)
+		}
+	}
+
+	fake := &hubtest.Fake{Err: fmt.Errorf("%w: nothing to wrap up", dispatch.ErrWrapUp)}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	if _, err := c.WrapUpRelease(t.Context(), "release_due|acme/tool|v1.2.0"); err == nil || !strings.Contains(err.Error(), "nothing to wrap up") {
+		t.Errorf("refused: %v", err)
+	}
+	if got := connect.CodeOf(toConnect(dispatch.ErrWrapUp)); got != connect.CodeFailedPrecondition {
+		t.Errorf("ErrWrapUp = %v", got)
+	}
+}
+
+func TestWrapUpRelease_OverTheSocket(t *testing.T) {
+	fake := &hubtest.Fake{}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	ref, err := c.WrapUpRelease(t.Context(), "release_due|acme/tool|v1.2.0")
+	if err != nil || ref != "acme/tool#202" {
+		t.Errorf("= %s, %v", ref, err)
+	}
+}
+
+func TestCaseAction_WrapUpRoundTrips(t *testing.T) {
+	a := dispatch.CaseAction{Kind: dispatch.CaseActionWrapUp, Label: "Wrap Up First…", Repo: "acme/tool", Tag: "v1.3.0", PRNumbers: []int64{12, 15}}
+	if got := caseActionFromPB(caseActionToPB(a)); !reflect.DeepEqual(got, a) {
+		t.Errorf("round trip = %+v", got)
+	}
+}
+
+// partialWrapUp opens the epic but couldn't link everything.
+type partialWrapUp struct{ *hubtest.Fake }
+
+func (partialWrapUp) WrapUpRelease(context.Context, string) (string, error) {
+	return "acme/tool#202", errors.New("adding #12 as a sub-issue failed (add it by hand)")
+}
+
+// A partial wrap-up comes back with the epic's ref and the note as an
+// error, so the caller says both.
+func TestWrapUpRelease_NoteOverTheSocket(t *testing.T) {
+	c, _ := serve(t, sockPath(t), partialWrapUp{&hubtest.Fake{}}, WithOwnerCaller())
+	ref, err := c.WrapUpRelease(t.Context(), "release_due|acme/tool|v1.2.0")
+	if ref != "acme/tool#202" || err == nil || !strings.Contains(err.Error(), "add it by hand") {
+		t.Errorf("= %s, %v", ref, err)
 	}
 }

@@ -241,6 +241,19 @@ struct PlanCommands {
         }
     }
 
+    func wrapUp(_ c: CaseRow) {
+        Task {
+            switch await conn.wrapUpRelease(caseID: c.id) {
+            case .failure(let e):
+                ui.say("Can't wrap up \(c.release?.repo ?? c.id): \(e)", bad: true)
+            case .success(let r) where !r.note.isEmpty:
+                ui.say("Opened \(r.epic), but: \(r.note)", bad: true)
+            case .success(let r):
+                ui.say("Opened \(r.epic): approve its plan to start the wrap-up")
+            }
+        }
+    }
+
     func snooze(_ repo: String, days: Int32) {
         Task {
             if let why = await conn.snoozeRelease(repo: repo, days: days) {
@@ -356,6 +369,7 @@ struct PlanRowView: View {
 struct CaseView: View {
     let row: CaseRow
     let cmds: PlanCommands
+    @State private var confirmWrap = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -389,6 +403,15 @@ struct CaseView: View {
                     Text(r.why).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                 }
                 HStack {
+                    if !r.wrapUp.isEmpty {
+                        Button("Wrap Up First…") { confirmWrap = true }
+                            .help("Open an epic of \(r.wrapUp.map { "#\($0)" }.joined(separator: ", ")) that ends in releasing \(r.tag); you approve its plan, and cut the release yourself")
+                            .confirmationDialog("Open a wrap-up epic for \(r.repo) \(r.tag)?", isPresented: $confirmWrap) {
+                                Button("Open Epic") { cmds.wrapUp(row) }
+                            } message: {
+                                Text("gh-hud opens \u{201C}Release \(r.repo) \(r.tag)\u{201D} with \(r.wrapUp.map { "#\($0)" }.joined(separator: ", ")) and a release piece as sub-issues, as you, and enrolls it. Its plan waits for your approval; the release is still yours to cut.")
+                            }
+                    }
                     Button(r.tag.isEmpty ? "Cut Release…" : "Cut Release \(r.tag)…") {
                         cmds.ui.cutting = CutTarget(id: r.repo, tag: r.tag)
                     }
@@ -488,6 +511,12 @@ struct EpicView: View {
                     if p.clearable {
                         Button("Clear Gate") { cmds.clearGate(epic: row.ref, piece: p.ref) }
                             .controlSize(.small)
+                            .disabled(cmds.off != nil)
+                    }
+                    if let tag = p.cut, let repo = row.releaseRepo {
+                        Button("Cut Release \(tag)…") { cmds.ui.cutting = CutTarget(id: repo, tag: tag) }
+                            .controlSize(.small)
+                            .help("Plan the release, check it, then run its release workflow; this piece closes once it's out")
                             .disabled(cmds.off != nil)
                     }
                 }

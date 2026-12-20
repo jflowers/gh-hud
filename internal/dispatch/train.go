@@ -235,6 +235,7 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.train.review = d.reviewCasesLocked(items)
 	d.train.fullsend = d.fullsendCasesLocked(items)
 	d.train.release = d.releaseCasesLocked(time.Now())
+	d.closeReleasedPiecesLocked()
 	d.train.rearm = map[string][]string{}
 	cfg := d.o().AutoMerge
 	if !cfg.Enabled {

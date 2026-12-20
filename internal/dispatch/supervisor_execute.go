@@ -156,7 +156,7 @@ func (d *Dispatcher) ExecuteCaseAction(ctx context.Context, caseID string, actio
 	if !c.Decision.Facts.equal(c.CaseFacts) {
 		return nil, ErrSuperseded
 	}
-	if c.Decision.Actions[actionIndex].Kind == CaseActionRelease {
+	if k := c.Decision.Actions[actionIndex].Kind; k == CaseActionRelease || k == CaseActionWrapUp {
 		return nil, ErrReleaseAction
 	}
 	key := execKey{caseID: caseID, action: actionIndex}

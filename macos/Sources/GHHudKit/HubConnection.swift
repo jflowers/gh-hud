@@ -440,6 +440,16 @@ public final class HubConnection {
         return Self.result(await client.releasePlan(request: req, headers: hub.authHeaders))
     }
 
+    /// Opens and enrolls the wrap-up epic a release_due case's answer
+    /// proposes (#558); the epic's ref, and a note when something must be
+    /// fixed by hand.
+    public func wrapUpRelease(caseID: String) async -> Result<Ghhud_V1_WrapUpReleaseResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_WrapUpReleaseRequest()
+        req.caseID = caseID
+        return Self.result(await client.wrapUpRelease(request: req, headers: hub.authHeaders))
+    }
+
     /// Releases a repo as tag, from the plan you saw for head: the hub
     /// plans again and refuses unless every check passes and the branch
     /// hasn't moved, then runs the repo's release workflow.

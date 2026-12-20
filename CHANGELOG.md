@@ -8,6 +8,16 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- **Wrap Up First…** on a due release's case opens an epic that ends in the
+  release (#558, slice 3 of #548).
+  - It opens "Release <repo> <tag>" with the wrap-up issues and a
+    human-gated release piece, blocked by them, as sub-issues, and enrolls
+    it. Its plan waits for your approval as usual.
+  - No agent ever starts on the release piece. When it's ready, the epic
+    row offers **Cut Release <tag>…**.
+  - gh-hud closes the release piece once the tag is released, and the epic
+    finishes as usual.
+  - New owner-only `WrapUpRelease` RPC; the agent token is refused.
 - A `release_due` case says when a repo in ship's `repos.yaml` should
   release (#550, slice 2 of #548).
   - A repo is due when it has enough user-facing unreleased commits and

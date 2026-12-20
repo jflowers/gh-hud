@@ -666,6 +666,8 @@ func caseActionKindToPB(k dispatch.CaseActionKind) pb.CaseActionKind {
 		return pb.CaseActionKind_CASE_ACTION_KIND_DISPATCH
 	case dispatch.CaseActionRelease:
 		return pb.CaseActionKind_CASE_ACTION_KIND_RELEASE
+	case dispatch.CaseActionWrapUp:
+		return pb.CaseActionKind_CASE_ACTION_KIND_WRAP_UP
 	}
 	return pb.CaseActionKind(0)
 }
@@ -689,6 +691,8 @@ func caseActionKindFromPB(k pb.CaseActionKind) dispatch.CaseActionKind {
 		return dispatch.CaseActionDispatch
 	case pb.CaseActionKind_CASE_ACTION_KIND_RELEASE:
 		return dispatch.CaseActionRelease
+	case pb.CaseActionKind_CASE_ACTION_KIND_WRAP_UP:
+		return dispatch.CaseActionWrapUp
 	}
 	return ""
 }
@@ -781,6 +785,9 @@ func epicToPB(e epic.Epic) *pb.Epic {
 		Closed: tsPtr(e.Closed), ClosedNote: e.ClosedNote, Held: e.Held,
 		Runs: int64(e.Runs), RunBudget: int64(e.RunBudget),
 		Replans: mapSlice(e.Replans, replanToPB), ApprovedAdds: strs(e.ApprovedAdds)}
+	if r := e.Release; r != nil {
+		out.Release = &pb.EpicRelease{Repo: r.Repo, Tag: r.Tag, Piece: r.Piece, Released: r.Released}
+	}
 	out.Reports = mapSlice(e.Reports, func(r epic.Report) *pb.EpicReport {
 		return &pb.EpicReport{Piece: r.Piece, RunId: r.RunID, On: r.On, Status: r.Status, Finished: ts(r.Finished),
 			Summary: r.Summary, Reason: r.Reason, Verdict: r.Verdict, Why: r.Why, Hint: r.Hint, Log: r.Log}
@@ -798,6 +805,9 @@ func epicFromPB(p *pb.Epic) epic.Epic {
 		Closed: fromTSPtr(p.GetClosed()), ClosedNote: p.GetClosedNote(), Held: p.GetHeld(),
 		Runs: int(p.GetRuns()), RunBudget: int(p.GetRunBudget()),
 		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds())}
+	if r := p.GetRelease(); r != nil {
+		e.Release = &epic.Release{Repo: r.GetRepo(), Tag: r.GetTag(), Piece: r.GetPiece(), Released: r.GetReleased()}
+	}
 	e.Reports = mapSlice(p.GetReports(), func(r *pb.EpicReport) epic.Report {
 		return epic.Report{Piece: r.GetPiece(), RunID: r.GetRunId(), On: r.GetOn(), Status: r.GetStatus(), Finished: fromTS(r.GetFinished()),
 			Summary: r.GetSummary(), Reason: r.GetReason(), Verdict: r.GetVerdict(), Why: r.GetWhy(), Hint: r.GetHint(), Log: r.GetLog()}

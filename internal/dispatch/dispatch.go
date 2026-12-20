@@ -578,6 +578,12 @@ type Dispatcher struct {
 	// ghREST runs a REST GET and decodes its body (a hook for tests; nil
 	// uses gh).
 	ghREST func(ctx context.Context, path string, out any) error
+	// ghPost runs a REST POST with form fields (a hook for tests; nil
+	// uses gh).
+	ghPost func(ctx context.Context, path string, fields map[string]string, out any) error
+	// closingPiece are wrap-up epics' release pieces being closed now
+	// (release_wrapup.go).
+	closingPiece map[string]bool
 	// Guarded by mu (branches.go): a sweep in flight, and when the last
 	// automatic one finished.
 	pruning  bool
