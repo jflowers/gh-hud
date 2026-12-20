@@ -52,6 +52,11 @@ type Repo struct {
 
 	LastRun *Run // the release workflow's newest run; nil for none
 	Err     string
+
+	// Rules are when a release is due, from repos.yaml (due.go); Pending
+	// is what the unreleased commits hold.
+	Rules   Rules
+	Pending Pending
 }
 
 // Run is a workflow run.
@@ -179,6 +184,8 @@ type entry struct {
 	repo     string
 	kinds    []string
 	workflow string
+	rules    Rules
+	rulesErr string // a release block that doesn't parse
 }
 
 var shipVersion = regexp.MustCompile(`@(v\d+\.\d+\.\d+)`)
@@ -203,7 +210,8 @@ func (w *Watcher) manifest(ctx context.Context) ([]entry, error) {
 // parseManifest reads repos.yaml's repos map in order.
 func parseManifest(raw []byte) ([]entry, error) {
 	var doc struct {
-		Repos yaml.Node `yaml:"repos"`
+		Release yaml.Node `yaml:"release"`
+		Repos   yaml.Node `yaml:"repos"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse repos.yaml: %w", err)
@@ -211,11 +219,16 @@ func parseManifest(raw []byte) ([]entry, error) {
 	if doc.Repos.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("repos.yaml has no repos map")
 	}
+	defaults, err := rulesBlock(&doc.Release, DefaultRules())
+	if err != nil {
+		return nil, fmt.Errorf("parse repos.yaml: %w", err)
+	}
 	var out []entry
 	for i := 0; i+1 < len(doc.Repos.Content); i += 2 {
 		var v struct {
-			Kinds    []string `yaml:"kinds"`
-			Workflow string   `yaml:"workflow"`
+			Kinds    []string  `yaml:"kinds"`
+			Workflow string    `yaml:"workflow"`
+			Release  yaml.Node `yaml:"release"`
 		}
 		if err := doc.Repos.Content[i+1].Decode(&v); err != nil {
 			return nil, fmt.Errorf("parse repos.yaml %s: %w", doc.Repos.Content[i].Value, err)
@@ -224,7 +237,11 @@ func parseManifest(raw []byte) ([]entry, error) {
 		if wf == "" || strings.HasPrefix(wf, "own") || strings.HasPrefix(wf, "none") {
 			continue
 		}
-		out = append(out, entry{repo: doc.Repos.Content[i].Value, kinds: v.Kinds, workflow: wf})
+		e := entry{repo: doc.Repos.Content[i].Value, kinds: v.Kinds, workflow: wf}
+		if e.rules, err = rulesBlock(&v.Release, defaults); err != nil {
+			e.rules, e.rulesErr = defaults, err.Error()
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }
@@ -243,11 +260,14 @@ func splitManifest(m string) (repo, path string) {
 }
 
 func (w *Watcher) repo(ctx context.Context, e entry) Repo {
-	r := Repo{Repo: e.repo, Kinds: e.kinds, Workflow: e.workflow, Ahead: -1}
+	r := Repo{Repo: e.repo, Kinds: e.kinds, Workflow: e.workflow, Ahead: -1, Rules: e.rules}
 	if m := shipVersion.FindStringSubmatch(e.workflow); m != nil {
 		r.Ship = m[1]
 	}
 	var errs []string
+	if e.rulesErr != "" {
+		errs = append(errs, e.rulesErr)
+	}
 
 	var rel struct {
 		TagName     string    `json:"tag_name"`
@@ -271,12 +291,29 @@ func (w *Watcher) repo(ctx context.Context, e entry) Repo {
 			var cmp struct {
 				AheadBy int    `json:"ahead_by"`
 				HTMLURL string `json:"html_url"`
+				Commits []struct {
+					SHA    string `json:"sha"`
+					Commit struct {
+						Message string `json:"message"`
+						Author  struct {
+							Date time.Time `json:"date"`
+						} `json:"author"`
+					} `json:"commit"`
+				} `json:"commits"` // oldest first, at most 250
 			}
 			spec := url.PathEscape(r.Latest) + "..." + url.PathEscape(info.DefaultBranch)
 			if err := w.opts.API.REST(ctx, "repos/"+e.repo+"/compare/"+spec, &cmp); err != nil {
 				errs = append(errs, "compare: "+err.Error())
 			} else {
 				r.Ahead, r.CompareURL = cmp.AheadBy, cmp.HTMLURL
+				commits := make([]Commit, 0, len(cmp.Commits))
+				for _, c := range cmp.Commits {
+					commits = append(commits, ParseCommit(c.SHA, c.Commit.Message))
+				}
+				r.Pending = tally(commits)
+				if len(cmp.Commits) > 0 {
+					r.Pending.Oldest = cmp.Commits[0].Commit.Author.Date
+				}
 			}
 		}
 	}

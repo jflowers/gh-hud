@@ -375,6 +375,10 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
 
   /// start a task on the case's PR
   case dispatch // = 6
+
+  /// a release_due case's answer: a client opens Cut Release… with tag;
+  /// ExecuteCaseAction refuses it
+  case release // = 7
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -390,6 +394,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     case 4: self = .postComment
     case 5: self = .noopPush
     case 6: self = .dispatch
+    case 7: self = .release
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -403,6 +408,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     case .postComment: return 4
     case .noopPush: return 5
     case .dispatch: return 6
+    case .release: return 7
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -416,6 +422,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     .postComment,
     .noopPush,
     .dispatch,
+    .release,
   ]
 
 }
@@ -484,6 +491,9 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
 
   /// a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
   case upkeepFailed // = 7
+
+  /// the supervisor answered a release_due case (ref is owner/repo)
+  case releaseDue // = 8
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -500,6 +510,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case 5: self = .toolkitTarget
     case 6: self = .reindexFailed
     case 7: self = .upkeepFailed
+    case 8: self = .releaseDue
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -514,6 +525,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case .toolkitTarget: return 5
     case .reindexFailed: return 6
     case .upkeepFailed: return 7
+    case .releaseDue: return 8
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -528,6 +540,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     .toolkitTarget,
     .reindexFailed,
     .upkeepFailed,
+    .releaseDue,
   ]
 
 }
@@ -3525,6 +3538,9 @@ public nonisolated struct Ghhud_V1_CaseAction: Sendable {
   /// the check it's about, for display
   public var check: String = String()
 
+  /// release: the tag to cut
+  public var tag: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5276,11 +5292,93 @@ public nonisolated struct Ghhud_V1_ReleaseRepo: @unchecked Sendable {
     set {_uniqueStorage()._error = newValue}
   }
 
+  /// when its release is due (#550)
+  public var rules: Ghhud_V1_ReleaseRules {
+    get {_storage._rules ?? Ghhud_V1_ReleaseRules()}
+    set {_uniqueStorage()._rules = newValue}
+  }
+  /// Returns true if `rules` has been explicitly set.
+  public var hasRules: Bool {_storage._rules != nil}
+  /// Clears the value of `rules`. Subsequent reads from it will return its default value.
+  public mutating func clearRules() {_uniqueStorage()._rules = nil}
+
+  /// what the unreleased commits hold
+  public var pending: Ghhud_V1_ReleasePending {
+    get {_storage._pending ?? Ghhud_V1_ReleasePending()}
+    set {_uniqueStorage()._pending = newValue}
+  }
+  /// Returns true if `pending` has been explicitly set.
+  public var hasPending: Bool {_storage._pending != nil}
+  /// Clears the value of `pending`. Subsequent reads from it will return its default value.
+  public mutating func clearPending() {_uniqueStorage()._pending = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// ReleaseRules are repos.yaml's rules for when a repo's release is due.
+public nonisolated struct Ghhud_V1_ReleaseRules: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// never due
+  public var off: Bool = false
+
+  /// unreleased commits past this make it due
+  public var maxAhead: Int32 = 0
+
+  /// an oldest unreleased commit past this makes it due
+  public var maxAge: SwiftProtobuf.Google_Protobuf_Duration {
+    get {_maxAge ?? SwiftProtobuf.Google_Protobuf_Duration()}
+    set {_maxAge = newValue}
+  }
+  /// Returns true if `maxAge` has been explicitly set.
+  public var hasMaxAge: Bool {self._maxAge != nil}
+  /// Clears the value of `maxAge`. Subsequent reads from it will return its default value.
+  public mutating func clearMaxAge() {self._maxAge = nil}
+
+  /// user-facing commits it needs before either counts
+  public var minChanges: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _maxAge: SwiftProtobuf.Google_Protobuf_Duration? = nil
+}
+
+/// ReleasePending is a repo's unreleased commits by kind.
+public nonisolated struct Ghhud_V1_ReleasePending: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var feats: Int32 = 0
+
+  /// fix and perf
+  public var fixes: Int32 = 0
+
+  public var breaking: Int32 = 0
+
+  /// the oldest unreleased commit's date
+  public var oldest: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_oldest ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_oldest = newValue}
+  }
+  /// Returns true if `oldest` has been explicitly set.
+  public var hasOldest: Bool {self._oldest != nil}
+  /// Clears the value of `oldest`. Subsequent reads from it will return its default value.
+  public mutating func clearOldest() {self._oldest = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _oldest: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// ReleaseRun is a release workflow's run.
@@ -5563,6 +5661,48 @@ public nonisolated struct Ghhud_V1_CutReleaseRequest: Sendable {
   public init() {}
 }
 
+public nonisolated struct Ghhud_V1_SnoozeReleaseRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var repo: String = String()
+
+  /// 1 to 90; 0: until the repo's next release; -1: lift it
+  public var days: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_SnoozeReleaseResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var repo: String = String()
+
+  /// unset: until the next release
+  public var until: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_until ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_until = newValue}
+  }
+  /// Returns true if `until` has been explicitly set.
+  public var hasUntil: Bool {self._until != nil}
+  /// Clears the value of `until`. Subsequent reads from it will return its default value.
+  public mutating func clearUntil() {self._until = nil}
+
+  /// the release it was snoozed at
+  public var latest: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _until: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+}
+
 public nonisolated struct Ghhud_V1_CutReleaseResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5620,7 +5760,7 @@ nonisolated extension Ghhud_V1_CIState: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_CaseActionKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CASE_ACTION_KIND_UNSPECIFIED\0\u{1}CASE_ACTION_KIND_RERUN_WORKFLOW\0\u{1}CASE_ACTION_KIND_RERUN_CHECK\0\u{1}CASE_ACTION_KIND_REINSPECT\0\u{1}CASE_ACTION_KIND_POST_COMMENT\0\u{1}CASE_ACTION_KIND_NOOP_PUSH\0\u{1}CASE_ACTION_KIND_DISPATCH\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CASE_ACTION_KIND_UNSPECIFIED\0\u{1}CASE_ACTION_KIND_RERUN_WORKFLOW\0\u{1}CASE_ACTION_KIND_RERUN_CHECK\0\u{1}CASE_ACTION_KIND_REINSPECT\0\u{1}CASE_ACTION_KIND_POST_COMMENT\0\u{1}CASE_ACTION_KIND_NOOP_PUSH\0\u{1}CASE_ACTION_KIND_DISPATCH\0\u{1}CASE_ACTION_KIND_RELEASE\0")
 }
 
 nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
@@ -5628,7 +5768,7 @@ nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_AlertType: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0")
 }
 
 nonisolated extension Ghhud_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -10856,7 +10996,7 @@ nonisolated extension Ghhud_V1_ReviewReply: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CaseAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}label\0\u{1}repo\0\u{3}pr_numbers\0\u{3}run_id\0\u{3}job_name\0\u{1}comment\0\u{1}branch\0\u{1}check\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}label\0\u{1}repo\0\u{3}pr_numbers\0\u{3}run_id\0\u{3}job_name\0\u{1}comment\0\u{1}branch\0\u{1}check\0\u{1}tag\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10873,6 +11013,7 @@ nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf.
       case 7: try { try decoder.decodeSingularStringField(value: &self.comment) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.branch) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.check) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.tag) }()
       default: break
       }
     }
@@ -10906,6 +11047,9 @@ nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf.
     if !self.check.isEmpty {
       try visitor.visitSingularStringField(value: self.check, fieldNumber: 9)
     }
+    if !self.tag.isEmpty {
+      try visitor.visitSingularStringField(value: self.tag, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10919,6 +11063,7 @@ nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.comment != rhs.comment {return false}
     if lhs.branch != rhs.branch {return false}
     if lhs.check != rhs.check {return false}
+    if lhs.tag != rhs.tag {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13536,7 +13681,7 @@ nonisolated extension Ghhud_V1_ReleasesSnapshot: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ReleaseRepo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}kinds\0\u{1}workflow\0\u{1}ship\0\u{1}latest\0\u{3}released_at\0\u{3}release_url\0\u{1}ahead\0\u{3}compare_url\0\u{3}last_run\0\u{1}error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}kinds\0\u{1}workflow\0\u{1}ship\0\u{1}latest\0\u{3}released_at\0\u{3}release_url\0\u{1}ahead\0\u{3}compare_url\0\u{3}last_run\0\u{1}error\0\u{1}rules\0\u{1}pending\0")
 
   fileprivate class _StorageClass {
     var _repo: String = String()
@@ -13550,6 +13695,8 @@ nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf
     var _compareURL: String = String()
     var _lastRun: Ghhud_V1_ReleaseRun? = nil
     var _error: String = String()
+    var _rules: Ghhud_V1_ReleaseRules? = nil
+    var _pending: Ghhud_V1_ReleasePending? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -13571,6 +13718,8 @@ nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf
       _compareURL = source._compareURL
       _lastRun = source._lastRun
       _error = source._error
+      _rules = source._rules
+      _pending = source._pending
     }
   }
 
@@ -13600,6 +13749,8 @@ nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf
         case 9: try { try decoder.decodeSingularStringField(value: &_storage._compareURL) }()
         case 10: try { try decoder.decodeSingularMessageField(value: &_storage._lastRun) }()
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._error) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._rules) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._pending) }()
         default: break
         }
       }
@@ -13645,6 +13796,12 @@ nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf
       if !_storage._error.isEmpty {
         try visitor.visitSingularStringField(value: _storage._error, fieldNumber: 11)
       }
+      try { if let v = _storage._rules {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+      try { if let v = _storage._pending {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13665,10 +13822,110 @@ nonisolated extension Ghhud_V1_ReleaseRepo: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._compareURL != rhs_storage._compareURL {return false}
         if _storage._lastRun != rhs_storage._lastRun {return false}
         if _storage._error != rhs_storage._error {return false}
+        if _storage._rules != rhs_storage._rules {return false}
+        if _storage._pending != rhs_storage._pending {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ReleaseRules: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ReleaseRules"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}off\0\u{3}max_ahead\0\u{3}max_age\0\u{3}min_changes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.off) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.maxAhead) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._maxAge) }()
+      case 4: try { try decoder.decodeSingularInt32Field(value: &self.minChanges) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.off != false {
+      try visitor.visitSingularBoolField(value: self.off, fieldNumber: 1)
+    }
+    if self.maxAhead != 0 {
+      try visitor.visitSingularInt32Field(value: self.maxAhead, fieldNumber: 2)
+    }
+    try { if let v = self._maxAge {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    if self.minChanges != 0 {
+      try visitor.visitSingularInt32Field(value: self.minChanges, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ReleaseRules, rhs: Ghhud_V1_ReleaseRules) -> Bool {
+    if lhs.off != rhs.off {return false}
+    if lhs.maxAhead != rhs.maxAhead {return false}
+    if lhs._maxAge != rhs._maxAge {return false}
+    if lhs.minChanges != rhs.minChanges {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ReleasePending: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ReleasePending"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}feats\0\u{1}fixes\0\u{1}breaking\0\u{1}oldest\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.feats) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.fixes) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.breaking) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._oldest) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.feats != 0 {
+      try visitor.visitSingularInt32Field(value: self.feats, fieldNumber: 1)
+    }
+    if self.fixes != 0 {
+      try visitor.visitSingularInt32Field(value: self.fixes, fieldNumber: 2)
+    }
+    if self.breaking != 0 {
+      try visitor.visitSingularInt32Field(value: self.breaking, fieldNumber: 3)
+    }
+    try { if let v = self._oldest {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ReleasePending, rhs: Ghhud_V1_ReleasePending) -> Bool {
+    if lhs.feats != rhs.feats {return false}
+    if lhs.fixes != rhs.fixes {return false}
+    if lhs.breaking != rhs.breaking {return false}
+    if lhs._oldest != rhs._oldest {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14181,6 +14438,85 @@ nonisolated extension Ghhud_V1_CutReleaseRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.repo != rhs.repo {return false}
     if lhs.tag != rhs.tag {return false}
     if lhs.head != rhs.head {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_SnoozeReleaseRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SnoozeReleaseRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}days\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.days) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 1)
+    }
+    if self.days != 0 {
+      try visitor.visitSingularInt32Field(value: self.days, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_SnoozeReleaseRequest, rhs: Ghhud_V1_SnoozeReleaseRequest) -> Bool {
+    if lhs.repo != rhs.repo {return false}
+    if lhs.days != rhs.days {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_SnoozeReleaseResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SnoozeReleaseResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}until\0\u{1}latest\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._until) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.latest) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 1)
+    }
+    try { if let v = self._until {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    if !self.latest.isEmpty {
+      try visitor.visitSingularStringField(value: self.latest, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_SnoozeReleaseResponse, rhs: Ghhud_V1_SnoozeReleaseResponse) -> Bool {
+    if lhs.repo != rhs.repo {return false}
+    if lhs._until != rhs._until {return false}
+    if lhs.latest != rhs.latest {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

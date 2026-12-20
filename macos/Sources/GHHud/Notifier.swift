@@ -48,6 +48,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 switch pane {
                 case "toolkit": DashboardOpener.shared.open(.toolkit)
                 case "workspaces": DashboardOpener.shared.open(.workspaces)
+                case "plan": DashboardOpener.shared.open(.plan)
                 default: break
                 }
             }

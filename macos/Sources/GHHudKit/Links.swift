@@ -22,6 +22,7 @@ public enum Links {
         switch t {
         case .toolkitTarget, .toolRelease: return "toolkit"
         case .reindexFailed, .upkeepFailed: return "workspaces"
+        case .releaseDue: return "plan"
         default: return nil
         }
     }
@@ -36,6 +37,7 @@ public enum Links {
         case .toolkitTarget: return "A tool rollout needs you"
         case .reindexFailed: return "A Dewey reindex failed"
         case .upkeepFailed: return "A checkout's upkeep failed"
+        case .releaseDue: return "A release is due"
         default: return "gh-hud"
         }
     }

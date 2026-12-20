@@ -145,6 +145,9 @@ const (
 	HubServiceReleasePlanProcedure = "/ghhud.v1.HubService/ReleasePlan"
 	// HubServiceCutReleaseProcedure is the fully-qualified name of the HubService's CutRelease RPC.
 	HubServiceCutReleaseProcedure = "/ghhud.v1.HubService/CutRelease"
+	// HubServiceSnoozeReleaseProcedure is the fully-qualified name of the HubService's SnoozeRelease
+	// RPC.
+	HubServiceSnoozeReleaseProcedure = "/ghhud.v1.HubService/SnoozeRelease"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -299,6 +302,9 @@ type HubServiceClient interface {
 	// call CutRelease: a release is yours.
 	ReleasePlan(context.Context, *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error)
 	CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error)
+	// SnoozeRelease holds a repo's release_due case (#550): for days, until
+	// its next release (0), or not any more (-1). It only holds work.
+	SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -576,6 +582,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("CutRelease")),
 			connect.WithClientOptions(opts...),
 		),
+		snoozeRelease: connect.NewClient[v1.SnoozeReleaseRequest, v1.SnoozeReleaseResponse](
+			httpClient,
+			baseURL+HubServiceSnoozeReleaseProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("SnoozeRelease")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -625,6 +637,7 @@ type hubServiceClient struct {
 	nudge               *connect.Client[v1.NudgeRequest, v1.NudgeResponse]
 	releasePlan         *connect.Client[v1.ReleasePlanRequest, v1.ReleasePlanResponse]
 	cutRelease          *connect.Client[v1.CutReleaseRequest, v1.CutReleaseResponse]
+	snoozeRelease       *connect.Client[v1.SnoozeReleaseRequest, v1.SnoozeReleaseResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -847,6 +860,11 @@ func (c *hubServiceClient) CutRelease(ctx context.Context, req *connect.Request[
 	return c.cutRelease.CallUnary(ctx, req)
 }
 
+// SnoozeRelease calls ghhud.v1.HubService.SnoozeRelease.
+func (c *hubServiceClient) SnoozeRelease(ctx context.Context, req *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error) {
+	return c.snoozeRelease.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -999,6 +1017,9 @@ type HubServiceHandler interface {
 	// call CutRelease: a release is yours.
 	ReleasePlan(context.Context, *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error)
 	CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error)
+	// SnoozeRelease holds a repo's release_due case (#550): for days, until
+	// its next release (0), or not any more (-1). It only holds work.
+	SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1272,6 +1293,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("CutRelease")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceSnoozeReleaseHandler := connect.NewUnaryHandler(
+		HubServiceSnoozeReleaseProcedure,
+		svc.SnoozeRelease,
+		connect.WithSchema(hubServiceMethods.ByName("SnoozeRelease")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -1362,6 +1389,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceReleasePlanHandler.ServeHTTP(w, r)
 		case HubServiceCutReleaseProcedure:
 			hubServiceCutReleaseHandler.ServeHTTP(w, r)
+		case HubServiceSnoozeReleaseProcedure:
+			hubServiceSnoozeReleaseHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1545,4 +1574,8 @@ func (UnimplementedHubServiceHandler) ReleasePlan(context.Context, *connect.Requ
 
 func (UnimplementedHubServiceHandler) CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.CutRelease is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.SnoozeRelease is not implemented"))
 }

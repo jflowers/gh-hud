@@ -201,4 +201,42 @@ public interface ReleaseRepoOrBuilder extends
    */
   com.google.protobuf.ByteString
       getErrorBytes();
+
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   * @return Whether the rules field is set.
+   */
+  boolean hasRules();
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   * @return The rules.
+   */
+  io.github.jflowers.ghhud.api.v1.ReleaseRules getRules();
+
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   * @return Whether the pending field is set.
+   */
+  boolean hasPending();
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   * @return The pending.
+   */
+  io.github.jflowers.ghhud.api.v1.ReleasePending getPending();
 }

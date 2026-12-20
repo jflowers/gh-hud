@@ -373,6 +373,17 @@ func (f *Fake) ReleasePlan(_ context.Context, repo, tag string) (*releases.Plan,
 	return f.Release.Plan, nil
 }
 
+func (f *Fake) SnoozeRelease(_ context.Context, repo string, days int) (dispatch.ReleaseSnooze, error) {
+	if err := f.call("SnoozeRelease %s %d", repo, days); err != nil {
+		return dispatch.ReleaseSnooze{}, err
+	}
+	sn := dispatch.ReleaseSnooze{Repo: repo}
+	if f.Release != nil && f.Release.Plan != nil {
+		sn.Latest = f.Release.Plan.Latest // snoozed at the release the fake knows
+	}
+	return sn, nil
+}
+
 func (f *Fake) CutRelease(_ context.Context, repo, tag, head string) (*releases.CutResult, error) {
 	if err := f.call("CutRelease %s %s %s", repo, tag, head); err != nil {
 		return nil, err

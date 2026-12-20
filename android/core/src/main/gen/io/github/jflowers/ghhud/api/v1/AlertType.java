@@ -67,6 +67,14 @@ public enum AlertType
    * <code>ALERT_TYPE_UPKEEP_FAILED = 7;</code>
    */
   ALERT_TYPE_UPKEEP_FAILED(7),
+  /**
+   * <pre>
+   * the supervisor answered a release_due case (ref is owner/repo)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RELEASE_DUE = 8;</code>
+   */
+  ALERT_TYPE_RELEASE_DUE(8),
   UNRECOGNIZED(-1),
   ;
 
@@ -126,6 +134,14 @@ public enum AlertType
    * <code>ALERT_TYPE_UPKEEP_FAILED = 7;</code>
    */
   public static final int ALERT_TYPE_UPKEEP_FAILED_VALUE = 7;
+  /**
+   * <pre>
+   * the supervisor answered a release_due case (ref is owner/repo)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RELEASE_DUE = 8;</code>
+   */
+  public static final int ALERT_TYPE_RELEASE_DUE_VALUE = 8;
 
 
   @java.lang.Override
@@ -156,6 +172,7 @@ public enum AlertType
       case 5: return ALERT_TYPE_TOOLKIT_TARGET;
       case 6: return ALERT_TYPE_REINDEX_FAILED;
       case 7: return ALERT_TYPE_UPKEEP_FAILED;
+      case 8: return ALERT_TYPE_RELEASE_DUE;
       default: return null;
     }
   }

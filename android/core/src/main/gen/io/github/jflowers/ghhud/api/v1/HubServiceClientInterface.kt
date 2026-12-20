@@ -258,4 +258,10 @@ public interface HubServiceClientInterface {
   public suspend fun releasePlan(request: ReleasePlanRequest, headers: Headers = emptyMap()): ResponseMessage<ReleasePlanResponse>
 
   public suspend fun cutRelease(request: CutReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<CutReleaseResponse>
+
+  /**
+   *  SnoozeRelease holds a repo's release_due case (#550): for days, until
+   *  its next release (0), or not any more (-1). It only holds work.
+   */
+  public suspend fun snoozeRelease(request: SnoozeReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<SnoozeReleaseResponse>
 }

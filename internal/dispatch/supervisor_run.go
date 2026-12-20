@@ -86,6 +86,9 @@ type Proposal struct {
 type supState struct {
 	running bool
 	pending *Proposal
+	// answer is a release_due case's escalation, which stands on the
+	// case as its decision (release_due.go).
+	answer *Proposal
 }
 
 // supervising is the stage of a PR whose shared failure the supervisor is
@@ -115,9 +118,14 @@ func (d *Dispatcher) supStatesLocked() map[string]supState {
 	}
 	for i := range d.proposals {
 		p := d.proposals[i]
-		if p.Status == ProposalPending {
+		switch {
+		case p.Status == ProposalPending:
 			st := out[p.Decision.Case]
 			st.pending = &p
+			out[p.Decision.Case] = st
+		case p.Status == ProposalApplied && strings.HasPrefix(p.Decision.Case, string(CaseReleaseDue)+"|"):
+			st := out[p.Decision.Case]
+			st.answer = &p
 			out[p.Decision.Case] = st
 		}
 	}
@@ -201,6 +209,11 @@ func (d *Dispatcher) superviseRuns() []string {
 			if c.Kind == CaseFullsend {
 				notes = append(notes, fmt.Sprintf("supervisor: looking at %s#%d (%s)", c.Repo, c.PR, c.Check))
 				go d.runFullsendCase(c)
+				continue
+			}
+			if c.Kind == CaseReleaseDue {
+				notes = append(notes, fmt.Sprintf("supervisor: a release of %s is due; looking at what's in flight", c.Repo))
+				go d.runReleaseCase(c, d.train.release[c.ID])
 				continue
 			}
 			if c.Kind == CaseReviewReply {

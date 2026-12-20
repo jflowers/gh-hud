@@ -522,7 +522,7 @@ func caseActionCode(err error) (code connect.Code, ok bool) {
 		return connect.CodeNotFound, true
 	case errors.Is(err, dispatch.ErrIndexOutOfRange):
 		return connect.CodeOutOfRange, true
-	case errors.Is(err, dispatch.ErrSuperseded), errors.Is(err, dispatch.ErrInFlight):
+	case errors.Is(err, dispatch.ErrSuperseded), errors.Is(err, dispatch.ErrInFlight), errors.Is(err, dispatch.ErrReleaseAction):
 		return connect.CodeFailedPrecondition, true
 	case errors.Is(err, dispatch.ErrNotWired):
 		return connect.CodeUnimplemented, true
@@ -674,6 +674,15 @@ func (s *Server) ReleasePlan(ctx context.Context, req *connect.Request[pb.Releas
 		return nil, toConnect(err)
 	}
 	return connect.NewResponse(ReleasePlanToPB(p)), nil
+}
+
+// SnoozeRelease holds a repo's release_due case (#550).
+func (s *Server) SnoozeRelease(ctx context.Context, req *connect.Request[pb.SnoozeReleaseRequest]) (*connect.Response[pb.SnoozeReleaseResponse], error) {
+	sn, err := s.b.SnoozeRelease(ctx, req.Msg.GetRepo(), int(req.Msg.GetDays()))
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(&pb.SnoozeReleaseResponse{Repo: sn.Repo, Until: ts(sn.Until), Latest: sn.Latest}), nil
 }
 
 // CutRelease runs a repo's release workflow (#549). Like the case
