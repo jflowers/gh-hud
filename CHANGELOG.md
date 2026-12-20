@@ -8,6 +8,18 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- **Cut Release…** in the Mac app's Releases pane, and
+  `gh-hud release <owner/repo> [tag]`, release a repo in ship's
+  `repos.yaml` from gh-hud (#549, slice 1 of #548).
+  - The plan suggests the next tag from the conventional commits since the
+    latest tag, and runs the checks `gh ship release` makes.
+  - The hub plans again at the moment of release. It refuses if a check
+    fails or the default branch moved since you looked. Otherwise it runs
+    the repo's release workflow with the tag.
+  - New API: `ReleasePlan`, a read the agent token may call, and
+    `CutRelease`, which is owner-only: the agent token is refused at both
+    the listener and the handler, and MCP has no tool for it.
+
 - Auto-merge lands stacked PRs (`internal/dispatch/automerge.go`). A PR
   whose base is the head branch of another of your open PRs in the same
   repo usually has a base with no rules, so GitHub can't arm auto-merge

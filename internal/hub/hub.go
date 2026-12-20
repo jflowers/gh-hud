@@ -290,6 +290,15 @@ type Backend interface {
 	// now ([slack_notify]). ref is a PR URL or owner/repo#N.
 	NudgeStatus(ctx context.Context, ref string) (slacknotify.Status, error)
 	Nudge(ctx context.Context, ref string) (slacknotify.Result, error)
+
+	// ReleasePlan reads what releasing a repo in ship's repos.yaml as tag
+	// ("" for the suggested tag) would be, and checks it (#549).
+	// CutRelease plans it again and, when every check passes and the
+	// default branch is still at head, runs its release workflow. They
+	// fail with ErrNoReleases when the Releases view is off; the agent
+	// token can't cut a release (ErrAgentRelease).
+	ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error)
+	CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error)
 }
 
 // Options configures a Hub.
@@ -315,6 +324,9 @@ type Options struct {
 	Fleet      Fleet
 	Toolkit    Toolkit  // nil when the toolkit is off
 	Releases   Releases // nil when the Releases view is off
+	// ReleaseAPI is the GitHub client that cuts releases (#549); nil
+	// leaves ReleasePlan and CutRelease off.
+	ReleaseAPI releases.Dispatcher
 	// Toolkit is nil when the toolkit is off. LateToolkit, when set, is
 	// asked on each config check while it is: it returns the toolkit once
 	// its manifest appears (nil until then), and the hub starts it.
@@ -484,6 +496,9 @@ type Hub struct {
 
 	startMu sync.Mutex
 	starts  map[string]*startTry // starts by hand, by task|ref (start.go)
+
+	cutMu   sync.Mutex
+	cutting map[string]bool // repos a release is being cut for (release.go)
 
 	cfg atomic.Pointer[config.Config] // the config in effect
 	// Only the config loop uses these: ConfigPath when last read, and
