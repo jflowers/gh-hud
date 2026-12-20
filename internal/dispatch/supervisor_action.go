@@ -46,6 +46,9 @@ const (
 	CaseActionPostComment   CaseActionKind = "post_comment"
 	CaseActionNoopPush      CaseActionKind = "noop_push"
 	CaseActionDispatch      CaseActionKind = "dispatch"
+	// CaseActionRelease is a release_due case's answer: a client opens
+	// Cut Release… with Tag. The hub never runs it (ErrReleaseAction).
+	CaseActionRelease CaseActionKind = "release"
 )
 
 // ExecutionTier is when an action's side effect commits.
@@ -83,6 +86,8 @@ type CaseAction struct {
 	Branch string `json:"branch,omitempty"`
 	// Check is the check it's about, for display.
 	Check string `json:"check,omitempty"`
+	// Tag is release's tag to cut.
+	Tag string `json:"tag,omitempty"`
 }
 
 // Tier says when the action commits (data-model.md): re-runs, reinspect
@@ -122,6 +127,9 @@ const shellMetas = ";&|`$()<>\"'\\"
 // the GitHub charset, cut by a slash.
 var actionRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
+// releaseTag is the tag a release action may carry, as ship takes it.
+var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+
 // Validate reports why the action can't run as it stands, or nil when
 // it can: the bounds data-model.md sets, checked before any backend
 // dispatch, so a decision carrying an invalid action is refused and the
@@ -138,7 +146,7 @@ var actionRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 func (a CaseAction) Validate(caseFacts *CaseFacts) error {
 	switch a.Kind {
 	case CaseActionRerunWorkflow, CaseActionRerunCheck, CaseActionReinspect,
-		CaseActionPostComment, CaseActionNoopPush, CaseActionDispatch:
+		CaseActionPostComment, CaseActionNoopPush, CaseActionDispatch, CaseActionRelease:
 	default:
 		if a.Kind == "" {
 			return errors.New("an action needs a kind")
@@ -193,6 +201,7 @@ func (a CaseAction) validateTexts() error {
 		{"job_name", a.JobName},
 		{"branch", a.Branch},
 		{"check", a.Check},
+		{"tag", a.Tag},
 	} {
 		if err := checkActionText(f.name, f.text); err != nil {
 			return err
@@ -260,6 +269,10 @@ func (a CaseAction) validateKindParams() error {
 	case CaseActionNoopPush:
 		if len(a.PRNumbers) != 1 && a.Branch == "" {
 			return errors.New("noop_push needs a branch, or exactly one PR to take it from")
+		}
+	case CaseActionRelease:
+		if !releaseTag.MatchString(a.Tag) {
+			return fmt.Errorf("release needs a vX.Y.Z tag, not %q", a.Tag)
 		}
 	}
 	return nil

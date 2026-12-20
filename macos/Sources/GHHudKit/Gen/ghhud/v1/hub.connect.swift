@@ -248,6 +248,11 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
 
     @available(iOS 13, *)
     func `cutRelease`(request: Ghhud_V1_CutReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_CutReleaseResponse>
+
+    /// SnoozeRelease holds a repo's release_due case (#550): for days, until
+    /// its next release (0), or not any more (-1). It only holds work.
+    @available(iOS 13, *)
+    func `snoozeRelease`(request: Ghhud_V1_SnoozeReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_SnoozeReleaseResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -478,6 +483,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/CutRelease", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `snoozeRelease`(request: Ghhud_V1_SnoozeReleaseRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_SnoozeReleaseResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/SnoozeRelease", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -524,6 +534,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let nudge = Connect.MethodSpec(name: "Nudge", service: "ghhud.v1.HubService", type: .unary)
             public static let releasePlan = Connect.MethodSpec(name: "ReleasePlan", service: "ghhud.v1.HubService", type: .unary)
             public static let cutRelease = Connect.MethodSpec(name: "CutRelease", service: "ghhud.v1.HubService", type: .unary)
+            public static let snoozeRelease = Connect.MethodSpec(name: "SnoozeRelease", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

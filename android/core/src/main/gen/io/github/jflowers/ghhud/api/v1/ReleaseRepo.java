@@ -707,6 +707,140 @@ public  final class ReleaseRepo extends
 
   }
 
+  public static final int RULES_FIELD_NUMBER = 12;
+  private io.github.jflowers.ghhud.api.v1.ReleaseRules rules_;
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   */
+  @java.lang.Override
+  public boolean hasRules() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ReleaseRules getRules() {
+    return rules_ == null ? io.github.jflowers.ghhud.api.v1.ReleaseRules.getDefaultInstance() : rules_;
+  }
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   */
+  private void setRules(io.github.jflowers.ghhud.api.v1.ReleaseRules value) {
+    java.util.Objects.requireNonNull(value);
+    rules_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeRules(io.github.jflowers.ghhud.api.v1.ReleaseRules value) {
+    java.util.Objects.requireNonNull(value);
+    if (rules_ != null &&
+        rules_ != io.github.jflowers.ghhud.api.v1.ReleaseRules.getDefaultInstance()) {
+      rules_ =
+        io.github.jflowers.ghhud.api.v1.ReleaseRules.newBuilder(rules_).mergeFrom(value).buildPartial();
+    } else {
+      rules_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * when its release is due (#550)
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+   */
+  private void clearRules() {
+    rules_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int PENDING_FIELD_NUMBER = 13;
+  private io.github.jflowers.ghhud.api.v1.ReleasePending pending_;
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   */
+  @java.lang.Override
+  public boolean hasPending() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ReleasePending getPending() {
+    return pending_ == null ? io.github.jflowers.ghhud.api.v1.ReleasePending.getDefaultInstance() : pending_;
+  }
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   */
+  private void setPending(io.github.jflowers.ghhud.api.v1.ReleasePending value) {
+    java.util.Objects.requireNonNull(value);
+    pending_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergePending(io.github.jflowers.ghhud.api.v1.ReleasePending value) {
+    java.util.Objects.requireNonNull(value);
+    if (pending_ != null &&
+        pending_ != io.github.jflowers.ghhud.api.v1.ReleasePending.getDefaultInstance()) {
+      pending_ =
+        io.github.jflowers.ghhud.api.v1.ReleasePending.newBuilder(pending_).mergeFrom(value).buildPartial();
+    } else {
+      pending_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * what the unreleased commits hold
+   * </pre>
+   *
+   * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+   */
+  private void clearPending() {
+    pending_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.ReleaseRepo parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1505,6 +1639,148 @@ public  final class ReleaseRepo extends
       return this;
     }
 
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    @java.lang.Override
+    public boolean hasRules() {
+      return instance.hasRules();
+    }
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ReleaseRules getRules() {
+      return instance.getRules();
+    }
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    public Builder setRules(io.github.jflowers.ghhud.api.v1.ReleaseRules value) {
+      copyOnWrite();
+      instance.setRules(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    public Builder setRules(
+        io.github.jflowers.ghhud.api.v1.ReleaseRules.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRules(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    public Builder mergeRules(io.github.jflowers.ghhud.api.v1.ReleaseRules value) {
+      copyOnWrite();
+      instance.mergeRules(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * when its release is due (#550)
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];</code>
+     */
+    public Builder clearRules() {  copyOnWrite();
+      instance.clearRules();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    @java.lang.Override
+    public boolean hasPending() {
+      return instance.hasPending();
+    }
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ReleasePending getPending() {
+      return instance.getPending();
+    }
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    public Builder setPending(io.github.jflowers.ghhud.api.v1.ReleasePending value) {
+      copyOnWrite();
+      instance.setPending(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    public Builder setPending(
+        io.github.jflowers.ghhud.api.v1.ReleasePending.Builder builderForValue) {
+      copyOnWrite();
+      instance.setPending(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    public Builder mergePending(io.github.jflowers.ghhud.api.v1.ReleasePending value) {
+      copyOnWrite();
+      instance.mergePending(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * what the unreleased commits hold
+     * </pre>
+     *
+     * <code>.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];</code>
+     */
+    public Builder clearPending() {  copyOnWrite();
+      instance.clearPending();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ReleaseRepo)
   }
   @java.lang.Override
@@ -1533,11 +1809,13 @@ public  final class ReleaseRepo extends
             "compareUrl_",
             "lastRun_",
             "error_",
+            "rules_",
+            "pending_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0001\u0000\u0001\u0208\u0002\u021a" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0208" +
-              "\n\u1009\u0001\u000b\u0208";
+              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0001\u0000\u0001\u0208\u0002\u021a\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0208\n\u1009\u0001" +
+              "\u000b\u0208\f\u1009\u0002\r\u1009\u0003";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

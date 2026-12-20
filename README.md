@@ -471,6 +471,40 @@ but never cut one, and MCP has no tool for it.
 `gh-hud release <owner/repo> [tag] [-y]` does the same from a terminal: it
 prints the plan, asks, then cuts. Without `-y` it needs a terminal.
 
+**When a release is due** (#550), the Plan pane's Cases show it. A repo is
+due when it has at least `min_changes` user-facing commits (`feat`, `fix`,
+`perf` or a breaking change) and either:
+
+- more than `max_ahead` unreleased commits, or
+- an oldest unreleased commit older than `max_age`.
+
+ship's `repos.yaml` sets these, as defaults under a top-level `release:`
+and per repo. `release: off` means never due. Without them, gh-hud uses
+`max_ahead: 20`, `max_age: 14d` and `min_changes: 1`.
+
+```yaml
+release: { max_ahead: 20, max_age: 14d, min_changes: 1 }
+repos:
+  acme/tool:
+    release: { max_age: 7d }
+```
+
+No case opens while a release run is going, while an enrolled epic in the
+repo is open, or while you've snoozed it. A new release closes the case.
+
+With the supervisor on, it reads what's unreleased and what's in flight,
+then answers with one of:
+
+- release now, with a tag;
+- wrap up a few issues or PRs first.
+
+Its answer is a desktop alert and shows on the case. **Cut Release…**
+opens the release sheet with the tag it named: every check and your
+confirmation still stand between it and a release. The hub never runs a
+release action itself; the TUI, MCP and Android get a refusal or no
+button. **Snooze** holds the case for a day, a week, or until the next
+release. The agent token can snooze, because snoozing only holds work.
+
 **Nudge Maintainers…** in a pull request's right-click menu (the item
 lists and the Plan) asks the maintainers in Slack to approve it, through
 [jflowers/gh-slack-notify](https://github.com/jflowers/gh-slack-notify)'s

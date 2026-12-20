@@ -564,6 +564,9 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	if rw := buildReleases(cfg.Releases, client); rw != nil {
 		hopts.Releases = rw
 		hopts.ReleaseAPI = client
+		if disp != nil {
+			disp.SetReleases(rw) // release_due cases (#550)
+		}
 	}
 	h = hub.New(hopts)
 	quiet = func(ctx context.Context) {

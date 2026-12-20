@@ -144,3 +144,18 @@ func TestCutRelease_OneAtATime(t *testing.T) {
 		t.Errorf("cut after the first finished: %v", err)
 	}
 }
+
+func TestSnoozeRelease_Days(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: &fakeDisp{}, Logf: func(string, ...any) {}})
+	for _, days := range []int{-1, 0, 7} {
+		if s, err := h.SnoozeRelease(t.Context(), "acme/tool", days); err != nil || s.Repo != "acme/tool" {
+			t.Errorf("days %d: %+v, %v", days, s, err)
+		}
+	}
+	if _, err := h.SnoozeRelease(t.Context(), "acme/tool", -2); !errors.Is(err, releases.ErrRefused) {
+		t.Errorf("days -2: %v", err)
+	}
+	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).SnoozeRelease(t.Context(), "acme/tool", 1); !errors.Is(err, ErrNoDispatch) {
+		t.Errorf("no dispatcher: %v", err)
+	}
+}

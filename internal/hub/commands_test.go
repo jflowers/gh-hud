@@ -55,6 +55,10 @@ func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
 	return slices.Clone(d.history)
 }
 
+func (d *fakeDisp) SnoozeRelease(repo string, _ time.Duration, _ time.Time) (dispatch.ReleaseSnooze, error) {
+	return dispatch.ReleaseSnooze{Repo: repo}, nil
+}
+
 func (d *fakeDisp) Epics() []epic.Epic                       { return nil }
 func (d *fakeDisp) EpicsWithRuns([]dispatch.Run) []epic.Epic { return nil }
 

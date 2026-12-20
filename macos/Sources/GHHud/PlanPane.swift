@@ -50,6 +50,9 @@ struct PlanPane: View {
         .onDeleteCommand {
             if let r = selected(rows), r.queued != nil { cmds.unqueue(r) }
         }
+        .sheet(item: $ui.cutting) { t in
+            CutReleaseSheet(conn: conn, repo: t.id, initialTag: t.tag)
+        }
         .confirmationDialog(
             "Stop following \(ui.dropping?.ref ?? "")?",
             isPresented: Binding(get: { ui.dropping != nil }, set: { if !$0 { ui.dropping = nil } }),
@@ -238,6 +241,16 @@ struct PlanCommands {
         }
     }
 
+    func snooze(_ repo: String, days: Int32) {
+        Task {
+            if let why = await conn.snoozeRelease(repo: repo, days: days) {
+                ui.say("Can't snooze \(repo)'s release: \(why)", bad: true)
+            } else {
+                ui.say(days == 0 ? "Snoozed \(repo)'s release until its next one" : "Snoozed \(repo)'s release for \(days == 1 ? "a day" : "\(days) days")")
+            }
+        }
+    }
+
     func reject(_ c: CaseRow) {
         guard let id = c.proposal else { return }
         Task {
@@ -367,6 +380,25 @@ struct CaseView: View {
                 HStack {
                     Button(row.isReview ? "Post as You" : "Approve") { cmds.approve(row) }
                     Button("Reject") { cmds.reject(row) }
+                }
+                .controlSize(.small)
+                .disabled(cmds.off != nil)
+            }
+            if let r = row.release {
+                if !r.why.isEmpty {
+                    Text(r.why).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                }
+                HStack {
+                    Button(r.tag.isEmpty ? "Cut Release…" : "Cut Release \(r.tag)…") {
+                        cmds.ui.cutting = CutTarget(id: r.repo, tag: r.tag)
+                    }
+                    .help("Plan the release, check it, then run its release workflow")
+                    Menu("Snooze") {
+                        Button("For a Day") { cmds.snooze(r.repo, days: 1) }
+                        Button("For a Week") { cmds.snooze(r.repo, days: 7) }
+                        Button("Until the Next Release") { cmds.snooze(r.repo, days: 0) }
+                    }
+                    .fixedSize()
                 }
                 .controlSize(.small)
                 .disabled(cmds.off != nil)

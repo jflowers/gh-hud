@@ -156,6 +156,9 @@ func (d *Dispatcher) ExecuteCaseAction(ctx context.Context, caseID string, actio
 	if !c.Decision.Facts.equal(c.CaseFacts) {
 		return nil, ErrSuperseded
 	}
+	if c.Decision.Actions[actionIndex].Kind == CaseActionRelease {
+		return nil, ErrReleaseAction
+	}
 	key := execKey{caseID: caseID, action: actionIndex}
 	if !d.claimExec(key) {
 		// First tap wins (FR-019): the claim goes to the tap that ran

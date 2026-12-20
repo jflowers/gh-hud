@@ -29,6 +29,7 @@ public  final class CaseAction extends
     comment_ = "";
     branch_ = "";
     check_ = "";
+    tag_ = "";
   }
   public static final int KIND_FIELD_NUMBER = 1;
   private int kind_;
@@ -609,6 +610,73 @@ public  final class CaseAction extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     check_ = value.toStringUtf8();
+
+  }
+
+  public static final int TAG_FIELD_NUMBER = 10;
+  private java.lang.String tag_;
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @return The tag.
+   */
+  @java.lang.Override
+  public java.lang.String getTag() {
+    return tag_;
+  }
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @return The bytes for tag.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getTagBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(tag_);
+  }
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @param value The tag to set.
+   */
+  private void setTag(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    tag_ = value;
+  }
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   */
+  private void clearTag() {
+
+    tag_ = getDefaultInstance().getTag();
+  }
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @param value The bytes for tag to set.
+   */
+  private void setTagBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    tag_ = value.toStringUtf8();
 
   }
 
@@ -1314,6 +1382,75 @@ public  final class CaseAction extends
       return this;
     }
 
+    /**
+     * <pre>
+     * release: the tag to cut
+     * </pre>
+     *
+     * <code>string tag = 10 [json_name = "tag"];</code>
+     * @return The tag.
+     */
+    @java.lang.Override
+    public java.lang.String getTag() {
+      return instance.getTag();
+    }
+    /**
+     * <pre>
+     * release: the tag to cut
+     * </pre>
+     *
+     * <code>string tag = 10 [json_name = "tag"];</code>
+     * @return The bytes for tag.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getTagBytes() {
+      return instance.getTagBytes();
+    }
+    /**
+     * <pre>
+     * release: the tag to cut
+     * </pre>
+     *
+     * <code>string tag = 10 [json_name = "tag"];</code>
+     * @param value The tag to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTag(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setTag(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * release: the tag to cut
+     * </pre>
+     *
+     * <code>string tag = 10 [json_name = "tag"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearTag() {
+      copyOnWrite();
+      instance.clearTag();
+      return this;
+    }
+    /**
+     * <pre>
+     * release: the tag to cut
+     * </pre>
+     *
+     * <code>string tag = 10 [json_name = "tag"];</code>
+     * @param value The bytes for tag to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTagBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setTagBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.CaseAction)
   }
   @java.lang.Override
@@ -1339,10 +1476,11 @@ public  final class CaseAction extends
             "comment_",
             "branch_",
             "check_",
+            "tag_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0001\u0000\u0001\f\u0002\u0208\u0003\u0208" +
-              "\u0004%\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208";
+              "\u0000\n\u0000\u0000\u0001\n\n\u0000\u0001\u0000\u0001\f\u0002\u0208\u0003\u0208" +
+              "\u0004%\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

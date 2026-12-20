@@ -30,6 +30,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -66,6 +67,9 @@ type trainPlan struct {
 	// fullsend is the epic pieces' PRs fullsend left to a maintainer, by
 	// case id (fullsend_cases.go).
 	fullsend map[string]fullsendCase
+	// release is the repos whose release is due, by case id
+	// (release_due.go).
+	release map[string]releaseCase
 }
 
 // approved reports whether a PR has the approvals its base branch needs.
@@ -230,6 +234,7 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.noteBaseLocked()
 	d.train.review = d.reviewCasesLocked(items)
 	d.train.fullsend = d.fullsendCasesLocked(items)
+	d.train.release = d.releaseCasesLocked(time.Now())
 	d.train.rearm = map[string][]string{}
 	cfg := d.o().AutoMerge
 	if !cfg.Enabled {

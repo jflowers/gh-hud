@@ -56,7 +56,11 @@ public data class CaseRow(
             // hub's checkDecision keeps every other kind empty), so this
             // renders what it is given; it doesn't re-guard.
             val acts = if (!waiting && c.hasDecision()) c.decision.actionsList else emptyList()
-            val actions = acts.mapIndexed { i, a ->
+            // A release action (a release_due case, #550) is cut from the Mac
+            // app's release sheet; the hub never runs it, so it gets no
+            // button here. The others keep their index in the decision.
+            val actions = acts.mapIndexedNotNull { i, a ->
+                if (a.kind == CaseActionKind.CASE_ACTION_KIND_RELEASE) return@mapIndexedNotNull null
                 Action(
                     index = i,
                     label = a.label,
