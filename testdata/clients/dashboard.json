@@ -57,6 +57,14 @@
     },
     {
       "name": "fs-code",
+      "ref": "fullsend-ai/agents#31",
+      "text": "/fs-code",
+      "url": "https://github.com/fullsend-ai/agents/issues/31#issuecomment-6",
+      "at": "2026-11-15T11:30:00Z",
+      "assignError": "Could not resolve to a User with the login of 'jflowers'."
+    },
+    {
+      "name": "fs-code",
       "ref": "fullsend-ai/agents#30",
       "text": "/fs-code",
       "url": "https://github.com/fullsend-ai/agents/issues/30#issuecomment-4",
