@@ -86,7 +86,7 @@ func mentionsLogin(body, login string) bool {
 	if login == "" {
 		return false
 	}
-	re := regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@` + regexp.QuoteMeta(login) + `(?:[^\w-]|$)`)
+	re := mentionRE(login)
 	for _, line := range strings.Split(body, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), ">") {
 			continue
@@ -96,6 +96,21 @@ func mentionsLogin(body, login string) bool {
 		}
 	}
 	return false
+}
+
+// mentionREs holds each login's mention pattern, compiled once: a refresh
+// checks every text on every asked-about PR, all against the same login.
+var mentionREs sync.Map // lowercase login -> *regexp.Regexp
+
+// mentionRE matches an @-mention of login, case ignored, not inside an
+// email address, a path or a longer login.
+func mentionRE(login string) *regexp.Regexp {
+	key := strings.ToLower(login)
+	if re, ok := mentionREs.Load(key); ok {
+		return re.(*regexp.Regexp)
+	}
+	re, _ := mentionREs.LoadOrStore(key, regexp.MustCompile(`(?i)(?:^|[^\w@/.-])@`+regexp.QuoteMeta(login)+`(?:[^\w-]|$)`))
+	return re.(*regexp.Regexp)
 }
 
 // askText is one way a PR can ask me: its body, a comment or a review
@@ -319,14 +334,29 @@ func (p askPR) texts(me string) (texts []askText, reviewedAt time.Time, approved
 // askBatch is how many PRs one review-ask query reads.
 const askBatch = 10
 
+// askReadCap bounds the per-PR reads one section makes in a refresh (two
+// queries), whatever the search returns: a cold start, or a burst of
+// activity across many PRs, spreads over refreshes instead of spending
+// the rate budget at once. A PR past the cap replays its last read, if
+// it has one, and is read on a later refresh.
+const askReadCap = 2 * askBatch
+
+// askReadTTL is how long a stored read outlives the last search that
+// returned its PR. A PR that leaves the searches (closed, out of the
+// queue window, ask answered) stops being returned, so its read is
+// dropped rather than kept for the life of the hub.
+const askReadTTL = 24 * time.Hour
+
 // askRead is one PR's last ask evaluation: what the search reported
 // about it (updatedAt, head) and what reading it found (the ask, or
 // none). While both stay what they were, reading again cannot find a
 // different ask, so the read is skipped and the stored ask replayed.
+// seen is when a search last returned the PR.
 type askRead struct {
 	updatedAt time.Time
 	head      string
 	ask       *ReviewAsk
+	seen      time.Time
 }
 
 var (
@@ -334,39 +364,65 @@ var (
 	askReads = map[string]askRead{} // PR URL -> its last read
 )
 
-// unreadAsks returns the prs that need a per-PR read, replaying the
-// stored ask of each one that doesn't into out. A PR needs a read only
-// when its UpdatedAt or head moved since the last one; anything that
-// could change the ask — a mention, comment, review, request or push —
-// moves at least one of them (the api-rate-budget guard).
-func unreadAsks(prs []prNode, out map[string]*ReviewAsk) []prNode {
+// unreadAsks returns the prs to read now, replaying the stored ask of
+// each other one into out. A PR needs a read only when its UpdatedAt or
+// head moved since the last one; anything that could change the ask — a
+// mention, comment, review, request or push — moves at least one of them
+// (the api-rate-budget guard). Of those, the askReadCap most recently
+// updated are read now; the rest replay their last read, if any, until a
+// later refresh reads them. Reads of PRs no search has returned for
+// askReadTTL are dropped.
+func unreadAsks(prs []prNode, out map[string]*ReviewAsk, now time.Time) []prNode {
 	askMu.Lock()
 	defer askMu.Unlock()
+	for url, e := range askReads {
+		if now.Sub(e.seen) > askReadTTL {
+			delete(askReads, url)
+		}
+	}
 	fresh := make([]prNode, 0, len(prs))
 	for _, n := range prs {
 		e, ok := askReads[n.URL]
+		if ok {
+			e.seen = now
+			askReads[n.URL] = e
+		}
 		if !ok || !e.updatedAt.Equal(n.UpdatedAt) || e.head != n.HeadRefOid {
 			fresh = append(fresh, n)
 			continue
 		}
-		if e.ask != nil {
-			a := *e.ask
-			out[n.URL] = &a
+		replayAsk(out, n.URL, e)
+	}
+	if len(fresh) <= askReadCap {
+		return fresh
+	}
+	slices.SortStableFunc(fresh, func(a, b prNode) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	for _, n := range fresh[askReadCap:] {
+		if e, ok := askReads[n.URL]; ok {
+			replayAsk(out, n.URL, e)
 		}
 	}
-	return fresh
+	return fresh[:askReadCap]
+}
+
+// replayAsk puts a stored read's ask, if it found one, into out.
+func replayAsk(out map[string]*ReviewAsk, url string, e askRead) {
+	if e.ask != nil {
+		a := *e.ask
+		out[url] = &a
+	}
 }
 
 // recordAsk stores what one PR's read found, so later refreshes can
 // skip it. ask may be nil: "no ask" is also a finding worth replaying.
-func recordAsk(n prNode, head string, ask *ReviewAsk) {
+func recordAsk(n prNode, head string, ask *ReviewAsk, now time.Time) {
 	if ask != nil {
 		a := *ask
 		ask = &a
 	}
 	askMu.Lock()
 	defer askMu.Unlock()
-	askReads[n.URL] = askRead{updatedAt: n.UpdatedAt, head: head, ask: ask}
+	askReads[n.URL] = askRead{updatedAt: n.UpdatedAt, head: head, ask: ask, seen: now}
 }
 
 // fetchReviewAsks finds the review asks on prs ("owner/name", number by
@@ -379,8 +435,9 @@ func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string,
 	}
 	// The per-PR read is the section's whole cost, and a PR that hasn't
 	// changed since its last read cannot have a new ask: skip it and
-	// replay what that read found.
-	prs = unreadAsks(prs, out)
+	// replay what that read found. At most askReadCap PRs are read.
+	now := time.Now()
+	prs = unreadAsks(prs, out, now)
 	var errs []string
 	for start := 0; start < len(prs); start += askBatch {
 		batch := prs[start:min(start+askBatch, len(prs))]
@@ -427,7 +484,7 @@ func fetchReviewAsks(ctx context.Context, c *gh.Client, prs []prNode, me string,
 					out[n.URL] = ask
 				}
 			}
-			recordAsk(n, r.PullRequest.HeadOID, ask)
+			recordAsk(n, r.PullRequest.HeadOID, ask, now)
 		}
 	}
 	if len(errs) > 0 {

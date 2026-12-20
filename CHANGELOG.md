@@ -189,6 +189,14 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Review asks no longer spend the GraphQL rate budget on PRs that haven't
+  changed (#374, #379; `internal/model/reviewask.go`). A PR whose
+  `updatedAt` and head are unchanged since its last read replays what
+  that read found. Each search reads at most 20 changed PRs a refresh,
+  newest first, and the rest wait for a later refresh. A stored read is
+  dropped a day after the searches stop returning its PR. The mention
+  pattern is compiled once per login, not once per comment.
+
 - A rollout's summary says when machines get patched (#545). When a range
   changes `ansible/` and `[fleet] ansible` isn't `off`, the summary agent's
   brief explains the `patching` step: `fleet-ansible` runs on each drained
