@@ -1791,6 +1791,73 @@ public  final class Epic extends
     approvedAdds_.add(value.toStringUtf8());
   }
 
+  public static final int RELEASE_FIELD_NUMBER = 27;
+  private io.github.jflowers.ghhud.api.v1.EpicRelease release_;
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   */
+  @java.lang.Override
+  public boolean hasRelease() {
+    return ((bitField0_ & 0x00000080) != 0);
+  }
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.EpicRelease getRelease() {
+    return release_ == null ? io.github.jflowers.ghhud.api.v1.EpicRelease.getDefaultInstance() : release_;
+  }
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   */
+  private void setRelease(io.github.jflowers.ghhud.api.v1.EpicRelease value) {
+    java.util.Objects.requireNonNull(value);
+    release_ = value;
+    bitField0_ |= 0x00000080;
+  }
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeRelease(io.github.jflowers.ghhud.api.v1.EpicRelease value) {
+    java.util.Objects.requireNonNull(value);
+    if (release_ != null &&
+        release_ != io.github.jflowers.ghhud.api.v1.EpicRelease.getDefaultInstance()) {
+      release_ =
+        io.github.jflowers.ghhud.api.v1.EpicRelease.newBuilder(release_).mergeFrom(value).buildPartial();
+    } else {
+      release_ = value;
+    }
+    bitField0_ |= 0x00000080;
+  }
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   */
+  private void clearRelease() {
+    release_ = null;
+    bitField0_ = (bitField0_ & ~0x00000080);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Epic parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -3719,6 +3786,77 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    @java.lang.Override
+    public boolean hasRelease() {
+      return instance.hasRelease();
+    }
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.EpicRelease getRelease() {
+      return instance.getRelease();
+    }
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    public Builder setRelease(io.github.jflowers.ghhud.api.v1.EpicRelease value) {
+      copyOnWrite();
+      instance.setRelease(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    public Builder setRelease(
+        io.github.jflowers.ghhud.api.v1.EpicRelease.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRelease(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    public Builder mergeRelease(io.github.jflowers.ghhud.api.v1.EpicRelease value) {
+      copyOnWrite();
+      instance.mergeRelease(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * </pre>
+     *
+     * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+     */
+    public Builder clearRelease() {  copyOnWrite();
+      instance.clearRelease();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Epic)
   }
   @java.lang.Override
@@ -3764,13 +3902,15 @@ public  final class Epic extends
             "replans_",
             io.github.jflowers.ghhud.api.v1.EpicReplan.class,
             "approvedAdds_",
+            "release_",
           };
           java.lang.String info =
-              "\u0000\u001a\u0000\u0001\u0001\u001a\u001a\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u1009\u0000\u0005\u0208\u0006\u0208\u0007\u1009\u0001\b\u1009" +
               "\u0002\t\u0208\n\u1009\u0003\u000b\u0208\f\u001b\r\u1009\u0004\u000e\u021a\u000f" +
               "\u0208\u0010\u0208\u0011\u1009\u0005\u0012\u0208\u0013\u0208\u0014\u1009\u0006\u0015" +
-              "\u0208\u0016\u0208\u0017\u0002\u0018\u0002\u0019\u001b\u001a\u021a";
+              "\u0208\u0016\u0208\u0017\u0002\u0018\u0002\u0019\u001b\u001a\u021a\u001b\u1009\u0007" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

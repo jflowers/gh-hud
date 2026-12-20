@@ -49,6 +49,11 @@ const (
 	// CaseActionRelease is a release_due case's answer: a client opens
 	// Cut Release… with Tag. The hub never runs it (ErrReleaseAction).
 	CaseActionRelease CaseActionKind = "release"
+	// CaseActionWrapUp is a release_due case's "wrap up first" answer:
+	// PRNumbers are the open issues to finish, Tag the release they lead
+	// to. A client offers Wrap Up First…, which opens a wrap-up epic
+	// (release_wrapup.go); the hub never runs it as a case action.
+	CaseActionWrapUp CaseActionKind = "wrap_up"
 )
 
 // ExecutionTier is when an action's side effect commits.
@@ -146,7 +151,7 @@ var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 func (a CaseAction) Validate(caseFacts *CaseFacts) error {
 	switch a.Kind {
 	case CaseActionRerunWorkflow, CaseActionRerunCheck, CaseActionReinspect,
-		CaseActionPostComment, CaseActionNoopPush, CaseActionDispatch, CaseActionRelease:
+		CaseActionPostComment, CaseActionNoopPush, CaseActionDispatch, CaseActionRelease, CaseActionWrapUp:
 	default:
 		if a.Kind == "" {
 			return errors.New("an action needs a kind")
@@ -273,6 +278,13 @@ func (a CaseAction) validateKindParams() error {
 	case CaseActionRelease:
 		if !releaseTag.MatchString(a.Tag) {
 			return fmt.Errorf("release needs a vX.Y.Z tag, not %q", a.Tag)
+		}
+	case CaseActionWrapUp:
+		if !releaseTag.MatchString(a.Tag) {
+			return fmt.Errorf("wrap_up needs the vX.Y.Z tag it leads to, not %q", a.Tag)
+		}
+		if len(a.PRNumbers) == 0 {
+			return errors.New("wrap_up needs the issues to finish")
 		}
 	}
 	return nil

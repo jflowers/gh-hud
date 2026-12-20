@@ -983,7 +983,46 @@ public object EpicKt {
 @kotlin.jvm.JvmName("setApprovedAdds")
     public fun com.google.protobuf.kotlin.DslList<kotlin.String, ApprovedAddsProxy>.clear() {
       _builder.clearApprovedAdds()
-    }}
+    }
+    /**
+     * ```
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * ```
+     *
+     * `.ghhud.v1.EpicRelease release = 27 [json_name = "release"];`
+     */
+    public var release: io.github.jflowers.ghhud.api.v1.EpicRelease
+      @kotlin.jvm.JvmName("getRelease")
+        get() = _builder.release
+      @kotlin.jvm.JvmName("setRelease")
+        set(value) {
+        _builder.release = value
+      }
+    /**
+     * ```
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * ```
+     *
+     * `.ghhud.v1.EpicRelease release = 27 [json_name = "release"];`
+     */
+    public fun clearRelease() {
+      _builder.clearRelease()
+    }
+    /**
+     * ```
+     * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+     * ```
+     *
+     * `.ghhud.v1.EpicRelease release = 27 [json_name = "release"];`
+     * @return Whether the release field is set.
+     */
+    public fun hasRelease(): kotlin.Boolean {
+      return _builder.hasRelease()
+    }
+
+    public val EpicKt.Dsl.releaseOrNull: io.github.jflowers.ghhud.api.v1.EpicRelease?
+      get() = _builder.releaseOrNull
+  }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Epic.copy(block: `io.github.jflowers.ghhud.api.v1`.EpicKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Epic =
   `io.github.jflowers.ghhud.api.v1`.EpicKt.Dsl._create(this.toBuilder()).apply { block() }._build()
@@ -1008,4 +1047,7 @@ public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.completeOrNull: com.goo
 
 public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.closedOrNull: com.google.protobuf.Timestamp?
   get() = if (hasClosed()) getClosed() else null
+
+public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.releaseOrNull: io.github.jflowers.ghhud.api.v1.EpicRelease?
+  get() = if (hasRelease()) getRelease() else null
 

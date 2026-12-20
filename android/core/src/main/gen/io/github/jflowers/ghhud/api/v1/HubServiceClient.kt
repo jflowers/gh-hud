@@ -718,4 +718,21 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  WrapUpRelease opens the wrap-up epic a release_due case's answer
+   *  proposes (#558): a human-gated release piece, the tracking issue with
+   *  both as sub-issues, and enrolls it for plan approval. Owner only.
+   */
+  override suspend fun wrapUpRelease(request: WrapUpReleaseRequest, headers: Headers): ResponseMessage<WrapUpReleaseResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/WrapUpRelease",
+      io.github.jflowers.ghhud.api.v1.WrapUpReleaseRequest::class,
+      io.github.jflowers.ghhud.api.v1.WrapUpReleaseResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

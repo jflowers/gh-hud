@@ -43,6 +43,8 @@ var agentDenied = map[string]bool{
 	ghhudv1connect.HubServiceNudgeProcedure: true,
 	// It releases a repo (#549): tags it and publishes it, in your name.
 	ghhudv1connect.HubServiceCutReleaseProcedure: true,
+	// It opens a wrap-up epic's issues (#558), in your name.
+	ghhudv1connect.HubServiceWrapUpReleaseProcedure: true,
 	// Case actions run as you — re-runs, comments, pushes — and the undo
 	// window is yours to stop. The agent proposing an action can never be
 	// the one to run it (FR-009, FR-018): the owner taps, or calls the

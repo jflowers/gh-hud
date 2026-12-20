@@ -59,6 +59,11 @@ func (d *fakeDisp) SnoozeRelease(repo string, _ time.Duration, _ time.Time) (dis
 	return dispatch.ReleaseSnooze{Repo: repo}, nil
 }
 
+func (d *fakeDisp) WrapUpRelease(_ context.Context, caseID string) (string, error) {
+	d.record("WrapUpRelease %s", caseID)
+	return "acme/tool#202", nil
+}
+
 func (d *fakeDisp) Epics() []epic.Epic                       { return nil }
 func (d *fakeDisp) EpicsWithRuns([]dispatch.Run) []epic.Epic { return nil }
 

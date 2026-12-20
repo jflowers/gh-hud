@@ -1336,11 +1336,49 @@ do {
     check(row.proposal == nil, "due: nothing to approve: the cut is the sheet's")
     c.decision.summary = "Wrap up #12 first, then release: it finishes sync"
     check(CaseRow(c).status == "wrap up first", "due: a wrap-up answer")
+    check(CaseRow(c).release?.wrapUp == [], "due: no wrap-up action, no Wrap Up First")
+    var wrap = Ghhud_V1_CaseAction()
+    wrap.kind = .wrapUp
+    wrap.repo = "acme/tool"
+    wrap.tag = "v1.3.0"
+    wrap.prNumbers = [12, 15]
+    c.decision.actions = [wrap, cut]
+    check(CaseRow(c).release?.wrapUp == [12, 15] && CaseRow(c).release?.tag == "v1.3.0", "due: Wrap Up First carries the issues")
     var other = Ghhud_V1_Case()
     other.kind = "shared_failure"
     other.repo = "acme/tool"
     other.check = "lint"
     check(CaseRow(other).release == nil, "due: only release_due cases cut releases")
+}
+
+// MARK: wrap-up epic (#558)
+
+do {
+    var e = Ghhud_V1_Epic()
+    e.ref = "acme/tool#202"
+    e.state = "approved"
+    e.plan.id = "p1"
+    var done = Ghhud_V1_EpicNode()
+    done.ref = "acme/tool#12"
+    done.state = "done"
+    var rel = Ghhud_V1_EpicNode()
+    rel.ref = "acme/tool#201"
+    rel.state = "waiting"
+    e.plan.nodes = [done, rel]
+    e.release.repo = "acme/tool"
+    e.release.tag = "v1.3.0"
+    e.release.piece = "acme/tool#201"
+    check(EpicRow(e).releaseRepo == "acme/tool" && EpicRow(e).open.first?.cut == nil, "wrap-up: no cut while the piece waits")
+    e.plan.nodes[1].state = "ready"
+    check(EpicRow(e).open.first?.cut == "v1.3.0", "wrap-up: the ready release piece offers Cut Release")
+    e.state = "planned"
+    check(EpicRow(e).open.first?.cut == nil, "wrap-up: no cut before the plan is approved")
+    e.state = "approved"
+    e.release.released = true
+    check(EpicRow(e).open.first?.cut == nil, "wrap-up: no cut once it's released")
+    var plain = e
+    plain.clearRelease()
+    check(EpicRow(plain).releaseRepo == nil && EpicRow(plain).open.first?.cut == nil, "wrap-up: a plain epic has no release piece")
 }
 
 // MARK: app update

@@ -74,6 +74,26 @@ func (h *Hub) SnoozeRelease(ctx context.Context, repo string, days int) (dispatc
 	return s, nil
 }
 
+// WrapUpRelease opens and enrolls the wrap-up epic a release_due case's
+// answer proposes (#558). Like a cut, it's yours: the agent token can't.
+func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) {
+	who := Caller(ctx)
+	if who == CallerAgent {
+		h.opts.Logf("wrap-up %s: refused the agent token", caseID)
+		return "", ErrAgentRelease
+	}
+	d, err := h.disp()
+	if err != nil {
+		return "", err
+	}
+	ref, err := d.WrapUpRelease(ctx, caseID)
+	if ref != "" {
+		h.opts.Logf("wrap-up %s: opened %s (%s)", caseID, ref, who)
+		h.update(func(*Snapshot) {})
+	}
+	return ref, err
+}
+
 // CutRelease releases repo as tag, from the plan you approved for head:
 // it plans again and refuses unless every check passes and the branch is
 // still at head. One cut runs at a time per repo; the agent token can't

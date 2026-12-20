@@ -110,11 +110,12 @@ class CaseRowActionsTest {
                 kind = "escalate"
                 summary = "Release v1.3.0 now: the features are done"
                 by = "hud-supervisor"
+                actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_WRAP_UP; label = "Wrap Up First…"; repo = "acme/api"; tag = "v1.3.0"; prNumbers += 12L }
                 actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_RELEASE; label = "Cut Release v1.3.0…"; repo = "acme/api"; tag = "v1.3.0" }
                 actions += caseAction { kind = CaseActionKind.CASE_ACTION_KIND_REINSPECT; label = "Re-read the PRs"; repo = "acme/api" }
             }
         }
-        assertEquals(listOf(1 to "Re-read the PRs"), CaseRow.of(c).actions.map { it.index to it.label })
+        assertEquals(listOf(2 to "Re-read the PRs"), CaseRow.of(c).actions.map { it.index to it.label })
     }
 
     @Test

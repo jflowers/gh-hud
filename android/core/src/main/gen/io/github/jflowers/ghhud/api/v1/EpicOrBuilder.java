@@ -472,4 +472,23 @@ public interface EpicOrBuilder extends
    */
   com.google.protobuf.ByteString
       getApprovedAddsBytes(int index);
+
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   * @return Whether the release field is set.
+   */
+  boolean hasRelease();
+  /**
+   * <pre>
+   * release: set on a wrap-up epic gh-hud opened for a due release (#558).
+   * </pre>
+   *
+   * <code>.ghhud.v1.EpicRelease release = 27 [json_name = "release"];</code>
+   * @return The release.
+   */
+  io.github.jflowers.ghhud.api.v1.EpicRelease getRelease();
 }

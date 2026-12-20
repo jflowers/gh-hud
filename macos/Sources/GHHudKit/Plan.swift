@@ -138,11 +138,15 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
         public let repo: String
         public let tag: String // "" until the supervisor answers
         public let why: String
+        /// The issues a "wrap up first" answer names (#558): Wrap Up First…
+        /// opens an epic of them that ends in the release.
+        public let wrapUp: [Int64]
 
-        public init(repo: String, tag: String, why: String) {
+        public init(repo: String, tag: String, why: String, wrapUp: [Int64] = []) {
             self.repo = repo
             self.tag = tag
             self.why = why
+            self.wrapUp = wrapUp
         }
     }
 
@@ -157,8 +161,10 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
         scope = due ? "since \(c.check)" : review || fullsend ? "" : "\(c.facts.prs.count) PR\(c.facts.prs.count == 1 ? "" : "s")" + (c.facts.onBase ? ", main too" : "")
         if due {
             let cut = c.hasDecision ? c.decision.actions.first { $0.kind == .release } : nil
+            let wrap = c.hasDecision ? c.decision.actions.first { $0.kind == .wrapUp } : nil
             release = Release(repo: c.repo, tag: cut?.tag ?? "",
-                              why: c.hasDecision ? c.decision.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") : "")
+                              why: c.hasDecision ? c.decision.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") : "",
+                              wrapUp: wrap?.prNumbers ?? [])
         } else {
             release = nil
         }
@@ -211,6 +217,9 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
         public let active: Bool
         /// Held by a gate only you can clear (on an approved epic).
         public let clearable: Bool
+        /// A wrap-up epic's release piece, ready to cut (#558): the tag Cut
+        /// Release… opens with.
+        public var cut: String?
     }
 
     public var id: String { ref }
@@ -245,6 +254,8 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
     }
     public let replans: [Replan]
     public let summary: String
+    /// A wrap-up epic's repo (#558), for its release piece's Cut Release….
+    public let releaseRepo: String?
     /// Pieces still to do, running and ready first.
     public let open: [Piece]
     public let done: Int
@@ -253,6 +264,7 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
     public init(_ e: Ghhud_V1_Epic) {
         ref = e.ref
         title = e.title
+        releaseRepo = e.hasRelease ? e.release.repo : nil
         url = URL(string: e.url) ?? Links.forRef(e.ref)
         let nodes = e.hasPlan ? e.plan.nodes : []
         total = nodes.count
@@ -301,6 +313,7 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
         let repo = e.ref.split(separator: "#", maxSplits: 1).first.map(String.init) ?? e.ref
         let rank = ["running": 0, "ready": 1, "in_progress": 2, "gated": 3, "blocked": 4, "waiting": 5, "unknown": 6]
         let approved = e.state == "approved"
+        let rel = e.hasRelease && !e.release.released ? e.release : nil
         open = nodes.enumerated()
             .filter { $0.element.state != "done" && $0.element.state != "dropped" }
             .sorted { (rank[$0.element.state] ?? 7, $0.offset) < (rank[$1.element.state] ?? 7, $1.offset) }
@@ -308,7 +321,8 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
                 Piece(ref: n.ref, short: Self.short(repo, n.ref), title: n.title, state: n.state,
                       note: [n.note, n.area.isEmpty ? "" : "[" + n.area.joined(separator: ", ") + "]"].filter { !$0.isEmpty }.joined(separator: "  "),
                       active: ["ready", "in_progress", "running"].contains(n.state),
-                      clearable: approved && n.state == "gated" && !n.gate.isEmpty && !n.cleared)
+                      clearable: approved && n.state == "gated" && !n.gate.isEmpty && !n.cleared,
+                      cut: approved && n.state == "ready" && rel?.piece == n.ref ? rel?.tag : nil)
             }
     }
 

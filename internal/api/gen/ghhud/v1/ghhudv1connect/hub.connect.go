@@ -148,6 +148,9 @@ const (
 	// HubServiceSnoozeReleaseProcedure is the fully-qualified name of the HubService's SnoozeRelease
 	// RPC.
 	HubServiceSnoozeReleaseProcedure = "/ghhud.v1.HubService/SnoozeRelease"
+	// HubServiceWrapUpReleaseProcedure is the fully-qualified name of the HubService's WrapUpRelease
+	// RPC.
+	HubServiceWrapUpReleaseProcedure = "/ghhud.v1.HubService/WrapUpRelease"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -305,6 +308,10 @@ type HubServiceClient interface {
 	// SnoozeRelease holds a repo's release_due case (#550): for days, until
 	// its next release (0), or not any more (-1). It only holds work.
 	SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error)
+	// WrapUpRelease opens the wrap-up epic a release_due case's answer
+	// proposes (#558): a human-gated release piece, the tracking issue with
+	// both as sub-issues, and enrolls it for plan approval. Owner only.
+	WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -588,6 +595,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("SnoozeRelease")),
 			connect.WithClientOptions(opts...),
 		),
+		wrapUpRelease: connect.NewClient[v1.WrapUpReleaseRequest, v1.WrapUpReleaseResponse](
+			httpClient,
+			baseURL+HubServiceWrapUpReleaseProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("WrapUpRelease")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -638,6 +651,7 @@ type hubServiceClient struct {
 	releasePlan         *connect.Client[v1.ReleasePlanRequest, v1.ReleasePlanResponse]
 	cutRelease          *connect.Client[v1.CutReleaseRequest, v1.CutReleaseResponse]
 	snoozeRelease       *connect.Client[v1.SnoozeReleaseRequest, v1.SnoozeReleaseResponse]
+	wrapUpRelease       *connect.Client[v1.WrapUpReleaseRequest, v1.WrapUpReleaseResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -865,6 +879,11 @@ func (c *hubServiceClient) SnoozeRelease(ctx context.Context, req *connect.Reque
 	return c.snoozeRelease.CallUnary(ctx, req)
 }
 
+// WrapUpRelease calls ghhud.v1.HubService.WrapUpRelease.
+func (c *hubServiceClient) WrapUpRelease(ctx context.Context, req *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error) {
+	return c.wrapUpRelease.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -1020,6 +1039,10 @@ type HubServiceHandler interface {
 	// SnoozeRelease holds a repo's release_due case (#550): for days, until
 	// its next release (0), or not any more (-1). It only holds work.
 	SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error)
+	// WrapUpRelease opens the wrap-up epic a release_due case's answer
+	// proposes (#558): a human-gated release piece, the tracking issue with
+	// both as sub-issues, and enrolls it for plan approval. Owner only.
+	WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1299,6 +1322,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("SnoozeRelease")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceWrapUpReleaseHandler := connect.NewUnaryHandler(
+		HubServiceWrapUpReleaseProcedure,
+		svc.WrapUpRelease,
+		connect.WithSchema(hubServiceMethods.ByName("WrapUpRelease")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -1391,6 +1420,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceCutReleaseHandler.ServeHTTP(w, r)
 		case HubServiceSnoozeReleaseProcedure:
 			hubServiceSnoozeReleaseHandler.ServeHTTP(w, r)
+		case HubServiceWrapUpReleaseProcedure:
+			hubServiceWrapUpReleaseHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1578,4 +1609,8 @@ func (UnimplementedHubServiceHandler) CutRelease(context.Context, *connect.Reque
 
 func (UnimplementedHubServiceHandler) SnoozeRelease(context.Context, *connect.Request[v1.SnoozeReleaseRequest]) (*connect.Response[v1.SnoozeReleaseResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.SnoozeRelease is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.WrapUpRelease is not implemented"))
 }
