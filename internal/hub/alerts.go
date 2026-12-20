@@ -40,6 +40,9 @@ const (
 	// AlertUpkeepFailed: a fleet checkout's upkeep failed, e.g. pushing
 	// leftovers to the fork; the checkout is as it was.
 	AlertUpkeepFailed
+	// AlertReleaseDue: the supervisor answered a release_due case: a
+	// release, or what to wrap up first, waits for you (#550).
+	AlertReleaseDue
 )
 
 // Alert is one thing worth interrupting the operator for. It stays
@@ -75,6 +78,47 @@ type Alerter struct {
 	reindexFails map[string]bool
 	// upkeepFails: failed upkeeps already alerted, by checkout and error.
 	upkeepFails map[string]bool
+	// releaseDue: release_due answers already seen, by case and decision
+	// time (nil until seeded).
+	releaseDue map[string]bool
+}
+
+// ReleaseDue alerts once per answer the supervisor gives a release_due
+// case. The first call only seeds, so answers that stood when gh-hud
+// started stay quiet.
+func (a *Alerter) ReleaseDue(cases []dispatch.Case) []Alert {
+	seen := map[string]bool{}
+	var fresh []dispatch.Case
+	for _, c := range cases {
+		if c.Kind != dispatch.CaseReleaseDue || c.Decision == nil {
+			continue
+		}
+		key := c.ID + "|" + c.Decision.Decided.String()
+		seen[key] = true
+		if a.releaseDue != nil && !a.releaseDue[key] {
+			fresh = append(fresh, c)
+		}
+	}
+	first := a.releaseDue == nil
+	a.releaseDue = seen
+	if first || !a.notify || len(fresh) == 0 {
+		return nil
+	}
+	out := make([]Alert, 0, len(fresh))
+	for _, c := range fresh {
+		out = append(out, Alert{Type: AlertReleaseDue, Ref: c.Repo,
+			Text: fmt.Sprintf("A release of %s is due: %s", c.Repo, clipText(c.Decision.Summary, 160))})
+	}
+	return out
+}
+
+// clipText is s on one line, cut to n runes with an ellipsis.
+func clipText(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 // NewAlerter builds an Alerter from the notify settings in cfg.

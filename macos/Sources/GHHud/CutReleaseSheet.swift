@@ -8,9 +8,17 @@ import SwiftUI
 // release workflow. An edited tag is checked again before it can be
 // released.
 
+/// The repo a Cut Release sheet is for, as the sheet's item, and the tag
+/// to start from ("" for the one the commits call for).
+struct CutTarget: Identifiable {
+    let id: String
+    var tag = ""
+}
+
 struct CutReleaseSheet: View {
     let conn: HubConnection
     let repo: String
+    var initialTag = ""
     @Environment(\.dismiss) private var dismiss
 
     @State private var plan: CutPlan?
@@ -71,7 +79,7 @@ struct CutReleaseSheet: View {
         }
         .padding(20)
         .frame(width: 560)
-        .task { await load(tag: "") }
+        .task { await load(tag: initialTag) }
         .confirmationDialog("Release \(repo) \(plan?.tag ?? "")?", isPresented: $confirming) {
             Button("Release") { cut() }
         } message: {

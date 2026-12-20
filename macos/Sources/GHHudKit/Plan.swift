@@ -130,18 +130,46 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
     /// The drafted replies a review_reply proposal posts.
     public let replies: [Reply]
     public var isReview: Bool { id.hasPrefix("review_reply|") }
+    /// A release_due case (#550): the repo, the tag its answer would cut,
+    /// and what the supervisor said.
+    public let release: Release?
+
+    public struct Release: Equatable, Sendable {
+        public let repo: String
+        public let tag: String // "" until the supervisor answers
+        public let why: String
+
+        public init(repo: String, tag: String, why: String) {
+            self.repo = repo
+            self.tag = tag
+            self.why = why
+        }
+    }
 
     public init(_ c: Ghhud_V1_Case) {
         id = c.id
         let review = c.kind == "review_reply"
         let fullsend = c.kind == "fullsend_pr"
+        let due = c.kind == "release_due"
         title = review ? "\(c.repo)#\(c.pr) review threads"
-            : fullsend ? "\(c.repo)#\(c.pr) \(c.check)" : "\(c.repo) \(c.check)"
-        scope = review || fullsend ? "" : "\(c.facts.prs.count) PR\(c.facts.prs.count == 1 ? "" : "s")" + (c.facts.onBase ? ", main too" : "")
+            : fullsend ? "\(c.repo)#\(c.pr) \(c.check)"
+            : due ? "\(c.repo): a release is due" : "\(c.repo) \(c.check)"
+        scope = due ? "since \(c.check)" : review || fullsend ? "" : "\(c.facts.prs.count) PR\(c.facts.prs.count == 1 ? "" : "s")" + (c.facts.onBase ? ", main too" : "")
+        if due {
+            let cut = c.hasDecision ? c.decision.actions.first { $0.kind == .release } : nil
+            release = Release(repo: c.repo, tag: cut?.tag ?? "",
+                              why: c.hasDecision ? c.decision.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") : "")
+        } else {
+            release = nil
+        }
         let waiting = c.hasProposal && !c.proposal.id.isEmpty
             && (c.proposal.status.isEmpty || c.proposal.status == "pending")
         if waiting {
             (status, tone) = ((review ? "supervisor drafted " : "supervisor proposes ") + Self.reason(c.proposal.decision), .warn)
+        } else if due && c.hasDecision {
+            (status, tone) = (c.decision.summary.hasPrefix("Wrap up") ? "wrap up first" : "release \(release?.tag ?? "")", .warn)
+        } else if due && !c.supervising {
+            (status, tone) = ("release due", .warn)
         } else if c.hasDecision {
             (status, tone) = (Self.reason(c.decision) + (c.decision.by.isEmpty ? "" : " (\(c.decision.by))"), .muted)
         } else if c.supervising {

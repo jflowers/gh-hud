@@ -368,6 +368,84 @@ public object ReleaseRepoKt {
     public fun clearError() {
       _builder.clearError()
     }
+
+    /**
+     * ```
+     * when its release is due (#550)
+     * ```
+     *
+     * `.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];`
+     */
+    public var rules: io.github.jflowers.ghhud.api.v1.ReleaseRules
+      @kotlin.jvm.JvmName("getRules")
+        get() = _builder.rules
+      @kotlin.jvm.JvmName("setRules")
+        set(value) {
+        _builder.rules = value
+      }
+    /**
+     * ```
+     * when its release is due (#550)
+     * ```
+     *
+     * `.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];`
+     */
+    public fun clearRules() {
+      _builder.clearRules()
+    }
+    /**
+     * ```
+     * when its release is due (#550)
+     * ```
+     *
+     * `.ghhud.v1.ReleaseRules rules = 12 [json_name = "rules"];`
+     * @return Whether the rules field is set.
+     */
+    public fun hasRules(): kotlin.Boolean {
+      return _builder.hasRules()
+    }
+
+    public val ReleaseRepoKt.Dsl.rulesOrNull: io.github.jflowers.ghhud.api.v1.ReleaseRules?
+      get() = _builder.rulesOrNull
+
+    /**
+     * ```
+     * what the unreleased commits hold
+     * ```
+     *
+     * `.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];`
+     */
+    public var pending: io.github.jflowers.ghhud.api.v1.ReleasePending
+      @kotlin.jvm.JvmName("getPending")
+        get() = _builder.pending
+      @kotlin.jvm.JvmName("setPending")
+        set(value) {
+        _builder.pending = value
+      }
+    /**
+     * ```
+     * what the unreleased commits hold
+     * ```
+     *
+     * `.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];`
+     */
+    public fun clearPending() {
+      _builder.clearPending()
+    }
+    /**
+     * ```
+     * what the unreleased commits hold
+     * ```
+     *
+     * `.ghhud.v1.ReleasePending pending = 13 [json_name = "pending"];`
+     * @return Whether the pending field is set.
+     */
+    public fun hasPending(): kotlin.Boolean {
+      return _builder.hasPending()
+    }
+
+    public val ReleaseRepoKt.Dsl.pendingOrNull: io.github.jflowers.ghhud.api.v1.ReleasePending?
+      get() = _builder.pendingOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ReleaseRepo.copy(block: `io.github.jflowers.ghhud.api.v1`.ReleaseRepoKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ReleaseRepo =
@@ -378,4 +456,10 @@ public val io.github.jflowers.ghhud.api.v1.ReleaseRepoOrBuilder.releasedAtOrNull
 
 public val io.github.jflowers.ghhud.api.v1.ReleaseRepoOrBuilder.lastRunOrNull: io.github.jflowers.ghhud.api.v1.ReleaseRun?
   get() = if (hasLastRun()) getLastRun() else null
+
+public val io.github.jflowers.ghhud.api.v1.ReleaseRepoOrBuilder.rulesOrNull: io.github.jflowers.ghhud.api.v1.ReleaseRules?
+  get() = if (hasRules()) getRules() else null
+
+public val io.github.jflowers.ghhud.api.v1.ReleaseRepoOrBuilder.pendingOrNull: io.github.jflowers.ghhud.api.v1.ReleasePending?
+  get() = if (hasPending()) getPending() else null
 

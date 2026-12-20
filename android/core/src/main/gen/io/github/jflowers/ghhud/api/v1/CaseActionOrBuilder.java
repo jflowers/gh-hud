@@ -179,4 +179,24 @@ public interface CaseActionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getCheckBytes();
+
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @return The tag.
+   */
+  java.lang.String getTag();
+  /**
+   * <pre>
+   * release: the tag to cut
+   * </pre>
+   *
+   * <code>string tag = 10 [json_name = "tag"];</code>
+   * @return The bytes for tag.
+   */
+  com.google.protobuf.ByteString
+      getTagBytes();
 }

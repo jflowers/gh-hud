@@ -327,6 +327,31 @@ public object CaseActionKt {
     public fun clearCheck() {
       _builder.clearCheck()
     }
+
+    /**
+     * ```
+     * release: the tag to cut
+     * ```
+     *
+     * `string tag = 10 [json_name = "tag"];`
+     */
+    public var tag: kotlin.String
+      @kotlin.jvm.JvmName("getTag")
+        get() = _builder.tag
+      @kotlin.jvm.JvmName("setTag")
+        set(value) {
+        _builder.tag = value
+      }
+    /**
+     * ```
+     * release: the tag to cut
+     * ```
+     *
+     * `string tag = 10 [json_name = "tag"];`
+     */
+    public fun clearTag() {
+      _builder.clearTag()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CaseAction.copy(block: `io.github.jflowers.ghhud.api.v1`.CaseActionKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CaseAction =

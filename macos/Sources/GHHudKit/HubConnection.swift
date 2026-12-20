@@ -238,6 +238,16 @@ public final class HubConnection {
     }
 
     /// Takes a task off your queue.
+    /// Holds a repo's release_due case (#550): for days, until its next
+    /// release (0), or not any more (-1).
+    public func snoozeRelease(repo: String, days: Int32) async -> String? {
+        guard let hub, let client = commands else { return "not connected" }
+        var req = Ghhud_V1_SnoozeReleaseRequest()
+        req.repo = repo
+        req.days = days
+        return Self.why(await client.snoozeRelease(request: req, headers: hub.authHeaders))
+    }
+
     public func unqueue(task: String, ref: String) async -> String? {
         guard let hub, let client = commands else { return "not connected" }
         var req = Ghhud_V1_UnqueueRequest()

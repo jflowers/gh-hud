@@ -63,6 +63,15 @@ public enum CaseActionKind
    * <code>CASE_ACTION_KIND_DISPATCH = 6;</code>
    */
   CASE_ACTION_KIND_DISPATCH(6),
+  /**
+   * <pre>
+   * a release_due case's answer: a client opens Cut Release… with tag;
+   * ExecuteCaseAction refuses it
+   * </pre>
+   *
+   * <code>CASE_ACTION_KIND_RELEASE = 7;</code>
+   */
+  CASE_ACTION_KIND_RELEASE(7),
   UNRECOGNIZED(-1),
   ;
 
@@ -118,6 +127,15 @@ public enum CaseActionKind
    * <code>CASE_ACTION_KIND_DISPATCH = 6;</code>
    */
   public static final int CASE_ACTION_KIND_DISPATCH_VALUE = 6;
+  /**
+   * <pre>
+   * a release_due case's answer: a client opens Cut Release… with tag;
+   * ExecuteCaseAction refuses it
+   * </pre>
+   *
+   * <code>CASE_ACTION_KIND_RELEASE = 7;</code>
+   */
+  public static final int CASE_ACTION_KIND_RELEASE_VALUE = 7;
 
 
   @java.lang.Override
@@ -147,6 +165,7 @@ public enum CaseActionKind
       case 4: return CASE_ACTION_KIND_POST_COMMENT;
       case 5: return CASE_ACTION_KIND_NOOP_PUSH;
       case 6: return CASE_ACTION_KIND_DISPATCH;
+      case 7: return CASE_ACTION_KIND_RELEASE;
       default: return null;
     }
   }

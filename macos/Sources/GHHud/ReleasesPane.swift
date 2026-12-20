@@ -66,8 +66,8 @@ struct ReleasesPane: View {
                 }
             }
         }
-        .sheet(item: Binding(get: { ui.cutting.map(CutTarget.init) }, set: { ui.cutting = $0?.id })) { t in
-            CutReleaseSheet(conn: conn, repo: t.id)
+        .sheet(item: $ui.cutting) { t in
+            CutReleaseSheet(conn: conn, repo: t.id, initialTag: t.tag)
         }
     }
 
@@ -88,7 +88,7 @@ struct ReleasesPane: View {
 
     @ViewBuilder
     private func menu(_ r: ReleaseRow) -> some View {
-        Button("Cut Release…") { ui.cutting = r.id }
+        Button("Cut Release…") { ui.cutting = CutTarget(id: r.id) }
             .help("Plan a release of \(r.repo), check it, then run its release workflow")
         Divider()
         if let url = r.releaseURL {
@@ -109,11 +109,6 @@ struct ReleasesPane: View {
             NSPasteboard.general.setString(r.releaseCommand, forType: .string)
         }
         .help("gh ship release \(r.repo) <tag>")
-    }
-
-    /// The repo a Cut Release sheet is for, as the sheet's item.
-    struct CutTarget: Identifiable {
-        let id: String
     }
 
     /// "jflowers/ship/repos.yaml" → "jflowers/ship/blob/HEAD/repos.yaml".

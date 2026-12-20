@@ -247,6 +247,18 @@ func ParseCommit(sha, message string) Commit {
 	return c
 }
 
+// NextTagFor is NextTag from a tally of the commits.
+func NextTagFor(latest string, p Pending) string {
+	var cs []Commit
+	if p.Breaking > 0 {
+		cs = append(cs, Commit{Breaking: true})
+	}
+	if p.Feats > 0 {
+		cs = append(cs, Commit{Type: "feat"})
+	}
+	return NextTag(latest, cs)
+}
+
 // NextTag is the tag the commits since latest call for: a breaking change
 // bumps the major (the minor on 0.x), a feat the minor, anything else the
 // patch. With no latest tag it's v0.1.0; after a prerelease it's that

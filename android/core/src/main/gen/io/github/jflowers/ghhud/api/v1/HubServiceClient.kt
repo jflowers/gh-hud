@@ -702,4 +702,20 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  SnoozeRelease holds a repo's release_due case (#550): for days, until
+   *  its next release (0), or not any more (-1). It only holds work.
+   */
+  override suspend fun snoozeRelease(request: SnoozeReleaseRequest, headers: Headers): ResponseMessage<SnoozeReleaseResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/SnoozeRelease",
+      io.github.jflowers.ghhud.api.v1.SnoozeReleaseRequest::class,
+      io.github.jflowers.ghhud.api.v1.SnoozeReleaseResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

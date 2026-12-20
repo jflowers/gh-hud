@@ -1308,6 +1308,41 @@ do {
           "cut: a first release \(first.summary)")
 }
 
+// MARK: release due (#550)
+
+do {
+    var c = Ghhud_V1_Case()
+    c.id = "release_due|acme/tool|v1.2.0"
+    c.kind = "release_due"
+    c.repo = "acme/tool"
+    c.check = "v1.2.0"
+    var row = CaseRow(c)
+    check(row.title == "acme/tool: a release is due" && row.scope == "since v1.2.0", "due: title \(row.title) · \(row.scope)")
+    check(row.status == "release due" && row.release == CaseRow.Release(repo: "acme/tool", tag: "", why: ""), "due: before an answer \(row.status)")
+    c.supervising = true
+    check(CaseRow(c).status == "supervisor looking…", "due: the supervisor is looking")
+    c.supervising = false
+    var cut = Ghhud_V1_CaseAction()
+    cut.kind = .release
+    cut.repo = "acme/tool"
+    cut.tag = "v1.3.0"
+    cut.label = "Cut Release v1.3.0…"
+    c.decision.kind = "escalate"
+    c.decision.summary = "Release v1.3.0 now:  the features are done"
+    c.decision.actions = [cut]
+    row = CaseRow(c)
+    check(row.status == "release v1.3.0" && row.release?.tag == "v1.3.0" && row.release?.why == "Release v1.3.0 now: the features are done",
+          "due: a release answer \(row.status)")
+    check(row.proposal == nil, "due: nothing to approve: the cut is the sheet's")
+    c.decision.summary = "Wrap up #12 first, then release: it finishes sync"
+    check(CaseRow(c).status == "wrap up first", "due: a wrap-up answer")
+    var other = Ghhud_V1_Case()
+    other.kind = "shared_failure"
+    other.repo = "acme/tool"
+    other.check = "lint"
+    check(CaseRow(other).release == nil, "due: only release_due cases cut releases")
+}
+
 // MARK: app update
 
 do {

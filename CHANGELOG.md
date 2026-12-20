@@ -8,6 +8,18 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- A `release_due` case says when a repo in ship's `repos.yaml` should
+  release (#550, slice 2 of #548).
+  - A repo is due when it has enough user-facing unreleased commits and
+    either too many commits or too old an oldest one. The thresholds are
+    `repos.yaml`'s `release` rules (`max_ahead`, `max_age`, `min_changes`,
+    `off`), defaulting to 20, 14d and 1.
+  - With the supervisor on, it answers with a release and its tag, or what
+    to wrap up first. The answer is a desktop alert, and **Cut Release…**
+    on the case opens the release sheet with that tag.
+  - The hub never runs a release action (`ExecuteCaseAction` refuses it).
+  - New `SnoozeRelease` RPC holds a case for 1 to 90 days or until the next
+    release. The agent token may call it.
 - **Cut Release…** in the Mac app's Releases pane, and
   `gh-hud release <owner/repo> [tag]`, release a repo in ship's
   `repos.yaml` from gh-hud (#549, slice 1 of #548).

@@ -320,6 +320,17 @@ func (tp *trainPlan) openCases() []Case {
 		}
 		out = append(out, c)
 	}
+	for id, rc := range tp.release {
+		c := Case{ID: id, Kind: CaseReleaseDue, Repo: rc.Repo, Check: rc.Latest, CaseFacts: releaseCaseFacts(rc)}
+		if st, ok := tp.sup[id]; ok {
+			c.Supervising, c.Proposal = st.running, st.pending
+			if st.answer != nil {
+				dec := st.answer.Decision
+				c.Decision = &dec
+			}
+		}
+		out = append(out, c)
+	}
 	for id, f := range tp.fullsend {
 		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
 		if st, ok := tp.sup[id]; ok {
