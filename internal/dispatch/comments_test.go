@@ -180,13 +180,19 @@ type commentGitHub struct {
 	ids    []string
 	err    error
 	// assigned are the assignments, "subject→assignee"; assignErr refuses
-	// them.
+	// them, and onAssign, when set, answers each one instead.
 	assigned  []string
 	assignErr error
+	onAssign  func() error
 }
 
 func (g *commentGitHub) mutate(_ context.Context, q string, vars map[string]any, out any) error {
 	if strings.Contains(q, "addAssigneesToAssignable") {
+		if g.onAssign != nil {
+			if err := g.onAssign(); err != nil {
+				return err
+			}
+		}
 		if g.assignErr != nil {
 			return g.assignErr
 		}
@@ -403,5 +409,46 @@ func TestPostOtherCommandsDontAssign(t *testing.T) {
 	}
 	if len(g.bodies) != 2 || len(g.assigned) != 0 {
 		t.Errorf("posted %v, assigned %v", g.bodies, g.assigned)
+	}
+}
+
+// A /fs-code GitHub refused to post assigns nothing: fullsend never got
+// the command.
+func TestPostFsCodeFailedDoesntAssign(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), StateDir: t.TempDir(), Comments: fullsendComments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &commentGitHub{err: errors.New("Resource not accessible")}
+	d.ghMutate = g.mutate
+	d.ghQuery = func(_ context.Context, q string, out any) error {
+		return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+	}
+	ev, err := d.PostComment(context.Background(), "fs-code", issue(func(it *model.Item) { it.NodeID = "I_8" }))
+	if err == nil || ev.Err == "" {
+		t.Fatalf("event = %+v, err = %v", ev, err)
+	}
+	if len(g.assigned) != 0 || ev.AssignErr != "" {
+		t.Errorf("assigned %v, assign error %q", g.assigned, ev.AssignErr)
+	}
+}
+
+// A long refusal is clipped to what History keeps.
+func TestPostFsCodeAssignRefusedClipped(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), StateDir: t.TempDir(), Comments: fullsendComments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &commentGitHub{assignErr: errLong}
+	d.ghMutate = g.mutate
+	d.ghQuery = func(_ context.Context, q string, out any) error {
+		return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+	}
+	ev, err := d.PostComment(context.Background(), "fs-code", issue(func(it *model.Item) { it.NodeID = "I_8" }))
+	if err != nil || !clipped(ev.AssignErr) {
+		t.Errorf("event = %+v, err = %v", ev, err)
+	}
+	if h := d.CommentHistory(); len(h) != 1 || !clipped(h[0].AssignErr) {
+		t.Errorf("history = %+v", h)
 	}
 }
