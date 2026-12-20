@@ -235,6 +235,19 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
 
     @available(iOS 13, *)
     func `nudge`(request: Ghhud_V1_NudgeRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_NudgeResponse>
+
+    /// Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+    /// reads what the release would be and checks it as `gh ship release`
+    /// does; it only reads. CutRelease plans it again, refuses unless every
+    /// check passes and the default branch is still at head, then runs the
+    /// repo's release workflow with the tag. FAILED_PRECONDITION when
+    /// [releases] is off or the release mayn't happen; the agent token can't
+    /// call CutRelease: a release is yours.
+    @available(iOS 13, *)
+    func `releasePlan`(request: Ghhud_V1_ReleasePlanRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ReleasePlanResponse>
+
+    @available(iOS 13, *)
+    func `cutRelease`(request: Ghhud_V1_CutReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_CutReleaseResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -455,6 +468,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/Nudge", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `releasePlan`(request: Ghhud_V1_ReleasePlanRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ReleasePlanResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ReleasePlan", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `cutRelease`(request: Ghhud_V1_CutReleaseRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_CutReleaseResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/CutRelease", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -499,6 +522,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let restartHub = Connect.MethodSpec(name: "RestartHub", service: "ghhud.v1.HubService", type: .unary)
             public static let nudgeStatus = Connect.MethodSpec(name: "NudgeStatus", service: "ghhud.v1.HubService", type: .unary)
             public static let nudge = Connect.MethodSpec(name: "Nudge", service: "ghhud.v1.HubService", type: .unary)
+            public static let releasePlan = Connect.MethodSpec(name: "ReleasePlan", service: "ghhud.v1.HubService", type: .unary)
+            public static let cutRelease = Connect.MethodSpec(name: "CutRelease", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

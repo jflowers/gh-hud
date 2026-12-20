@@ -1547,3 +1547,46 @@ func NudgeResultFromPB(p *pb.NudgeResponse) slacknotify.Result {
 	return slacknotify.Result{Ref: p.GetRef(), State: p.GetState(), Error: p.GetError(),
 		SentAt: fromTSPtr(p.GetSentAt()), Routes: p.GetRoutes()}
 }
+
+// ReleasePlanToPB converts a release plan (#549).
+func ReleasePlanToPB(p *releases.Plan) *pb.ReleasePlanResponse {
+	if p == nil {
+		return &pb.ReleasePlanResponse{}
+	}
+	out := &pb.ReleasePlanResponse{Repo: p.Repo, Branch: p.Branch, Head: p.Head, Latest: p.Latest, Tag: p.Tag,
+		Suggested: p.Suggested, Workflow: p.Workflow, Ahead: clamp32(p.Ahead), Ready: p.Ready()}
+	for _, c := range p.Commits {
+		out.Commits = append(out.Commits, &pb.ReleaseCommit{Sha: c.SHA, Subject: c.Subject, Type: c.Type, Breaking: c.Breaking})
+	}
+	for _, c := range p.Checks {
+		out.Checks = append(out.Checks, &pb.ReleaseCheck{Name: c.Name, Ok: c.OK, Detail: c.Detail})
+	}
+	return out
+}
+
+// ReleasePlanFromPB is ReleasePlanToPB's inverse; Ready comes from the
+// checks.
+func ReleasePlanFromPB(m *pb.ReleasePlanResponse) *releases.Plan {
+	p := &releases.Plan{Repo: m.GetRepo(), Branch: m.GetBranch(), Head: m.GetHead(), Latest: m.GetLatest(), Tag: m.GetTag(),
+		Suggested: m.GetSuggested(), Workflow: m.GetWorkflow(), Ahead: int(m.GetAhead())}
+	for _, c := range m.GetCommits() {
+		p.Commits = append(p.Commits, releases.Commit{SHA: c.GetSha(), Subject: c.GetSubject(), Type: c.GetType(), Breaking: c.GetBreaking()})
+	}
+	for _, c := range m.GetChecks() {
+		p.Checks = append(p.Checks, releases.Check{Name: c.GetName(), OK: c.GetOk(), Detail: c.GetDetail()})
+	}
+	return p
+}
+
+// CutResultToPB converts a cut release (#549).
+func CutResultToPB(r *releases.CutResult) *pb.CutReleaseResponse {
+	if r == nil {
+		return &pb.CutReleaseResponse{}
+	}
+	return &pb.CutReleaseResponse{Plan: ReleasePlanToPB(r.Plan), RunUrl: r.RunURL, WorkflowUrl: r.WorkflowURL}
+}
+
+// CutResultFromPB is CutResultToPB's inverse.
+func CutResultFromPB(m *pb.CutReleaseResponse) *releases.CutResult {
+	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl()}
+}

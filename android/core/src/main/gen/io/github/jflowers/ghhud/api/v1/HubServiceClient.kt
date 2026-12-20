@@ -669,4 +669,37 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+   *  reads what the release would be and checks it as `gh ship release`
+   *  does; it only reads. CutRelease plans it again, refuses unless every
+   *  check passes and the default branch is still at head, then runs the
+   *  repo's release workflow with the tag. FAILED_PRECONDITION when
+   *  &#91;releases&#93; is off or the release mayn't happen; the agent token can't
+   *  call CutRelease: a release is yours.
+   */
+  override suspend fun releasePlan(request: ReleasePlanRequest, headers: Headers): ResponseMessage<ReleasePlanResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ReleasePlan",
+      io.github.jflowers.ghhud.api.v1.ReleasePlanRequest::class,
+      io.github.jflowers.ghhud.api.v1.ReleasePlanResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun cutRelease(request: CutReleaseRequest, headers: Headers): ResponseMessage<CutReleaseResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/CutRelease",
+      io.github.jflowers.ghhud.api.v1.CutReleaseRequest::class,
+      io.github.jflowers.ghhud.api.v1.CutReleaseResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

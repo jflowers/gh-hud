@@ -1,0 +1,348 @@
+package releases
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeGitHub is fakeAPI plus the POSTs Cut makes; a POST may add
+// responses (the run a dispatch starts).
+type fakeGitHub struct {
+	*fakeAPI
+	mu      sync.Mutex
+	posts   []string
+	postErr error
+	onPost  func()
+}
+
+func (f *fakeGitHub) PostFields(_ context.Context, path string, fields map[string]string, _ any) error {
+	f.mu.Lock()
+	b, _ := json.Marshal(fields)
+	f.posts = append(f.posts, path+" "+string(b))
+	f.mu.Unlock()
+	if f.postErr != nil {
+		return f.postErr
+	}
+	if f.onPost != nil {
+		f.onPost()
+	}
+	return nil
+}
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+const releaseYML = `name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true, type: string }
+jobs:
+  release:
+    uses: jflowers/ship/.github/workflows/go-release.yml@abc # v0.13.0
+`
+
+const ciYML = `name: CI
+on: [push, pull_request]
+jobs:
+  test: { runs-on: ubuntu-latest, steps: [{ run: make test }] }
+`
+
+const head = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// releasable is a repo that may release: v1.2.3 then a feat and a fix,
+// green CI, a ship release workflow and no run going.
+func releasable() *fakeGitHub {
+	return &fakeGitHub{fakeAPI: &fakeAPI{resp: map[string]string{
+		"repos/acme/tool":                          `{"default_branch": "main"}`,
+		"repos/acme/tool/commits/main":             `{"sha": "` + head + `"}`,
+		"repos/acme/tool/git/matching-refs/tags/v": `[{"ref": "refs/tags/v1.2.3"}, {"ref": "refs/tags/v1.10.0-rc.1"}, {"ref": "refs/tags/v1.2.10"}, {"ref": "refs/tags/vnext"}]`,
+		"repos/acme/tool/compare/v1.10.0-rc.1..." + head: `{"ahead_by": 2, "commits": [
+			{"sha": "a1", "commit": {"message": "fix(cli): exit 1 on bad flags"}},
+			{"sha": "a2", "commit": {"message": "feat: --json output\n\nbody"}}]}`,
+		"repos/acme/tool/commits/" + head + "/check-runs?per_page=100": `{"check_runs": [
+			{"id": 1, "name": "test", "conclusion": "success"},
+			{"id": 2, "name": "build (macos-14)", "conclusion": "cancelled"}]}`,
+		"repos/acme/tool/actions/jobs/2":                                 `{"runner_name": "", "steps": [], "labels": ["macos-14"]}`,
+		"repos/acme/tool/contents/.github/workflows":                     `[{"name": "ci.yml", "type": "file"}, {"name": "release.yml", "type": "file"}, {"name": "README.md", "type": "file"}]`,
+		"repos/acme/tool/contents/.github/workflows/ci.yml":              `{"content": "` + b64(ciYML) + `"}`,
+		"repos/acme/tool/contents/.github/workflows/release.yml":         `{"content": "` + b64(releaseYML) + `"}`,
+		"repos/acme/tool/actions/workflows/release.yml/runs?per_page=10": `{"workflow_runs": [{"display_title": "Release v1.2.3", "status": "completed"}]}`,
+	}}}
+}
+
+func checkOf(p *Plan, name string) Check {
+	for _, c := range p.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	return Check{Name: name, Detail: "missing"}
+}
+
+func TestNewPlan_ReadyRelease(t *testing.T) {
+	f := releasable()
+	p, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v1.10.0-rc.1 sorts above v1.2.10 by semver, not by string.
+	if p.Latest != "v1.10.0-rc.1" || p.Branch != "main" || p.Head != head || p.Workflow != "release.yml" || p.Ahead != 2 {
+		t.Errorf("plan = latest %q branch %q head %q workflow %q ahead %d", p.Latest, p.Branch, p.Head, p.Workflow, p.Ahead)
+	}
+	// After a prerelease, the release itself.
+	if p.Suggested != "v1.10.0" || p.Tag != "v1.10.0" {
+		t.Errorf("suggested %q tag %q, want v1.10.0", p.Suggested, p.Tag)
+	}
+	if len(p.Commits) != 2 || p.Commits[0].SHA != "a2" || p.Commits[0].Type != "feat" || p.Commits[0].Subject != "feat: --json output" || p.Commits[1].Type != "fix" {
+		t.Errorf("commits (newest first) = %+v", p.Commits)
+	}
+	if !p.Ready() {
+		t.Fatalf("not ready: %v", p.Failed())
+	}
+	if c := checkOf(p, CheckCI); !strings.Contains(c.Detail, "never got a macOS runner: build (macos-14)") {
+		t.Errorf("ci detail = %q", c.Detail)
+	}
+	var names []string
+	for _, c := range p.Checks {
+		names = append(names, c.Name)
+	}
+	if got := strings.Join(names, ","); got != "tag,unreleased,ci,workflow,running" {
+		t.Errorf("checks = %s", got)
+	}
+}
+
+func TestNewPlan_FailedChecks(t *testing.T) {
+	cases := []struct {
+		name  string
+		tag   string
+		edit  func(f *fakeGitHub)
+		check string
+		want  string
+	}{
+		{"not semver", "1.3.0", nil, CheckTag, "isn't a semver tag"},
+		{"exists", "v1.2.10", nil, CheckTag, "already exists"},
+		{"older", "v1.2.11", nil, CheckTag, "isn't newer than v1.10.0-rc.1"},
+		{"no commits", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/compare/v1.10.0-rc.1..."+head] = `{"ahead_by": 0, "commits": []}`
+		}, CheckUnreleased, "no commits since v1.10.0-rc.1"},
+		{"ci failed", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [
+				{"id": 1, "name": "test", "conclusion": "failure"},
+				{"id": 3, "name": "lint", "conclusion": "timed_out"}]}`
+		}, CheckCI, "failed on 1111111: test, lint"},
+		{"cancelled while running", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "GitHub Actions 3", "steps": [{}], "labels": ["macos-14"]}`
+		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		{"cancelled linux job", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [], "labels": ["ubuntu-latest"]}`
+		}, CheckCI, "build (macos-14)"},
+		{"no ship workflow", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/contents/.github/workflows"] = `[{"name": "ci.yml", "type": "file"}]`
+		}, CheckWorkflow, "no workflow calls jflowers/ship"},
+		{"run going", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/workflows/release.yml/runs?per_page=10"] = `{"workflow_runs": [{"display_title": "Release v1.10.0", "status": "in_progress", "html_url": "https://x/runs/9"}]}`
+		}, CheckRunning, "Release v1.10.0 is in_progress"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := releasable()
+			if c.edit != nil {
+				c.edit(f)
+			}
+			p, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool", Tag: c.tag})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Ready() {
+				t.Fatalf("ready, want %s to fail", c.check)
+			}
+			got := checkOf(p, c.check)
+			if got.OK || !strings.Contains(got.Detail, c.want) {
+				t.Errorf("%s = %+v, want failed with %q", c.check, got, c.want)
+			}
+			if len(p.Failed()) != 1 {
+				t.Errorf("failed = %v, want only %s", p.Failed(), c.check)
+			}
+		})
+	}
+}
+
+func TestNewPlan_FirstRelease(t *testing.T) {
+	f := releasable()
+	f.resp["repos/acme/tool/git/matching-refs/tags/v"] = `[]`
+	f.resp["repos/acme/tool/commits?sha=main&per_page=100"] = `[{"sha": "c1", "commit": {"message": "feat!: first"}}]`
+	p, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Latest != "" || p.Tag != "v0.1.0" || p.Ahead != 1 || !p.Ready() {
+		t.Errorf("latest %q tag %q ahead %d ready %v (%v)", p.Latest, p.Tag, p.Ahead, p.Ready(), p.Failed())
+	}
+	if c := checkOf(p, CheckUnreleased); c.Detail != "the first release" {
+		t.Errorf("unreleased = %+v", c)
+	}
+}
+
+func TestNewPlan_Errors(t *testing.T) {
+	if _, err := NewPlan(t.Context(), releasable(), PlanOptions{Repo: "acme/tool/../x"}); err == nil || !strings.Contains(err.Error(), "isn't owner/repo") {
+		t.Errorf("bad repo: %v", err)
+	}
+	f := releasable()
+	f.errs = map[string]error{"repos/acme/tool/commits/" + head + "/check-runs?per_page=100": errors.New("HTTP 502")}
+	if _, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"}); err == nil || !strings.Contains(err.Error(), "read acme/tool's checks") {
+		t.Errorf("unreadable checks: %v, want an error (not a passing check)", err)
+	}
+}
+
+func TestParseCommit(t *testing.T) {
+	cases := []struct {
+		msg      string
+		typ      string
+		breaking bool
+	}{
+		{"feat: x", "feat", false},
+		{"Fix(scope): x", "fix", false},
+		{"refactor(api)!: x", "refactor", true},
+		{"chore: x\n\nBREAKING CHANGE: the flag is gone", "chore", true},
+		{"docs: x\n\nBREAKING-CHANGE: y", "docs", true},
+		{"Merge pull request #5 from a/b", "", false},
+		{"feat:", "", false},
+		{"update: mentions BREAKING CHANGE: inline", "update", false},
+	}
+	for _, c := range cases {
+		got := ParseCommit("s", c.msg)
+		if got.Type != c.typ || got.Breaking != c.breaking {
+			t.Errorf("ParseCommit(%q) = type %q breaking %v, want %q %v", c.msg, got.Type, got.Breaking, c.typ, c.breaking)
+		}
+	}
+}
+
+func TestNextTag(t *testing.T) {
+	feat := Commit{Type: "feat"}
+	fix := Commit{Type: "fix"}
+	brk := Commit{Type: "fix", Breaking: true}
+	cases := []struct {
+		latest  string
+		commits []Commit
+		want    string
+	}{
+		{"", nil, "v0.1.0"},
+		{"v1.2.3", []Commit{fix}, "v1.2.4"},
+		{"v1.2.3", []Commit{{}}, "v1.2.4"},
+		{"v1.2.3", []Commit{fix, feat}, "v1.3.0"},
+		{"v1.2.3", []Commit{feat, brk}, "v2.0.0"},
+		{"v0.8.0", []Commit{brk}, "v0.9.0"},
+		{"v0.8.0", []Commit{feat}, "v0.9.0"},
+		{"v0.8.0", []Commit{fix}, "v0.8.1"},
+		{"v2.0.0-rc.2", []Commit{feat}, "v2.0.0"},
+		{"v10.20.30", []Commit{fix}, "v10.20.31"},
+	}
+	for _, c := range cases {
+		if got := NextTag(c.latest, c.commits); got != c.want {
+			t.Errorf("NextTag(%q, %v) = %q, want %q", c.latest, c.commits, got, c.want)
+		}
+	}
+}
+
+func TestCut_Dispatches(t *testing.T) {
+	f := releasable()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f.resp[runs] = `{"workflow_runs": [{"head_sha": "` + head + `", "html_url": "https://x/runs/old", "created_at": "2026-12-19T12:00:00Z"}]}`
+	f.onPost = func() {
+		f.fakeAPI.mu.Lock()
+		f.resp[runs] = `{"workflow_runs": [
+			{"head_sha": "` + head + `", "html_url": "https://x/runs/new", "created_at": "2026-12-20T11:59:55Z"},
+			{"head_sha": "` + head + `", "html_url": "https://x/runs/old", "created_at": "2026-12-19T12:00:00Z"}]}`
+		f.fakeAPI.mu.Unlock()
+	}
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Now: func() time.Time { return now }, Poll: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `repos/acme/tool/actions/workflows/release.yml/dispatches {"inputs[tag]":"v1.10.0","ref":"main"}`
+	if len(f.posts) != 1 || f.posts[0] != want {
+		t.Errorf("posts = %q, want %q", f.posts, want)
+	}
+	if res.RunURL != "https://x/runs/new" || res.WorkflowURL != "https://github.com/acme/tool/actions/workflows/release.yml" || res.Plan.Tag != "v1.10.0" {
+		t.Errorf("result = %+v", res)
+	}
+}
+
+func TestCut_NoRunShowsUp(t *testing.T) {
+	f := releasable()
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Millisecond, Tries: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.RunURL != "" || len(f.posts) != 1 {
+		t.Errorf("run %q posts %v: want dispatched with no run found", res.RunURL, f.posts)
+	}
+	if n := f.calls["repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"]; n != 2 {
+		t.Errorf("looked %d times, want 2", n)
+	}
+}
+
+func TestCut_Refuses(t *testing.T) {
+	cases := []struct {
+		name string
+		o    CutOptions
+		edit func(f *fakeGitHub)
+		want string
+	}{
+		{"head moved", CutOptions{Tag: "v1.10.0", Head: "2222222bbbb"}, nil, "main moved from 2222222 to 1111111"},
+		{"no head", CutOptions{Tag: "v1.10.0"}, nil, "plan the release first"},
+		{"no tag", CutOptions{Head: head}, nil, "no tag"},
+		{"tag exists", CutOptions{Tag: "v1.2.10", Head: head}, nil, "tag: v1.2.10 already exists"},
+		{"ci failed", CutOptions{Tag: "v1.10.0", Head: head}, func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [{"id": 1, "name": "test", "conclusion": "failure"}]}`
+		}, "ci: failed on 1111111: test"},
+		{"run going", CutOptions{Tag: "v1.10.0", Head: head}, func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/workflows/release.yml/runs?per_page=10"] = `{"workflow_runs": [{"display_title": "Release v1.10.0", "status": "queued"}]}`
+		}, "running: Release v1.10.0 is queued"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := releasable()
+			if c.edit != nil {
+				c.edit(f)
+			}
+			c.o.Repo = "acme/tool"
+			if _, err := Cut(t.Context(), f, c.o); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want ErrRefused with %q", err, c.want)
+			}
+			if len(f.posts) != 0 {
+				t.Errorf("dispatched %v despite refusing", f.posts)
+			}
+		})
+	}
+}
+
+func TestCut_DispatchFails(t *testing.T) {
+	f := releasable()
+	f.postErr = errors.New("HTTP 403: Resource not accessible")
+	if _, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head}); err == nil || !strings.Contains(err.Error(), "run acme/tool's release.yml for v1.10.0: HTTP 403") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCallsShipWithTag(t *testing.T) {
+	cases := map[string]bool{
+		releaseYML: true,
+		ciYML:      false,
+		"on:\n  workflow_dispatch:\n    inputs:\n      version: {}\njobs:\n  r: { uses: jflowers/ship/.github/workflows/go-release.yml@x }\n": false,
+		"on:\n  workflow_dispatch:\n    inputs:\n      tag: {}\njobs:\n  r: { uses: someone/else/.github/workflows/r.yml@x }\n":               false,
+		"not: [yaml": false,
+	}
+	for src, want := range cases {
+		if got := callsShipWithTag([]byte(src)); got != want {
+			t.Errorf("callsShipWithTag(%q) = %v, want %v", src, got, want)
+		}
+	}
+}

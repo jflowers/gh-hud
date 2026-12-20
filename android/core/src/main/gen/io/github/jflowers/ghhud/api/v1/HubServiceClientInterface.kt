@@ -245,4 +245,17 @@ public interface HubServiceClientInterface {
   public suspend fun nudgeStatus(request: NudgeStatusRequest, headers: Headers = emptyMap()): ResponseMessage<NudgeStatusResponse>
 
   public suspend fun nudge(request: NudgeRequest, headers: Headers = emptyMap()): ResponseMessage<NudgeResponse>
+
+  /**
+   *  Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+   *  reads what the release would be and checks it as `gh ship release`
+   *  does; it only reads. CutRelease plans it again, refuses unless every
+   *  check passes and the default branch is still at head, then runs the
+   *  repo's release workflow with the tag. FAILED_PRECONDITION when
+   *  &#91;releases&#93; is off or the release mayn't happen; the agent token can't
+   *  call CutRelease: a release is yours.
+   */
+  public suspend fun releasePlan(request: ReleasePlanRequest, headers: Headers = emptyMap()): ResponseMessage<ReleasePlanResponse>
+
+  public suspend fun cutRelease(request: CutReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<CutReleaseResponse>
 }

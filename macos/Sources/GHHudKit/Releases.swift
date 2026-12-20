@@ -113,3 +113,76 @@ public enum ReleaseList {
         return parts.joined(separator: " · ")
     }
 }
+
+/// A release plan (#549) as the Cut Release sheet shows it.
+public struct CutPlan: Equatable, Sendable {
+    /// A group of unreleased commits: "Breaking", "Features", "Fixes",
+    /// "Other".
+    public struct Group: Equatable, Sendable, Identifiable {
+        public var id: String { title }
+        public let title: String
+        public let commits: [String]
+    }
+
+    /// A check, marked.
+    public struct Check: Equatable, Sendable, Identifiable {
+        public var id: String { name }
+        public let name: String
+        public let ok: Bool
+        public let detail: String
+    }
+
+    public let repo: String
+    public let tag: String
+    public let suggested: String
+    public let head: String
+    /// "v1.2.3 → v1.3.0 · 12 commits · release.yml on main @ 1111111".
+    public let summary: String
+    public let groups: [Group]
+    /// How many commits the plan didn't list.
+    public let more: Int
+    public let checks: [Check]
+    public let ready: Bool
+
+    public init(_ p: Ghhud_V1_ReleasePlanResponse) {
+        repo = p.repo
+        tag = p.tag
+        suggested = p.suggested
+        head = p.head
+        let latest = p.latest.isEmpty ? "first release" : p.latest
+        let wf = p.workflow.isEmpty ? "no release workflow" : p.workflow
+        let commits = p.ahead == 1 ? "1 commit" : "\(max(p.ahead, 0)) commits"
+        summary = "\(latest) → \(p.tag) · \(commits) · \(wf) on \(p.branch) @ \(String(p.head.prefix(7)))"
+        groups = Self.groups(p.commits)
+        more = max(Int(p.ahead) - p.commits.count, 0)
+        checks = p.checks.map { Check(name: $0.name, ok: $0.ok, detail: $0.detail) }
+        ready = p.ready
+    }
+
+    /// The commits by what they change, newest first in each: breaking
+    /// changes, then features, fixes and the rest; empty groups left out.
+    public static func groups(_ commits: [Ghhud_V1_ReleaseCommit]) -> [Group] {
+        var breaking: [String] = [], feat: [String] = [], fix: [String] = [], other: [String] = []
+        for c in commits {
+            let line = "\(String(c.sha.prefix(7))) \(c.subject)"
+            if c.breaking {
+                breaking.append(line)
+            } else if c.type == "feat" {
+                feat.append(line)
+            } else if c.type == "fix" || c.type == "perf" {
+                fix.append(line)
+            } else {
+                other.append(line)
+            }
+        }
+        return [("Breaking", breaking), ("Features", feat), ("Fixes", fix), ("Other", other)]
+            .filter { !$0.1.isEmpty }
+            .map { Group(title: $0.0, commits: $0.1) }
+    }
+
+    /// Whether the sheet may release tag: the plan is for exactly that tag
+    /// and every check passed. An edited tag needs checking again first.
+    public func canCut(_ typed: String) -> Bool {
+        ready && typed.trimmingCharacters(in: .whitespaces) == tag
+    }
+}
