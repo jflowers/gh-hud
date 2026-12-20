@@ -93,9 +93,17 @@ func (c *Coordinator) ansibleReason(applied string, cmp Comparison, cmpErr error
 	case cmp.Truncated:
 		return "too many changed files"
 	}
-	for _, f := range cmp.Files {
+	if f := ansibleFile(cmp.Files); f != "" {
+		return "changes " + f
+	}
+	return ""
+}
+
+// ansibleFile is the first of files under ansible/, or "".
+func ansibleFile(files []string) string {
+	for _, f := range files {
 		if strings.HasPrefix(f, ansibleDirPrefix) {
-			return "changes " + f
+			return f
 		}
 	}
 	return ""

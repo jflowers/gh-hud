@@ -150,6 +150,13 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A rollout's summary says when machines get patched (#545). When a range
+  changes `ansible/` and `[fleet] ansible` isn't `off`, the summary agent's
+  brief explains the `patching` step: `fleet-ansible` runs on each drained
+  machine before its apply, in the same rollout. Without that, a
+  `patch_epoch` bump was summarized as patching "on the next coordinator
+  pass".
+
 - The uf review gate counts your standing review when uf review skips posting
   a duplicate (#335), so an approval that already stands on the head passes
   the gate instead of failing the run.

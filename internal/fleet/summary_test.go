@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
 
 // The first machine probed off the target gives the range; the agent's
@@ -119,5 +121,54 @@ func TestRollingSummaryResumes(t *testing.T) {
 	h2.coord.rollingWork.Wait()
 	if r := h2.coord.Snapshot().Rolling; r.Summary != "One." || r.Pending {
 		t.Errorf("resumed rolling = %+v", r)
+	}
+}
+
+// A range that changes ansible/ tells the agent about the patching step
+// that runs first, unless Ansible is off; another range doesn't
+// (jflowers/gh-hud#545).
+func TestRollingSummary_AnsibleNote(t *testing.T) {
+	cases := []struct {
+		name     string
+		files    []string
+		off      bool
+		wantNote bool
+	}{
+		{"ansible range", []string{"ansible/group_vars/all.yml"}, false, true},
+		{"other range", []string{"dot_config/mise/config.toml"}, false, false},
+		{"ansible off", []string{"ansible/group_vars/all.yml"}, true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var briefs []string
+			h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA}, func(_ *harness, o *Options) {
+				if tc.off {
+					o.Config.Ansible = config.FleetAnsibleOff
+				}
+				o.Summarize = func(_ context.Context, _, brief string) (string, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					briefs = append(briefs, brief)
+					return "ok", nil
+				}
+			})
+			h.gh.compare = map[string]Comparison{oldSHA + "..." + targetSHA: {Status: "ahead", Files: tc.files,
+				Commits: []Commit{{SHA: nextSHA, Message: "a change"}}}}
+			h.coord.poll(context.Background())
+			h.coord.rollingWork.Wait()
+
+			mu.Lock()
+			defer mu.Unlock()
+			if len(briefs) != 1 {
+				t.Fatalf("briefs = %q", briefs)
+			}
+			if got := strings.Contains(briefs[0], "ansible/fleet-ansible"); got != tc.wantNote {
+				t.Errorf("note in brief = %v, want %v:\n%s", got, tc.wantNote, briefs[0])
+			}
+			if !strings.Contains(briefs[0], "## Commits (oldest first)\n- ") || !strings.Contains(briefs[0], "from bbbbbbb to") {
+				t.Errorf("brief lost its frame:\n%s", briefs[0])
+			}
+		})
 	}
 }
