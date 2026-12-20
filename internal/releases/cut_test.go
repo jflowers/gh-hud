@@ -189,14 +189,87 @@ func TestNewPlan_FirstRelease(t *testing.T) {
 	}
 }
 
+// TestNewPlan_Errors drives every GitHub read NewPlan makes through
+// fakeAPI's error seams: a hard error from errs, a soft 404 from a
+// missing resp entry. The two 404s GitHub answers where that's ordinary
+// (no .github/workflows directory, a cancelled check that isn't an
+// Actions job) are tolerated, so those cases name the check the plan
+// fails instead of an error.
 func TestNewPlan_Errors(t *testing.T) {
-	if _, err := NewPlan(t.Context(), releasable(), PlanOptions{Repo: "acme/tool/../x"}); err == nil || !strings.Contains(err.Error(), "isn't owner/repo") {
-		t.Errorf("bad repo: %v", err)
+	boom2, boom5 := errors.New("HTTP 502"), errors.New("HTTP 500")
+	cases := []struct {
+		name    string
+		repo    string // "" means acme/tool
+		edit    func(f *fakeGitHub)
+		wantErr string // "" means the read is tolerated, not failed
+		want    string // the one failed check a tolerated read yields
+	}{
+		{"bad repo name", "acme/tool/../x", nil, "isn't owner/repo", ""},
+		{"repo read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool": boom2}
+		}, "read acme/tool: HTTP 502", ""},
+		{"head read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/commits/main": boom2}
+		}, "read acme/tool's main: HTTP 502", ""},
+		{"tag read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/git/matching-refs/tags/v": boom2}
+		}, "read acme/tool's tags: HTTP 502", ""},
+		{"commit read before the first tag", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/git/matching-refs/tags/v"] = `[]`
+			f.errs = map[string]error{"repos/acme/tool/commits?sha=main&per_page=100": boom2}
+		}, "read acme/tool's commits: HTTP 502", ""},
+		{"compare read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/compare/v1.10.0-rc.1..." + head: boom2}
+		}, "compare v1.10.0-rc.1 with main: HTTP 502", ""},
+		{"check read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/commits/" + head + "/check-runs?per_page=100": boom2}
+		}, "read acme/tool's checks: HTTP 502", ""},
+		{"job read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/actions/jobs/2": boom5}
+		}, "read acme/tool's job 2: HTTP 500", ""},
+		{"workflow listing", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/contents/.github/workflows": boom5}
+		}, "list acme/tool's workflows: HTTP 500", ""},
+		{"workflow file read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/contents/.github/workflows/ci.yml": boom5}
+		}, "read acme/tool's ci.yml: HTTP 500", ""},
+		{"workflow file decode", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/contents/.github/workflows/ci.yml"] = `{"content": "!!!not base64!!!"}`
+		}, "decode acme/tool's ci.yml", ""},
+		{"run history read", "", func(f *fakeGitHub) {
+			f.errs = map[string]error{"repos/acme/tool/actions/workflows/release.yml/runs?per_page=10": boom5}
+		}, "read acme/tool's release.yml runs: HTTP 500", ""},
+		{"no workflows directory", "", func(f *fakeGitHub) {
+			delete(f.resp, "repos/acme/tool/contents/.github/workflows")
+		}, "", "no workflow calls jflowers/ship"},
+		{"cancelled check that isn't an Actions job", "", func(f *fakeGitHub) {
+			delete(f.resp, "repos/acme/tool/actions/jobs/2")
+		}, "", "failed on 1111111: build (macos-14)"},
 	}
-	f := releasable()
-	f.errs = map[string]error{"repos/acme/tool/commits/" + head + "/check-runs?per_page=100": errors.New("HTTP 502")}
-	if _, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"}); err == nil || !strings.Contains(err.Error(), "read acme/tool's checks") {
-		t.Errorf("unreadable checks: %v, want an error (not a passing check)", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := releasable()
+			if c.edit != nil {
+				c.edit(f)
+			}
+			repo := c.repo
+			if repo == "" {
+				repo = "acme/tool"
+			}
+			p, err := NewPlan(t.Context(), f, PlanOptions{Repo: repo})
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("NewPlan(%s) = %v, want an error naming %q", repo, err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("NewPlan(%s) = %v, want the 404 tolerated", repo, err)
+			}
+			if p.Ready() || len(p.Failed()) != 1 || !strings.Contains(p.Failed()[0], c.want) {
+				t.Errorf("failed checks = %v, want exactly one naming %q", p.Failed(), c.want)
+			}
+		})
 	}
 }
 
