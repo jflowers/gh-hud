@@ -383,3 +383,25 @@ func TestPostFsCodeAssignRefused(t *testing.T) {
 		t.Errorf("history = %+v", h)
 	}
 }
+
+// Only /fs-code assigns: another command posted on an issue leaves it as
+// it was.
+func TestPostOtherCommandsDontAssign(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), StateDir: t.TempDir(), Comments: fullsendComments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &commentGitHub{}
+	d.ghMutate = g.mutate
+	d.ghQuery = func(_ context.Context, q string, out any) error {
+		return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+	}
+	for _, name := range []string{"fs-triage", "fs-retro"} {
+		if _, err := d.PostComment(context.Background(), name, issue(func(it *model.Item) { it.NodeID = "I_8" })); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if len(g.bodies) != 2 || len(g.assigned) != 0 {
+		t.Errorf("posted %v, assigned %v", g.bodies, g.assigned)
+	}
+}

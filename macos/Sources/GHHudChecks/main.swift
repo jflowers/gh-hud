@@ -1072,6 +1072,24 @@ do {
     check(Links.paneForAlert(.toolRelease) == "toolkit" && Links.paneForAlert(.ready) == nil, "other alerts' panes")
 }
 
+// MARK: history: a posted /fs-code whose issue isn't yours
+
+do {
+    var c = Ghhud_V1_CommentEvent()
+    c.name = "fs-code"
+    c.ref = "acme/widgets#30"
+    c.text = "/fs-code"
+    let posted = HistoryRow(comment: c)
+    check(posted.status == "posted" && posted.tone == .good && posted.detail == "/fs-code", "history: plain post \(posted.detail)")
+    c.assignError = "Resource not accessible"
+    let warned = HistoryRow(comment: c)
+    check(warned.status == "posted" && warned.tone == .warn, "history: unassigned post warns \(warned.status) \(warned.tone)")
+    check(warned.detail == "not assigned to you: Resource not accessible", "history: unassigned detail \(warned.detail)")
+    c.error = "FORBIDDEN"
+    let failed = HistoryRow(comment: c)
+    check(failed.status == "failed" && failed.tone == .bad && failed.detail == "FORBIDDEN", "history: a failed post stays failed")
+}
+
 // MARK: summary and links
 
 do {

@@ -1784,6 +1784,28 @@ other org keeps the default, `"agent"`.
   checkout or slot, and placement labels don't apply. It's still a run:
   `max_active`, `max_runs` and the run budget count it, the piece shows
   `running` `on fullsend`, and History lists the post under Comments.
+- **Yours on GitHub.** The post also assigns the issue to you, and once
+  fullsend's code agent opens the PR, gh-hud assigns that PR to you too,
+  after the status check that finds it. An assigned PR comes in through
+  the refresh's `assignee:@me` search, which has no time window, so it
+  stays in the dashboard (under Review) however long it sits. Without it,
+  a coder-bot PR is seen only through the queue sweep: others' PRs updated
+  within `queue_window_hours`. A quiet PR, often one waiting on you, would
+  drop out, and the uf review gate, its cases and auto-merge would stop
+  acting on it.
+  - Each PR is assigned once, so unassigning yourself sticks; a new PR on
+    the piece is assigned in turn.
+  - Only a PR the coder bot opened is assigned. A PR someone else opened
+    for the piece is left alone.
+  - Assigning is best effort. A refusal never fails the post or the run.
+    It's an epic note, and History shows the post as `not assigned to
+    you` with the reason (`assign_error`). A PR GitHub won't assign is
+    tried on 3 status checks before it's left alone.
+  - fullsend's workflows don't run on assignment, so assigning starts
+    nothing.
+  - Posting `/fs-code` yourself, from its comment command, assigns the
+    issue the same way. gh-hud doesn't follow that run, so it doesn't
+    assign the PR it opens.
 - **The run.** It lasts until a PR closes the issue. After each status
   check, gh-hud reads the code agent's status comment on the issue. A
   failure or a cancelled run ends it as failed. A success with no PR an

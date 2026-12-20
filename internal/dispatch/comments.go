@@ -218,7 +218,7 @@ func (d *Dispatcher) PostComment(ctx context.Context, name string, it model.Item
 	} else if it.Kind == model.KindIssue && isFsCode(ev.Text) {
 		// fullsend works the issue for you: it's yours (assign.go).
 		if aerr := d.assignItem(ctx, it); aerr != nil {
-			ev.AssignErr = aerr.Error()
+			ev.AssignErr = clip(aerr.Error(), 200)
 		}
 	}
 	d.recordCommentEvent(ev)

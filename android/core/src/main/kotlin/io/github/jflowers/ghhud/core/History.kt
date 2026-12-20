@@ -125,8 +125,11 @@ public data class HistoryRow(
                 at = at,
                 took = null,
                 status = if (ok) "posted" else "failed",
-                tone = if (ok) Tone.GOOD else Tone.BAD,
-                detail = HistoryList.firstLine(c.error.ifEmpty { c.text }),
+                // A posted /fs-code whose issue GitHub wouldn't assign to you.
+                tone = if (!ok) Tone.BAD else if (c.assignError.isEmpty()) Tone.GOOD else Tone.WARN,
+                detail = HistoryList.firstLine(
+                    if (!ok) c.error else if (c.assignError.isEmpty()) c.text else "not assigned to you: ${c.assignError}",
+                ),
                 run = null,
                 event = null,
                 comment = c,
@@ -244,6 +247,7 @@ public object HistoryDetail {
             return listOfNotNull(
                 FactList("Posted", null, listOf(c.text), null),
                 if (c.error.isNotEmpty()) FactList("Error", null, listOf(c.error), Tone.BAD) else null,
+                if (c.assignError.isNotEmpty()) FactList("Not assigned to you", null, listOf(c.assignError), Tone.WARN) else null,
                 if (c.url.isNotEmpty()) FactList("Comment", null, listOf(c.url), null) else null,
             )
         }

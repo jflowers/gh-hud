@@ -196,6 +196,7 @@ struct HistoryDetail: View {
             } else if let c = row.comment {
                 lines("Posted", [c.text])
                 lines("Error", c.error.isEmpty ? [] : [c.error], tone: .red)
+                lines("Not assigned to you", c.assignError.isEmpty ? [] : [c.assignError], tone: .orange)
                 if !c.url.isEmpty { lines("Comment", [c.url]) }
                 if !c.epic.isEmpty { lines("Epic", ["\(c.epic): gh-hud posted it, running a piece through fullsend"]) }
                 if c.suggested { lines("Suggested", ["its rule held when it was posted"]) }
