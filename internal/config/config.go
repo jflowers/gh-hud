@@ -631,7 +631,7 @@ type FleetConfig struct {
 	Ansible string `toml:"ansible"`
 }
 
-// [fleet] ansible values.
+// FleetAnsibleAuto and FleetAnsibleOff are the [fleet] ansible values.
 const (
 	FleetAnsibleAuto = "auto"
 	FleetAnsibleOff  = "off"

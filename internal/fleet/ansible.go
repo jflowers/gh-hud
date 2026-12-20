@@ -18,6 +18,8 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -41,7 +43,8 @@ const (
 // may run with a GUI's PATH, so it puts Homebrew's and ~/.local/bin
 // first. set -e and pipefail keep a failed fetch or export from
 // running the script anyway: git archive's failure used to hide behind
-// tar's success.
+// tar's success. The INT/TERM traps still clean up when gh-hud kills a
+// timed-out run: a signalled bash skips the EXIT trap.
 const ansibleBootstrap = `set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 sha=$1 machine=$2 src=${3:-$HOME/.local/share/chezmoi} hub=$4
@@ -54,7 +57,9 @@ if ! git -C "$src" cat-file -e "$sha:ansible/fleet-ansible" 2>/dev/null; then
 	exit 0
 fi
 d=$(mktemp -d) || exit 1
-trap 'rm -rf "$d"' EXIT
+cleanup() { rm -rf "$d"; }
+trap cleanup EXIT
+trap 'cleanup; exit 143' INT TERM
 if ! git -C "$src" archive "$sha" ansible | tar -x -C "$d"; then
 	echo "fleet-ansible: FAIL $machine: can't export ansible/ at $sha"
 	exit 1
@@ -124,6 +129,7 @@ func (c *Coordinator) doAnsible(ctx context.Context, name, target string) bool {
 		out, errOut, err = c.opts.Runner.Run(actx, hub, "bash", "-c", ansibleBootstrap,
 			"fleet-ansible", target, name, c.opts.Dotfiles, flag)
 	}
+	err = wrapAnsibleTimeout(actx, err)
 	verdict, ok := parseAnsibleVerdict(out)
 	c.mu.Lock()
 	ms := c.machineLocked(name)
@@ -146,6 +152,16 @@ func (c *Coordinator) doAnsible(ctx context.Context, name, target string) bool {
 	c.persistLocked()
 	c.mu.Unlock()
 	return c.doApply(ctx, name, target, false)
+}
+
+// wrapAnsibleTimeout names the bound the coordinator enforces when a run
+// died on its deadline: a raw "context deadline exceeded" doesn't say the
+// run was cut at 3h. Other errors pass through untouched.
+func wrapAnsibleTimeout(ctx context.Context, err error) error {
+	if err == nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("fleet-ansible timed out after %s: %w", ansibleTimeout, err)
 }
 
 // localNameLocked is the rollout's local (hub) machine, "" if none.

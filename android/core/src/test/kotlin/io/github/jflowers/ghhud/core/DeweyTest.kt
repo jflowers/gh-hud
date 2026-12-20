@@ -223,6 +223,7 @@ class DeweyTest {
         assertEquals("reindexing 7/15", DeweyFleet.stateText(rolling))
         assertEquals("reindexing 7/15", FleetRow.of(rolling, "", emptyList()).stateText)
         assertEquals(Tone.PENDING, FleetList.tone("reindexing"))
+        assertEquals(Tone.PENDING, FleetList.tone("patching"))
         val lines = DeweyFleet.rolloutLines(rolling)
         assertEquals(ToneLine("dewey: reindexed 6/15, 1 failed", Tone.MUTED), lines[0])
         assertEquals(ToneLine("✗ 2 more", Tone.BAD), lines.last())

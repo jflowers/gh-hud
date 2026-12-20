@@ -559,6 +559,26 @@ max_wait = "1h"
 	}
 }
 
+func TestLoadFleetAnsibleValues(t *testing.T) {
+	for _, tc := range []struct{ name, value string }{
+		{"off", FleetAnsibleOff},
+		{"auto", FleetAnsibleAuto},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		toml := "[fleet]\nenabled = true\nansible = \"" + tc.value + "\"\n"
+		if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		c, err := Load(path)
+		if err != nil {
+			t.Fatalf("%s: Load: %v", tc.name, err)
+		}
+		if c.Fleet.Ansible != tc.value {
+			t.Errorf("%s: Fleet ansible: got %q want the explicit value kept", tc.name, c.Fleet.Ansible)
+		}
+	}
+}
+
 func TestLoadFleetValidation(t *testing.T) {
 	cases := []struct{ name, toml, wantErr string }{
 		{"bad poll", "[fleet]\npoll = \"5x\"\n", "poll"},

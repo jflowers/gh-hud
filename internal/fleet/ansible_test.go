@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,31 @@ import (
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/dispatch"
 )
+
+// The ansible surface this file pins (jflowers/gh-hud#258): every contract
+// element maps to the test that holds it, so a change that breaks one is a
+// change to pinned behavior.
+//
+//   - wire machine state "patching" (draining → patching → applying) and
+//     its consumers: TestAnsible_RangeRunsItBeforeEachApply, the Busy/
+//     SetMachines/pass-refusal rows (fleet_test.go), and the fleet view
+//     rows (internal/ui/fleet_test.go).
+//   - the machine's ansible note (hub.proto ansible_note → ms.Ansible):
+//     TestAnsible_Persists, TestAnsible_FailPausesBeforeTheApply,
+//     TestAnsibleStateLegacyFleetJSON.
+//   - [fleet] ansible = auto|off: TestAnsible_Off here, fillFleet rows in
+//     internal/config.
+//   - the 3h bound on one run: ansibleTimeout (ansible.go) and
+//     TestAnsibleTimeoutWrapNamesTheBound.
+//   - the bootstrap's arms: TestAnsibleBootstrap_* (ansible_bootstrap_test.go)
+//     run the real script — fetch failure, silent skip, export failure,
+//     --local, exit propagation, TERM cleanup.
+//   - FAIL, no verdict, exec error, and no hub all fail the machine and
+//     pause the rollout: TestAnsible_FailPausesBeforeTheApply,
+//     TestAnsible_NoVerdictFails, TestAnsible_ExecErrorFailsDespiteOkVerdict,
+//     TestAnsible_NoHubFailsTheMachine.
 
 // ansibleRange makes oldSHA...targetSHA a range that changes ansible/.
 func ansibleRange(g *fakeGH) {
@@ -44,7 +69,7 @@ func TestAnsible_RangeRunsItBeforeEachApply(t *testing.T) {
 	if lap1.State != StateCurrent || lap1.Ansible != "lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20" {
 		t.Errorf("lap1 = %s ansible %q", lap1.State, lap1.Ansible)
 	}
-	if got := stateOf(t, h.coord.Snapshot(), "lap2").Ansible; got != "lap2 not an Ansible host" {
+	if got := stateOf(t, h.coord.Snapshot(), "lap2").Ansible; got != "lap2: no ansible/fleet-ansible at this commit" {
 		t.Errorf("lap2 ansible = %q", got)
 	}
 }
@@ -90,14 +115,139 @@ func TestAnsible_FailPausesBeforeTheApply(t *testing.T) {
 	}
 }
 
-// Output without a verdict line fails the machine too.
+// A fleet with no local machine can't run fleet-ansible anywhere: the
+// machine fails before its apply — the hub's bash never runs — and the
+// rollout pauses with the machine drained.
+func TestAnsible_NoHubFailsTheMachine(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA},
+		func(_ *harness, o *Options) {
+			o.Machines = []dispatch.Machine{
+				{Name: "lap1", SSH: "lap1", Max: 2, Enabled: true},
+				{Name: "lap2", SSH: "lap2", Max: 2, Enabled: true},
+			}
+		})
+	ansibleRange(h.gh)
+	h.coord.poll(context.Background())
+	snap := h.coord.Snapshot()
+	lap1 := stateOf(t, snap, "lap1")
+	if lap1.State != StateFailed || !snap.Paused {
+		t.Fatalf("lap1 = %s paused %v, want failed and paused", lap1.State, snap.Paused)
+	}
+	if !strings.Contains(lap1.LastErr, "no local hub machine to run it from") {
+		t.Errorf("lap1 error %q, want the no-hub reason", lap1.LastErr)
+	}
+	if !strings.HasPrefix(lap1.Ansible, "FAIL lap1: no local hub machine") {
+		t.Errorf("lap1 ansible %q, want the FAIL line", lap1.Ansible)
+	}
+	if len(h.run.ansibleCalls) != 0 {
+		t.Errorf("fleet-ansible runs = %v, want the failure before the hub runs it", h.run.ansibleCalls)
+	}
+	if len(h.run.applyCalls) != 0 {
+		t.Errorf("applies = %v, want none after the failure", h.run.applyCalls)
+	}
+	if !slices.Contains(h.sched.drain, "lap1") {
+		t.Errorf("drain set = %v, want lap1 kept out of placement", h.sched.drain)
+	}
+	if h.notes.count() != 1 || !strings.Contains(h.notes.notes[0], "fleet rollout failed on lap1 (Ansible)") {
+		t.Errorf("notifications = %v", h.notes.notes)
+	}
+}
+
+// An exec error fails the machine even when the verdict line said ok:
+// the connection can drop after the verdict was printed.
+func TestAnsible_ExecErrorFailsDespiteOkVerdict(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	ansibleRange(h.gh)
+	h.run.ansibleOut = map[string]string{"lap1": "fleet-ansible: ok lap1 site.yml ok\n"}
+	h.run.ansibleErr = map[string]error{"lap1": errors.New("ssh: connection reset by peer")}
+	h.coord.poll(context.Background())
+	snap := h.coord.Snapshot()
+	lap1 := stateOf(t, snap, "lap1")
+	if lap1.State != StateFailed || !snap.Paused {
+		t.Fatalf("lap1 = %s paused %v, want failed and paused", lap1.State, snap.Paused)
+	}
+	if !strings.Contains(lap1.LastErr, "ssh: connection reset by peer") {
+		t.Errorf("lap1 error %q, want the exec error in the detail", lap1.LastErr)
+	}
+	if lap1.Ansible != "lap1 site.yml ok" {
+		t.Errorf("lap1 ansible %q, want the printed verdict kept", lap1.Ansible)
+	}
+	if len(h.run.applyCalls) != 0 {
+		t.Errorf("applies = %v, want none after the failure", h.run.applyCalls)
+	}
+}
+
+// The dotfiles clone path reaches the bootstrap's argv: doAnsible hands
+// the coordinator's clone to the script as $3.
+func TestAnsible_DotfilesCloneReachesTheBootstrap(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
+		func(_ *harness, o *Options) { o.Dotfiles = "/srv/chezmoi" })
+	ansibleRange(h.gh)
+	h.coord.poll(context.Background())
+	if len(h.run.ansibleDotfiles) != len(h.run.ansibleCalls) {
+		t.Fatalf("clone argv recorded %v for %d runs", h.run.ansibleDotfiles, len(h.run.ansibleCalls))
+	}
+	for _, d := range h.run.ansibleDotfiles {
+		if d != "/srv/chezmoi" {
+			t.Errorf("bootstrap $3 = %q, want /srv/chezmoi", d)
+		}
+	}
+}
+
+// doProbe fetches applied...target once and threads it through the drain
+// reason, the ansible reason and the range summary (fleet.go).
+func TestProbeComparesOncePerMachine(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	ansibleRange(h.gh)
+	h.coord.poll(context.Background())
+	if h.gh.compareCalls != 3 {
+		t.Errorf("compare calls = %d, want one per machine", h.gh.compareCalls)
+	}
+}
+
+// The deadline wrap names the bound the coordinator enforces.
+func TestAnsibleTimeoutWrapNamesTheBound(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	<-ctx.Done()
+	wrapped := wrapAnsibleTimeout(ctx, errors.New("signal: killed"))
+	if wrapped == nil || !strings.Contains(wrapped.Error(), "fleet-ansible timed out after 3h") {
+		t.Errorf("wrap = %v, want the bound named", wrapped)
+	}
+	if got := wrapAnsibleTimeout(context.Background(), errors.New("boom")); got == nil || got.Error() != "boom" {
+		t.Errorf("wrap = %v, want the error untouched off the deadline", got)
+	}
+	if got := wrapAnsibleTimeout(context.Background(), nil); got != nil {
+		t.Errorf("wrap = %v, want nil untouched", got)
+	}
+}
+
+// Output without a verdict line fails the machine like a FAIL does:
+// paused before the apply, kept drained, and notified with the detail.
 func TestAnsible_NoVerdictFails(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
 	ansibleRange(h.gh)
 	h.run.ansibleOut = map[string]string{"lap1": "Traceback (most recent call last):\n"}
 	h.coord.poll(context.Background())
-	if st := stateOf(t, h.coord.Snapshot(), "lap1").State; st != StateFailed {
-		t.Errorf("lap1 = %s, want failed", st)
+	snap := h.coord.Snapshot()
+	lap1 := stateOf(t, snap, "lap1")
+	if lap1.State != StateFailed || !snap.Paused {
+		t.Fatalf("lap1 = %s paused %v, want failed and paused", lap1.State, snap.Paused)
+	}
+	if !strings.Contains(lap1.LastErr, "Traceback") {
+		t.Errorf("lap1 error %q, want the output in the detail", lap1.LastErr)
+	}
+	if lap1.Ansible != "" {
+		t.Errorf("lap1 ansible %q, want no verdict", lap1.Ansible)
+	}
+	if len(h.run.applyCalls) != 0 {
+		t.Errorf("applies = %v, want none after the failure", h.run.applyCalls)
+	}
+	if !slices.Contains(h.sched.drain, "lap1") {
+		t.Errorf("drain set = %v, want lap1 kept out of placement", h.sched.drain)
+	}
+	if h.notes.count() != 1 || !strings.Contains(h.notes.notes[0], "fleet rollout failed on lap1 (Ansible)") {
+		t.Errorf("notifications = %v", h.notes.notes)
 	}
 }
 
@@ -153,8 +303,12 @@ func TestAnsible_Persists(t *testing.T) {
 	h.coord.mu.Unlock()
 
 	h2 := newHarness(t, dir, map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA})
-	if ms := h2.coord.machineLocked("lap1"); ms.State != StateDraining || ms.AnsibleWhy != "changes ansible/site.yml" {
-		t.Fatalf("restored lap1 = %s ansible why %q", ms.State, ms.AnsibleWhy)
+	h2.coord.mu.Lock()
+	restored := h2.coord.machineLocked("lap1")
+	state, why := restored.State, restored.AnsibleWhy
+	h2.coord.mu.Unlock()
+	if state != StateDraining || why != "changes ansible/site.yml" {
+		t.Fatalf("restored lap1 = %s ansible why %q", state, why)
 	}
 	h2.coord.poll(context.Background())
 	if !slices.Equal(h2.run.ansibleCalls, []string{"hub lap1 " + targetSHA + " 0"}) {
