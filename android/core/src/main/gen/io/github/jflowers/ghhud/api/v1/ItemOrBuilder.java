@@ -1093,4 +1093,26 @@ public interface ItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMyApprovedAtBytes();
+
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @return The baseBranch.
+   */
+  java.lang.String getBaseBranch();
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @return The bytes for baseBranch.
+   */
+  com.google.protobuf.ByteString
+      getBaseBranchBytes();
 }

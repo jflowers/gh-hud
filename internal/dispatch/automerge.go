@@ -17,6 +17,12 @@ package dispatch
 // that leaves the queue unmerged isn't put back on the same commit: a push
 // (from a ci or rebase run, or a person) or a person's own enqueue does
 // that.
+//
+// A PR stacked on another of mine (its base is that PR's head branch)
+// usually has a base with no rules, so there's nothing for GitHub's
+// auto-merge to wait on and it can't be armed. gh-hud merges such a PR
+// itself once it is approved with every check passed: that only moves its
+// commits into the PR below, which still answers to its own base's rules.
 
 import (
 	"context"
@@ -85,15 +91,16 @@ func mergeOwned(it model.Item) bool {
 
 // autoMergeAction decides what to do with one PR. A base branch whose rules
 // require no approval leaves auto-merge nothing to wait for, so those PRs
-// are skipped.
+// are skipped, unless they're stacked (stackedMerge).
 func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
-	return autoMergeActionFor(it, cfg, mergeOwned(it))
+	return autoMergeActionFor(it, cfg, mergeOwned(it), false)
 }
 
-// autoMergeActionFor is autoMergeAction with whether auto-merge may act
-// on the PR decided by the caller: fullsend's PRs that passed the uf
-// review gate count as yours (fullsend_gate.go).
-func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned bool) mergeAction {
+// autoMergeActionFor is autoMergeAction with two things decided by the
+// caller: whether auto-merge may act on the PR (fullsend's PRs that passed
+// the uf review gate count as yours, fullsend_gate.go), and whether the
+// PR is stacked on another of mine (stackedOn).
+func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacked bool) mergeAction {
 	if it.Kind != model.KindPR || !owned || !cfg.Covers(it.Repo) || it.NodeID == "" {
 		return mergeNone
 	}
@@ -115,7 +122,13 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned bool) m
 	if it.Dependabot() {
 		return mergeNone // ship arms Dependabot PRs, never gh-hud
 	}
-	if held || !it.AutoMergeAllowed || it.RequiredReviews < 1 || it.Merge == "⚠️" || it.HeadOID == "" {
+	if held || !it.AutoMergeAllowed || it.Merge == "⚠️" || it.HeadOID == "" {
+		return mergeNone
+	}
+	if it.RequiredReviews < 1 {
+		if stacked && stackedMerge(it) {
+			return mergeNow
+		}
 		return mergeNone
 	}
 	// The head commit already left the merge queue unmerged: putting it
@@ -133,6 +146,39 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned bool) m
 		return mergeNow
 	}
 	return mergeEnable
+}
+
+// stackedMerge reports whether a PR stacked on another of mine, on a base
+// that requires no approval, can merge into it now. With no rules on the
+// base, this stands in for them: approved, no open threads, and checks
+// that ran and all passed. A head with no checks yet (just pushed) waits,
+// since CLEAN alone can't tell that from a repo without CI.
+func stackedMerge(it model.Item) bool {
+	return !it.MergeQueue && it.ReviewDecision == "APPROVED" && it.ThreadsClear() &&
+		it.MergeState == "CLEAN" && it.CI == model.CIOK && it.ChecksRunning == 0 &&
+		len(it.CancelledChecks) == 0
+}
+
+// stackedOn is the set of branches that are the head of one of my open
+// PRs, keyed by stackKey: a PR whose base is in it is stacked on that PR.
+func stackedOn(items []model.Item) map[string]bool {
+	heads := map[string]bool{}
+	for _, it := range items {
+		if it.Kind == model.KindPR && mine(it) && !it.Fork && it.HeadBranch != "" {
+			heads[stackKey(it.Repo, it.HeadBranch)] = true
+		}
+	}
+	return heads
+}
+
+// stackKey names a branch of a repo for stackedOn.
+func stackKey(repo, branch string) string { return repo + "\x00" + branch }
+
+// stacked reports whether the PR's base is the head of another of my open
+// PRs in its repo.
+func stacked(it model.Item, heads map[string]bool) bool {
+	return it.Kind == model.KindPR && !it.Fork && it.BaseBranch != "" && it.BaseBranch != it.HeadBranch &&
+		heads[stackKey(it.Repo, it.BaseBranch)]
 }
 
 // cleanReady reports a PR GitHub calls CLEAN whose checks all pass.
@@ -176,8 +222,9 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 	}
 	msgs := sup
 	msgs = append(msgs, d.approveChores(ctx, items)...)
+	heads := stackedOn(items)
 	for _, it := range items {
-		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it))
+		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), stacked(it, heads))
 		ref := it.Ref()
 		why := ""
 		if humanGated(it, d.o().HumanGate) {

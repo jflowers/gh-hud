@@ -35,12 +35,12 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 func TestLookupDecodes(t *testing.T) {
 	var pr rawLookup
 	if err := json.Unmarshal([]byte(`{"__typename":"PullRequest","state":"OPEN","number":5,"title":"t",
-		"url":"https://github.com/acme/r/pull/5","author":{"login":"me"},"headRefName":"fix",
+		"url":"https://github.com/acme/r/pull/5","author":{"login":"me"},"headRefName":"fix","baseRefName":"main",
 		"labels":{"nodes":[{"name":"bug"}]},"repository":{"nameWithOwner":"acme/r"}}`), &pr); err != nil {
 		t.Fatal(err)
 	}
 	it, err := pr.item("me", NewBotFilter(nil), "acme/r#5")
-	if err != nil || it.Kind != KindPR || it.Ref() != "acme/r#5" || it.HeadBranch != "fix" || it.Cats&CatMy == 0 || len(it.Labels) != 1 {
+	if err != nil || it.Kind != KindPR || it.Ref() != "acme/r#5" || it.HeadBranch != "fix" || it.BaseBranch != "main" || it.Cats&CatMy == 0 || len(it.Labels) != 1 {
 		t.Errorf("PR item = %+v, %v", it, err)
 	}
 

@@ -2529,7 +2529,8 @@ PR only when all of these hold:
 - it's not a draft, has no `hold_label` or `human_gate_label` label and has
   no merge conflict
 - the repo allows auto-merge
-- the base branch's protection or rulesets require at least one approval
+- the base branch's protection or rulesets require at least one approval,
+  or the PR is stacked on another of your open PRs (**Stacked PRs** below)
 - no agent is working on it and no agent step is due (merge is the
   [pipeline's](#coordination) last step; turning auto-merge off is never held)
 - its last gh-hud run didn't fail or leave work behind (unpushed commits,
@@ -2602,6 +2603,19 @@ A PR that's already approved and `CLEAN` when gh-hud first sees it has nothing
 left to wait for, so GitHub refuses auto-merge and gh-hud merges it directly.
 Every call names the head commit it checked, so a newer push makes GitHub
 refuse it.
+
+**Stacked PRs.** A PR whose base is the head branch of another of your
+open PRs in the same repo (one stacked on `release-cut`, say) usually has a
+base with no rules, so GitHub can't arm auto-merge and there's nothing to
+wait for. gh-hud merges it into the PR below by `method` once it's
+approved, has no open threads, GitHub calls it `CLEAN`, and its checks ran
+and all passed (none still running or cancelled; a head with no checks yet
+waits). The other conditions above still apply: hold label, draft,
+conflict, agents and run holds. This only moves its commits into the PR
+below, which still has to pass its own base's rules. A stacked PR from a
+fork, or on someone else's PR, is left alone; a base with its own review
+rule goes the usual way. Once the PR below merges, GitHub retargets the one
+on top to its base, and auto-merge treats it like any other.
 
 **Merge queues.** Where the base branch requires a merge queue (as
 fullsend-ai's `main` does), a PR merges only through the queue, and gh-hud

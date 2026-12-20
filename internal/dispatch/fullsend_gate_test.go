@@ -237,11 +237,11 @@ func TestGateAutoMergeOwned(t *testing.T) {
 	it.RequiredReviews, it.AutoMergeAllowed, it.ReviewDecision = 1, true, "REVIEW_REQUIRED"
 	cfg := d.o().AutoMerge
 	cfg.Enabled, cfg.Orgs = true, []string{"acme"}
-	if a := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it)); a != mergeNone {
+	if a := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), false); a != mergeNone {
 		t.Errorf("before the gate: %v", a)
 	}
 	addGate(d, coderHead, "APPROVE", 0, nil, false)
-	if a := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it)); a == mergeNone {
+	if a := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), false); a == mergeNone {
 		t.Error("after the gate: none")
 	}
 }

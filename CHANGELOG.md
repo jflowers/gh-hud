@@ -8,6 +8,21 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- Auto-merge lands stacked PRs (`internal/dispatch/automerge.go`). A PR
+  whose base is the head branch of another of your open PRs in the same
+  repo usually has a base with no rules, so GitHub can't arm auto-merge
+  and gh-hud skipped it: an approved, green PR stacked on `release-cut`
+  (jflowers/gh-hud#555) waited for a manual merge. gh-hud now merges such
+  a PR into the PR below once it's approved, has no open threads, is
+  `CLEAN`, and its checks ran and all passed; a head with no checks yet,
+  or one still running or cancelled, waits. Hold labels, drafts,
+  conflicts, agents and run holds apply as before. PRs carry their base
+  branch (`base_branch`, field 71 of `Item`) for this.
+
+  Backward compatibility: a hub on this version merges stacked PRs it
+  used to leave alone; one that should wait needs the hold label. Clients
+  built before this version ignore `base_branch`.
+
 - fullsend's work is assigned to you (`internal/dispatch/assign.go`).
   When gh-hud posts `/fs-code` on an issue, for an epic piece or from the
   comment command, it assigns the issue to you. When fullsend's code agent

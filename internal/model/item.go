@@ -273,6 +273,9 @@ type Item struct {
 	Files []string // changed paths; nil when unknown or too many to list
 
 	HeadBranch string // PR head ref name
+	// BaseBranch is the branch the PR merges into: the default branch, or
+	// another PR's head when the PR is stacked on it.
+	BaseBranch string
 	RunBranch  string // workflow run details
 	RunEvent   string
 

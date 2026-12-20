@@ -57,6 +57,7 @@ public  final class Item extends
     missingChecks_ = emptyProtobufList();
     myChangesAt_ = "";
     myApprovedAt_ = "";
+    baseBranch_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -4064,6 +4065,78 @@ public  final class Item extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     myApprovedAt_ = value.toStringUtf8();
+
+  }
+
+  public static final int BASE_BRANCH_FIELD_NUMBER = 71;
+  private java.lang.String baseBranch_;
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @return The baseBranch.
+   */
+  @java.lang.Override
+  public java.lang.String getBaseBranch() {
+    return baseBranch_;
+  }
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @return The bytes for baseBranch.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getBaseBranchBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(baseBranch_);
+  }
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @param value The baseBranch to set.
+   */
+  private void setBaseBranch(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    baseBranch_ = value;
+  }
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   */
+  private void clearBaseBranch() {
+
+    baseBranch_ = getDefaultInstance().getBaseBranch();
+  }
+  /**
+   * <pre>
+   * The branch the PR merges into: the default branch, or another PR's
+   * head when the PR is stacked on it.
+   * </pre>
+   *
+   * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+   * @param value The bytes for baseBranch to set.
+   */
+  private void setBaseBranchBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    baseBranch_ = value.toStringUtf8();
 
   }
 
@@ -8301,6 +8374,80 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * </pre>
+     *
+     * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+     * @return The baseBranch.
+     */
+    @java.lang.Override
+    public java.lang.String getBaseBranch() {
+      return instance.getBaseBranch();
+    }
+    /**
+     * <pre>
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * </pre>
+     *
+     * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+     * @return The bytes for baseBranch.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getBaseBranchBytes() {
+      return instance.getBaseBranchBytes();
+    }
+    /**
+     * <pre>
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * </pre>
+     *
+     * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+     * @param value The baseBranch to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBaseBranch(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setBaseBranch(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * </pre>
+     *
+     * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBaseBranch() {
+      copyOnWrite();
+      instance.clearBaseBranch();
+      return this;
+    }
+    /**
+     * <pre>
+     * The branch the PR merges into: the default branch, or another PR's
+     * head when the PR is stacked on it.
+     * </pre>
+     *
+     * <code>string base_branch = 71 [json_name = "baseBranch"];</code>
+     * @param value The bytes for baseBranch to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBaseBranchBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setBaseBranchBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -8390,9 +8537,10 @@ public  final class Item extends
             "needsHumanThreads_",
             "reviewAsk_",
             "myApprovedAt_",
+            "baseBranch_",
           };
           java.lang.String info =
-              "\u0000F\u0000\u0001\u0001FF\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0000G\u0000\u0001\u0001GG\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
               "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
               "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
               "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
@@ -8400,7 +8548,7 @@ public  final class Item extends
               "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
               "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
               "9\u0208:\u021a;\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021aD\u021a" +
-              "E\u1009\u0002F\u0208";
+              "E\u1009\u0002F\u0208G\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
