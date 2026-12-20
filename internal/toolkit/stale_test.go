@@ -247,6 +247,39 @@ func TestScaffoldRefreshStale(t *testing.T) {
 	}
 }
 
+// Refreshed stale files don't arm the shrink guard: the fix flow has no
+// --allow-shrink, and a refresh that trims an old agent is expected.
+// Shrink outside the refreshed files is still refused.
+func TestScaffoldRefreshSkipsShrinkGuard(t *testing.T) {
+	a := prAnswers()
+	a["git diff --cached --numstat"] = "10\t900\t.opencode/agents/divisor-guard.md\n"
+	a["git diff --name-only"] = ".opencode/agents/divisor-guard.md\n"
+	f := &fakeRunner{t: t, answers: a, fails: map[string]bool{"gh api repos/acme/app/labels/hold": true}}
+	s, tg, runs := staleRuns(t, f)
+	res := s.Scaffold(context.Background(), tg, runs, Options{RefreshStale: true, DryRun: true})
+	if res.Status != StatusDryRun || res.Deleted != 900 {
+		t.Fatalf("refresh-only shrink: %+v", res)
+	}
+
+	a["git diff --cached --numstat"] = "10\t900\t.opencode/agents/divisor-guard.md\n0\t600\tsrc/main.go\n"
+	f2 := &fakeRunner{t: t, answers: a}
+	s2, tg2, runs2 := staleRuns(t, f2)
+	res = s2.Scaffold(context.Background(), tg2, runs2, Options{RefreshStale: true, DryRun: true})
+	if res.Status != StatusRefused || !strings.Contains(res.Detail, "deletes 600 lines and adds 0") {
+		t.Fatalf("shrink outside the refresh: %+v", res)
+	}
+}
+
+func TestWithoutFiles(t *testing.T) {
+	in := "1\t2\ta\n3\t4\tb\n"
+	if got := withoutFiles(in, []string{"a"}); got != "3\t4\tb\n" {
+		t.Errorf("got %q", got)
+	}
+	if got := withoutFiles(in, nil); got != in {
+		t.Errorf("nil: %q", got)
+	}
+}
+
 // A refresh scaffold whose forced pass fails leaves nothing behind:
 // no commit, no push, no PR.
 func TestScaffoldRefreshStaleFails(t *testing.T) {

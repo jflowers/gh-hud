@@ -192,7 +192,7 @@ func Parse(data []byte) (*Manifest, error) {
 		return nil, err
 	}
 	if un := md.Undecoded(); len(un) > 0 {
-		return nil, fmt.Errorf("unknown key %q", un[0].String())
+		return nil, fmt.Errorf("unknown key %q (a key newer than this gh-hud? upgrade it before the manifest uses the key)", un[0].String())
 	}
 	if m.HoldLabel == "" {
 		m.HoldLabel = "hold"
