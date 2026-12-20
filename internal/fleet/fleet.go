@@ -422,12 +422,19 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
 	applied := parseStatus(out)
 	drainWhy, ansibleWhy := "", ""
+	var cmp Comparison
+	var cmpErr error
 	if err == nil && applied != target {
-		drainWhy = c.drainReason(ctx, applied, target)
-		ansibleWhy = c.ansibleReason(ctx, applied, target)
-	}
-	if err == nil && c.needsRange(applied, target) {
-		c.readRange(ctx, applied, target)
+		// One compare serves the drain reason, the ansible reason
+		// and the range summary: they all read applied...target.
+		if applied != "" {
+			cmp, cmpErr = c.opts.GH.Compare(ctx, c.opts.Config.Repo, applied, target)
+		}
+		drainWhy = c.drainReason(ctx, applied, target, cmp, cmpErr)
+		ansibleWhy = c.ansibleReason(applied, cmp, cmpErr)
+		if c.needsRange(applied, target) {
+			c.recordRange(ctx, applied, target, cmp, cmpErr)
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

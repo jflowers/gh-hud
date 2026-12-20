@@ -64,6 +64,12 @@ func (c *Coordinator) needsRange(applied, target string) bool {
 // c.mu), and records it with setRangeLocked.
 func (c *Coordinator) readRange(ctx context.Context, base, target string) {
 	cmp, err := c.opts.GH.Compare(ctx, c.opts.Config.Repo, base, target)
+	c.recordRange(ctx, base, target, cmp, err)
+}
+
+// recordRange is readRange with the comparison already fetched: doProbe
+// fetches it once for the drain and ansible reasons too (fleet.go).
+func (c *Coordinator) recordRange(ctx context.Context, base, target string, cmp Comparison, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.setRangeLocked(ctx, base, target, cmp, err)

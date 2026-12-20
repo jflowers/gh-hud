@@ -144,6 +144,16 @@ func TestDeweyPassRefusalsAndCancel(t *testing.T) {
 		!strings.HasPrefix(st.Refused[1], "hub: its fleet rollout is applying") {
 		t.Errorf("start all = %+v, %v", st, err)
 	}
+	// A machine patching (its fleet-ansible running) refuses the same way;
+	// with nothing left to start, the start itself reports the refusals.
+	h.coord.mu.Lock()
+	h.coord.machineLocked("hub").State = StatePatching
+	h.coord.mu.Unlock()
+	st, err = h.coord.StartDeweyReindex("", false)
+	if err == nil || len(st.Started) != 0 || len(st.Refused) != 3 ||
+		!strings.HasPrefix(st.Refused[2], "hub: its fleet rollout is patching") {
+		t.Errorf("start all with hub patching = %+v, %v", st, err)
+	}
 	if _, err := h.coord.StartDeweyReindex("nowhere", false); err == nil || !strings.Contains(err.Error(), "unknown machine \"nowhere\" (the fleet's: lap1, lap2, hub)") {
 		t.Errorf("unknown machine: %v", err)
 	}

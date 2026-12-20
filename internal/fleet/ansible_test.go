@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +31,14 @@ func TestAnsible_RangeRunsItBeforeEachApply(t *testing.T) {
 	}
 	if len(h.run.applyCalls) != 3 {
 		t.Errorf("applies = %v, want one per machine", h.run.applyCalls)
+	}
+	wantCalls := []string{
+		"ansible hub lap1 " + targetSHA + " 0", "apply lap1 " + targetSHA,
+		"ansible hub lap2 " + targetSHA + " 0", "apply lap2 " + targetSHA,
+		"ansible hub hub " + targetSHA + " 1", "apply hub " + targetSHA,
+	}
+	if !slices.Equal(h.run.calls, wantCalls) {
+		t.Errorf("rollout calls = %v, want fleet-ansible before each apply: %v", h.run.calls, wantCalls)
 	}
 	lap1 := stateOf(t, h.coord.Snapshot(), "lap1")
 	if lap1.State != StateCurrent || lap1.Ansible != "lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20" {
@@ -91,6 +101,34 @@ func TestAnsible_NoVerdictFails(t *testing.T) {
 	}
 }
 
+// A target that isn't a full 40-hex SHA never reaches the hub's bash:
+// git would take it as an option (--upload-pack=) or a ref (HEAD).
+func TestAnsibleRejectsATargetThatIsntAFullSHA(t *testing.T) {
+	for _, target := range []string{
+		"--upload-pack=touch /tmp/pwned",
+		"--output=/tmp/pwned",
+		"HEAD",
+		"deadbeef",
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		strings.Repeat("a", 41),
+	} {
+		h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+		h.gh.sha = target
+		h.coord.poll(context.Background())
+		if len(h.run.ansibleCalls) != 0 {
+			t.Errorf("%q: fleet-ansible runs = %v, want the target rejected before the hub runs it", target, h.run.ansibleCalls)
+		}
+		snap := h.coord.Snapshot()
+		if !snap.Paused {
+			t.Errorf("%q: rollout not paused", target)
+		}
+		ms := stateOf(t, snap, "lap1")
+		if ms.State != StateFailed || !strings.Contains(ms.LastErr, "not a full commit SHA") {
+			t.Errorf("%q: lap1 = %s err %q", target, ms.State, ms.LastErr)
+		}
+	}
+}
+
 // [fleet] ansible = "off" never runs it.
 func TestAnsible_Off(t *testing.T) {
 	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
@@ -127,6 +165,40 @@ func TestAnsible_Persists(t *testing.T) {
 	}
 }
 
+// A fleet.json from before Ansible (no ansible_why) loads cleanly, a
+// non-held machine doesn't leak one, and persistLocked omits the field
+// when no machine carries a reason (state.go).
+func TestAnsibleStateLegacyFleetJSON(t *testing.T) {
+	dir := t.TempDir()
+	legacy := `{"target":"` + targetSHA + `","paused":true,"machines":{` +
+		`"lap1":{"state":"draining","error":"boom"},` +
+		`"lap2":{"state":"current","ansible_why":"changes ansible/site.yml"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "fleet.json"), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, dir, map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	snap := h.coord.Snapshot()
+	if !snap.Paused || snap.Target != targetSHA {
+		t.Fatalf("target %q paused %v, want the legacy file restored", snap.Target, snap.Paused)
+	}
+	h.coord.mu.Lock()
+	if lap1 := h.coord.machineLocked("lap1"); lap1.State != StateDraining || lap1.AnsibleWhy != "" {
+		t.Errorf("lap1 = %s ansible why %q, want held without a reason", lap1.State, lap1.AnsibleWhy)
+	}
+	if lap2 := h.coord.machineLocked("lap2"); lap2.AnsibleWhy != "" {
+		t.Errorf("lap2 ansible why %q, want none leaked to a non-held machine", lap2.AnsibleWhy)
+	}
+	h.coord.persistLocked()
+	h.coord.mu.Unlock()
+	data, err := os.ReadFile(filepath.Join(dir, "fleet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "ansible_why") {
+		t.Errorf("fleet.json kept ansible_why with none set:\n%s", data)
+	}
+}
+
 func TestAnsibleReason(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -145,7 +217,14 @@ func TestAnsibleReason(t *testing.T) {
 		if tc.cmp != nil {
 			h.gh.compare = map[string]Comparison{oldSHA + "..." + targetSHA: *tc.cmp}
 		}
-		if got := h.coord.ansibleReason(context.Background(), tc.applied, targetSHA); got != tc.want {
+		// doProbe fetches the comparison once and threads it through
+		// (fleet.go); the test fetches the same way.
+		var cmp Comparison
+		var cmpErr error
+		if tc.applied != "" {
+			cmp, cmpErr = h.gh.Compare(context.Background(), "acme/dotfiles", tc.applied, targetSHA)
+		}
+		if got := h.coord.ansibleReason(tc.applied, cmp, cmpErr); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

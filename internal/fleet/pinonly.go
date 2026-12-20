@@ -65,8 +65,9 @@ var restartPins = []string{"herdr"}
 
 // drainReason says why rolling the machine from applied to target needs a
 // drain, or "" when the range only bumps pins or changes drain-free
-// files, and it can apply undrained.
-func (c *Coordinator) drainReason(ctx context.Context, applied, target string) string {
+// files, and it can apply undrained. cmp is the applied...target
+// comparison doProbe fetched (zero and cmpErr nil when applied is empty).
+func (c *Coordinator) drainReason(ctx context.Context, applied, target string, cmp Comparison, cmpErr error) string {
 	if c.opts.Config.Drain == config.FleetDrainAlways {
 		return "drain = \"always\""
 	}
@@ -74,9 +75,8 @@ func (c *Coordinator) drainReason(ctx context.Context, applied, target string) s
 		return "no applied commit to compare"
 	}
 	repo := c.opts.Config.Repo
-	cmp, err := c.opts.GH.Compare(ctx, repo, applied, target)
-	if err != nil {
-		return "compare: " + err.Error()
+	if cmpErr != nil {
+		return "compare: " + cmpErr.Error()
 	}
 	if cmp.Status != "ahead" {
 		return "target is " + cmp.Status + " of the applied commit"
