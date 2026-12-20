@@ -68,10 +68,26 @@ func TestParseRejects(t *testing.T) {
 		"unknown tool":     "[[tool]]\nname=\"x\"\nmise=\"m\"\nbin=\"x\"\n[[target]]\nrepo=\"a/b\"\ntools=[\"y\"]",
 		"stray args":       "[[tool]]\nname=\"x\"\nmise=\"m\"\nbin=\"x\"\n[[target]]\nrepo=\"a/b\"\ntools=[\"x\"]\nargs.y=[\"-q\"]",
 		"bad repo":         "[[tool]]\nname=\"x\"\nmise=\"m\"\nbin=\"x\"\n[[target]]\nrepo=\"ab\"\ntools=[\"x\"]",
+		"accept no force":  "[[tool]]\nname=\"x\"\nmise=\"m\"\nbin=\"x\"\n[[target]]\nrepo=\"a/b\"\ntools=[\"x\"]\naccept_stale=[\"f\"]",
 	} {
 		if _, err := Parse([]byte(s)); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
+	}
+}
+
+// An older gh-hud meeting a newer key says to upgrade, and a target's
+// accept_stale names the missing force.
+func TestParseErrorsNameTheRemedy(t *testing.T) {
+	if _, err := Parse([]byte(`colour = "red"`)); err == nil || !strings.Contains(err.Error(), "upgrade it") {
+		t.Errorf("unknown key: %v", err)
+	}
+	m := "[[tool]]\nname=\"x\"\nmise=\"m\"\nbin=\"x\"\n[[target]]\nrepo=\"a/b\"\ntools=[\"x\"]\naccept_stale=[\"f\"]"
+	if _, err := Parse([]byte(m)); err == nil || !strings.Contains(err.Error(), "accept_stale, but none of its tools sets force") {
+		t.Errorf("accept_stale without force: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(m, "bin=\"x\"", "bin=\"x\"\nforce=[\"--force\"]", 1))); err != nil {
+		t.Errorf("accept_stale with force: %v", err)
 	}
 }
 

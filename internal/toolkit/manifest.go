@@ -284,6 +284,12 @@ func (m *Manifest) check() error {
 				errs = append(errs, fmt.Errorf("%s: args for %q, which it doesn't run", where, name))
 			}
 		}
+		if len(t.AcceptStale) > 0 && !slices.ContainsFunc(t.Tools, func(name string) bool {
+			tool, _ := m.Tool(name)
+			return len(tool.Force) > 0
+		}) {
+			errs = append(errs, fmt.Errorf("%s: accept_stale, but none of its tools sets force", where))
+		}
 	}
 	return errors.Join(errs...)
 }
