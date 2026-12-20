@@ -216,6 +216,62 @@ func TestWrapUpRelease_Refuses(t *testing.T) {
 	if err == nil || ref == "" || !strings.Contains(err.Error(), "add it by hand") || len(d.Epics()) != 1 {
 		t.Errorf("failed sub-issue: %s, %v", ref, err)
 	}
+
+	// A follower never opens the epic, even for an answered case.
+	owner, _, cs := wrapUpDispatcher(t)
+	follower, err := New(Options{Root: t.TempDir(), StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	if _, err := follower.WrapUpRelease(context.Background(), cs.ID); !errors.Is(err, errFollower) {
+		t.Errorf("follower wrap-up: %v", err)
+	}
+
+	// A malformed case id is refused before any lookup.
+	d, _, cs = wrapUpDispatcher(t)
+	if _, err := d.WrapUpRelease(context.Background(), ""); !errors.Is(err, ErrBadCaseID) {
+		t.Errorf("empty case id: %v", err)
+	}
+
+	// A closed wrap-up epic doesn't hold the repo: a new one opens.
+	d, g, cs = wrapUpDispatcher(t)
+	d.mu.Lock()
+	d.epics = append(d.epics, epic.Epic{Ref: "acme/old#9", State: epic.StateClosed, Release: &epic.Release{Repo: "acme/tool", Tag: "v1.2.0", Piece: "acme/tool#99"}})
+	d.mu.Unlock()
+	ref, err = d.WrapUpRelease(context.Background(), cs.ID)
+	if err != nil || ref != "acme/tool#202" {
+		t.Errorf("with a closed epic: %s, %v", ref, err)
+	}
+
+	// The epic's own opening failing still names the piece it opened.
+	d, g, cs = wrapUpDispatcher(t)
+	g.failOn = "repos/acme/tool/issues"
+	ref, err = d.WrapUpRelease(context.Background(), cs.ID)
+	if err == nil || !strings.Contains(err.Error(), "opening the epic failed") || !strings.Contains(err.Error(), "acme/tool#201") {
+		t.Errorf("epic opening failed wrong: %v", err)
+	}
+	if len(g.posts) != 2 || !strings.Contains(g.posts[0], "Cut release v1.3.0 of acme/tool") || len(d.Epics()) != 0 {
+		t.Errorf("orphaned piece: %q", g.posts)
+	}
+
+	// A blocked-by failure leaves the epic enrolled and says what to fix.
+	d, g, cs = wrapUpDispatcher(t)
+	g.failOn = "addBlockedBy"
+	ref, err = d.WrapUpRelease(context.Background(), cs.ID)
+	if err == nil || ref != "acme/tool#202" || !strings.Contains(err.Error(), "marking #201 blocked by #12 failed") || len(d.Epics()) != 1 {
+		t.Errorf("blocked-by failure: %s, %v", ref, err)
+	}
+
+	// An epic that won't enroll is still opened and named.
+	d, g, cs = wrapUpDispatcher(t)
+	d.mu.Lock()
+	d.epics = append(d.epics, epic.Epic{Ref: "acme/tool#202"})
+	d.mu.Unlock()
+	ref, err = d.WrapUpRelease(context.Background(), cs.ID)
+	if err == nil || ref != "acme/tool#202" || !strings.Contains(err.Error(), "enrolling it failed") || !strings.Contains(err.Error(), "already enrolled") {
+		t.Errorf("enroll failure: %s, %v", ref, err)
+	}
 }
 
 // Approving a wrap-up epic's plan never starts the release piece, even
@@ -243,21 +299,37 @@ func TestWrapUpEpic_ClosesReleasePiece(t *testing.T) {
 	d.epics = []epic.Epic{{Ref: "acme/tool#202", State: epic.StateApproved, Release: &epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: "acme/tool#201"}}}
 	d.mu.Unlock()
 
+	// Before the release lands, the train's own pass starts no close.
 	d.updateTrain(nil) // still v1.2.0
-	time.Sleep(50 * time.Millisecond)
-	if len(g.muts) != 0 {
-		t.Fatalf("closed before the release: %q", g.muts)
+	d.mu.Lock()
+	started, releasable := len(d.closingPiece), len(d.releasedPiecesLocked())
+	d.mu.Unlock()
+	g.mu.Lock()
+	muts := len(g.muts)
+	g.mu.Unlock()
+	if started != 0 || releasable != 0 || muts != 0 {
+		t.Fatalf("closed before the release: started=%d releasable=%d muts=%d", started, releasable, muts)
 	}
+
 	released := dueRepo()
 	released.Latest, released.ReleaseURL = "v1.3.0", "https://github.com/acme/tool/releases/tag/v1.3.0"
 	src.mu.Lock()
 	src.snap.Repos = []releases.Repo{released}
 	src.mu.Unlock()
-	// Two passes before the first close finishes start one close.
+
+	// The train's pass closes the piece, and a second pass before the
+	// first close finishes starts no second one: hold the fake so the
+	// close can do nothing yet.
+	g.mu.Lock()
+	d.updateTrain(nil)
+	d.updateTrain(nil)
 	d.mu.Lock()
-	d.closeReleasedPiecesLocked()
-	d.closeReleasedPiecesLocked()
+	started = len(d.closingPiece)
 	d.mu.Unlock()
+	g.mu.Unlock()
+	if started != 1 {
+		t.Fatalf("two passes started %d closes, want 1", started)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && !d.Epics()[0].Release.Released {
 		time.Sleep(10 * time.Millisecond)
@@ -275,11 +347,72 @@ func TestWrapUpEpic_ClosesReleasePiece(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("mutations = %q", got)
 	}
+	// Released once, the piece leaves the closing set and no later
+	// pass closes it again or starts a new close.
+	d.mu.Lock()
+	releasable = len(d.releasedPiecesLocked())
+	closing := len(d.closingPiece)
+	d.mu.Unlock()
 	d.updateTrain(nil)
-	time.Sleep(50 * time.Millisecond)
+	d.mu.Lock()
+	started = len(d.closingPiece)
+	d.mu.Unlock()
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if len(g.muts) != 2 {
-		t.Errorf("closed twice: %q", g.muts)
+	again := len(g.muts)
+	g.mu.Unlock()
+	if releasable != 0 || closing != 0 || started != 0 || again != len(want) {
+		t.Errorf("after release: releasable=%d closing=%d started=%d muts=%d", releasable, closing, started, again)
+	}
+}
+
+// Whatever breaks while closing a landed release piece, the piece stays
+// open and noted, and the epic isn't marked released.
+func TestWrapUpEpic_CloseReleasePieceFailsSoft(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(g *wrapGitHub)
+		note string
+		muts int
+		done bool
+	}{
+		{"closed by hand", func(g *wrapGitHub) {
+			g.issues["repos/acme/tool/issues/201"] = `{"number": 201, "node_id": "I_201", "state": "closed"}`
+		}, "landed: closed acme/tool#201, so acme/tool#202 can finish", 0, true},
+		{"unreadable piece", func(g *wrapGitHub) {
+			delete(g.issues, "repos/acme/tool/issues/201")
+		}, "landed, but closing acme/tool#201 failed", 0, false},
+		{"comment fails", func(g *wrapGitHub) { g.failOn = "addComment" },
+			"landed, but closing acme/tool#201 failed", 1, false},
+		{"close fails", func(g *wrapGitHub) { g.failOn = "closeIssue" },
+			"landed, but closing acme/tool#201 failed", 2, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, _ := releaseDispatcher(t, dueRepo())
+			g := &wrapGitHub{issues: map[string]string{"repos/acme/tool/issues/201": openIssue(201)}}
+			d.ghREST, d.ghMutate = g.rest, g.mutate
+			c.edit(g)
+			rel := epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: "acme/tool#201"}
+			d.mu.Lock()
+			d.epics = []epic.Epic{{Ref: "acme/tool#202", State: epic.StateApproved, Release: &rel}}
+			before := len(d.supNotes)
+			d.mu.Unlock()
+			d.closeReleasePiece("acme/tool#202", rel, releases.Repo{Repo: "acme/tool", Latest: "v1.3.0", ReleaseURL: "https://github.com/acme/tool/releases/tag/v1.3.0"})
+			d.mu.Lock()
+			notes := slices.Clone(d.supNotes[before:])
+			done := d.epics[0].Release.Released
+			d.mu.Unlock()
+			g.mu.Lock()
+			muts := len(g.muts)
+			g.mu.Unlock()
+			if done != c.done {
+				t.Errorf("released = %v, want %v", done, c.done)
+			}
+			if len(notes) != 1 || !strings.Contains(notes[0], c.note) {
+				t.Errorf("notes = %q, want %q", notes, c.note)
+			}
+			if muts != c.muts {
+				t.Errorf("mutations = %d, want %d", muts, c.muts)
+			}
+		})
 	}
 }
