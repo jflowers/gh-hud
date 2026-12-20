@@ -26,7 +26,7 @@ func samplePlan() *releases.Plan {
 // caller the listener vouched for as the owner cuts a release.
 func TestCutRelease_RunsOnlyAsTheVouchedOwner(t *testing.T) {
 	for _, who := range []string{hub.CallerOwner, hub.CallerAgent, ""} {
-		fake := &hubtest.Fake{Cut: &releases.CutResult{Plan: samplePlan(), RunURL: "https://x/runs/1"}}
+		fake := &hubtest.Fake{Release: &releases.CutResult{Plan: samplePlan(), RunURL: "https://x/runs/1"}}
 		s := &Server{b: fake}
 		req := connect.NewRequest(&pb.CutReleaseRequest{Repo: "acme/tool", Tag: "v2.0.0", Head: "abc"})
 		res, err := s.CutRelease(callAs(t.Context(), who), req)
@@ -43,7 +43,7 @@ func TestCutRelease_RunsOnlyAsTheVouchedOwner(t *testing.T) {
 }
 
 func TestCutRelease_OverTheSocket(t *testing.T) {
-	fake := &hubtest.Fake{Plan: samplePlan(), Cut: &releases.CutResult{Plan: samplePlan(), RunURL: "https://x/runs/1", WorkflowURL: "https://x/wf"}}
+	fake := &hubtest.Fake{Release: &releases.CutResult{Plan: samplePlan(), RunURL: "https://x/runs/1", WorkflowURL: "https://x/wf"}}
 	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
 	p, err := c.ReleasePlan(t.Context(), "acme/tool", "v2.0.0")
 	if err != nil {
@@ -61,7 +61,7 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 	}
 
 	// An unvouched listener can plan (it only reads) but not cut.
-	fake2 := &hubtest.Fake{Plan: samplePlan()}
+	fake2 := &hubtest.Fake{Release: &releases.CutResult{Plan: samplePlan()}}
 	c2, _ := serve(t, sockPath(t), fake2)
 	if _, err := c2.ReleasePlan(t.Context(), "acme/tool", ""); err != nil {
 		t.Errorf("plan over an unstamped listener: %v", err)
