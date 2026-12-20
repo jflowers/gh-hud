@@ -1482,6 +1482,11 @@ message FleetMachine {
   // Why a draining machine drains ("changes dot_config/…", "herdr pin
   // changed (restarts its server)"); "" when it doesn't.
   string drain_why = 17;
+  // The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+  // it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+  // line; "" when none ran since the hub started. State "patching" is
+  // fleet-ansible running, before the apply.
+  string ansible_note = 18;
 }
 
 // DeweyPass is a machine's latest "reindex the vaults now" pass (#139).

@@ -973,6 +973,7 @@ func fleetToPB(f fleet.Snapshot) *pb.FleetSnapshot {
 				ReindexRunning: m.ReindexRunning,
 				NoDrain:        m.NoDrain,
 				DrainWhy:       m.DrainWhy,
+				AnsibleNote:    m.Ansible,
 			}
 		}),
 	}
@@ -1006,6 +1007,7 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 				Pruned:         m.GetPruneNote(),
 				NoDrain:        m.GetNoDrain(),
 				DrainWhy:       m.GetDrainWhy(),
+				Ansible:        m.GetAnsibleNote(),
 			}
 		}),
 	}

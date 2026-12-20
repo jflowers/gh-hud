@@ -99,7 +99,7 @@ public object FleetList {
     public fun tone(state: String): Tone = when (state) {
         "current" -> Tone.GOOD
         "pending" -> Tone.MUTED
-        "draining", "applying", "reindexing", "verifying" -> Tone.PENDING
+        "draining", "patching", "applying", "reindexing", "verifying" -> Tone.PENDING
         "failed" -> Tone.BAD
         else -> Tone.WARN // unreachable, skipped
     }

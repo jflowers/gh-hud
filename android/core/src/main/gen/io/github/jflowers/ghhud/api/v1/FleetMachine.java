@@ -25,6 +25,7 @@ public  final class FleetMachine extends
     reindexCurrent_ = emptyProtobufList();
     pruneNote_ = "";
     drainWhy_ = "";
+    ansibleNote_ = "";
   }
   private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
@@ -1001,6 +1002,88 @@ public  final class FleetMachine extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     drainWhy_ = value.toStringUtf8();
+
+  }
+
+  public static final int ANSIBLE_NOTE_FIELD_NUMBER = 18;
+  private java.lang.String ansibleNote_;
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @return The ansibleNote.
+   */
+  @java.lang.Override
+  public java.lang.String getAnsibleNote() {
+    return ansibleNote_;
+  }
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @return The bytes for ansibleNote.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAnsibleNoteBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(ansibleNote_);
+  }
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @param value The ansibleNote to set.
+   */
+  private void setAnsibleNote(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    ansibleNote_ = value;
+  }
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   */
+  private void clearAnsibleNote() {
+
+    ansibleNote_ = getDefaultInstance().getAnsibleNote();
+  }
+  /**
+   * <pre>
+   * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+   * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+   * line; "" when none ran since the hub started. State "patching" is
+   * fleet-ansible running, before the apply.
+   * </pre>
+   *
+   * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+   * @param value The bytes for ansibleNote to set.
+   */
+  private void setAnsibleNoteBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ansibleNote_ = value.toStringUtf8();
 
   }
 
@@ -2110,6 +2193,90 @@ public  final class FleetMachine extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * </pre>
+     *
+     * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+     * @return The ansibleNote.
+     */
+    @java.lang.Override
+    public java.lang.String getAnsibleNote() {
+      return instance.getAnsibleNote();
+    }
+    /**
+     * <pre>
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * </pre>
+     *
+     * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+     * @return The bytes for ansibleNote.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAnsibleNoteBytes() {
+      return instance.getAnsibleNoteBytes();
+    }
+    /**
+     * <pre>
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * </pre>
+     *
+     * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+     * @param value The ansibleNote to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAnsibleNote(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAnsibleNote(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * </pre>
+     *
+     * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAnsibleNote() {
+      copyOnWrite();
+      instance.clearAnsibleNote();
+      return this;
+    }
+    /**
+     * <pre>
+     * The machine's last fleet-ansible verdict (jflowers/gh-hud#258): what
+     * it did ("lap1 site.yml ok; patch: ok lap1 epoch …"), or its FAIL
+     * line; "" when none ran since the hub started. State "patching" is
+     * fleet-ansible running, before the apply.
+     * </pre>
+     *
+     * <code>string ansible_note = 18 [json_name = "ansibleNote"];</code>
+     * @param value The bytes for ansibleNote to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAnsibleNoteBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAnsibleNoteBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.FleetMachine)
   }
   @java.lang.Override
@@ -2144,12 +2311,13 @@ public  final class FleetMachine extends
             "reindexRunning_",
             "noDrain_",
             "drainWhy_",
+            "ansibleNote_",
           };
           java.lang.String info =
-              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0012\u0000\u0001\u0001\u0012\u0012\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0007\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0004" +
               "\n\u021a\u000b\u0208\f\u1009\u0001\r\u021a\u000e\u0208\u000f\u0007\u0010\u0007\u0011" +
-              "\u0208";
+              "\u0208\u0012\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

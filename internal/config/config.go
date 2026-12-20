@@ -624,7 +624,18 @@ type FleetConfig struct {
 	// the commit range, listing the commits until it answers; "commits"
 	// lists them only.
 	Summary string `toml:"summary"`
+	// Ansible is whether a machine runs the dotfiles repo's
+	// ansible/fleet-ansible, on the hub, before its fleet-apply: "auto"
+	// (the default) for a commit range that changes ansible/ or can't be
+	// read; "off" never.
+	Ansible string `toml:"ansible"`
 }
+
+// [fleet] ansible values.
+const (
+	FleetAnsibleAuto = "auto"
+	FleetAnsibleOff  = "off"
+)
 
 // [fleet] summary values.
 const (
@@ -728,6 +739,7 @@ func DefaultFleet() FleetConfig {
 		Notify:    true,
 		Drain:     FleetDrainAuto,
 		Summary:   FleetSummaryAgent,
+		Ansible:   FleetAnsibleAuto,
 	}
 }
 
@@ -1070,6 +1082,13 @@ func fillFleet(f *FleetConfig, machines []Machine) error {
 	case FleetSummaryAgent, FleetSummaryCommits:
 	default:
 		return fmt.Errorf("fleet: summary = %q: want %q or %q", f.Summary, FleetSummaryAgent, FleetSummaryCommits)
+	}
+	switch f.Ansible {
+	case "":
+		f.Ansible = def.Ansible
+	case FleetAnsibleAuto, FleetAnsibleOff:
+	default:
+		return fmt.Errorf("fleet: ansible = %q: want %q or %q", f.Ansible, FleetAnsibleAuto, FleetAnsibleOff)
 	}
 	for _, d := range []struct{ name, val string }{
 		{"poll", f.Poll},

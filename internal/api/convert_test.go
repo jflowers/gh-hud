@@ -260,6 +260,22 @@ func TestFleetPruneNoteRoundTrip(t *testing.T) {
 	}
 }
 
+// A machine's fleet-ansible verdict survives the trip to the apps and
+// back (jflowers/gh-hud#258).
+func TestFleetAnsibleNoteRoundTrip(t *testing.T) {
+	in := fleet.Snapshot{Machines: []fleet.MachineStatus{
+		{Name: "lap1", State: fleet.StatePatching, Ansible: "lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20"},
+	}}
+	pbs := fleetToPB(in)
+	if got := pbs.GetMachines()[0].GetAnsibleNote(); got != in.Machines[0].Ansible {
+		t.Fatalf("ansible_note = %q", got)
+	}
+	back := fleetFromPB(pbs).Machines[0]
+	if back.Ansible != in.Machines[0].Ansible || back.State != fleet.StatePatching {
+		t.Errorf("back = %s %q", back.State, back.Ansible)
+	}
+}
+
 // The kind switches are the wire's closed pairing (FR-001): a kind must
 // ride to the wire and back as itself. They replaced a single map, so this
 // is what keeps the two directions from drifting apart when a kind is

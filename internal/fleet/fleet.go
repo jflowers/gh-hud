@@ -27,6 +27,9 @@ const (
 	StateCurrent  State = "current"  // applied sha == target
 	StatePending  State = "pending"  // waiting for its turn
 	StateDraining State = "draining" // marked draining, waiting for agents to exit
+	// StatePatching is fleet-ansible running for the machine, on the hub,
+	// before its apply (ansible.go).
+	StatePatching State = "patching"
 	StateApplying State = "applying" // fleet-apply <sha> running
 	// StateReindexing is shown, never held: a current machine whose
 	// rollout Dewey reindex is still running (dewey.go).
@@ -77,6 +80,9 @@ type Options struct {
 	// Summarize asks an agent what a rollout's commit range changes
 	// (summary.go). Optional: nil lists the commits only.
 	Summarize Summarizer
+	// Dotfiles is the hub's clone of Config.Repo that fleet-ansible is
+	// exported from (ansible.go); "" is the chezmoi source.
+	Dotfiles string
 }
 
 // Coordinator runs the GitOps rollout. All state mutation happens on the
@@ -142,6 +148,11 @@ type machineState struct {
 	// Pruned is what pruning unused tool versions after the machine's
 	// last verified apply did (prune.go); "" before one ran.
 	Pruned string
+	// AnsibleWhy is why this rollout runs fleet-ansible for the machine
+	// before its apply ("" when it doesn't); Ansible is the last
+	// fleet-ansible verdict (ansible.go).
+	AnsibleWhy string
+	Ansible    string
 }
 
 // New builds a Coordinator, defaulting unset options and loading
@@ -343,9 +354,9 @@ func (c *Coordinator) planLocked() (string, op) {
 			return ms.Name, opProbe
 		case StateDraining:
 			return ms.Name, opDrain
-		case StateFailed, StateApplying, StateVerifying:
-			// Failed machines wait for Retry; applying/verifying only
-			// exist transiently inside doDrain.
+		case StateFailed, StatePatching, StateApplying, StateVerifying:
+			// Failed machines wait for Retry; patching, applying and
+			// verifying only exist transiently inside doDrain.
 			return ms.Name, opNone
 		case StateUnreachable, StateSkipped:
 			continue
@@ -391,6 +402,7 @@ func (c *Coordinator) newTargetLocked(sha string) {
 		ms.LastErr = ""
 		ms.WaitNotified = false
 		ms.NoDrain, ms.DrainWhy = false, ""
+		ms.AnsibleWhy = ""
 		if !ms.ReindexRunning {
 			ms.Reindex = ReindexProgress{}
 		}
@@ -409,9 +421,10 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	c.mu.Unlock()
 	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
 	applied := parseStatus(out)
-	drainWhy := ""
+	drainWhy, ansibleWhy := "", ""
 	if err == nil && applied != target {
 		drainWhy = c.drainReason(ctx, applied, target)
+		ansibleWhy = c.ansibleReason(ctx, applied, target)
 	}
 	if err == nil && c.needsRange(applied, target) {
 		c.readRange(ctx, applied, target)
@@ -446,7 +459,11 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	ms.State = StateDraining
 	ms.DrainStart = c.opts.Clock.Now()
 	ms.WaitNotified = false
-	ms.NoDrain, ms.DrainWhy = drainWhy == "", drainWhy
+	ms.NoDrain, ms.DrainWhy = drainWhy == "" && ansibleWhy == "", drainWhy
+	if drainWhy == "" && ansibleWhy != "" {
+		ms.DrainWhy = "runs Ansible: " + ansibleWhy
+	}
+	ms.AnsibleWhy = ansibleWhy
 	c.syncDrainLocked()
 	c.persistLocked()
 	return false
@@ -488,9 +505,16 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 		c.skipWait = false
 	}
 	target := c.target
+	runAnsible := ms.AnsibleWhy != ""
 	ms.State = StateApplying
+	if runAnsible {
+		ms.State = StatePatching
+	}
 	c.persistLocked()
 	c.mu.Unlock()
+	if runAnsible {
+		return c.doAnsible(ctx, name, target)
+	}
 	return c.doApply(ctx, name, target, noDrain)
 }
 
@@ -610,7 +634,7 @@ func (c *Coordinator) SetMachines(machines []dispatch.Machine) error {
 			continue
 		}
 		switch {
-		case ms.State == StateDraining || ms.State == StateApplying || ms.State == StateVerifying:
+		case ms.State == StateDraining || ms.State == StatePatching || ms.State == StateApplying || ms.State == StateVerifying:
 			return fmt.Errorf("fleet: %s is %s; it leaves the rollout once that ends", ms.Name, ms.State)
 		case ms.passCancel != nil || ms.reindexCancel != nil:
 			return fmt.Errorf("fleet: %s is running a Dewey reindex pass; it leaves the rollout once that ends", ms.Name)
@@ -640,7 +664,7 @@ func (c *Coordinator) SetMachines(machines []dispatch.Machine) error {
 	return nil
 }
 
-// Busy reports whether a machine is applying or verifying a rollout, or
+// Busy reports whether a machine is patching, applying or verifying a rollout, or
 // running a Dewey reindex (a rollout's or a pass), which a hub restart
 // would cut short.
 func (c *Coordinator) Busy() bool {
@@ -650,7 +674,7 @@ func (c *Coordinator) Busy() bool {
 		return true
 	}
 	for _, ms := range c.machines {
-		if ms.State == StateApplying || ms.State == StateVerifying || ms.ReindexRunning {
+		if ms.State == StatePatching || ms.State == StateApplying || ms.State == StateVerifying || ms.ReindexRunning {
 			return true
 		}
 	}
@@ -677,7 +701,7 @@ func (c *Coordinator) syncDrainLocked() {
 	var names []string
 	for _, ms := range c.machines {
 		switch ms.State {
-		case StateDraining, StateApplying, StateVerifying, StateFailed:
+		case StateDraining, StatePatching, StateApplying, StateVerifying, StateFailed:
 			names = append(names, ms.Name)
 		}
 	}
@@ -763,6 +787,10 @@ type MachineStatus struct {
 	// running; DrainWhy is why a draining one drains (pinonly.go).
 	NoDrain  bool
 	DrainWhy string
+	// Ansible is the machine's last fleet-ansible verdict (ansible.go):
+	// what it did, or its FAIL line; "" before one ran since the hub
+	// started.
+	Ansible string
 }
 
 // StateText is the state as the fleet view shows it: "reindexing 7/15"
@@ -827,6 +855,7 @@ func (c *Coordinator) Snapshot() Snapshot {
 			ReindexRunning: ms.ReindexRunning,
 			NoDrain:        ms.NoDrain && ms.State != StateCurrent,
 			DrainWhy:       ms.DrainWhy,
+			Ansible:        ms.Ansible,
 		}
 		if ms.State == StateDraining && !ms.DrainStart.IsZero() {
 			st.Waited = c.opts.Clock.Now().Sub(ms.DrainStart)
@@ -835,7 +864,7 @@ func (c *Coordinator) Snapshot() Snapshot {
 			st.State = StateReindexing
 		}
 		switch ms.State {
-		case StateDraining, StateApplying, StateVerifying:
+		case StateDraining, StatePatching, StateApplying, StateVerifying:
 			snap.Active = true
 		case StatePending:
 			if !c.paused && !c.blocked && c.ci.Status == CIGreen {
@@ -930,6 +959,8 @@ func failureHeadline(out, errOut string) string {
 		switch {
 		case strings.HasPrefix(t, "fleet-apply: FAIL"):
 			fail = strings.TrimPrefix(t, "fleet-apply: ")
+		case strings.HasPrefix(t, ansibleFail):
+			fail = strings.TrimPrefix(t, "fleet-ansible: ")
 		case strings.HasPrefix(t, "health: "):
 			picked = append(picked, t)
 		}

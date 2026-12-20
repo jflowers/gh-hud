@@ -123,11 +123,12 @@ type fleetRollingView struct {
 
 type fleetMachineView struct {
 	Name      string `json:"name"`
-	State     string `json:"state"` // current, pending, draining, applying, verifying, reindexing N/M, failed, unreachable, skipped
+	State     string `json:"state"` // current, pending, draining, patching, applying, verifying, reindexing N/M, failed, unreachable, skipped
 	Applied   string `json:"applied,omitempty"`
 	Reachable bool   `json:"reachable"`
 	Waited    string `json:"draining_for,omitempty"`
 	DrainWhy  string `json:"drain_reason,omitempty"`
+	Ansible   string `json:"ansible,omitempty"` // last fleet-ansible verdict
 	Error     string `json:"error,omitempty"`
 }
 
@@ -191,7 +192,7 @@ func fleetRolloutOf(f fleet.Snapshot) *fleetRolloutView {
 			v.Current++
 		}
 		mv := fleetMachineView{Name: m.Name, State: m.StateText(), Applied: m.AppliedShort, Reachable: m.Reachable,
-			DrainWhy: m.DrainWhy, Error: m.LastErr}
+			DrainWhy: m.DrainWhy, Ansible: m.Ansible, Error: m.LastErr}
 		if m.Waited > 0 {
 			mv.Waited = m.Waited.Round(time.Second).String()
 		}
@@ -273,6 +274,9 @@ func printRollout(w io.Writer, v rolloutView) {
 				if m.DrainWhy != "" {
 					note += ": " + m.DrainWhy
 				}
+			}
+			if note == "" && m.Ansible != "" {
+				note = "ansible: " + m.Ansible
 			}
 			if !m.Reachable && m.State != string(fleet.StateUnreachable) {
 				note = strings.TrimSpace("unreachable " + note)

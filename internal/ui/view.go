@@ -799,7 +799,7 @@ func fleetStateGlyph(s fleet.State) (string, lipgloss.Color) {
 		return "·", cDim
 	case fleet.StateDraining:
 		return "◍", cYellow
-	case fleet.StateApplying, fleet.StateReindexing, fleet.StateVerifying:
+	case fleet.StatePatching, fleet.StateApplying, fleet.StateReindexing, fleet.StateVerifying:
 		return "●", cCyan
 	case fleet.StateFailed:
 		return "✗", cRed
@@ -928,6 +928,13 @@ func (m *Model) fleetView() string {
 		}
 		lines = append(lines, fleetReindexLines(ms.Reindex, comment, bad)...)
 		lines = append(lines, fleetPassLines(ms.Pass, time.Now(), comment, bad)...)
+		if ms.Ansible != "" {
+			st := comment
+			if strings.HasPrefix(ms.Ansible, "FAIL") {
+				st = bad
+			}
+			lines = append(lines, st.Render("    ansible: "+truncatePlain(ms.Ansible, 82)))
+		}
 		if ms.Pruned != "" {
 			st := comment
 			if strings.Contains(ms.Pruned, "failed") {

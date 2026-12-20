@@ -198,8 +198,8 @@ func passRefusalLocked(ms *machineState) string {
 	switch {
 	case ms.Pass.Running:
 		return "a Dewey reindex pass is already running (" + ms.Pass.Text() + "); cancel it or wait for it"
-	case ms.State == StateApplying:
-		return "its fleet rollout is applying; ask again once it's verified"
+	case ms.State == StatePatching || ms.State == StateApplying:
+		return "its fleet rollout is " + string(ms.State) + "; ask again once it's verified"
 	case ms.ReindexRunning:
 		return "its fleet rollout is reindexing the vaults that need it already"
 	}

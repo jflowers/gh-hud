@@ -2651,6 +2651,28 @@ means a drain. The fleet view gives the reason under a machine that
 drains ("drains: changes run_after_40-opencode-plugins.sh.tmpl").
 `[fleet] drain = "always"` drains for every apply.
 
+A commit range that changes `ansible/`, or one gh-hud can't read, also
+runs the OS layer (jflowers/gh-hud#258). After the machine drains, and
+before its `fleet-apply`, the state reads `patching` while the hub runs
+the dotfiles repo's `ansible/fleet-ansible <machine>`. The hub exports
+`ansible/` at the target commit from its dotfiles clone (`[toolkit]
+dotfiles`, else the chezmoi source): `git fetch` and `git archive`, with
+the clone's working tree untouched. It runs the script from there, so the
+script is always the target's version, even though the hub applies last.
+The script decides what to do. In jflowers/dotfiles that means:
+- **A worker:** `site.yml`, then `patch.yml` once per `patch_epoch`, and
+  `patch-rollback` when `patch.yml` fails.
+- **The hub:** `patch-hub --no-casks` once per epoch.
+- **Anything else:** nothing.
+
+Its last line is the verdict, `fleet-ansible: ok <machine> <what>` or
+`fleet-ansible: FAIL <machine> <why>`. The fleet view shows it under the
+machine ("ansible: …"). A FAIL, or no verdict, fails the machine like a
+failed apply: the rollout pauses, the machine stays drained, and you're
+notified. That happens after any rollback the script ran. A target without
+`ansible/fleet-ansible` runs nothing, and `[fleet] ansible = "off"` turns
+this off.
+
 The fleet view also says what the rollout rolls out. When the first
 machine off the target is probed, gh-hud reads the commit range from its
 applied commit to the target on GitHub and lists the commits. With
@@ -3143,6 +3165,7 @@ require_ci = true          # only roll out commits with green check runs
 max_wait = "4h"            # drain grace before notifying (never forces)
 drain = "auto"             # "auto": a pin-only commit range applies undrained; "always": drain every apply
 summary = "agent"          # "agent": an agent sums up what a rollout rolls out; "commits": list the commits only
+ansible = "auto"           # "auto": run ansible/fleet-ansible for a range that changes ansible/; "off": never
 notify = true              # herdr push notifications (phone via Ovis)
 ```
 
