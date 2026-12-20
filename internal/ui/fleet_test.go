@@ -272,6 +272,22 @@ func TestFleetViewDrainReason(t *testing.T) {
 	}
 }
 
+// A machine mid-patch shows its state and its fleet-ansible verdict
+// (the patching glyph arm and the ansible note line, view.go).
+func TestFleetViewPatchingAndAnsibleNote(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Machines[0] = fleet.MachineStatus{Name: "lap1", State: fleet.StatePatching, Reachable: true,
+		Applied: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", AppliedShort: "bbbbbbb",
+		Ansible: "lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20"}
+	m := &Model{cfg: config.Default(), width: 140, height: 30, fleetMode: true, fleetSnap: snap}
+	out := m.fleetView()
+	for _, want := range []string{"patching", "ansible: lap1 site.yml ok; patch: ok lap1 epoch 2026-12-20"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("fleet view missing %q:\n%s", want, out)
+		}
+	}
+}
+
 // The fleet view says what the rollout rolls out: the agent's summary
 // when there is one, else the commits.
 func TestFleetViewRolling(t *testing.T) {

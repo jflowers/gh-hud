@@ -14,7 +14,7 @@ import (
 )
 
 // rolloutHub is fakeHub mid-rollout: hub done, lap1 draining, lap2
-// pending; and a toolkit release whose pin merged with one repo held.
+// patching; and a toolkit release whose pin merged with one repo held.
 func rolloutHub() *hubtest.Fake {
 	f := fakeHub()
 	snap := f.Snap
@@ -26,7 +26,8 @@ func rolloutHub() *hubtest.Fake {
 			{Name: "hub", State: fleet.StateCurrent, Reachable: true, Applied: "abcdef1234567", AppliedShort: "abcdef1"},
 			{Name: "lap1", State: fleet.StateDraining, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
 				Waited: 90 * time.Second, DrainWhy: "1 agent running"},
-			{Name: "lap2", State: fleet.StatePending, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456"},
+			{Name: "lap2", State: fleet.StatePatching, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
+				Ansible: "lap2 site.yml ok; patch: ok lap2 epoch 2026-12-20"},
 		}}
 	snap.Toolkit = &toolkit.Snapshot{Rollouts: []toolkit.Rollout{{
 		ID: "dewey@1.4.0", Tool: "dewey", Version: "1.4.0", From: "1.3.2", Stage: toolkit.StageTrack,
@@ -127,7 +128,9 @@ func TestRolloutCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("rollout: %d %s", code, errOut)
 	}
-	for _, want := range []string{"fleet  rolling  1/3 on abcdef1", "lap1", "draining 1m30s: 1 agent running", "dewey@1.4.0  [track]", "acme/web: held"} {
+	for _, want := range []string{"fleet  rolling  1/3 on abcdef1", "lap1", "draining 1m30s: 1 agent running",
+		"patching", "ansible: lap2 site.yml ok; patch: ok lap2 epoch 2026-12-20",
+		"dewey@1.4.0  [track]", "acme/web: held"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rollout output lacks %q:\n%s", want, out)
 		}
