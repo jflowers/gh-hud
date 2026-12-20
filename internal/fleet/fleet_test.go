@@ -77,6 +77,10 @@ type fakeRunner struct {
 	// each run (ansible.go).
 	ansibleOut   map[string]string
 	ansibleCalls []string
+	// calls is every rollout command in order — "ansible <runs-on>
+	// <machine> <sha> <flag>" and "apply <machine> <sha>" — so tests can
+	// pin fleet-ansible ahead of each apply (#258).
+	calls []string
 }
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
@@ -103,6 +107,7 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 	if len(argv) == 8 && argv[0] == "bash" && argv[1] == "-c" && argv[2] == ansibleBootstrap {
 		sha, name, flag := argv[4], argv[5], argv[7]
 		f.ansibleCalls = append(f.ansibleCalls, strings.Join([]string{machine, name, sha, flag}, " "))
+		f.calls = append(f.calls, "ansible "+strings.Join([]string{machine, name, sha, flag}, " "))
 		if out, ok := f.ansibleOut[name]; ok {
 			if strings.Contains(out, ansibleFail) {
 				return out, "", errors.New("exit status 1")
@@ -140,6 +145,7 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 	default:
 		sha := argv[1]
 		f.applyCalls = append(f.applyCalls, machine+" "+sha)
+		f.calls = append(f.calls, "apply "+machine+" "+sha)
 		if out, ok := f.applyFail[machine]; ok {
 			return out, "", errors.New("exit status 1")
 		}
@@ -385,7 +391,7 @@ func TestBusyWhileApplying(t *testing.T) {
 	if h.coord.Busy() {
 		t.Fatal("Busy before any rollout")
 	}
-	for _, st := range []State{StateApplying, StateVerifying} {
+	for _, st := range []State{StatePatching, StateApplying, StateVerifying} {
 		h.coord.mu.Lock()
 		h.coord.machineLocked("lap1").State = st
 		h.coord.mu.Unlock()
@@ -851,15 +857,17 @@ func TestSetMachinesAddsAMachine(t *testing.T) {
 
 // A machine mid-step can't leave the rollout: nothing changes.
 func TestSetMachinesKeepsAMachineMidStep(t *testing.T) {
-	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA})
-	h.coord.mu.Lock()
-	h.coord.machineLocked("lap1").State = StateApplying
-	h.coord.mu.Unlock()
-	err := h.coord.SetMachines(machines()[1:])
-	if err == nil || !strings.Contains(err.Error(), "lap1 is applying") {
-		t.Fatalf("err = %v, want lap1 applying", err)
-	}
-	if n := len(h.coord.Snapshot().Machines); n != 3 {
-		t.Errorf("%d machines, want the 3 kept", n)
+	for _, st := range []State{StatePatching, StateApplying} {
+		h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA})
+		h.coord.mu.Lock()
+		h.coord.machineLocked("lap1").State = st
+		h.coord.mu.Unlock()
+		err := h.coord.SetMachines(machines()[1:])
+		if err == nil || !strings.Contains(err.Error(), "lap1 is "+string(st)) {
+			t.Fatalf("%s: err = %v, want lap1 %s", st, err, st)
+		}
+		if n := len(h.coord.Snapshot().Machines); n != 3 {
+			t.Errorf("%s: %d machines, want the 3 kept", st, n)
+		}
 	}
 }

@@ -161,7 +161,14 @@ func TestDrainReason(t *testing.T) {
 				tc.edit(h.gh, o)
 			}
 		})
-		if got := h.coord.drainReason(ctx, tc.base, targetSHA); got != tc.want {
+		// doProbe fetches the comparison once and threads it through
+		// (fleet.go); the test fetches the same way.
+		var cmp Comparison
+		var cmpErr error
+		if tc.base != "" {
+			cmp, cmpErr = h.gh.Compare(ctx, "acme/dotfiles", tc.base, targetSHA)
+		}
+		if got := h.coord.drainReason(ctx, tc.base, targetSHA, cmp, cmpErr); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

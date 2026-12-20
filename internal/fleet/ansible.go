@@ -38,8 +38,11 @@ const (
 // fleet-ansible <sha> <machine> <dotfiles clone or ""> <1 for the hub>`. It
 // fetches the target into the clone (its working tree isn't touched),
 // exports ansible/ to a temp dir and runs the script from there. gh-hud
-// may run with a GUI's PATH, so it puts Homebrew's and ~/.local/bin first.
-const ansibleBootstrap = `set -u
+// may run with a GUI's PATH, so it puts Homebrew's and ~/.local/bin
+// first. set -e and pipefail keep a failed fetch or export from
+// running the script anyway: git archive's failure used to hide behind
+// tar's success.
+const ansibleBootstrap = `set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 sha=$1 machine=$2 src=${3:-$HOME/.local/share/chezmoi} hub=$4
 if ! git -C "$src" fetch -q origin "$sha"; then
@@ -66,18 +69,20 @@ fi
 // ansibleReason says why rolling the machine from applied to target runs
 // fleet-ansible, or "" when it doesn't: the range changes ansible/, or it
 // can't be read, which runs it to be safe (site.yml and patch.yml do
-// nothing they've done already).
-func (c *Coordinator) ansibleReason(ctx context.Context, applied, target string) string {
+// nothing they've done already). cmp is the applied...target comparison
+// doProbe fetched once for both reasons (zero, cmpErr nil, when the
+// machine never applied anything).
+func (c *Coordinator) ansibleReason(applied string, cmp Comparison, cmpErr error) string {
 	if c.opts.Config.Ansible == config.FleetAnsibleOff {
 		return ""
 	}
 	if applied == "" {
 		return "no applied commit to compare"
 	}
-	cmp, err := c.opts.GH.Compare(ctx, c.opts.Config.Repo, applied, target)
+	if cmpErr != nil {
+		return "compare: " + cmpErr.Error()
+	}
 	switch {
-	case err != nil:
-		return "compare: " + err.Error()
 	case cmp.Status != "ahead":
 		return "target is " + cmp.Status + " of the applied commit"
 	case cmp.Truncated:
@@ -102,7 +107,13 @@ func (c *Coordinator) doAnsible(ctx context.Context, name, target string) bool {
 	c.mu.Unlock()
 	var out, errOut string
 	var err error
-	if hub == "" {
+	if !fullSHA(target) {
+		// The bootstrap hands $sha to git, so a target that isn't a
+		// full 40-hex SHA must never reach it: as an option
+		// (--upload-pack=) or a ref (HEAD, a short SHA) it would run
+		// something else. Fail the machine here instead (SC-002).
+		out = ansibleFail + name + ": rollout target is not a full commit SHA: " + target
+	} else if hub == "" {
 		out = ansibleFail + name + ": no local hub machine to run it from"
 	} else {
 		flag := "0"
@@ -158,4 +169,19 @@ func parseAnsibleVerdict(out string) (verdict string, ok bool) {
 		return strings.TrimPrefix(line, "fleet-ansible: "), false
 	}
 	return "", false
+}
+
+// fullSHA reports whether s is a full 40-hex commit SHA: the only thing
+// ansibleBootstrap may hand git as $sha (doAnsible checks its target with
+// this before running the script on the hub).
+func fullSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
