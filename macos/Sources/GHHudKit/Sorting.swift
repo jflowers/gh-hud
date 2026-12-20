@@ -79,4 +79,6 @@ extension FleetRow {
     /// Running first, then failed, skipped, done; nothing last.
     public var deweyRank: Int { dewey.isEmpty ? Tone.muted.rank + 1 : deweyTone == .pending ? -1 : deweyTone.rank }
     public var waitedKey: Double { SortKey.duration(waited) }
+    /// Past a threshold first, then warnings, then the rest; unread last.
+    public var patchRank: Int { patch.isEmpty ? Tone.muted.rank + 1 : patchTone.rank }
 }

@@ -976,6 +976,7 @@ func fleetToPB(f fleet.Snapshot) *pb.FleetSnapshot {
 				NoDrain:        m.NoDrain,
 				DrainWhy:       m.DrainWhy,
 				AnsibleNote:    m.Ansible,
+				Patch:          patchToPB(m.Patch, m.PatchSummary),
 			}
 		}),
 	}
@@ -1010,8 +1011,35 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 				NoDrain:        m.GetNoDrain(),
 				DrainWhy:       m.GetDrainWhy(),
 				Ansible:        m.GetAnsibleNote(),
+				Patch:          patchFromPB(m.GetPatch()),
+				PatchSummary:   m.GetPatch().GetSummary(),
 			}
 		}),
+	}
+}
+
+// patchToPB is a machine's patch state; nil before its first read.
+func patchToPB(p fleet.PatchState, summary string) *pb.PatchState {
+	if p.Read.IsZero() {
+		return nil
+	}
+	return &pb.PatchState{
+		Os: p.OS, Pending: int32(p.Pending), Security: int32(p.Security), Macos: int32(p.MacOS), //nolint:gosec // G115: update counts
+		Reboot: p.Reboot, LastPatched: ts(p.LastPatched), Epoch: p.Epoch,
+		RunFailed: p.RunFailed, RollbackFailed: p.RollbackFailed, Held: int32(p.Held), //nolint:gosec // G115: version counts
+		Read: ts(p.Read), Error: p.Err, Concerns: strs(p.Concerns), Summary: summary,
+	}
+}
+
+func patchFromPB(p *pb.PatchState) fleet.PatchState {
+	if p == nil {
+		return fleet.PatchState{}
+	}
+	return fleet.PatchState{
+		OS: p.GetOs(), Pending: int(p.GetPending()), Security: int(p.GetSecurity()), MacOS: int(p.GetMacos()),
+		Reboot: p.GetReboot(), LastPatched: fromTS(p.GetLastPatched()), Epoch: p.GetEpoch(),
+		RunFailed: p.GetRunFailed(), RollbackFailed: p.GetRollbackFailed(), Held: int(p.GetHeld()),
+		Read: fromTS(p.GetRead()), Err: p.GetError(), Concerns: strs(p.GetConcerns()),
 	}
 }
 

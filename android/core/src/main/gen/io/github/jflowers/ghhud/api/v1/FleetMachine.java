@@ -1087,6 +1087,83 @@ public  final class FleetMachine extends
 
   }
 
+  public static final int PATCH_FIELD_NUMBER = 19;
+  private io.github.jflowers.ghhud.api.v1.PatchState patch_;
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   */
+  @java.lang.Override
+  public boolean hasPatch() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.PatchState getPatch() {
+    return patch_ == null ? io.github.jflowers.ghhud.api.v1.PatchState.getDefaultInstance() : patch_;
+  }
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   */
+  private void setPatch(io.github.jflowers.ghhud.api.v1.PatchState value) {
+    java.util.Objects.requireNonNull(value);
+    patch_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergePatch(io.github.jflowers.ghhud.api.v1.PatchState value) {
+    java.util.Objects.requireNonNull(value);
+    if (patch_ != null &&
+        patch_ != io.github.jflowers.ghhud.api.v1.PatchState.getDefaultInstance()) {
+      patch_ =
+        io.github.jflowers.ghhud.api.v1.PatchState.newBuilder(patch_).mergeFrom(value).buildPartial();
+    } else {
+      patch_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   */
+  private void clearPatch() {
+    patch_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.FleetMachine parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -2277,6 +2354,89 @@ public  final class FleetMachine extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    @java.lang.Override
+    public boolean hasPatch() {
+      return instance.hasPatch();
+    }
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.PatchState getPatch() {
+      return instance.getPatch();
+    }
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    public Builder setPatch(io.github.jflowers.ghhud.api.v1.PatchState value) {
+      copyOnWrite();
+      instance.setPatch(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    public Builder setPatch(
+        io.github.jflowers.ghhud.api.v1.PatchState.Builder builderForValue) {
+      copyOnWrite();
+      instance.setPatch(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    public Builder mergePatch(io.github.jflowers.ghhud.api.v1.PatchState value) {
+      copyOnWrite();
+      instance.mergePatch(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * </pre>
+     *
+     * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+     */
+    public Builder clearPatch() {  copyOnWrite();
+      instance.clearPatch();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.FleetMachine)
   }
   @java.lang.Override
@@ -2312,12 +2472,13 @@ public  final class FleetMachine extends
             "noDrain_",
             "drainWhy_",
             "ansibleNote_",
+            "patch_",
           };
           java.lang.String info =
-              "\u0000\u0012\u0000\u0001\u0001\u0012\u0012\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0013\u0000\u0001\u0001\u0013\u0013\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0007\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0004" +
               "\n\u021a\u000b\u0208\f\u1009\u0001\r\u021a\u000e\u0208\u000f\u0007\u0010\u0007\u0011" +
-              "\u0208\u0012\u0208";
+              "\u0208\u0012\u0208\u0013\u1009\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

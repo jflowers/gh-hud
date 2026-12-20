@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
 )
@@ -24,6 +25,9 @@ type persistedMachine struct {
 	NoDrain bool `json:"no_drain,omitempty"`
 	// AnsibleWhy is why a held machine runs fleet-ansible (ansible.go).
 	AnsibleWhy string `json:"ansible_why,omitempty"`
+	// PatchSince is when each patch condition was first seen
+	// (patchstate.go), so a restart keeps the thresholds' clocks.
+	PatchSince map[string]time.Time `json:"patch_since,omitempty"`
 }
 
 // persistedState is the fleet.json shape.
@@ -78,6 +82,9 @@ func (c *Coordinator) loadPersisted() {
 			continue
 		}
 		ms.DeweyBefore = pm.DeweyBefore
+		if len(pm.PatchSince) > 0 {
+			ms.PatchSince = pm.PatchSince
+		}
 		switch pm.State {
 		case StateDraining, StatePatching, StateApplying, StateVerifying:
 			ms.State = StateDraining
@@ -100,16 +107,21 @@ func (c *Coordinator) persistLocked() {
 			Files: r.Files, Summary: r.Summary, Error: r.Error}
 	}
 	for _, ms := range c.machines {
+		var pm persistedMachine
 		switch ms.State {
 		case StateDraining, StatePatching, StateApplying, StateVerifying:
-			p.Machines[ms.Name] = persistedMachine{State: StateDraining, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore,
+			pm = persistedMachine{State: StateDraining, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore,
 				NoDrain: ms.NoDrain, AnsibleWhy: ms.AnsibleWhy}
 		case StateFailed:
-			p.Machines[ms.Name] = persistedMachine{State: ms.State, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore}
+			pm = persistedMachine{State: ms.State, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore}
 		default:
-			if ms.DeweyBefore != "" {
-				p.Machines[ms.Name] = persistedMachine{DeweyBefore: ms.DeweyBefore}
-			}
+			pm = persistedMachine{DeweyBefore: ms.DeweyBefore}
+		}
+		if len(ms.PatchSince) > 0 {
+			pm.PatchSince = ms.PatchSince
+		}
+		if pm.State != "" || pm.DeweyBefore != "" || pm.PatchSince != nil {
+			p.Machines[ms.Name] = pm
 		}
 	}
 	data, err := json.Marshal(p)

@@ -589,6 +589,51 @@ public object FleetMachineKt {
     public fun clearAnsibleNote() {
       _builder.clearAnsibleNote()
     }
+
+    /**
+     * ```
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * ```
+     *
+     * `.ghhud.v1.PatchState patch = 19 [json_name = "patch"];`
+     */
+    public var patch: io.github.jflowers.ghhud.api.v1.PatchState
+      @kotlin.jvm.JvmName("getPatch")
+        get() = _builder.patch
+      @kotlin.jvm.JvmName("setPatch")
+        set(value) {
+        _builder.patch = value
+      }
+    /**
+     * ```
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * ```
+     *
+     * `.ghhud.v1.PatchState patch = 19 [json_name = "patch"];`
+     */
+    public fun clearPatch() {
+      _builder.clearPatch()
+    }
+    /**
+     * ```
+     * The machine's patch state, from its own node_exporter's fleet_*
+     * metrics (jflowers/gh-hud#259); unset before the first read since the
+     * hub started.
+     * ```
+     *
+     * `.ghhud.v1.PatchState patch = 19 [json_name = "patch"];`
+     * @return Whether the patch field is set.
+     */
+    public fun hasPatch(): kotlin.Boolean {
+      return _builder.hasPatch()
+    }
+
+    public val FleetMachineKt.Dsl.patchOrNull: io.github.jflowers.ghhud.api.v1.PatchState?
+      get() = _builder.patchOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.FleetMachine.copy(block: `io.github.jflowers.ghhud.api.v1`.FleetMachineKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.FleetMachine =
@@ -599,4 +644,7 @@ public val io.github.jflowers.ghhud.api.v1.FleetMachineOrBuilder.waitedOrNull: c
 
 public val io.github.jflowers.ghhud.api.v1.FleetMachineOrBuilder.deweyPassOrNull: io.github.jflowers.ghhud.api.v1.DeweyPass?
   get() = if (hasDeweyPass()) getDeweyPass() else null
+
+public val io.github.jflowers.ghhud.api.v1.FleetMachineOrBuilder.patchOrNull: io.github.jflowers.ghhud.api.v1.PatchState?
+  get() = if (hasPatch()) getPatch() else null
 

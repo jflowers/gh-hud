@@ -308,4 +308,27 @@ public interface FleetMachineOrBuilder extends
    */
   com.google.protobuf.ByteString
       getAnsibleNoteBytes();
+
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   * @return Whether the patch field is set.
+   */
+  boolean hasPatch();
+  /**
+   * <pre>
+   * The machine's patch state, from its own node_exporter's fleet_*
+   * metrics (jflowers/gh-hud#259); unset before the first read since the
+   * hub started.
+   * </pre>
+   *
+   * <code>.ghhud.v1.PatchState patch = 19 [json_name = "patch"];</code>
+   * @return The patch.
+   */
+  io.github.jflowers.ghhud.api.v1.PatchState getPatch();
 }

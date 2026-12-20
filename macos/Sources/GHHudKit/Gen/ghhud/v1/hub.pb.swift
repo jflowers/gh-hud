@@ -4608,11 +4608,95 @@ public nonisolated struct Ghhud_V1_FleetMachine: @unchecked Sendable {
     set {_uniqueStorage()._ansibleNote = newValue}
   }
 
+  /// The machine's patch state, from its own node_exporter's fleet_*
+  /// metrics (jflowers/gh-hud#259); unset before the first read since the
+  /// hub started.
+  public var patch: Ghhud_V1_PatchState {
+    get {_storage._patch ?? Ghhud_V1_PatchState()}
+    set {_uniqueStorage()._patch = newValue}
+  }
+  /// Returns true if `patch` has been explicitly set.
+  public var hasPatch: Bool {_storage._patch != nil}
+  /// Clears the value of `patch`. Subsequent reads from it will return its default value.
+  public mutating func clearPatch() {_uniqueStorage()._patch = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// PatchState is what a machine's patch metrics say (gh-hud#259). Counts
+/// are -1 when the machine doesn't export them (a Mac has no security
+/// count).
+public nonisolated struct Ghhud_V1_PatchState: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "Fedora Linux 44", "macOS 26.7.4"; "" unknown
+  public var os: String = String()
+
+  /// updates waiting, every source together
+  public var pending: Int32 = 0
+
+  /// of them, security updates (dnf)
+  public var security: Int32 = 0
+
+  /// softwareupdate's pending updates
+  public var macos: Int32 = 0
+
+  /// a reboot pending
+  public var reboot: Bool = false
+
+  /// unset: none recorded
+  public var lastPatched: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_lastPatched ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_lastPatched = newValue}
+  }
+  /// Returns true if `lastPatched` has been explicitly set.
+  public var hasLastPatched: Bool {self._lastPatched != nil}
+  /// Clears the value of `lastPatched`. Subsequent reads from it will return its default value.
+  public mutating func clearLastPatched() {self._lastPatched = nil}
+
+  /// patch_epoch of the last run ("" on a Mac)
+  public var epoch: String = String()
+
+  /// the last patch run failed its checks
+  public var runFailed: Bool = false
+
+  public var rollbackFailed: Bool = false
+
+  /// package versions a rollback holds back
+  public var held: Int32 = 0
+
+  public var read: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_read ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_read = newValue}
+  }
+  /// Returns true if `read` has been explicitly set.
+  public var hasRead: Bool {self._read != nil}
+  /// Clears the value of `read`. Subsequent reads from it will return its default value.
+  public mutating func clearRead() {self._read = nil}
+
+  /// why the last read failed ("" when it didn't)
+  public var error: String = String()
+
+  /// The patch thresholds the machine is past (the fleet monitor's
+  /// alert rules), worst first: "3 security updates pending for 9 days".
+  public var concerns: [String] = []
+
+  /// The state in a few words: "2 pending (1 security) · reboot ·
+  /// patched 3d ago"; "" before the first read.
+  public var summary: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _lastPatched: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _read: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// DeweyPass is a machine's latest "reindex the vaults now" pass (#139).
@@ -12164,7 +12248,7 @@ nonisolated extension Ghhud_V1_FleetCommit: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FleetMachine"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0\u{3}reindex_running\0\u{3}no_drain\0\u{3}drain_why\0\u{3}ansible_note\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}state\0\u{1}reachable\0\u{1}applied\0\u{3}applied_short\0\u{1}waited\0\u{3}last_error\0\u{3}reindex_done\0\u{3}reindex_total\0\u{3}reindex_failures\0\u{3}reindex_note\0\u{3}dewey_pass\0\u{3}reindex_current\0\u{3}prune_note\0\u{3}reindex_running\0\u{3}no_drain\0\u{3}drain_why\0\u{3}ansible_note\0\u{1}patch\0")
 
   fileprivate class _StorageClass {
     var _name: String = String()
@@ -12185,6 +12269,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
     var _noDrain: Bool = false
     var _drainWhy: String = String()
     var _ansibleNote: String = String()
+    var _patch: Ghhud_V1_PatchState? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12213,6 +12298,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       _noDrain = source._noDrain
       _drainWhy = source._drainWhy
       _ansibleNote = source._ansibleNote
+      _patch = source._patch
     }
   }
 
@@ -12249,6 +12335,7 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         case 16: try { try decoder.decodeSingularBoolField(value: &_storage._noDrain) }()
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._drainWhy) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._ansibleNote) }()
+        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._patch) }()
         default: break
         }
       }
@@ -12315,6 +12402,9 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._ansibleNote.isEmpty {
         try visitor.visitSingularStringField(value: _storage._ansibleNote, fieldNumber: 18)
       }
+      try { if let v = _storage._patch {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12342,10 +12432,110 @@ nonisolated extension Ghhud_V1_FleetMachine: SwiftProtobuf.Message, SwiftProtobu
         if _storage._noDrain != rhs_storage._noDrain {return false}
         if _storage._drainWhy != rhs_storage._drainWhy {return false}
         if _storage._ansibleNote != rhs_storage._ansibleNote {return false}
+        if _storage._patch != rhs_storage._patch {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_PatchState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PatchState"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}os\0\u{1}pending\0\u{1}security\0\u{1}macos\0\u{1}reboot\0\u{3}last_patched\0\u{1}epoch\0\u{3}run_failed\0\u{3}rollback_failed\0\u{1}held\0\u{1}read\0\u{1}error\0\u{1}concerns\0\u{1}summary\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.os) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.pending) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.security) }()
+      case 4: try { try decoder.decodeSingularInt32Field(value: &self.macos) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.reboot) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._lastPatched) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.epoch) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.runFailed) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.rollbackFailed) }()
+      case 10: try { try decoder.decodeSingularInt32Field(value: &self.held) }()
+      case 11: try { try decoder.decodeSingularMessageField(value: &self._read) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 13: try { try decoder.decodeRepeatedStringField(value: &self.concerns) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.os.isEmpty {
+      try visitor.visitSingularStringField(value: self.os, fieldNumber: 1)
+    }
+    if self.pending != 0 {
+      try visitor.visitSingularInt32Field(value: self.pending, fieldNumber: 2)
+    }
+    if self.security != 0 {
+      try visitor.visitSingularInt32Field(value: self.security, fieldNumber: 3)
+    }
+    if self.macos != 0 {
+      try visitor.visitSingularInt32Field(value: self.macos, fieldNumber: 4)
+    }
+    if self.reboot != false {
+      try visitor.visitSingularBoolField(value: self.reboot, fieldNumber: 5)
+    }
+    try { if let v = self._lastPatched {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
+    if !self.epoch.isEmpty {
+      try visitor.visitSingularStringField(value: self.epoch, fieldNumber: 7)
+    }
+    if self.runFailed != false {
+      try visitor.visitSingularBoolField(value: self.runFailed, fieldNumber: 8)
+    }
+    if self.rollbackFailed != false {
+      try visitor.visitSingularBoolField(value: self.rollbackFailed, fieldNumber: 9)
+    }
+    if self.held != 0 {
+      try visitor.visitSingularInt32Field(value: self.held, fieldNumber: 10)
+    }
+    try { if let v = self._read {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    } }()
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 12)
+    }
+    if !self.concerns.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.concerns, fieldNumber: 13)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 14)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_PatchState, rhs: Ghhud_V1_PatchState) -> Bool {
+    if lhs.os != rhs.os {return false}
+    if lhs.pending != rhs.pending {return false}
+    if lhs.security != rhs.security {return false}
+    if lhs.macos != rhs.macos {return false}
+    if lhs.reboot != rhs.reboot {return false}
+    if lhs._lastPatched != rhs._lastPatched {return false}
+    if lhs.epoch != rhs.epoch {return false}
+    if lhs.runFailed != rhs.runFailed {return false}
+    if lhs.rollbackFailed != rhs.rollbackFailed {return false}
+    if lhs.held != rhs.held {return false}
+    if lhs._read != rhs._read {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.concerns != rhs.concerns {return false}
+    if lhs.summary != rhs.summary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

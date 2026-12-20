@@ -130,6 +130,10 @@ type fleetMachineView struct {
 	DrainWhy  string `json:"drain_reason,omitempty"`
 	Ansible   string `json:"ansible,omitempty"` // last fleet-ansible verdict
 	Error     string `json:"error,omitempty"`
+	// Patch is the machine's patch state in a few words, and the patch
+	// thresholds it's past (gh-hud#259).
+	Patch         string   `json:"patch,omitempty"`
+	PatchConcerns []string `json:"patch_concerns,omitempty"`
 }
 
 type toolkitRolloutView struct {
@@ -192,7 +196,8 @@ func fleetRolloutOf(f fleet.Snapshot) *fleetRolloutView {
 			v.Current++
 		}
 		mv := fleetMachineView{Name: m.Name, State: m.StateText(), Applied: m.AppliedShort, Reachable: m.Reachable,
-			DrainWhy: m.DrainWhy, Ansible: m.Ansible, Error: m.LastErr}
+			DrainWhy: m.DrainWhy, Ansible: m.Ansible, Error: m.LastErr,
+			Patch: m.PatchSummary, PatchConcerns: m.Patch.Concerns}
 		if m.Waited > 0 {
 			mv.Waited = m.Waited.Round(time.Second).String()
 		}
@@ -282,6 +287,13 @@ func printRollout(w io.Writer, v rolloutView) {
 				note = strings.TrimSpace("unreachable " + note)
 			}
 			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", m.Name, m.State, orDash(m.Applied), firstLine(note))
+			if m.Patch != "" || len(m.PatchConcerns) > 0 {
+				p := "patch: " + m.Patch
+				if len(m.PatchConcerns) > 0 {
+					p += " — " + strings.Join(m.PatchConcerns, "; ")
+				}
+				fmt.Fprintf(tw, "  \t\t\t%s\n", p)
+			}
 		}
 		_ = tw.Flush()
 		if f.LastError != "" {

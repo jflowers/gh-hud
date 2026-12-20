@@ -23,6 +23,20 @@ under [Unreleased] until a release tags them.
   used to leave alone; one that should wait needs the hold label. Clients
   built before this version ignore `base_branch`.
 
+- Patch state per machine in the fleet view (#259, `internal/fleet/patchstate.go`).
+  - **Source:** every 15 minutes the coordinator reads each machine's `fleet_*` patch metrics from its own node_exporter (`curl 127.0.0.1:9100` through the fleet runner).
+  - **What shows:** OS, pending and security updates, a pending reboot, the last patch and its epoch, and failed runs or rollbacks.
+  - **Thresholds:** a machine past one of the fleet monitor's patch alert thresholds is flagged with why. The thresholds are the same ones: security or macOS updates for 7 days, a reboot for 3, held-back versions for 7, no patch for 14, a failed run or rollback.
+  - **Restarts:** when each condition was first seen is kept in `fleet.json`, so a hub restart doesn't reset the clock.
+  - **Where:**
+    - the fleet view, as a "patch:" line under each machine;
+    - `gh-hud rollout`;
+    - `hud_status` (`patch` per machine);
+    - `hud_attention`'s new `fleet` section, with the machines past a threshold and a failed or paused rollout;
+    - the Mac app's Patch column and its machine detail;
+    - Android's fleet list.
+  - **Wire:** `FleetMachine.patch`.
+
 - fullsend's work is assigned to you (`internal/dispatch/assign.go`).
   When gh-hud posts `/fs-code` on an issue, for an epic piece or from the
   comment command, it assigns the issue to you. When fullsend's code agent

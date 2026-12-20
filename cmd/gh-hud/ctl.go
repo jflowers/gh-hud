@@ -20,6 +20,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -414,6 +415,43 @@ type machineView struct {
 	// box, which runs no herdr, so it never reads as down.
 	OK       *bool  `json:"ok,omitempty"`
 	Opencode string `json:"opencode,omitempty"`
+	// Patch is the machine's patch state from its own metrics
+	// (gh-hud#259); absent before the fleet coordinator first read it.
+	Patch *patchView `json:"patch,omitempty"`
+}
+
+// patchView is a machine's patch state as hud_status shows it. Counts
+// are -1 when the machine doesn't export them.
+type patchView struct {
+	OS             string     `json:"os,omitempty"`
+	Summary        string     `json:"summary"`
+	Pending        int        `json:"pending"`
+	Security       int        `json:"security"`
+	Reboot         bool       `json:"reboot,omitempty"`
+	LastPatched    *time.Time `json:"last_patched,omitempty"`
+	Epoch          string     `json:"epoch,omitempty"`
+	RunFailed      bool       `json:"run_failed,omitempty"`
+	RollbackFailed bool       `json:"rollback_failed,omitempty"`
+	Held           int        `json:"held,omitempty"`
+	Concerns       []string   `json:"concerns,omitempty"`
+	Read           time.Time  `json:"read"`
+	Error          string     `json:"error,omitempty"`
+}
+
+// patchViewOf is m's patch state; nil before its first read.
+func patchViewOf(m fleet.MachineStatus) *patchView {
+	p := m.Patch
+	if p.Read.IsZero() {
+		return nil
+	}
+	v := &patchView{OS: p.OS, Summary: m.PatchSummary, Pending: p.Pending, Security: p.Security, Reboot: p.Reboot,
+		Epoch: p.Epoch, RunFailed: p.RunFailed, RollbackFailed: p.RollbackFailed, Held: p.Held,
+		Concerns: p.Concerns, Read: p.Read, Error: p.Err}
+	if !p.LastPatched.IsZero() {
+		t := p.LastPatched
+		v.LastPatched = &t
+	}
+	return v
 }
 
 // machineViewOf is u as hud_status and `gh-hud status` show it.
@@ -501,8 +539,16 @@ func machineName(m string) string {
 func statusOf(s hub.Snapshot) statusView {
 	v := statusView{FetchedAt: s.FetchedAt, Dispatch: s.Dispatch, Follower: s.Follower, Warnings: s.ConfigWarnings,
 		Machines: []machineView{}, Agents: []agentView{}, Plan: []planView{}, Queue: queueOf(s.Queue), Epics: []epicSummary{}}
+	patch := map[string]*patchView{}
+	if s.Fleet != nil {
+		for _, m := range s.Fleet.Machines {
+			patch[m.Name] = patchViewOf(m)
+		}
+	}
 	for _, m := range s.Usage {
-		v.Machines = append(v.Machines, machineViewOf(m))
+		mv := machineViewOf(m)
+		mv.Patch = patch[m.Name]
+		v.Machines = append(v.Machines, mv)
 	}
 	for _, se := range s.Sessions {
 		if !se.Running && !se.Blocked {

@@ -1009,6 +1009,24 @@ do {
     check(FleetRow(m, target: "", usage: []).pruned == m.pruneNote && FleetRow(m, target: "", usage: []).prunedTone == .muted, "prune note")
     m.pruneNote = "mise prune failed: ssh: connection reset"
     check(FleetRow(m, target: "", usage: []).prunedTone == .bad, "failed prune reads bad")
+    // Patch state (gh-hud#259): blank before a read, bad past a threshold.
+    var pm = Ghhud_V1_FleetMachine()
+    pm.name = "lap1"
+    check(FleetRow(pm, target: "", usage: []).patch.isEmpty, "no patch read yet, nothing shown")
+    check(FleetList.patchLines(pm).isEmpty, "no patch detail yet")
+    pm.patch.os = "Fedora Linux 44"
+    pm.patch.summary = "12 pending (3 security) · patched 3d ago"
+    pm.patch.epoch = "2026-12-20"
+    check(FleetList.patch(pm) == ("12 pending (3 security) · patched 3d ago", .muted), "patch summary, nothing past a threshold")
+    pm.patch.reboot = true
+    check(FleetList.patch(pm).1 == .warn, "a pending reboot warns")
+    pm.patch.concerns = ["3 security updates pending for 9 days"]
+    check(FleetList.patch(pm).1 == .bad, "past a threshold reads bad")
+    check(FleetList.patchLines(pm).map(\.text) == ["Fedora Linux 44: 12 pending (3 security) · patched 3d ago",
+                                                    "Patch epoch 2026-12-20", "⚠︎ 3 security updates pending for 9 days"], "patch detail")
+    var unread = Ghhud_V1_FleetMachine()
+    unread.patch.error = "curl: (7) Failed to connect"
+    check(FleetList.patch(unread) == ("unread: curl: (7) Failed to connect", .warn), "a failed first read says so")
     m.pruneNote = ""
 
     var p = Ghhud_V1_DeweyPass()
