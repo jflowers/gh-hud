@@ -12,7 +12,7 @@ not-yet-pinned branch below is filed as follow-up from the review.
 
 | Layer | Tests | Target |
 |---|---|---|
-| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCallsShipWithTag` (cut_test.go, releases_test.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
+| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
 | `internal/api` — wire + refusal | `TestCutRelease_RunsOnlyAsTheVouchedOwner`, `TestCutRelease_OverTheSocket`, `TestReleaseErrorsMapToCodes` (release_test.go), `TestEveryProcedureIsDecidedForTheAgent` (agent_test.go) | The converters round-trip over a real socket, CutRelease is owner-only, and the agent token is decided for every procedure — ReleasePlan allowed, CutRelease refused at both the LAN listener and the handler. |
 | `internal/hub` — hub methods | `TestCutRelease_Dispatches`, `TestCutRelease_Refuses`, `TestCutRelease_OneAtATime` (hub/release_test.go) | The hub re-plans before cutting, refuses what the plan refuses, and holds one cut per repo; `hubtest/fake.go` carries the ReleasePlan/CutRelease fields. |
 | `cmd/gh-hud` — CLI | `TestCutRelease_AsksThenCuts`, `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`, `TestRunReleaseUsage` (release_test.go) | The subcommand asks before cutting, honors `--yes`, and exits 1 on refusal and agent-token errors. |
@@ -22,7 +22,7 @@ not-yet-pinned branch below is filed as follow-up from the review.
 
 - `make ci` — tidy, proto-check, lint, `go test -race -shuffle=on ./...`, vuln. The Go layers above run under `-race` and shuffle order; a regression in any pinned branch fails this gate.
 - `make mac-check` — `swift run GHHudChecks` from `macos/`. The sheet's checks run here.
-- GitHub CI additionally runs the ubuntu leg of `go test`; a macOS leg GitHub cancels before a runner takes it doesn't block the cut — `unacquiredMacOS` (cut.go) encodes the same call for the CI check, and `TestNewPlan_FailedChecks` pins both its tolerated and refused readings.
+- GitHub CI additionally runs the ubuntu leg of `go test`; a macOS leg GitHub cancels before a runner takes it doesn't block the cut — `unacquiredMacOS` (gate.go) encodes the same call for the CI check, and `TestNewPlan_FailedChecks` pins both its tolerated and refused readings.
 
 ## Traceability (#549 scope → tests)
 
