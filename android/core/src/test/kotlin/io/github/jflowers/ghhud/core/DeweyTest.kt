@@ -9,6 +9,7 @@ import io.github.jflowers.ghhud.api.v1.checkoutHealth
 import io.github.jflowers.ghhud.api.v1.deweyPass
 import io.github.jflowers.ghhud.api.v1.deweyReindexResponse
 import io.github.jflowers.ghhud.api.v1.fleetMachine
+import io.github.jflowers.ghhud.api.v1.patchState
 import io.github.jflowers.ghhud.api.v1.fleetSnapshot
 import io.github.jflowers.ghhud.api.v1.reindexResult
 import io.github.jflowers.ghhud.api.v1.alert
@@ -233,6 +234,22 @@ class DeweyTest {
         assertEquals("mise prune failed: ssh: connection reset", FleetRow.of(pruned, "", emptyList()).pruned)
         assertEquals(Tone.BAD, FleetRow.of(pruned, "", emptyList()).prunedTone)
         assertEquals(Tone.MUTED, FleetList.pruneTone("mise prune: removed 2 versions, freed 1.1 GB"))
+
+        // Patch state (gh-hud#259): blank before a read, bad past a threshold.
+        assertEquals("", FleetRow.of(pruned, "", emptyList()).patch)
+        val patched = fleetMachine {
+            name = "lap1"; state = "current"
+            patch = patchState { summary = "12 pending (3 security) · patched 3d ago" }
+        }
+        assertEquals("patch: 12 pending (3 security) · patched 3d ago" to Tone.MUTED, FleetList.patch(patched))
+        val overdue = patched.toBuilder().apply {
+            patch = patch.toBuilder().setReboot(true).addConcerns("3 security updates pending for 9 days").build()
+        }.build()
+        assertEquals("patch: 12 pending (3 security) · patched 3d ago — 3 security updates pending for 9 days",
+            FleetRow.of(overdue, "", emptyList()).patch)
+        assertEquals(Tone.BAD, FleetRow.of(overdue, "", emptyList()).patchTone)
+        val unread = fleetMachine { name = "mini1"; patch = patchState { error = "curl: (7) Failed to connect" } }
+        assertEquals("patch: unread: curl: (7) Failed to connect" to Tone.WARN, FleetList.patch(unread))
 
         val running = fleetMachine {
             name = "chai"

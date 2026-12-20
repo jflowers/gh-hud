@@ -28,6 +28,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -165,7 +166,7 @@ type refArg struct {
 }
 
 type attentionArgs struct {
-	Section string `json:"section,omitempty" jsonschema:"only this section: review, mine, issues, ci, inbox, ready or queue (default: all)"`
+	Section string `json:"section,omitempty" jsonschema:"only this section: review, mine, issues, ci, inbox, ready, queue or fleet (default: all)"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many items, highest attention first (default 30)"`
 }
 
@@ -205,6 +206,17 @@ type attentionOut struct {
 	Items     []attentionItem `json:"items"`
 	CutShort  []string        `json:"cut_short,omitempty"`
 	Errors    []string        `json:"errors,omitempty"`
+	// Fleet is the machines past a patch threshold and a stopped fleet
+	// rollout (gh-hud#259): the "fleet" section.
+	Fleet []fleetAttention `json:"fleet,omitempty"`
+}
+
+// fleetAttention is a machine that needs a look: past patch thresholds
+// ("3 security updates pending for 9 days"), or where the fleet rollout
+// stopped.
+type fleetAttention struct {
+	Machine string   `json:"machine"`
+	Why     []string `json:"why"`
 }
 
 type runsArgs struct {
@@ -341,17 +353,29 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_attention", Annotations: ro,
-		Description: "The dashboard: PRs, issues, CI failures and notifications that need attention, highest first, with each item's pipeline stage and latest agent run. Sections: review (PRs awaiting my review), mine (my PRs), issues, ci, inbox (unread notifications), ready (my PRs waiting only on a maintainer), queue (PRs ready for an agent review)."},
+		Description: "The dashboard: PRs, issues, CI failures and notifications that need attention, highest first, with each item's pipeline stage and latest agent run. Sections: review (PRs awaiting my review), mine (my PRs), issues, ci, inbox (unread notifications), ready (my PRs waiting only on a maintainer), queue (PRs ready for an agent review), fleet (machines past a patch threshold, and a stopped fleet rollout)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in attentionArgs) (*mcp.CallToolResult, attentionOut, error) {
-			cat, err := sectionCat(in.Section)
-			if err != nil {
-				return nil, attentionOut{}, err
+			fleetOnly := strings.EqualFold(strings.TrimSpace(in.Section), "fleet")
+			var cat model.Cats
+			if !fleetOnly {
+				c, err := sectionCat(in.Section)
+				if err != nil {
+					return nil, attentionOut{}, err
+				}
+				cat = c
 			}
 			snap, err := snapshot(ctx)
 			if err != nil {
 				return nil, attentionOut{}, err
 			}
-			return nil, attentionOf(snap, cat, in.Limit), nil
+			if fleetOnly {
+				return nil, attentionOut{FetchedAt: snap.FetchedAt, Items: []attentionItem{}, Fleet: fleetAttentionOf(snap.Fleet)}, nil
+			}
+			out := attentionOf(snap, cat, in.Limit)
+			if cat == 0 {
+				out.Fleet = fleetAttentionOf(snap.Fleet)
+			}
+			return nil, out, nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_runs", Annotations: ro,
@@ -717,6 +741,40 @@ func ciText(s model.CIState) string {
 	default:
 		return ""
 	}
+}
+
+// fleetAttentionOf is the fleet's machines that need a look: where the
+// rollout failed or is paused, and those past a patch threshold.
+func fleetAttentionOf(f *fleet.Snapshot) []fleetAttention {
+	if f == nil {
+		return nil
+	}
+	var out []fleetAttention
+	byName := map[string]int{}
+	add := func(machine, why string) {
+		if i, ok := byName[machine]; ok {
+			out[i].Why = append(out[i].Why, why)
+			return
+		}
+		byName[machine] = len(out)
+		out = append(out, fleetAttention{Machine: machine, Why: []string{why}})
+	}
+	for _, m := range f.Machines {
+		if m.State == fleet.StateFailed {
+			why := "fleet rollout failed here"
+			if m.LastErr != "" {
+				why += ": " + firstLine(m.LastErr)
+			}
+			add(m.Name, why)
+		}
+		for _, c := range m.Patch.Concerns {
+			add(m.Name, c)
+		}
+	}
+	if f.Paused && f.Failed == "" {
+		add("fleet", "fleet rollout paused")
+	}
+	return out
 }
 
 // attentionOf is the dashboard's items in cat (0: all), highest score

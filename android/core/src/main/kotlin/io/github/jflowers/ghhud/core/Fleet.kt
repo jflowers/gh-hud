@@ -32,6 +32,13 @@ public data class FleetRow(
     val prunedTone: Tone = Tone.MUTED,
     /** Why a draining machine has to drain ("changes dot_config/…"); "" otherwise. */
     val drainWhy: String = "",
+    /**
+     * The machine's patch state in a few words, then each patch threshold it's past
+     * (gh-hud#259): "" before the hub read it. Bad past a threshold, warn with a
+     * reboot pending or a read that failed.
+     */
+    val patch: String = "",
+    val patchTone: Tone = Tone.MUTED,
 ) : ColumnFilterable {
     val id: String get() = name
 
@@ -73,7 +80,7 @@ public data class FleetRow(
                 pruned = m.pruneNote,
                 prunedTone = FleetList.pruneTone(m.pruneNote),
                 drainWhy = if (m.state == "draining") m.drainWhy else "",
-            )
+            ).let { r -> FleetList.patch(m).let { (text, tone) -> r.copy(patch = text, patchTone = tone) } }
         }
     }
 }
@@ -102,6 +109,24 @@ public object FleetList {
         "draining", "patching", "applying", "reindexing", "verifying" -> Tone.PENDING
         "failed" -> Tone.BAD
         else -> Tone.WARN // unreachable, skipped
+    }
+
+    /**
+     * A machine's patch line: "patch: " and the summary, then the thresholds it's
+     * past; bad past one, warn with a reboot pending or a failed read; "" before
+     * the hub read it. The Mac's FleetList.patch.
+     */
+    public fun patch(m: FleetMachine): Pair<String, Tone> {
+        if (!m.hasPatch()) return "" to Tone.MUTED
+        val p = m.patch
+        var text = p.summary.ifEmpty { if (p.error.isNotEmpty()) "unread: ${p.error}" else "" }
+        if (p.concernsCount > 0) text = (listOf(text).filter { it.isNotEmpty() } + p.concernsList).joinToString(" — ")
+        val tone = when {
+            p.concernsCount > 0 -> Tone.BAD
+            p.reboot || p.error.isNotEmpty() -> Tone.WARN
+            else -> Tone.MUTED
+        }
+        return (if (text.isEmpty()) "" else "patch: $text") to tone
     }
 
     /** How a prune note reads: bad when the prune failed. */

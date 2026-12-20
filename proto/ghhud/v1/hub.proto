@@ -1493,6 +1493,34 @@ message FleetMachine {
   // line; "" when none ran since the hub started. State "patching" is
   // fleet-ansible running, before the apply.
   string ansible_note = 18;
+  // The machine's patch state, from its own node_exporter's fleet_*
+  // metrics (jflowers/gh-hud#259); unset before the first read since the
+  // hub started.
+  PatchState patch = 19;
+}
+
+// PatchState is what a machine's patch metrics say (gh-hud#259). Counts
+// are -1 when the machine doesn't export them (a Mac has no security
+// count).
+message PatchState {
+  string os = 1;          // "Fedora Linux 44", "macOS 26.7.4"; "" unknown
+  int32 pending = 2;      // updates waiting, every source together
+  int32 security = 3;     // of them, security updates (dnf)
+  int32 macos = 4;        // softwareupdate's pending updates
+  bool reboot = 5;        // a reboot pending
+  google.protobuf.Timestamp last_patched = 6; // unset: none recorded
+  string epoch = 7;       // patch_epoch of the last run ("" on a Mac)
+  bool run_failed = 8;    // the last patch run failed its checks
+  bool rollback_failed = 9;
+  int32 held = 10;        // package versions a rollback holds back
+  google.protobuf.Timestamp read = 11;
+  string error = 12;      // why the last read failed ("" when it didn't)
+  // The patch thresholds the machine is past (the fleet monitor's
+  // alert rules), worst first: "3 security updates pending for 9 days".
+  repeated string concerns = 13;
+  // The state in a few words: "2 pending (1 security) · reboot ·
+  // patched 3d ago"; "" before the first read.
+  string summary = 14;
 }
 
 // DeweyPass is a machine's latest "reindex the vaults now" pass (#139).

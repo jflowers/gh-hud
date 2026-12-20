@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -595,3 +597,43 @@ func TestUnreachable(t *testing.T) {
 type fakeCaller struct{ *hubtest.Fake }
 
 func (c fakeCaller) Fetch(context.Context) (hub.Snapshot, error) { return c.Snapshot(), nil }
+
+// hud_status carries each machine's patch state; hud_attention's fleet
+// section lists the machines past a patch threshold and where the
+// rollout stopped (gh-hud#259).
+func TestPatchStateInStatusAndAttention(t *testing.T) {
+	read := time.Date(2026, 12, 20, 21, 0, 0, 0, time.UTC)
+	f := &fleet.Snapshot{Machines: []fleet.MachineStatus{
+		{Name: "lap1", State: fleet.StateCurrent, Patch: fleet.PatchState{OS: "Fedora Linux 44", Pending: 12, Security: 3,
+			MacOS: -1, Read: read, Concerns: []string{"3 security updates pending for 9 days"}},
+			PatchSummary: "12 pending (3 security)"},
+		{Name: "mini1", State: fleet.StateFailed, LastErr: "fleet-apply: FAIL health\nmore"},
+		{Name: "lap2", State: fleet.StateCurrent},
+	}}
+	s := hub.Snapshot{Fleet: f, Usage: []dispatch.MachineUsage{
+		{Name: "lap1", Used: 0, Max: 2, OK: true}, {Name: "lap2", Used: 1, Max: 4, OK: true},
+	}}
+	v := statusOf(s)
+	if p := v.Machines[0].Patch; p == nil || p.Summary != "12 pending (3 security)" || p.Security != 3 || p.OS != "Fedora Linux 44" {
+		t.Errorf("lap1 patch = %+v", p)
+	}
+	if v.Machines[1].Patch != nil {
+		t.Errorf("lap2, never read, has a patch state: %+v", v.Machines[1].Patch)
+	}
+
+	got := fleetAttentionOf(f)
+	want := []fleetAttention{
+		{Machine: "lap1", Why: []string{"3 security updates pending for 9 days"}},
+		{Machine: "mini1", Why: []string{"fleet rollout failed here: fleet-apply: FAIL health …"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("fleetAttentionOf = %+v", got)
+	}
+	f.Machines[1].State, f.Paused = fleet.StateCurrent, true
+	if got := fleetAttentionOf(f); len(got) != 2 || got[1].Machine != "fleet" || got[1].Why[0] != "fleet rollout paused" {
+		t.Errorf("paused: %+v", got)
+	}
+	if fleetAttentionOf(nil) != nil {
+		t.Error("no fleet: want nil")
+	}
+}

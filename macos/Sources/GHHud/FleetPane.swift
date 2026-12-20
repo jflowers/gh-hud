@@ -83,6 +83,13 @@ struct FleetPane: View {
                     .help(r.dewey)
             }
             .width(min: 60, ideal: 170, max: 300)
+            TableColumn("Patch", value: \.patchRank) { r in
+                Text(r.patch)
+                    .foregroundStyle(r.patchTone == .muted ? .secondary : r.patchTone.color)
+                    .lineLimit(1)
+                    .help(([r.patch] + r.machine.patch.concerns).filter { !$0.isEmpty }.joined(separator: "\n"))
+            }
+            .width(min: 60, ideal: 200, max: 320)
             TableColumn("Last error", value: \.error) { r in
                 Text(r.error).foregroundStyle(.red).lineLimit(1).help(r.error)
             }
@@ -207,6 +214,16 @@ struct FleetDeweyDetail: View {
                     .foregroundStyle(l.tone == .muted ? .primary : l.tone.color)
                     .padding(.leading, l.text.hasPrefix("✗") || l.text.hasPrefix("–") ? 12 : 0)
                     .textSelection(.enabled)
+            }
+            let patch = FleetList.patchLines(row.machine)
+            if !patch.isEmpty {
+                Text("Patch").font(.subheadline).foregroundStyle(.secondary).padding(.top, 4)
+                ForEach(Array(patch.enumerated()), id: \.offset) { _, l in
+                    Text(l.text)
+                        .font(.callout)
+                        .foregroundStyle(l.tone == .muted ? .primary : l.tone.color)
+                        .textSelection(.enabled)
+                }
             }
             if !row.pruned.isEmpty {
                 Text(row.pruned)

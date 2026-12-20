@@ -35,6 +35,11 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
     /// apply ("" before one ran), and how it reads.
     public let pruned: String
     public let prunedTone: Tone
+    /// The machine's patch state in a few words ("2 pending (1
+    /// security) · patched 3d ago"), and how it reads: bad past a patch
+    /// threshold, warn with a reboot or an unread machine (gh-hud#259).
+    public let patch: String
+    public let patchTone: Tone
     /// The machine as the hub sent it, for the detail.
     public let machine: Ghhud_V1_FleetMachine
 
@@ -64,6 +69,7 @@ public struct FleetRow: Identifiable, Equatable, Sendable {
         (dewey, deweyTone) = DeweyFleet.column(m)
         pruned = m.pruneNote
         prunedTone = FleetList.pruneTone(m.pruneNote)
+        (patch, patchTone) = FleetList.patch(m)
         machine = m
     }
 }
@@ -93,6 +99,33 @@ public enum FleetList {
         case "failed": return .bad
         default: return .warn // unreachable, skipped
         }
+    }
+
+    /// A machine's patch column: the summary, bad past a threshold, warn
+    /// with a reboot pending or a read that failed; "" before the hub
+    /// read it.
+    public static func patch(_ m: Ghhud_V1_FleetMachine) -> (String, Tone) {
+        guard m.hasPatch else { return ("", .muted) }
+        let p = m.patch
+        var text = p.summary
+        if text.isEmpty, !p.error.isEmpty { text = "unread: \(p.error)" }
+        if !p.concerns.isEmpty { return (text, .bad) }
+        if p.reboot || !p.error.isEmpty { return (text, .warn) }
+        return (text, .muted)
+    }
+
+    /// The patch detail: the OS, the summary, then each threshold the
+    /// machine is past; empty before the hub read it.
+    public static func patchLines(_ m: Ghhud_V1_FleetMachine) -> [(text: String, tone: Tone)] {
+        guard m.hasPatch else { return [] }
+        let p = m.patch
+        var out: [(text: String, tone: Tone)] = []
+        let head = [p.os, p.summary].filter { !$0.isEmpty }.joined(separator: ": ")
+        if !head.isEmpty { out.append((head, .muted)) }
+        if !p.epoch.isEmpty { out.append(("Patch epoch \(p.epoch)", .muted)) }
+        for c in p.concerns { out.append(("⚠︎ \(c)", .bad)) }
+        if !p.error.isEmpty { out.append(("Couldn't read: \(p.error)", .warn)) }
+        return out
     }
 
     /// How a prune note reads: bad when the prune failed.

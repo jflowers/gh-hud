@@ -2714,6 +2714,26 @@ notified. That happens after any rollback the script ran. A run past gh-hud's
 timed out after 3h…"). A target without `ansible/fleet-ansible` runs
 nothing, and `[fleet] ansible = "off"` turns this off.
 
+Each machine's patch state shows under it too (#259). Every 15 minutes
+gh-hud reads the `fleet_*` metrics that the dotfiles repo's patch tooling
+writes to the machine's node_exporter: `curl` on `127.0.0.1:9100`,
+through the same runner as `fleet-apply`, since the hub can't reach the
+fleet monitor or the workers' port 9100. The line reads "patch: 2 pending
+(1 security) · reboot · patched 3d ago". A machine past one of the fleet
+monitor's patch alert thresholds gets that in red, with why:
+- security updates pending for 7 days;
+- macOS updates pending for 7 days;
+- a reboot pending for 3 days;
+- versions held back by a rollback for 7 days;
+- no patch for 14 days;
+- a failed patch run or rollback.
+
+When each condition was first seen is kept in `fleet.json`, so a hub
+restart doesn't start the clock again. The same state is the machine's
+`patch` in `hud_status`. `hud_attention`'s `fleet` section lists the
+machines past a threshold, plus a failed or paused rollout. The Mac app
+has a Patch column, and Android a patch line.
+
 The fleet view also says what the rollout rolls out. When the first
 machine off the target is probed, gh-hud reads the commit range from its
 applied commit to the target on GitHub and lists the commits. With

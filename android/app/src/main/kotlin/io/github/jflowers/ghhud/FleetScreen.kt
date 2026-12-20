@@ -367,6 +367,12 @@ private fun MachineRow(
                         maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("machine-error:" + r.name))
                 }
+                if (r.patch.isNotEmpty()) {
+                    Text(r.patch, style = MaterialTheme.typography.bodySmall,
+                        color = r.patchTone.color(),
+                        maxLines = if (whole) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("machine-patch:" + r.name))
+                }
                 if (r.pruned.isNotEmpty()) {
                     Text(r.pruned, style = MaterialTheme.typography.bodySmall, color = r.prunedTone.color(),
                         maxLines = if (whole) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,

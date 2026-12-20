@@ -277,6 +277,30 @@ func TestFleetAnsibleNoteRoundTrip(t *testing.T) {
 	}
 }
 
+// A machine's patch state rides the wire and back, its summary with it;
+// one never read stays unset (gh-hud#259).
+func TestFleetPatchStateRoundTrip(t *testing.T) {
+	read := time.Date(2026, 12, 20, 21, 0, 0, 0, time.UTC)
+	p := fleet.PatchState{OS: "Fedora Linux 44", Pending: 12, Security: 3, MacOS: -1, Reboot: true,
+		LastPatched: read.Add(-time.Hour), Epoch: "2026-12-20", Held: 2, Read: read,
+		Concerns: []string{"reboot pending for 3 days"}}
+	in := fleet.Snapshot{Machines: []fleet.MachineStatus{
+		{Name: "lap1", Patch: p, PatchSummary: "12 pending (3 security) · reboot · patched 1h ago"},
+		{Name: "lap2"},
+	}}
+	pbs := fleetToPB(in)
+	if pbs.GetMachines()[1].GetPatch() != nil {
+		t.Errorf("unread patch state went on the wire: %v", pbs.GetMachines()[1].GetPatch())
+	}
+	back := fleetFromPB(pbs).Machines
+	if !reflect.DeepEqual(back[0].Patch, p) || back[0].PatchSummary != in.Machines[0].PatchSummary {
+		t.Errorf("back = %+v %q", back[0].Patch, back[0].PatchSummary)
+	}
+	if !back[1].Patch.Read.IsZero() {
+		t.Errorf("lap2 = %+v", back[1].Patch)
+	}
+}
+
 // The kind switches are the wire's closed pairing (FR-001): a kind must
 // ride to the wire and back as itself. They replaced a single map, so this
 // is what keeps the two directions from drifting apart when a kind is

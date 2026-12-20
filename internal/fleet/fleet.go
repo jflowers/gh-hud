@@ -153,6 +153,11 @@ type machineState struct {
 	// fleet-ansible verdict (ansible.go).
 	AnsibleWhy string
 	Ansible    string
+	// Patch is what the machine's patch metrics said when last read
+	// (patchstate.go); PatchSince is when each patch condition was first
+	// seen, for the thresholds (kept in fleet.json).
+	Patch      PatchState
+	PatchSince map[string]time.Time
 }
 
 // New builds a Coordinator, defaulting unset options and loading
@@ -232,12 +237,31 @@ func (c *Coordinator) Run(ctx context.Context) {
 	c.poll(ctx)
 	pollT := time.NewTicker(c.pollEvery)
 	drainT := time.NewTicker(drainCheckEvery)
+	patchT := time.NewTicker(patchReadEvery)
 	defer pollT.Stop()
 	defer drainT.Stop()
+	defer patchT.Stop()
+	// Patch metrics are read on their own goroutine, one pass at a time,
+	// so a slow machine never holds up a rollout step (patchstate.go).
+	patchBusy := make(chan struct{}, 1)
+	readPatches := func() {
+		select {
+		case patchBusy <- struct{}{}:
+		default:
+			return // the last pass is still reading
+		}
+		go func() {
+			defer func() { <-patchBusy }()
+			c.readPatchStates(ctx)
+		}()
+	}
+	readPatches()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-patchT.C:
+			readPatches()
 		case <-c.wake:
 			c.poll(ctx)
 		case <-pollT.C:
@@ -798,6 +822,11 @@ type MachineStatus struct {
 	// what it did, or its FAIL line; "" before one ran since the hub
 	// started.
 	Ansible string
+	// Patch is the machine's patch state (patchstate.go); its Read is
+	// zero before the first read since the hub started. PatchSummary is
+	// it in a few words, as of the snapshot (PatchState.Summary).
+	Patch        PatchState
+	PatchSummary string
 }
 
 // StateText is the state as the fleet view shows it: "reindexing 7/15"
@@ -863,6 +892,8 @@ func (c *Coordinator) Snapshot() Snapshot {
 			NoDrain:        ms.NoDrain && ms.State != StateCurrent,
 			DrainWhy:       ms.DrainWhy,
 			Ansible:        ms.Ansible,
+			Patch:          ms.Patch.clone(),
+			PatchSummary:   ms.Patch.Summary(c.opts.Clock.Now()),
 		}
 		if ms.State == StateDraining && !ms.DrainStart.IsZero() {
 			st.Waited = c.opts.Clock.Now().Sub(ms.DrainStart)

@@ -89,6 +89,10 @@ type fakeRunner struct {
 	// <machine> <sha> <flag>" and "apply <machine> <sha>" — so tests can
 	// pin fleet-ansible ahead of each apply (#258).
 	calls []string
+	// metricsOut is machine → its node_exporter's /metrics (patchstate.go);
+	// metricsErr is machine → the read failing.
+	metricsOut map[string]string
+	metricsErr map[string]error
 }
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
@@ -131,6 +135,12 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 		// The default mirrors the real bootstrap's silent-skip verdict,
 		// so tests assert the production contract (ansible.go).
 		return ansibleOK + name + ": no ansible/fleet-ansible at this commit\n", "", nil
+	}
+	if len(argv) > 0 && argv[0] == "curl" && argv[len(argv)-1] == patchMetricsURL {
+		if err := f.metricsErr[machine]; err != nil {
+			return "", "curl: (7) Failed to connect to 127.0.0.1 port 9100\n", err
+		}
+		return f.metricsOut[machine], "", nil
 	}
 	if len(argv) > 0 && argv[0] == "env" {
 		i := 1

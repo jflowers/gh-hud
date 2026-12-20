@@ -935,6 +935,13 @@ func (m *Model) fleetView() string {
 			}
 			lines = append(lines, st.Render("    ansible: "+truncatePlain(ms.Ansible, 82)))
 		}
+		if ms.PatchSummary != "" || len(ms.Patch.Concerns) > 0 {
+			st, text := comment, "    patch: "+ms.PatchSummary
+			if len(ms.Patch.Concerns) > 0 {
+				st, text = bad, text+" — "+strings.Join(ms.Patch.Concerns, "; ")
+			}
+			lines = append(lines, st.Render(truncatePlain(text, 86)))
+		}
 		if ms.Pruned != "" {
 			st := comment
 			if strings.Contains(ms.Pruned, "failed") {
