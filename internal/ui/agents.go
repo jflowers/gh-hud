@@ -22,7 +22,7 @@ const (
 	agTaskW   = 9
 	agMachW   = 6
 	agWsW     = 26
-	agStatusW = 9
+	agStatusW = 10 // "superseded"
 	agTookW   = 5
 	agAgeW    = 4
 )
@@ -58,6 +58,8 @@ func shortStatus(s dispatch.RunStatus) string {
 		return "left work"
 	case dispatch.RunUnknown:
 		return "unknown"
+	case dispatch.RunSuperseded:
+		return "superseded"
 	}
 	return string(s)
 }

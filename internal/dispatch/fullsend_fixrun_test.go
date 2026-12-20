@@ -280,3 +280,19 @@ func TestAutoDispatch_ReadsFixRuns(t *testing.T) {
 		t.Fatalf("stage = %+v", st)
 	}
 }
+
+func TestRepoPath_EscapesEachSegment(t *testing.T) {
+	cases := []struct{ repo, want string }{
+		{"acme/app", "acme/app"},
+		{"acme/my.app-2_x", "acme/my.app-2_x"},
+		{"acme/a?b", "acme/a%3Fb"},
+		{"acme/a#b", "acme/a%23b"},
+		{"acme/a/b", "acme/a%2Fb"},
+		{"no-slash", "no-slash"},
+	}
+	for _, tc := range cases {
+		if got := repoPath(tc.repo); got != tc.want {
+			t.Errorf("repoPath(%q) = %q, want %q", tc.repo, got, tc.want)
+		}
+	}
+}

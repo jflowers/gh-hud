@@ -168,3 +168,29 @@ func TestWorkspacesTab(t *testing.T) {
 		t.Errorf("2 should open Mine: wsMode %v filter %v", m.wsMode, m.filter)
 	}
 }
+
+func TestShortStatus_FitsTheStatusColumn(t *testing.T) {
+	cases := []struct {
+		status dispatch.RunStatus
+		want   string
+	}{
+		{dispatch.RunRunning, "running"},
+		{dispatch.RunBlocked, "blocked"},
+		{dispatch.RunOK, "ok"},
+		{dispatch.RunFailed, "failed"},
+		{dispatch.RunLeftWork, "left work"},
+		{dispatch.RunUnknown, "unknown"},
+		{dispatch.RunSuperseded, "superseded"},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.status), func(t *testing.T) {
+			got := shortStatus(tc.status)
+			if got != tc.want {
+				t.Errorf("shortStatus(%q) = %q, want %q", tc.status, got, tc.want)
+			}
+			if cell := padPlain(got, agStatusW, false); cell != tc.want+strings.Repeat(" ", agStatusW-width(tc.want)) {
+				t.Errorf("status cell for %q = %q; it doesn't fit %d columns", tc.status, cell, agStatusW)
+			}
+		})
+	}
+}

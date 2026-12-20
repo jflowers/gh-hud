@@ -158,11 +158,21 @@ func isFixJob(name string) bool {
 	return name == "Fix" || strings.HasSuffix(name, " / Fix")
 }
 
+// repoPath is an owner/name repo as REST path segments, each escaped, so
+// a reserved character in either can't reshape the path.
+func repoPath(repo string) string {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok {
+		return url.PathEscape(repo)
+	}
+	return url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
 // readFixRun finds the post's fix run and reads it.
 func (d *Dispatcher) readFixRun(ctx context.Context, it model.Item, at, now time.Time) (fixRun, error) {
 	from := at.Add(-fixRunSkew).UTC().Format(time.RFC3339)
 	path := fmt.Sprintf("repos/%s/actions/runs?event=issue_comment&per_page=100&created=%s",
-		it.Repo, url.QueryEscape(">="+from))
+		repoPath(it.Repo), url.QueryEscape(">="+from))
 	var list struct {
 		Total int     `json:"total_count"`
 		Runs  []ghRun `json:"workflow_runs"`
@@ -185,7 +195,7 @@ func (d *Dispatcher) readFixRun(ctx context.Context, it model.Item, at, now time
 		var jobs struct {
 			Jobs []ghJob `json:"jobs"`
 		}
-		if err := d.rest(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/jobs?per_page=100", it.Repo, r.ID), &jobs); err != nil {
+		if err := d.rest(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/jobs?per_page=100", repoPath(it.Repo), r.ID), &jobs); err != nil {
 			return fixRun{}, err
 		}
 		fr, ok := fixRunFrom(r, jobs.Jobs)

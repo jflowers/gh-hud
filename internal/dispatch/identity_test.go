@@ -98,8 +98,13 @@ func writeAgentEnv(t *testing.T, home, contents string) {
 }
 
 func TestPaneSetupBot(t *testing.T) {
-	if n := len(paneSetup(true, false)); n >= 1000 {
-		t.Errorf("setup line is %d bytes; a line typed before the shell is up must fit the 1024-byte tty buffer", n)
+	// A guarded org's dispatch adds the org rules to the line, so every
+	// variant must fit, not only the plain bot one.
+	for _, v := range []struct{ bot, rules bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		n := len(paneSetup(v.bot, v.rules))
+		if n >= 1000 {
+			t.Errorf("paneSetup(bot=%v, rules=%v) is %d bytes; a line typed before the shell is up must fit the 1024-byte tty buffer", v.bot, v.rules, n)
+		}
 	}
 	if strings.Contains(paneSetup(true, false), testBotToken) {
 		t.Fatal("setup line holds a token value")
