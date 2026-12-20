@@ -24,7 +24,12 @@ under [Unreleased] until a release tags them.
   its forced pass ran. Before this, jflowers/get-out read as matching uf
   0.26.0 with April agent definitions: uf had no forced pass, the plain
   init skips existing agents, and the clean result was recorded as
-  verified.
+  verified. Rollout order: an older gh-hud refuses a manifest with a
+  key it doesn't know, so the dotfiles manifest must not set
+  `stale_paths` or `accept_stale` until every hub runs this version.
+  A fix that refreshes stale files skips the shrink guard for them
+  (the fix flow has no `--allow-shrink`); shrink elsewhere is still
+  refused. The unknown-key error now says to upgrade.
 
 - The fleet rollout runs the OS layer (#258, `internal/fleet/ansible.go`).
   A commit range that changes `ansible/` in the dotfiles repo, or one that

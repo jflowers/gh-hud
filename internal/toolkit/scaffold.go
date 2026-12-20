@@ -311,9 +311,13 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 		return fail(StatusCurrent, "")
 	}
 	res.Held = held(res.Files, s.Manifest.HoldPaths) || len(res.Refreshed) > 0
-	if res.Deleted > 500 && res.Deleted > 2*res.Added && !o.AllowShrink && !upgrades(runs, had, o.Since) {
+	// Refreshed stale files are the release's own text put back over an
+	// old copy, so the shrink they cause is expected. Leave them out of
+	// the guard: the fix flow has no --allow-shrink to get past it.
+	_, added, deleted := parseNumstat(withoutFiles(numstat, res.Refreshed))
+	if deleted > 500 && deleted > 2*added && !o.AllowShrink && !upgrades(runs, had, o.Since) {
 		return fail(StatusRefused, "deletes %d lines and adds %d, and nothing says the repo is older than %s: it may be ahead (rerun with --allow-shrink if that's intended)",
-			res.Deleted, res.Added, versionsText(runs))
+			deleted, added, versionsText(runs))
 	}
 	if o.DryRun {
 		return fail(StatusDryRun, "%s", diffSummary(res))
@@ -633,6 +637,22 @@ func parseNumstat(out string) (files []string, added, deleted int) {
 		files = append(files, f[2])
 	}
 	return files, added, deleted
+}
+
+// withoutFiles drops the numstat lines for the given files.
+func withoutFiles(numstat string, files []string) string {
+	if len(files) == 0 {
+		return numstat
+	}
+	var keep []string
+	for _, line := range strings.Split(numstat, "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) == 3 && slices.Contains(files, f[2]) {
+			continue
+		}
+		keep = append(keep, line)
+	}
+	return strings.Join(keep, "\n")
 }
 
 // held reports whether any file is under a hold path.
