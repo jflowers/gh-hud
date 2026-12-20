@@ -45,9 +45,9 @@ type Fake struct {
 	// NudgeSt and Nudged are what NudgeStatus and Nudge return.
 	NudgeSt slacknotify.Status
 	Nudged  slacknotify.Result
-	// Plan and Cut are what ReleasePlan and CutRelease return.
-	Plan *releases.Plan
-	Cut  *releases.CutResult
+	// Release is what CutRelease returns, and its Plan what ReleasePlan
+	// returns; nil answers nil for both.
+	Release *releases.CutResult
 
 	// Snaps and Events, when set, are what Subscribe returns, so a test
 	// can stream; otherwise Subscribe's channels never deliver.
@@ -367,12 +367,15 @@ func (f *Fake) ReleasePlan(_ context.Context, repo, tag string) (*releases.Plan,
 	if err := f.call("ReleasePlan %s %s", repo, tag); err != nil {
 		return nil, err
 	}
-	return f.Plan, nil
+	if f.Release == nil {
+		return nil, nil
+	}
+	return f.Release.Plan, nil
 }
 
 func (f *Fake) CutRelease(_ context.Context, repo, tag, head string) (*releases.CutResult, error) {
 	if err := f.call("CutRelease %s %s %s", repo, tag, head); err != nil {
 		return nil, err
 	}
-	return f.Cut, nil
+	return f.Release, nil
 }

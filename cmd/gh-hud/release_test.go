@@ -18,7 +18,7 @@ func readyPlan() *releases.Plan {
 }
 
 func TestCutRelease_AsksThenCuts(t *testing.T) {
-	f := &hubtest.Fake{Plan: readyPlan(), Cut: &releases.CutResult{RunURL: "https://x/runs/1"}}
+	f := &hubtest.Fake{Release: &releases.CutResult{Plan: readyPlan(), RunURL: "https://x/runs/1"}}
 	var out, errb bytes.Buffer
 	code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Terminal: true, In: strings.NewReader("y\n"), Out: &out, Err: &errb})
 	if code != 0 {
@@ -54,7 +54,7 @@ func TestCutRelease_DoesntCut(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := &hubtest.Fake{Plan: c.plan}
+			f := &hubtest.Fake{Release: &releases.CutResult{Plan: c.plan}}
 			var out, errb bytes.Buffer
 			c.p.Repo, c.p.Out, c.p.Err = "acme/tool", &out, &errb
 			if code := cutRelease(t.Context(), f, c.p); code != 1 || !strings.Contains(errb.String(), c.want) {
@@ -68,7 +68,7 @@ func TestCutRelease_DoesntCut(t *testing.T) {
 }
 
 func TestCutRelease_YesAndErrors(t *testing.T) {
-	f := &hubtest.Fake{Plan: readyPlan(), Cut: &releases.CutResult{WorkflowURL: "https://x/workflows/release.yml"}}
+	f := &hubtest.Fake{Release: &releases.CutResult{Plan: readyPlan(), WorkflowURL: "https://x/workflows/release.yml"}}
 	var out, errb bytes.Buffer
 	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Tag: "v1.3.0", Yes: true, Out: &out, Err: &errb}); code != 0 ||
 		!strings.Contains(out.String(), "dispatched v1.3.0; no run showed up yet: https://x/workflows/release.yml") || strings.Contains(out.String(), "[y/N]") {
