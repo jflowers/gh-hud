@@ -496,7 +496,7 @@ With the supervisor on, it reads what's unreleased and what's in flight,
 then answers with one of:
 
 - release now, with a tag;
-- wrap up a few issues or PRs first.
+- wrap up a few open issues (up to 5) first.
 
 Its answer is a desktop alert and shows on the case. **Cut Release…**
 opens the release sheet with the tag it named: every check and your
@@ -504,6 +504,29 @@ confirmation still stand between it and a release. The hub never runs a
 release action itself; the TUI, MCP and Android get a refusal or no
 button. **Snooze** holds the case for a day, a week, or until the next
 release. The agent token can snooze, because snoozing only holds work.
+
+**Wrap Up First…** (#558) appears when the answer is to wrap up first.
+After you confirm, gh-hud does the following as you:
+
+1. It checks each named issue is still open and isn't a PR.
+2. It opens a release piece, "Cut release v1.3.0 of acme/tool", with the
+   human-gate label (`human_gate_label`).
+3. It opens the epic "Release acme/tool v1.3.0". The wrap-up issues and
+   the release piece are its sub-issues, and the release piece is blocked
+   by each wrap-up issue.
+4. It enrolls the epic.
+
+Its plan comes from that structure, without the planner, and waits for
+your approval like any epic's. Approving it starts the wrap-up issues but
+never the release piece: no agent works on it, whatever its labels say.
+Once the release piece is ready, the epic row offers **Cut Release
+v1.3.0…**. When the Releases view sees that tag (or a later one) released,
+gh-hud closes the release piece with a link to the release, and the epic
+finishes as usual.
+
+Only you can open a wrap-up epic: the agent token is refused, and MCP has
+no tool for it. A repo has one open wrap-up epic at a time, and while it's
+open the repo's `release_due` case stays held.
 
 **Nudge Maintainers…** in a pull request's right-click menu (the item
 lists and the Plan) asks the maintainers in Slack to approve it, through

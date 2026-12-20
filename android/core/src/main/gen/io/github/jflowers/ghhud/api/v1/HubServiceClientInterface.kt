@@ -264,4 +264,11 @@ public interface HubServiceClientInterface {
    *  its next release (0), or not any more (-1). It only holds work.
    */
   public suspend fun snoozeRelease(request: SnoozeReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<SnoozeReleaseResponse>
+
+  /**
+   *  WrapUpRelease opens the wrap-up epic a release_due case's answer
+   *  proposes (#558): a human-gated release piece, the tracking issue with
+   *  both as sub-issues, and enrolls it for plan approval. Owner only.
+   */
+  public suspend fun wrapUpRelease(request: WrapUpReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<WrapUpReleaseResponse>
 }

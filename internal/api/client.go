@@ -709,6 +709,21 @@ func (c *Client) SnoozeRelease(ctx context.Context, repo string, days int) (disp
 	return sn, nil
 }
 
+// WrapUpRelease opens a due release's wrap-up epic. A note (something to
+// fix by hand) comes back as an error with the epic's ref.
+func (c *Client) WrapUpRelease(ctx context.Context, caseID string) (string, error) {
+	ctx, cancel := withDeadline(ctx, 3*time.Minute)
+	defer cancel()
+	resp, err := c.rpc.WrapUpRelease(ctx, connect.NewRequest(&pb.WrapUpReleaseRequest{CaseId: caseID}))
+	if err != nil {
+		return "", fromConnect(err)
+	}
+	if n := resp.Msg.GetNote(); n != "" {
+		return resp.Msg.GetEpic(), errors.New(n)
+	}
+	return resp.Msg.GetEpic(), nil
+}
+
 func (c *Client) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
 	ctx, cancel := withDeadline(ctx, 3*time.Minute) // the hub plans again, dispatches and looks for the run
 	defer cancel()

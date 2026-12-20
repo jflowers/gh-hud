@@ -253,6 +253,12 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     /// its next release (0), or not any more (-1). It only holds work.
     @available(iOS 13, *)
     func `snoozeRelease`(request: Ghhud_V1_SnoozeReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_SnoozeReleaseResponse>
+
+    /// WrapUpRelease opens the wrap-up epic a release_due case's answer
+    /// proposes (#558): a human-gated release piece, the tracking issue with
+    /// both as sub-issues, and enrolls it for plan approval. Owner only.
+    @available(iOS 13, *)
+    func `wrapUpRelease`(request: Ghhud_V1_WrapUpReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_WrapUpReleaseResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -488,6 +494,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/SnoozeRelease", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `wrapUpRelease`(request: Ghhud_V1_WrapUpReleaseRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_WrapUpReleaseResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/WrapUpRelease", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -535,6 +546,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let releasePlan = Connect.MethodSpec(name: "ReleasePlan", service: "ghhud.v1.HubService", type: .unary)
             public static let cutRelease = Connect.MethodSpec(name: "CutRelease", service: "ghhud.v1.HubService", type: .unary)
             public static let snoozeRelease = Connect.MethodSpec(name: "SnoozeRelease", service: "ghhud.v1.HubService", type: .unary)
+            public static let wrapUpRelease = Connect.MethodSpec(name: "WrapUpRelease", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

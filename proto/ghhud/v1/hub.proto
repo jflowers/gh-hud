@@ -189,6 +189,10 @@ service HubService {
   // SnoozeRelease holds a repo's release_due case (#550): for days, until
   // its next release (0), or not any more (-1). It only holds work.
   rpc SnoozeRelease(SnoozeReleaseRequest) returns (SnoozeReleaseResponse);
+  // WrapUpRelease opens the wrap-up epic a release_due case's answer
+  // proposes (#558): a human-gated release piece, the tracking issue with
+  // both as sub-issues, and enrolls it for plan approval. Owner only.
+  rpc WrapUpRelease(WrapUpReleaseRequest) returns (WrapUpReleaseResponse);
 }
 
 message GetSnapshotRequest {}
@@ -1167,6 +1171,10 @@ enum CaseActionKind {
   // a release_due case's answer: a client opens Cut Release… with tag;
   // ExecuteCaseAction refuses it
   CASE_ACTION_KIND_RELEASE = 7;
+  // a release_due case's "wrap up first" answer: pr_numbers are the issues
+  // to finish, tag the release; a client offers WrapUpRelease;
+  // ExecuteCaseAction refuses it
+  CASE_ACTION_KIND_WRAP_UP = 8;
 }
 
 // CaseAction is one executable step an escalated decision carries
@@ -1242,6 +1250,18 @@ message Epic {
   // without asking for approval again.
   repeated EpicReplan replans = 25;
   repeated string approved_adds = 26;
+  // release: set on a wrap-up epic gh-hud opened for a due release (#558).
+  EpicRelease release = 27;
+}
+
+// EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for
+// cutting tag, which only you do (Cut Release…); gh-hud closes it once the
+// repo has released tag or later (released).
+message EpicRelease {
+  string repo = 1;
+  string tag = 2;
+  string piece = 3;
+  bool released = 4;
 }
 
 // EpicReplan is a proposed change to an epic's plan (epic.Replan), made on
@@ -1831,6 +1851,17 @@ message CutReleaseRequest {
 message SnoozeReleaseRequest {
   string repo = 1;
   int32 days = 2; // 1 to 90; 0: until the repo's next release; -1: lift it
+}
+
+message WrapUpReleaseRequest {
+  string case_id = 1;
+}
+
+message WrapUpReleaseResponse {
+  string epic = 1; // owner/repo#N, enrolled
+  // note: what didn't take (a sub-issue or blocked-by link to add by hand);
+  // the epic is open and enrolled all the same.
+  string note = 2;
 }
 
 message SnoozeReleaseResponse {

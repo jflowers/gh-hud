@@ -177,6 +177,10 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: n.Note}
 			case n.State != epic.NodeReady:
 				continue // done, dropped, in progress (its PR has rows), waiting
+			case e.Release != nil && n.Ref == e.Release.Piece:
+				// The release is yours to cut (#558): no agent starts on it,
+				// whatever its labels say.
+				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "release: cut " + e.Release.Tag + " from Cut Release…"}
 			case viaFullsend && pieceTriageHold(it) != "":
 				row.Stage = Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "epic: " + pieceTriageHold(it)}
 			case d.holdLabel(it.Labels) != "":

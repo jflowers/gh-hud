@@ -72,6 +72,16 @@ public enum CaseActionKind
    * <code>CASE_ACTION_KIND_RELEASE = 7;</code>
    */
   CASE_ACTION_KIND_RELEASE(7),
+  /**
+   * <pre>
+   * a release_due case's "wrap up first" answer: pr_numbers are the issues
+   * to finish, tag the release; a client offers WrapUpRelease;
+   * ExecuteCaseAction refuses it
+   * </pre>
+   *
+   * <code>CASE_ACTION_KIND_WRAP_UP = 8;</code>
+   */
+  CASE_ACTION_KIND_WRAP_UP(8),
   UNRECOGNIZED(-1),
   ;
 
@@ -136,6 +146,16 @@ public enum CaseActionKind
    * <code>CASE_ACTION_KIND_RELEASE = 7;</code>
    */
   public static final int CASE_ACTION_KIND_RELEASE_VALUE = 7;
+  /**
+   * <pre>
+   * a release_due case's "wrap up first" answer: pr_numbers are the issues
+   * to finish, tag the release; a client offers WrapUpRelease;
+   * ExecuteCaseAction refuses it
+   * </pre>
+   *
+   * <code>CASE_ACTION_KIND_WRAP_UP = 8;</code>
+   */
+  public static final int CASE_ACTION_KIND_WRAP_UP_VALUE = 8;
 
 
   @java.lang.Override
@@ -166,6 +186,7 @@ public enum CaseActionKind
       case 5: return CASE_ACTION_KIND_NOOP_PUSH;
       case 6: return CASE_ACTION_KIND_DISPATCH;
       case 7: return CASE_ACTION_KIND_RELEASE;
+      case 8: return CASE_ACTION_KIND_WRAP_UP;
       default: return null;
     }
   }

@@ -194,8 +194,8 @@ func TestReleaseAnswer_Decision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dec.Summary != "Wrap up #12, #15 first, then release: they finish the sync feature" || dec.Actions[0].Tag != "v1.3.0" ||
-		!strings.Contains(dec.Actions[0].Label, "anyway") {
+	if dec.Summary != "Wrap up #12, #15 first, then release: they finish the sync feature" || len(dec.Actions) != 2 || dec.Actions[1].Tag != "v1.3.0" ||
+		!strings.Contains(dec.Actions[1].Label, "anyway") {
 		t.Errorf("wrap_up: %+v", dec)
 	}
 

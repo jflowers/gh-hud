@@ -159,3 +159,23 @@ func TestSnoozeRelease_Days(t *testing.T) {
 		t.Errorf("no dispatcher: %v", err)
 	}
 }
+
+func TestWrapUpRelease_RefusesTheAgent(t *testing.T) {
+	d := &fakeDisp{}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d, Logf: func(string, ...any) {}})
+	if _, err := h.WrapUpRelease(WithCaller(t.Context(), CallerAgent), "c1"); !errors.Is(err, ErrAgentRelease) {
+		t.Errorf("agent: %v", err)
+	}
+	if ref, err := h.WrapUpRelease(WithCaller(t.Context(), CallerOwner), "c1"); err != nil || ref != "acme/tool#202" {
+		t.Errorf("owner: %s, %v", ref, err)
+	}
+	d.mu.Lock()
+	calls := strings.Join(d.calls, ",")
+	d.mu.Unlock()
+	if calls != "WrapUpRelease c1" {
+		t.Errorf("calls = %q", calls)
+	}
+	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).WrapUpRelease(t.Context(), "c1"); !errors.Is(err, ErrNoDispatch) {
+		t.Errorf("no dispatcher: %v", err)
+	}
+}

@@ -379,6 +379,11 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
   /// a release_due case's answer: a client opens Cut Release… with tag;
   /// ExecuteCaseAction refuses it
   case release // = 7
+
+  /// a release_due case's "wrap up first" answer: pr_numbers are the issues
+  /// to finish, tag the release; a client offers WrapUpRelease;
+  /// ExecuteCaseAction refuses it
+  case wrapUp // = 8
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -395,6 +400,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     case 5: self = .noopPush
     case 6: self = .dispatch
     case 7: self = .release
+    case 8: self = .wrapUp
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -409,6 +415,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     case .noopPush: return 5
     case .dispatch: return 6
     case .release: return 7
+    case .wrapUp: return 8
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -423,6 +430,7 @@ public nonisolated enum Ghhud_V1_CaseActionKind: SwiftProtobuf.Enum, Swift.CaseI
     .noopPush,
     .dispatch,
     .release,
+    .wrapUp,
   ]
 
 }
@@ -3786,11 +3794,42 @@ public nonisolated struct Ghhud_V1_Epic: @unchecked Sendable {
     set {_uniqueStorage()._approvedAdds = newValue}
   }
 
+  /// release: set on a wrap-up epic gh-hud opened for a due release (#558).
+  public var release: Ghhud_V1_EpicRelease {
+    get {_storage._release ?? Ghhud_V1_EpicRelease()}
+    set {_uniqueStorage()._release = newValue}
+  }
+  /// Returns true if `release` has been explicitly set.
+  public var hasRelease: Bool {_storage._release != nil}
+  /// Clears the value of `release`. Subsequent reads from it will return its default value.
+  public mutating func clearRelease() {_uniqueStorage()._release = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for
+/// cutting tag, which only you do (Cut Release…); gh-hud closes it once the
+/// repo has released tag or later (released).
+public nonisolated struct Ghhud_V1_EpicRelease: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var repo: String = String()
+
+  public var tag: String = String()
+
+  public var piece: String = String()
+
+  public var released: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// EpicReplan is a proposed change to an epic's plan (epic.Replan), made on
@@ -5670,6 +5709,35 @@ public nonisolated struct Ghhud_V1_SnoozeReleaseRequest: Sendable {
   public init() {}
 }
 
+public nonisolated struct Ghhud_V1_WrapUpReleaseRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var caseID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Ghhud_V1_WrapUpReleaseResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// owner/repo#N, enrolled
+  public var epic: String = String()
+
+  /// note: what didn't take (a sub-issue or blocked-by link to add by hand);
+  /// the epic is open and enrolled all the same.
+  public var note: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Ghhud_V1_SnoozeReleaseResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5754,7 +5822,7 @@ nonisolated extension Ghhud_V1_CIState: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_CaseActionKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CASE_ACTION_KIND_UNSPECIFIED\0\u{1}CASE_ACTION_KIND_RERUN_WORKFLOW\0\u{1}CASE_ACTION_KIND_RERUN_CHECK\0\u{1}CASE_ACTION_KIND_REINSPECT\0\u{1}CASE_ACTION_KIND_POST_COMMENT\0\u{1}CASE_ACTION_KIND_NOOP_PUSH\0\u{1}CASE_ACTION_KIND_DISPATCH\0\u{1}CASE_ACTION_KIND_RELEASE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CASE_ACTION_KIND_UNSPECIFIED\0\u{1}CASE_ACTION_KIND_RERUN_WORKFLOW\0\u{1}CASE_ACTION_KIND_RERUN_CHECK\0\u{1}CASE_ACTION_KIND_REINSPECT\0\u{1}CASE_ACTION_KIND_POST_COMMENT\0\u{1}CASE_ACTION_KIND_NOOP_PUSH\0\u{1}CASE_ACTION_KIND_DISPATCH\0\u{1}CASE_ACTION_KIND_RELEASE\0\u{1}CASE_ACTION_KIND_WRAP_UP\0")
 }
 
 nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
@@ -11170,7 +11238,7 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Epic"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0\u{1}release\0")
 
   fileprivate class _StorageClass {
     var _ref: String = String()
@@ -11199,6 +11267,7 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _runBudget: Int64 = 0
     var _replans: [Ghhud_V1_EpicReplan] = []
     var _approvedAdds: [String] = []
+    var _release: Ghhud_V1_EpicRelease? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11235,6 +11304,7 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _runBudget = source._runBudget
       _replans = source._replans
       _approvedAdds = source._approvedAdds
+      _release = source._release
     }
   }
 
@@ -11279,6 +11349,7 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 24: try { try decoder.decodeSingularInt64Field(value: &_storage._runBudget) }()
         case 25: try { try decoder.decodeRepeatedMessageField(value: &_storage._replans) }()
         case 26: try { try decoder.decodeRepeatedStringField(value: &_storage._approvedAdds) }()
+        case 27: try { try decoder.decodeSingularMessageField(value: &_storage._release) }()
         default: break
         }
       }
@@ -11369,6 +11440,9 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._approvedAdds.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._approvedAdds, fieldNumber: 26)
       }
+      try { if let v = _storage._release {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 27)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11404,10 +11478,56 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._runBudget != rhs_storage._runBudget {return false}
         if _storage._replans != rhs_storage._replans {return false}
         if _storage._approvedAdds != rhs_storage._approvedAdds {return false}
+        if _storage._release != rhs_storage._release {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_EpicRelease: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".EpicRelease"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}tag\0\u{1}piece\0\u{1}released\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.tag) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.piece) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.released) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 1)
+    }
+    if !self.tag.isEmpty {
+      try visitor.visitSingularStringField(value: self.tag, fieldNumber: 2)
+    }
+    if !self.piece.isEmpty {
+      try visitor.visitSingularStringField(value: self.piece, fieldNumber: 3)
+    }
+    if self.released != false {
+      try visitor.visitSingularBoolField(value: self.released, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_EpicRelease, rhs: Ghhud_V1_EpicRelease) -> Bool {
+    if lhs.repo != rhs.repo {return false}
+    if lhs.tag != rhs.tag {return false}
+    if lhs.piece != rhs.piece {return false}
+    if lhs.released != rhs.released {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14460,6 +14580,71 @@ nonisolated extension Ghhud_V1_SnoozeReleaseRequest: SwiftProtobuf.Message, Swif
   public static func ==(lhs: Ghhud_V1_SnoozeReleaseRequest, rhs: Ghhud_V1_SnoozeReleaseRequest) -> Bool {
     if lhs.repo != rhs.repo {return false}
     if lhs.days != rhs.days {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_WrapUpReleaseRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".WrapUpReleaseRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}case_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.caseID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.caseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.caseID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_WrapUpReleaseRequest, rhs: Ghhud_V1_WrapUpReleaseRequest) -> Bool {
+    if lhs.caseID != rhs.caseID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_WrapUpReleaseResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".WrapUpReleaseResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}epic\0\u{1}note\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.epic) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.epic.isEmpty {
+      try visitor.visitSingularStringField(value: self.epic, fieldNumber: 1)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_WrapUpReleaseResponse, rhs: Ghhud_V1_WrapUpReleaseResponse) -> Bool {
+    if lhs.epic != rhs.epic {return false}
+    if lhs.note != rhs.note {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

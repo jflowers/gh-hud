@@ -63,7 +63,7 @@ func toConnect(err error) error {
 	}
 	switch {
 	case errors.Is(err, hub.ErrNoDispatch), errors.Is(err, hub.ErrNoFleet), errors.Is(err, hub.ErrNoToolkit), errors.Is(err, toolkit.ErrCantFix), errors.Is(err, hub.ErrNoRestart),
-		errors.Is(err, slacknotify.ErrOff), errors.Is(err, hub.ErrNoReleases), errors.Is(err, releases.ErrRefused):
+		errors.Is(err, slacknotify.ErrOff), errors.Is(err, hub.ErrNoReleases), errors.Is(err, releases.ErrRefused), errors.Is(err, dispatch.ErrWrapUp):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, hub.ErrAgentRelease):
 		return connect.NewError(connect.CodePermissionDenied, err)
@@ -683,6 +683,27 @@ func (s *Server) SnoozeRelease(ctx context.Context, req *connect.Request[pb.Snoo
 		return nil, toConnect(err)
 	}
 	return connect.NewResponse(&pb.SnoozeReleaseResponse{Repo: sn.Repo, Until: ts(sn.Until), Latest: sn.Latest}), nil
+}
+
+// WrapUpRelease opens and enrolls a due release's wrap-up epic (#558).
+// Owner only, as CutRelease: it opens issues in your name.
+func (s *Server) WrapUpRelease(ctx context.Context, req *connect.Request[pb.WrapUpReleaseRequest]) (*connect.Response[pb.WrapUpReleaseResponse], error) {
+	switch hub.Caller(ctx) {
+	case hub.CallerOwner:
+	case hub.CallerAgent:
+		return nil, connect.NewError(connect.CodePermissionDenied, hub.ErrAgentRelease)
+	default:
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may open a wrap-up epic"))
+	}
+	ref, err := s.b.WrapUpRelease(ctx, req.Msg.GetCaseId())
+	if err != nil && ref == "" {
+		return nil, toConnect(err)
+	}
+	out := &pb.WrapUpReleaseResponse{Epic: ref}
+	if err != nil {
+		out.Note = err.Error()
+	}
+	return connect.NewResponse(out), nil
 }
 
 // CutRelease runs a repo's release workflow (#549). Like the case

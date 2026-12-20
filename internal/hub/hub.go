@@ -34,6 +34,7 @@ type Dispatcher interface {
 	Queue() []dispatch.QueueEntry
 	Cases() []dispatch.Case
 	SnoozeRelease(repo string, d time.Duration, now time.Time) (dispatch.ReleaseSnooze, error)
+	WrapUpRelease(ctx context.Context, caseID string) (string, error)
 	Epics() []epic.Epic
 	// EpicsWithRuns is Epics with the pieces that have a run on them
 	// marked running (dispatch.EpicsWithRuns), fullsend's runs included.
@@ -303,6 +304,10 @@ type Backend interface {
 	// SnoozeRelease holds repo's release_due case for days (1 to 90),
 	// until its next release (0), or lifts the snooze (-1) (#550).
 	SnoozeRelease(ctx context.Context, repo string, days int) (dispatch.ReleaseSnooze, error)
+	// WrapUpRelease opens and enrolls the wrap-up epic a release_due
+	// case's answer proposes (#558), returning its ref; an error with a
+	// ref says what to fix by hand. The agent token can't (ErrAgentRelease).
+	WrapUpRelease(ctx context.Context, caseID string) (string, error)
 }
 
 // Options configures a Hub.

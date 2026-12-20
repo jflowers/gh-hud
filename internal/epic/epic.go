@@ -167,6 +167,19 @@ type Epic struct {
 	// max_total_runs; 0: no limit). Worked out from the runs, not stored.
 	Runs      int `json:"runs,omitempty"`
 	RunBudget int `json:"run_budget,omitempty"`
+	// Release is set on a wrap-up epic gh-hud opened for a due release
+	// (#558): its last piece is the release, which only you cut.
+	Release *Release `json:"release,omitempty"`
+}
+
+// Release is a wrap-up epic's release: the repo and tag it ends in, and
+// the piece that stands for cutting it. No agent ever starts on Piece;
+// gh-hud closes it once the repo has released Tag or later (Released).
+type Release struct {
+	Repo     string `json:"repo"`
+	Tag      string `json:"tag"`
+	Piece    string `json:"piece"` // owner/repo#N
+	Released bool   `json:"released,omitempty"`
 }
 
 // BudgetSpent reports whether an approved epic has used its run budget:
