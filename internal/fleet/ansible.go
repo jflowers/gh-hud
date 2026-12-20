@@ -107,15 +107,16 @@ func (c *Coordinator) doAnsible(ctx context.Context, name, target string) bool {
 	c.mu.Unlock()
 	var out, errOut string
 	var err error
-	if !fullSHA(target) {
+	switch {
+	case !fullSHA(target):
 		// The bootstrap hands $sha to git, so a target that isn't a
 		// full 40-hex SHA must never reach it: as an option
 		// (--upload-pack=) or a ref (HEAD, a short SHA) it would run
 		// something else. Fail the machine here instead (SC-002).
 		out = ansibleFail + name + ": rollout target is not a full commit SHA: " + target
-	} else if hub == "" {
+	case hub == "":
 		out = ansibleFail + name + ": no local hub machine to run it from"
-	} else {
+	default:
 		flag := "0"
 		if onHub {
 			flag = "1"
