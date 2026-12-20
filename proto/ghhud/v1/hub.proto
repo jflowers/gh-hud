@@ -176,6 +176,16 @@ service HubService {
   // [slack_notify] is off; the agent token can't call Nudge.
   rpc NudgeStatus(NudgeStatusRequest) returns (NudgeStatusResponse);
   rpc Nudge(NudgeRequest) returns (NudgeResponse);
+
+  // Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+  // reads what the release would be and checks it as `gh ship release`
+  // does; it only reads. CutRelease plans it again, refuses unless every
+  // check passes and the default branch is still at head, then runs the
+  // repo's release workflow with the tag. FAILED_PRECONDITION when
+  // [releases] is off or the release mayn't happen; the agent token can't
+  // call CutRelease: a release is yours.
+  rpc ReleasePlan(ReleasePlanRequest) returns (ReleasePlanResponse);
+  rpc CutRelease(CutReleaseRequest) returns (CutReleaseResponse);
 }
 
 message GetSnapshotRequest {}
@@ -1710,4 +1720,58 @@ message NudgeResponse {
   string error = 3;
   google.protobuf.Timestamp sent_at = 4;
   repeated string routes = 5;
+}
+
+message ReleasePlanRequest {
+  string repo = 1; // owner/repo, in repos.yaml
+  string tag = 2; // "" plans the suggested tag
+}
+
+// ReleasePlanResponse is what releasing a repo would do, and whether it
+// may: ready when every check passed.
+message ReleasePlanResponse {
+  string repo = 1;
+  string branch = 2; // the default branch
+  string head = 3; // its HEAD commit: CutRelease's head
+  string latest = 4; // the newest semver tag, "" for none
+  string tag = 5; // the tag asked for, else suggested
+  string suggested = 6;
+  string workflow = 7; // the release workflow's file, "" for none
+  // ahead is the commits since latest; commits lists the newest of them,
+  // newest first.
+  int32 ahead = 8;
+  repeated ReleaseCommit commits = 9;
+  repeated ReleaseCheck checks = 10; // in order: tag, unreleased, ci, workflow, running
+  bool ready = 11;
+}
+
+// ReleaseCommit is one unreleased commit.
+message ReleaseCommit {
+  string sha = 1;
+  string subject = 2;
+  string type = 3; // conventional-commit type (feat, fix, ...), "" for none
+  bool breaking = 4;
+}
+
+// ReleaseCheck is one condition a release needs.
+message ReleaseCheck {
+  string name = 1; // tag, unreleased, ci, workflow or running
+  bool ok = 2;
+  string detail = 3;
+}
+
+message CutReleaseRequest {
+  string repo = 1;
+  string tag = 2;
+  // head is the commit the plan you approved was for (ReleasePlanResponse
+  // .head); the cut refuses when the branch moved since.
+  string head = 3;
+}
+
+message CutReleaseResponse {
+  ReleasePlanResponse plan = 1; // the plan it released by
+  // run_url is the release run it started, "" when none showed up in
+  // time; workflow_url lists the workflow's runs.
+  string run_url = 2;
+  string workflow_url = 3;
 }

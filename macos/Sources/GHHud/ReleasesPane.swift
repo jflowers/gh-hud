@@ -5,8 +5,8 @@ import SwiftUI
 // The Releases pane (#218): every repo jflowers/ship releases, from its
 // repos.yaml, with the latest release, the commits since it, the ship
 // version it's on and its last release run. Double-click opens the
-// release; the right-click menu opens its unreleased commits, last run or
-// repo, or copies the `gh ship release` command.
+// release; the right-click menu cuts a release (#549), opens its unreleased
+// commits, last run or repo, or copies the `gh ship release` command.
 
 struct ReleasesPane: View {
     let conn: HubConnection
@@ -66,6 +66,9 @@ struct ReleasesPane: View {
                 }
             }
         }
+        .sheet(item: Binding(get: { ui.cutting.map(CutTarget.init) }, set: { ui.cutting = $0?.id })) { t in
+            CutReleaseSheet(conn: conn, repo: t.id)
+        }
     }
 
     @ViewBuilder
@@ -85,6 +88,9 @@ struct ReleasesPane: View {
 
     @ViewBuilder
     private func menu(_ r: ReleaseRow) -> some View {
+        Button("Cut Release…") { ui.cutting = r.id }
+            .help("Plan a release of \(r.repo), check it, then run its release workflow")
+        Divider()
         if let url = r.releaseURL {
             Button("Open Release \(r.latest)") { NSWorkspace.shared.open(url) }
         }
@@ -103,6 +109,11 @@ struct ReleasesPane: View {
             NSPasteboard.general.setString(r.releaseCommand, forType: .string)
         }
         .help("gh ship release \(r.repo) <tag>")
+    }
+
+    /// The repo a Cut Release sheet is for, as the sheet's item.
+    struct CutTarget: Identifiable {
+        let id: String
     }
 
     /// "jflowers/ship/repos.yaml" → "jflowers/ship/blob/HEAD/repos.yaml".

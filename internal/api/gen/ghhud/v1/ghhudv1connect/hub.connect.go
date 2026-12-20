@@ -141,6 +141,10 @@ const (
 	HubServiceNudgeStatusProcedure = "/ghhud.v1.HubService/NudgeStatus"
 	// HubServiceNudgeProcedure is the fully-qualified name of the HubService's Nudge RPC.
 	HubServiceNudgeProcedure = "/ghhud.v1.HubService/Nudge"
+	// HubServiceReleasePlanProcedure is the fully-qualified name of the HubService's ReleasePlan RPC.
+	HubServiceReleasePlanProcedure = "/ghhud.v1.HubService/ReleasePlan"
+	// HubServiceCutReleaseProcedure is the fully-qualified name of the HubService's CutRelease RPC.
+	HubServiceCutReleaseProcedure = "/ghhud.v1.HubService/CutRelease"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -286,6 +290,15 @@ type HubServiceClient interface {
 	// [slack_notify] is off; the agent token can't call Nudge.
 	NudgeStatus(context.Context, *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error)
 	Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error)
+	// Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+	// reads what the release would be and checks it as `gh ship release`
+	// does; it only reads. CutRelease plans it again, refuses unless every
+	// check passes and the default branch is still at head, then runs the
+	// repo's release workflow with the tag. FAILED_PRECONDITION when
+	// [releases] is off or the release mayn't happen; the agent token can't
+	// call CutRelease: a release is yours.
+	ReleasePlan(context.Context, *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error)
+	CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -551,6 +564,18 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("Nudge")),
 			connect.WithClientOptions(opts...),
 		),
+		releasePlan: connect.NewClient[v1.ReleasePlanRequest, v1.ReleasePlanResponse](
+			httpClient,
+			baseURL+HubServiceReleasePlanProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ReleasePlan")),
+			connect.WithClientOptions(opts...),
+		),
+		cutRelease: connect.NewClient[v1.CutReleaseRequest, v1.CutReleaseResponse](
+			httpClient,
+			baseURL+HubServiceCutReleaseProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("CutRelease")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -598,6 +623,8 @@ type hubServiceClient struct {
 	restartHub          *connect.Client[v1.RestartHubRequest, v1.RestartHubResponse]
 	nudgeStatus         *connect.Client[v1.NudgeStatusRequest, v1.NudgeStatusResponse]
 	nudge               *connect.Client[v1.NudgeRequest, v1.NudgeResponse]
+	releasePlan         *connect.Client[v1.ReleasePlanRequest, v1.ReleasePlanResponse]
+	cutRelease          *connect.Client[v1.CutReleaseRequest, v1.CutReleaseResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -810,6 +837,16 @@ func (c *hubServiceClient) Nudge(ctx context.Context, req *connect.Request[v1.Nu
 	return c.nudge.CallUnary(ctx, req)
 }
 
+// ReleasePlan calls ghhud.v1.HubService.ReleasePlan.
+func (c *hubServiceClient) ReleasePlan(ctx context.Context, req *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error) {
+	return c.releasePlan.CallUnary(ctx, req)
+}
+
+// CutRelease calls ghhud.v1.HubService.CutRelease.
+func (c *hubServiceClient) CutRelease(ctx context.Context, req *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error) {
+	return c.cutRelease.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -953,6 +990,15 @@ type HubServiceHandler interface {
 	// [slack_notify] is off; the agent token can't call Nudge.
 	NudgeStatus(context.Context, *connect.Request[v1.NudgeStatusRequest]) (*connect.Response[v1.NudgeStatusResponse], error)
 	Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error)
+	// Cutting a release of a repo in ship's repos.yaml (#549). ReleasePlan
+	// reads what the release would be and checks it as `gh ship release`
+	// does; it only reads. CutRelease plans it again, refuses unless every
+	// check passes and the default branch is still at head, then runs the
+	// repo's release workflow with the tag. FAILED_PRECONDITION when
+	// [releases] is off or the release mayn't happen; the agent token can't
+	// call CutRelease: a release is yours.
+	ReleasePlan(context.Context, *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error)
+	CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1214,6 +1260,18 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("Nudge")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceReleasePlanHandler := connect.NewUnaryHandler(
+		HubServiceReleasePlanProcedure,
+		svc.ReleasePlan,
+		connect.WithSchema(hubServiceMethods.ByName("ReleasePlan")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceCutReleaseHandler := connect.NewUnaryHandler(
+		HubServiceCutReleaseProcedure,
+		svc.CutRelease,
+		connect.WithSchema(hubServiceMethods.ByName("CutRelease")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -1300,6 +1358,10 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceNudgeStatusHandler.ServeHTTP(w, r)
 		case HubServiceNudgeProcedure:
 			hubServiceNudgeHandler.ServeHTTP(w, r)
+		case HubServiceReleasePlanProcedure:
+			hubServiceReleasePlanHandler.ServeHTTP(w, r)
+		case HubServiceCutReleaseProcedure:
+			hubServiceCutReleaseHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1475,4 +1537,12 @@ func (UnimplementedHubServiceHandler) NudgeStatus(context.Context, *connect.Requ
 
 func (UnimplementedHubServiceHandler) Nudge(context.Context, *connect.Request[v1.NudgeRequest]) (*connect.Response[v1.NudgeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.Nudge is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ReleasePlan(context.Context, *connect.Request[v1.ReleasePlanRequest]) (*connect.Response[v1.ReleasePlanResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ReleasePlan is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) CutRelease(context.Context, *connect.Request[v1.CutReleaseRequest]) (*connect.Response[v1.CutReleaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.CutRelease is not implemented"))
 }

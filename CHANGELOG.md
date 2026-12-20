@@ -8,6 +8,17 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- **Cut Release…** in the Mac app's Releases pane, and
+  `gh-hud release <owner/repo> [tag]`, release a repo in ship's
+  `repos.yaml` from gh-hud (#549, slice 1 of #548).
+  - The plan suggests the next tag from the conventional commits since the
+    latest tag, and runs the checks `gh ship release` makes.
+  - The hub plans again at the moment of release. It refuses if a check
+    fails or the default branch moved since you looked. Otherwise it runs
+    the repo's release workflow with the tag.
+  - New API: `ReleasePlan`, a read the agent token may call, and
+    `CutRelease`, which is owner-only: the agent token is refused at both
+    the listener and the handler, and MCP has no tool for it.
 - The drift check now finds user-owned scaffold files that have fallen
   behind the release (`internal/toolkit/drift.go`). A tool's `stale_paths`
   (`stale_paths = [".opencode/agents/"]` beside `force = ["--force"]`)

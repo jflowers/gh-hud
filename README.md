@@ -441,6 +441,32 @@ opens the release; the right-click menu opens its unreleased commits, its
 last run or the repo, or copies `gh ship release <repo> ` to finish with a
 tag. The hub reads it all every 15 minutes, and Refresh (⌘R) reads it now.
 
+**Cut Release…** in that menu releases the repo from the app (#549). The
+sheet shows:
+
+- the suggested tag, which you can edit;
+- the commits since the latest tag, grouped into breaking changes,
+  features, fixes and the rest;
+- the checks `gh ship release` makes:
+  - the tag is semver, new and newer than the latest;
+  - there are commits since the latest tag;
+  - nothing failed on the default branch's HEAD, where a macOS job that
+    never got a runner doesn't count;
+  - the repo has a workflow that calls ship with a `tag` input;
+  - no release run is going.
+
+**Release…** is enabled only when every check passes for the tag in the
+field. An edited tag needs **Check** first. Releasing asks once more, then
+the hub plans again and refuses if any check fails or the branch moved
+since you looked. Otherwise it runs the release workflow on the default
+branch and links to the run. ship's preflight checks once more inside it.
+
+Only one cut runs at a time per repo. The agent token can plan a release
+but never cut one, and MCP has no tool for it.
+
+`gh-hud release <owner/repo> [tag] [-y]` does the same from a terminal: it
+prints the plan, asks, then cuts. Without `-y` it needs a terminal.
+
 **Nudge Maintainers…** in a pull request's right-click menu (the item
 lists and the Plan) asks the maintainers in Slack to approve it, through
 [jflowers/gh-slack-notify](https://github.com/jflowers/gh-slack-notify)'s

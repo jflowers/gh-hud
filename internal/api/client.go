@@ -17,6 +17,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/slacknotify"
 )
 
@@ -682,4 +683,24 @@ func (c *Client) Nudge(ctx context.Context, ref string) (slacknotify.Result, err
 		return slacknotify.Result{}, fromConnect(err)
 	}
 	return NudgeResultFromPB(resp.Msg), nil
+}
+
+func (c *Client) ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error) {
+	ctx, cancel := withDeadline(ctx, time.Minute)
+	defer cancel()
+	resp, err := c.rpc.ReleasePlan(ctx, connect.NewRequest(&pb.ReleasePlanRequest{Repo: repo, Tag: tag}))
+	if err != nil {
+		return nil, fromConnect(err)
+	}
+	return ReleasePlanFromPB(resp.Msg), nil
+}
+
+func (c *Client) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
+	ctx, cancel := withDeadline(ctx, 3*time.Minute) // the hub plans again, dispatches and looks for the run
+	defer cancel()
+	resp, err := c.rpc.CutRelease(ctx, connect.NewRequest(&pb.CutReleaseRequest{Repo: repo, Tag: tag, Head: head}))
+	if err != nil {
+		return nil, fromConnect(err)
+	}
+	return CutResultFromPB(resp.Msg), nil
 }

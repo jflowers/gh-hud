@@ -1,0 +1,93 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jflowers/gh-hud/internal/hub/hubtest"
+	"github.com/jflowers/gh-hud/internal/releases"
+)
+
+func readyPlan() *releases.Plan {
+	return &releases.Plan{Repo: "acme/tool", Branch: "main", Head: "1111111aaaa", Latest: "v1.2.3", Tag: "v1.3.0",
+		Suggested: "v1.3.0", Workflow: "release.yml", Ahead: 2,
+		Commits: []releases.Commit{{SHA: "a2aaaaaaa", Subject: "feat!: --json", Type: "feat", Breaking: true}, {SHA: "a1aaaaaaa", Subject: "fix: x", Type: "fix"}},
+		Checks:  []releases.Check{{Name: "tag", OK: true, Detail: "v1.3.0 after v1.2.3"}, {Name: "ci", OK: true, Detail: "nothing failed"}}}
+}
+
+func TestCutRelease_AsksThenCuts(t *testing.T) {
+	f := &hubtest.Fake{Plan: readyPlan(), Cut: &releases.CutResult{RunURL: "https://x/runs/1"}}
+	var out, errb bytes.Buffer
+	code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Terminal: true, In: strings.NewReader("y\n"), Out: &out, Err: &errb})
+	if code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	for _, want := range []string{
+		"acme/tool: v1.3.0 (latest v1.2.3, 2 commits since; suggested v1.3.0), release.yml on main @ 1111111",
+		"  ! a2aaaaa feat!: --json", "    a1aaaaa fix: x", "✓ tag: v1.3.0 after v1.2.3", "Release acme/tool v1.3.0? [y/N]", "https://x/runs/1",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	// It cuts the plan's tag at the plan's head, not a fresh read's.
+	if f.Called("ReleasePlan acme/tool") != 1 || f.Called("CutRelease acme/tool v1.3.0 1111111aaaa") != 1 {
+		t.Errorf("calls = %q", f.Calls)
+	}
+}
+
+func TestCutRelease_DoesntCut(t *testing.T) {
+	notReady := readyPlan()
+	notReady.Checks[1] = releases.Check{Name: "ci", Detail: "failed on 1111111: test"}
+	cases := []struct {
+		name string
+		plan *releases.Plan
+		p    releaseParams
+		want string
+	}{
+		{"answered no", readyPlan(), releaseParams{Terminal: true, In: strings.NewReader("n\n")}, "not released"},
+		{"no answer", readyPlan(), releaseParams{Terminal: true, In: strings.NewReader("")}, "not released"},
+		{"no terminal", readyPlan(), releaseParams{In: strings.NewReader("y\n")}, "pass -y"},
+		{"not ready, even with -y", notReady, releaseParams{Yes: true}, "not releasing acme/tool v1.3.0: ci: failed on 1111111: test"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &hubtest.Fake{Plan: c.plan}
+			var out, errb bytes.Buffer
+			c.p.Repo, c.p.Out, c.p.Err = "acme/tool", &out, &errb
+			if code := cutRelease(t.Context(), f, c.p); code != 1 || !strings.Contains(errb.String(), c.want) {
+				t.Errorf("code %d, stderr %q, want %q", code, errb.String(), c.want)
+			}
+			if f.Called("CutRelease") != 0 {
+				t.Errorf("cut anyway: %q", f.Calls)
+			}
+		})
+	}
+}
+
+func TestCutRelease_YesAndErrors(t *testing.T) {
+	f := &hubtest.Fake{Plan: readyPlan(), Cut: &releases.CutResult{WorkflowURL: "https://x/workflows/release.yml"}}
+	var out, errb bytes.Buffer
+	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Tag: "v1.3.0", Yes: true, Out: &out, Err: &errb}); code != 0 ||
+		!strings.Contains(out.String(), "dispatched v1.3.0; no run showed up yet: https://x/workflows/release.yml") || strings.Contains(out.String(), "[y/N]") {
+		t.Errorf("code %d out %q err %q", code, out.String(), errb.String())
+	}
+	if f.Called("ReleasePlan acme/tool v1.3.0") != 1 {
+		t.Errorf("calls = %q", f.Calls)
+	}
+	f = &hubtest.Fake{Err: errors.New("the Releases view is off")}
+	out.Reset()
+	errb.Reset()
+	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 1 || !strings.Contains(errb.String(), "the Releases view is off") {
+		t.Errorf("code %d err %q", code, errb.String())
+	}
+}
+
+func TestRunReleaseUsage(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := runRelease(nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "usage: gh-hud release <owner/repo> [tag] [-y]") {
+		t.Errorf("code %d: %s", code, errb.String())
+	}
+}

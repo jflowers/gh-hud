@@ -1,0 +1,146 @@
+package hub
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jflowers/gh-hud/internal/releases"
+)
+
+// fakeGitHub answers REST paths from JSON bodies and records POSTs; a
+// POST waits on block when it's set.
+type fakeGitHub struct {
+	mu    sync.Mutex
+	resp  map[string]string
+	posts []string
+	block chan struct{}
+	// posting is closed when the first POST arrives.
+	posting chan struct{}
+}
+
+func (f *fakeGitHub) REST(_ context.Context, path string, out any) error {
+	f.mu.Lock()
+	body, ok := f.resp[path]
+	f.mu.Unlock()
+	if !ok {
+		return errors.New("gh " + path + ": Not Found (HTTP 404)")
+	}
+	return json.Unmarshal([]byte(body), out)
+}
+
+func (f *fakeGitHub) PostFields(_ context.Context, path string, _ map[string]string, _ any) error {
+	f.mu.Lock()
+	f.posts = append(f.posts, path)
+	first := len(f.posts) == 1
+	f.mu.Unlock()
+	if first && f.posting != nil {
+		close(f.posting)
+	}
+	if f.block != nil {
+		<-f.block
+	}
+	return nil
+}
+
+const relHead = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+func releasableGitHub() *fakeGitHub {
+	wf := base64.StdEncoding.EncodeToString([]byte("on:\n  workflow_dispatch:\n    inputs:\n      tag: {}\njobs:\n  r: { uses: jflowers/ship/.github/workflows/go-release.yml@x }\n"))
+	return &fakeGitHub{resp: map[string]string{
+		"repos/acme/tool":                                                                       `{"default_branch": "main"}`,
+		"repos/acme/tool/commits/main":                                                          `{"sha": "` + relHead + `"}`,
+		"repos/acme/tool/git/matching-refs/tags/v":                                              `[{"ref": "refs/tags/v1.2.3"}]`,
+		"repos/acme/tool/compare/v1.2.3..." + relHead:                                           `{"ahead_by": 1, "commits": [{"sha": "a1", "commit": {"message": "fix: x"}}]}`,
+		"repos/acme/tool/commits/" + relHead + "/check-runs?per_page=100":                       `{"check_runs": []}`,
+		"repos/acme/tool/contents/.github/workflows":                                            `[{"name": "release.yml", "type": "file"}]`,
+		"repos/acme/tool/contents/.github/workflows/release.yml":                                `{"content": "` + wf + `"}`,
+		"repos/acme/tool/actions/workflows/release.yml/runs?per_page=10":                        `{"workflow_runs": []}`,
+		"repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5": `{"workflow_runs": [{"head_sha": "` + relHead + `", "html_url": "https://x/runs/7", "created_at": "2099-01-01T00:00:00Z"}]}`,
+	}}
+}
+
+func releaseHub(gh *fakeGitHub) (*Hub, *fakeReleases) {
+	rel := &fakeReleases{snap: releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool"}}}}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Releases: rel, ReleaseAPI: gh,
+		Logf: func(string, ...any) {}})
+	return h, rel
+}
+
+func TestCutRelease_Dispatches(t *testing.T) {
+	gh := releasableGitHub()
+	h, rel := releaseHub(gh)
+	ctx := WithCaller(t.Context(), CallerOwner)
+	p, err := h.ReleasePlan(ctx, "acme/tool", "")
+	if err != nil || p.Tag != "v1.2.4" || !p.Ready() {
+		t.Fatalf("plan = %+v, %v", p, err)
+	}
+	res, err := h.CutRelease(ctx, "acme/tool", p.Tag, p.Head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.RunURL != "https://x/runs/7" || len(gh.posts) != 1 || gh.posts[0] != "repos/acme/tool/actions/workflows/release.yml/dispatches" {
+		t.Errorf("run %q posts %q", res.RunURL, gh.posts)
+	}
+	if rel.checks.Load() != 1 {
+		t.Errorf("the Releases view read again %d times, want once", rel.checks.Load())
+	}
+}
+
+func TestCutRelease_Refuses(t *testing.T) {
+	gh := releasableGitHub()
+	h, _ := releaseHub(gh)
+	owner := WithCaller(t.Context(), CallerOwner)
+	if _, err := h.CutRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", "v1.2.4", relHead); !errors.Is(err, ErrAgentRelease) {
+		t.Errorf("agent: %v", err)
+	}
+	if _, err := h.CutRelease(owner, "acme/other", "v1.0.0", relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "isn't on a ship workflow in repos.yaml") {
+		t.Errorf("repo not in repos.yaml: %v", err)
+	}
+	if _, err := h.ReleasePlan(owner, "acme/other", ""); !errors.Is(err, releases.ErrRefused) {
+		t.Errorf("plan of a repo not in repos.yaml: %v", err)
+	}
+	if _, err := h.CutRelease(owner, "acme/tool", "v1.2.4", "2222222"); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "moved") {
+		t.Errorf("moved head: %v", err)
+	}
+	off := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch})
+	if _, err := off.ReleasePlan(owner, "acme/tool", ""); !errors.Is(err, ErrNoReleases) {
+		t.Errorf("view off, plan: %v", err)
+	}
+	if _, err := off.CutRelease(owner, "acme/tool", "v1.2.4", relHead); !errors.Is(err, ErrNoReleases) {
+		t.Errorf("view off, cut: %v", err)
+	}
+	if len(gh.posts) != 0 {
+		t.Errorf("dispatched %q despite refusing", gh.posts)
+	}
+}
+
+// TestCutRelease_OneAtATime: a second cut of the same repo while one is
+// dispatching is refused, not queued behind it.
+func TestCutRelease_OneAtATime(t *testing.T) {
+	gh := releasableGitHub()
+	gh.block, gh.posting = make(chan struct{}), make(chan struct{})
+	h, _ := releaseHub(gh)
+	ctx := WithCaller(t.Context(), CallerOwner)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead)
+		done <- err
+	}()
+	<-gh.posting
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "is being cut") {
+		t.Errorf("second cut: %v", err)
+	}
+	close(gh.block)
+	if err := <-done; err != nil {
+		t.Fatalf("first cut: %v", err)
+	}
+	// Once it's done, the repo can be cut again (the plan's checks decide).
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead); err != nil {
+		t.Errorf("cut after the first finished: %v", err)
+	}
+}

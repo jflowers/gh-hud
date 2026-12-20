@@ -99,6 +99,9 @@ var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceReadPaneProcedure:       false,
 	ghhudv1connect.HubServiceTranscriptProcedure:     false,
 	ghhudv1connect.HubServiceNudgeStatusProcedure:    false,
+	// ReleasePlan only reads; CutRelease is left out on purpose: a
+	// release is yours.
+	ghhudv1connect.HubServiceReleasePlanProcedure: false,
 	// true: it changes something, so the hub logs it.
 	ghhudv1connect.HubServiceRefreshProcedure:    true,
 	ghhudv1connect.HubServiceDispatchProcedure:   true,

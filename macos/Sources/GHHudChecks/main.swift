@@ -1226,6 +1226,52 @@ do {
     check(ReleaseList.state(s, now: now) == s.releases.error, "releases: the manifest's error")
 }
 
+// MARK: cut release (#549)
+
+do {
+    func commit(_ sha: String, _ subject: String, _ type: String = "", breaking: Bool = false) -> Ghhud_V1_ReleaseCommit {
+        var c = Ghhud_V1_ReleaseCommit()
+        c.sha = sha
+        c.subject = subject
+        c.type = type
+        c.breaking = breaking
+        return c
+    }
+    var p = Ghhud_V1_ReleasePlanResponse()
+    p.repo = "acme/tool"
+    p.branch = "main"
+    p.head = "1111111aaaa"
+    p.latest = "v1.2.3"
+    p.tag = "v2.0.0"
+    p.suggested = "v2.0.0"
+    p.workflow = "release.yml"
+    p.ahead = 6
+    p.commits = [commit("aaaaaaa1", "fix: a", "fix"), commit("bbbbbbb2", "feat!: b", "feat", breaking: true),
+                 commit("ccccccc3", "feat: c", "feat"), commit("ddddddd4", "Merge pull request #5"), commit("eeeeeee5", "perf: e", "perf")]
+    var ok = Ghhud_V1_ReleaseCheck()
+    ok.name = "tag"
+    ok.ok = true
+    ok.detail = "v2.0.0 after v1.2.3"
+    p.checks = [ok]
+    p.ready = true
+    let c = CutPlan(p)
+    check(c.summary == "v1.2.3 → v2.0.0 · 6 commits · release.yml on main @ 1111111", "cut: summary \(c.summary)")
+    check(c.groups.map(\.title) == ["Breaking", "Features", "Fixes", "Other"], "cut: groups in order")
+    check(c.groups[0].commits == ["bbbbbbb feat!: b"] && c.groups[2].commits == ["aaaaaaa fix: a", "eeeeeee perf: e"],
+          "cut: breaking first, perf with the fixes")
+    check(c.more == 1, "cut: the commits the plan didn't list")
+    check(c.canCut("v2.0.0") && c.canCut(" v2.0.0 "), "cut: the planned tag can be cut")
+    check(!c.canCut("v2.0.1"), "cut: an edited tag needs checking first")
+    p.ready = false
+    check(!CutPlan(p).canCut("v2.0.0"), "cut: not with a failed check")
+    p.latest = ""
+    p.ahead = 1
+    p.commits = [commit("aaaaaaa1", "chore: x", "chore")]
+    let first = CutPlan(p)
+    check(first.summary.hasPrefix("first release → v2.0.0 · 1 commit ·") && first.groups.map(\.title) == ["Other"] && first.more == 0,
+          "cut: a first release \(first.summary)")
+}
+
 // MARK: app update
 
 do {
