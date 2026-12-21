@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/lean"
 )
 
 // RunStatus is a dispatch's state as the dashboard shows it.
@@ -501,7 +502,7 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	}
 	switch {
 	case r.Agent != "":
-		o = d.readLean(ctx, r)
+		o = readLean(ctx, r, d.leanPull)
 	case !o.unreachable:
 		o = d.readOutcome(ctx, m, r.Dir, id)
 	}
@@ -977,7 +978,7 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("read the run's log: %w", err)
 		}
-		return leanTranscript(log)
+		return lean.Transcript(log)
 	}
 	return d.export(ctx, d.machineFor(r.Machine), r.Dir, r.SessionID)
 }

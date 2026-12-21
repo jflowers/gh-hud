@@ -1,0 +1,313 @@
+// Package lean is the Claude Code protocol layer of a lean run: the argv,
+// environment, and login state of the CLI, the run-result line it ends
+// with, and the log it writes — read back as events, a verdict, and a
+// transcript.
+//
+// A lean run is headless and local to the hub. It gets no MCP servers (the
+// user's include gh-hud's own, which can dispatch) and none of the hub's
+// model API keys, which would bill the run to the key instead of the CLI's
+// login. Its output is the run's log; a small shell wrapper (Script)
+// writes the exit status beside it, so a hub that restarted mid-run can
+// still finish the record.
+//
+// The agent ends with a run-result line. "done" is checked against GitHub:
+// the run succeeded only if the pull request it names is there.
+package lean
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/gh"
+	"github.com/jflowers/gh-hud/internal/model"
+)
+
+//go:embed prompts/issue.md
+var issuePrompt string
+
+const (
+	// resultLine starts the line a lean agent ends its run with.
+	resultLine = "run-result:"
+	// MaxRun is how long a lean run may take before it is stopped.
+	MaxRun = 4 * time.Hour
+	// Script runs "$@" and leaves its exit status in the file $1. The
+	// trap has it outlive a cancel's SIGTERM until the agent is gone,
+	// so nothing is still writing when the checkout is cleaned up.
+	Script = `trap : TERM; f=$1; shift; "$@"; rc=$?; echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
+)
+
+// Prompt is the prompt for an issue; note says what an earlier run left,
+// "" for nothing.
+func Prompt(it model.Item, note string) string {
+	p := strings.NewReplacer("{url}", it.URL, "{repo}", it.Repo, "{num}", strconv.Itoa(it.Num)).Replace(issuePrompt)
+	if note = strings.TrimSpace(note); note != "" {
+		p += "\n" + note + "\n"
+	}
+	return p
+}
+
+// Args is Claude Code's argv. The prompt comes last.
+func Args(cfg config.AgentConfig, session, title, rules, prompt string) []string {
+	args := []string{
+		"-p", "--output-format", "stream-json", "--verbose",
+		"--model", cfg.Model,
+		"--permission-mode", cfg.PermissionMode, "--permission-prompts", "none",
+		"--strict-mcp-config",
+		"--session-id", session, "--name", title,
+	}
+	if rules != "" {
+		args = append(args, "--append-system-prompt", rules)
+	}
+	return append(args, prompt)
+}
+
+// Env is env without what would change who the run is or who pays for it:
+// model API keys and endpoints, the settings of a Claude session the hub
+// may have been started from, and the tokens named in dropTokens. The
+// CLI's own login, and where it is kept, stay.
+func Env(env []string, dropTokens ...string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN":
+			return false
+		}
+		for _, tok := range dropTokens {
+			if k == tok {
+				return true
+			}
+		}
+		return strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "CLAUDE")
+	})
+}
+
+// Binary finds Claude Code on the hub.
+func Binary() (string, error) {
+	p, err := exec.LookPath("claude")
+	if err != nil {
+		return "", fmt.Errorf("claude isn't installed on the hub: %w", err)
+	}
+	return p, nil
+}
+
+// Ready refuses a lean run before any checkout is touched when the agent
+// isn't installed or logged in.
+func Ready(ctx context.Context, dropTokens ...string) error {
+	bin, err := Binary()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "auth", "status")
+	cmd.Env = Env(os.Environ(), dropTokens...)
+	out, err := cmd.Output() // exits non-zero when logged out, and still answers
+	var st struct {
+		LoggedIn bool `json:"loggedIn"`
+	}
+	if jerr := json.Unmarshal(out, &st); jerr != nil {
+		return fmt.Errorf("claude auth status: %w", errors.Join(err, jerr))
+	}
+	if !st.LoggedIn {
+		return errors.New("claude isn't logged in on the hub: run `claude auth login` there")
+	}
+	return nil
+}
+
+// NewSessionID is a random (version 4) UUID.
+func NewSessionID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // never fails (crypto/rand)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// ExitFile is where a lean run's exit status is written.
+func ExitFile(log string) string { return log + ".exit" }
+
+// event is the slice of a stream-json line gh-hud reads.
+type event struct {
+	Type      string    `json:"type"`
+	Timestamp time.Time `json:"timestamp"`
+	// Of the closing "result" event.
+	IsError bool   `json:"is_error"`
+	Result  string `json:"result"`
+	Message struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+}
+
+// block is one content block of a message.
+type block struct {
+	Type      string         `json:"type"`
+	Text      string         `json:"text"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Input     map[string]any `json:"input"`
+	ToolUseID string         `json:"tool_use_id"`
+	IsError   bool           `json:"is_error"`
+}
+
+// events reads a run's log, skipping lines that aren't events (what the
+// CLI wrote to stderr, a line cut off by a kill).
+func events(log []byte) []event {
+	var out []event
+	r := bufio.NewReader(bytes.NewReader(log))
+	for {
+		line, err := r.ReadBytes('\n')
+		var e event
+		if json.Unmarshal(line, &e) == nil && e.Type != "" {
+			out = append(out, e)
+		}
+		if err != nil {
+			return out
+		}
+	}
+}
+
+// result is the run-result line.
+type result struct {
+	Status string `json:"status"`
+	PR     int    `json:"pr"`
+	Why    string `json:"why"`
+}
+
+// parseResult reads the run-result line that ends text.
+func parseResult(text string) (result, error) {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	last := strings.Trim(strings.TrimSpace(lines[len(lines)-1]), "`")
+	body, ok := strings.CutPrefix(last, resultLine)
+	if !ok {
+		return result{}, errors.New("the agent ended without a " + resultLine + " line")
+	}
+	var r result
+	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &r); err != nil {
+		return result{}, fmt.Errorf("the agent's %s line doesn't parse: %w", resultLine, err)
+	}
+	return r, nil
+}
+
+// Verdict is what a run's log and exit status say. Code is 0 or 1, or nil
+// while the run is still going; Summary and Reason are raw, for the caller
+// to truncate to fit its outcome.
+type Verdict struct {
+	Code    *int
+	Summary string
+	Reason  string
+}
+
+// Judge reads what a run's log and exit status (nil when none was
+// written) say. A run that claims a pull request returns its number, for
+// the caller to check.
+func Judge(log []byte, exit *int) (Verdict, int) {
+	var res *event
+	for _, e := range events(log) {
+		if e.Type == "result" {
+			res = &e
+		}
+	}
+	one, zero := 1, 0
+	if res == nil {
+		why := "the agent was stopped before it finished"
+		if exit != nil {
+			why = fmt.Sprintf("claude exited %d without a result", *exit)
+		}
+		return Verdict{Code: &one, Reason: why}, 0
+	}
+	summary := strings.TrimSpace(res.Result)
+	if res.IsError || (exit != nil && *exit != 0) {
+		why := summary
+		if why == "" {
+			why = "claude reported an error"
+		}
+		return Verdict{Code: &one, Summary: summary, Reason: why}, 0
+	}
+	r, err := parseResult(res.Result)
+	switch {
+	case err != nil:
+		return Verdict{Code: &one, Summary: summary, Reason: err.Error()}, 0
+	case r.Status == "failed":
+		return Verdict{Code: &one, Summary: summary, Reason: "the agent couldn't finish: " + r.Why}, 0
+	case r.Status != "done" || r.PR <= 0:
+		return Verdict{Code: &one, Summary: summary, Reason: "the agent's " + resultLine + " line names no pull request"}, 0
+	}
+	return Verdict{Code: &zero, Summary: summary}, r.PR
+}
+
+// Pull is the slice of a pull request a run's claim is checked by.
+type Pull struct {
+	State     string     `json:"state"`
+	MergedAt  *time.Time `json:"merged_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	User      struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+// ReadPull reads a pull request and who is asking.
+func ReadPull(ctx context.Context, repo string, pr int) (Pull, string, error) {
+	c := gh.New()
+	me, err := c.User(ctx)
+	if err != nil {
+		return Pull{}, "", err
+	}
+	var p Pull
+	err = c.REST(ctx, fmt.Sprintf("repos/%s/pulls/%d", repo, pr), &p)
+	return p, me, err
+}
+
+// Transcript renders a run's log in the shape of `opencode export`, which
+// is what every viewer reads.
+func Transcript(log []byte) (string, error) {
+	type m = map[string]any
+	msgs := []m{}
+	tools := map[string]m{} // tool call id → its state
+	for _, e := range events(log) {
+		if e.Type != "assistant" && e.Type != "user" {
+			continue
+		}
+		var blocks []block
+		if json.Unmarshal(e.Message.Content, &blocks) != nil {
+			continue
+		}
+		parts := []m{}
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				parts = append(parts, m{"type": "text", "text": b.Text})
+			case "tool_use":
+				st := m{"status": "completed", "input": b.Input}
+				tools[b.ID] = st
+				parts = append(parts, m{"type": "tool", "tool": b.Name, "state": st})
+			case "tool_result":
+				if st := tools[b.ToolUseID]; st != nil && b.IsError {
+					st["status"] = "error"
+				}
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		info := m{"role": e.Message.Role}
+		if !e.Timestamp.IsZero() {
+			info["time"] = m{"created": e.Timestamp.UnixMilli()}
+		}
+		msgs = append(msgs, m{"info": info, "parts": parts})
+	}
+	out, err := json.Marshal(m{"messages": msgs})
+	return string(out), err
+}

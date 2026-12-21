@@ -79,10 +79,10 @@ func (d *Dispatcher) canQueue(task Task, it model.Item, tasks []Task) error {
 	if it.Ref() == "" {
 		return errors.New("item has no PR/issue number")
 	}
-	if !slices.Contains(tasks, task.Base()) {
+	if !slices.Contains(tasks, TaskBase(task)) {
 		return fmt.Errorf("%s doesn't apply to %s", task, it.Ref())
 	}
-	if task.Agent() != "" {
+	if taskAgent(task) != "" {
 		_, err := d.leanFor(task, it)
 		return err
 	}
