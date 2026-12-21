@@ -138,7 +138,7 @@ func (h *Hub) CutRelease(ctx context.Context, repo, tag, head string) (*releases
 	}
 	run := res.RunURL
 	if run == "" {
-		run = "no run showed up yet: " + res.WorkflowURL
+		run = res.NoRun() + ": " + res.WorkflowURL
 	}
 	h.opts.Logf("release %s %s (%s): dispatched %s: %s", repo, tag, who, res.Plan.Workflow, run)
 	h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("releasing %s %s: %s", repo, tag, run)})

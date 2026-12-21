@@ -27,6 +27,7 @@ struct CutReleaseSheet: View {
     @State private var error: String?
     @State private var confirming = false
     @State private var run: URL?
+    @State private var runError = ""
     @State private var dispatched = false
 
     var body: some View {
@@ -60,7 +61,9 @@ struct CutReleaseSheet: View {
                 if let run {
                     Link("Releasing \(plan?.tag ?? tag): open the run", destination: run)
                 } else {
-                    Text("Dispatched; no run showed up yet. The Releases pane shows it when it does.")
+                    Text(runError.isEmpty
+                        ? "Dispatched; no run showed up yet. The Releases pane shows it when it does."
+                        : "Dispatched; couldn't read its runs (\(runError)). The Releases pane shows the run when it can.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -155,6 +158,7 @@ struct CutReleaseSheet: View {
             case .success(let r):
                 dispatched = true
                 run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
+                runError = r.runError
             case .failure(let why):
                 error = "Not released: \(why)"
             }

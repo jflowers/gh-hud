@@ -6,12 +6,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/jflowers/gh-hud/internal/releases"
 )
@@ -68,9 +69,13 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
 		p.Terminal = true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	return cutRelease(ctx, c, p)
+	return runCut(c, p)
+}
+
+// runCut is cutRelease with no deadline: the client bounds each call
+// itself, so the time you take to answer doesn't come out of the cut's.
+func runCut(b releaser, p releaseParams) int {
+	return cutRelease(context.Background(), b, p)
 }
 
 // cutRelease plans the release, prints it, asks, then cuts it from the
@@ -99,12 +104,18 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 		}
 	}
 	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// The hub finishes a cut its caller gave up on.
+		fmt.Fprintf(p.Err, "gh-hud release: timed out; %s %s may still be releasing. Look before you try again: https://github.com/%s/actions/workflows/%s\n",
+			plan.Repo, plan.Tag, plan.Repo, url.PathEscape(plan.Workflow))
+		return 1
+	}
 	if err != nil {
 		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
 		return 1
 	}
 	if res.RunURL == "" {
-		fmt.Fprintf(p.Out, "dispatched %s; no run showed up yet: %s\n", plan.Tag, res.WorkflowURL)
+		fmt.Fprintf(p.Out, "dispatched %s; %s: %s\n", plan.Tag, res.NoRun(), res.WorkflowURL)
 		return 0
 	}
 	fmt.Fprintln(p.Out, res.RunURL)

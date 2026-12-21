@@ -1878,4 +1878,7 @@ message CutReleaseResponse {
   // time; workflow_url lists the workflow's runs.
   string run_url = 2;
   string workflow_url = 3;
+  // run_error is why the last look for the run failed, "" when the runs
+  // could be read. The release is dispatched either way.
+  string run_error = 4;
 }

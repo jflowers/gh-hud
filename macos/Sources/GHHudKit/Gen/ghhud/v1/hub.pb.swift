@@ -5792,6 +5792,10 @@ public nonisolated struct Ghhud_V1_CutReleaseResponse: Sendable {
 
   public var workflowURL: String = String()
 
+  /// run_error is why the last look for the run failed, "" when the runs
+  /// could be read. The release is dispatched either way.
+  public var runError: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -14709,7 +14713,7 @@ nonisolated extension Ghhud_V1_SnoozeReleaseResponse: SwiftProtobuf.Message, Swi
 
 nonisolated extension Ghhud_V1_CutReleaseResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CutReleaseResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}plan\0\u{3}run_url\0\u{3}workflow_url\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}plan\0\u{3}run_url\0\u{3}workflow_url\0\u{3}run_error\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14720,6 +14724,7 @@ nonisolated extension Ghhud_V1_CutReleaseResponse: SwiftProtobuf.Message, SwiftP
       case 1: try { try decoder.decodeSingularMessageField(value: &self._plan) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.runURL) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.workflowURL) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.runError) }()
       default: break
       }
     }
@@ -14739,6 +14744,9 @@ nonisolated extension Ghhud_V1_CutReleaseResponse: SwiftProtobuf.Message, SwiftP
     if !self.workflowURL.isEmpty {
       try visitor.visitSingularStringField(value: self.workflowURL, fieldNumber: 3)
     }
+    if !self.runError.isEmpty {
+      try visitor.visitSingularStringField(value: self.runError, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14746,6 +14754,7 @@ nonisolated extension Ghhud_V1_CutReleaseResponse: SwiftProtobuf.Message, SwiftP
     if lhs._plan != rhs._plan {return false}
     if lhs.runURL != rhs.runURL {return false}
     if lhs.workflowURL != rhs.workflowURL {return false}
+    if lhs.runError != rhs.runError {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

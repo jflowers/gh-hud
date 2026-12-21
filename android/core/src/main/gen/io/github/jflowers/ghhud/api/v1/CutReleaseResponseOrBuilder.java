@@ -62,4 +62,26 @@ public interface CutReleaseResponseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getWorkflowUrlBytes();
+
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @return The runError.
+   */
+  java.lang.String getRunError();
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @return The bytes for runError.
+   */
+  com.google.protobuf.ByteString
+      getRunErrorBytes();
 }

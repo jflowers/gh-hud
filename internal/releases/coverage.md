@@ -14,10 +14,10 @@ or accepted with its reason.
 
 | Layer | Tests | Target |
 |---|---|---|
-| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestRunStateActive`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
+| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCut_RunLookupErrors`, `TestCICheck_ReadsEveryPage`, `TestRunStateActive`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
 | `internal/api` — wire + refusal | `TestCutRelease_RunsOnlyAsTheVouchedOwner`, `TestCutRelease_OverTheSocket`, `TestReleaseErrorsMapToCodes` (release_test.go), `TestEveryProcedureIsDecidedForTheAgent` (agent_test.go) | The converters round-trip over a real socket, CutRelease is owner-only, and the agent token is decided for every procedure — ReleasePlan allowed, CutRelease refused at both the LAN listener and the handler. |
 | `internal/hub` — hub methods | `TestCutRelease_Dispatches`, `TestCutRelease_Refuses`, `TestCutRelease_OneAtATime` (hub/release_test.go) | The hub re-plans before cutting, refuses what the plan refuses, and holds one cut per repo; `hubtest/fake.go` carries the ReleasePlan/CutRelease fields. |
-| `cmd/gh-hud` — CLI | `TestCutRelease_AsksThenCuts`, `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`, `TestRunReleaseUsage` (release_test.go) | The subcommand asks before cutting, honors `--yes`, and exits 1 on refusal and agent-token errors. |
+| `cmd/gh-hud` — CLI | `TestCutRelease_AsksThenCuts`, `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`, `TestCutRelease_RunNotRead`, `TestCutRelease_TimedOut`, `TestRunReleaseUsage` (release_test.go) | The subcommand asks before cutting, honors `--yes`, and exits 1 on refusal and agent-token errors. |
 | macOS sheet | GHHudChecks `// MARK: cut release (#549)` block (CutReleaseSheet/CutPlan/Releases) | The sheet groups the plan's commits, disables Release unless every check passes, accepts only the planned-or-rechecked tag, and summarizes a first release. |
 
 ## Strategy by layer: when a release is due (#550)
@@ -44,16 +44,19 @@ or accepted with its reason.
 - Workflow found the way `gh ship` finds it → `TestCallsShipWithTag`,
   `TestNewPlan_ReadyRelease` (ci.yml skipped, release.yml found).
 - Each check with its result, macOS-cancelled exception →
-  `TestNewPlan_FailedChecks`, `TestNewPlan_Errors` (tolerated 404s).
+  `TestNewPlan_FailedChecks`, `TestNewPlan_Errors` (tolerated 404s),
+  `TestCICheck_ReadsEveryPage`.
 - Cut re-plans and refuses on any failed check or moved HEAD →
   `TestCut_Refuses`, `TestCutRelease_Refuses`.
 - Cut dispatches and finds the run → `TestCut_Dispatches`,
-  `TestCut_NoRunShowsUp`, `TestCut_DispatchFails`.
+  `TestCut_NoRunShowsUp`, `TestCut_DispatchFails`,
+  `TestCut_RunLookupErrors`.
 - One cut per repo, owner-only, agent token denied, snapshot repos only →
   `TestCutRelease_OneAtATime`, `TestCutRelease_RunsOnlyAsTheVouchedOwner`,
   `TestEveryProcedureIsDecidedForTheAgent`.
 - CLI asks then cuts, `--yes`, exit codes → `TestCutRelease_AsksThenCuts`,
-  `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`.
+  `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`,
+  `TestCutRelease_TimedOut`.
 - Mac sheet gating → GHHudChecks cut-release block.
 
 ## Traceability (#550 scope → tests)
@@ -82,13 +85,11 @@ than changed in that PR, except where a row says it's accepted:
 - `ReleasePlanToPB`/`FromPB`, `CutResultToPB`/`FromPB` direct round-trips
   (clamp32, nil-vs-empty, Ready recomputation).
 - Hub: parallel cuts across repos, reuse after completion, mid-cut caller
-  cancellation (`WithoutCancel`), deadline propagation, fromConnect error
+  cancellation (`WithoutCancel`), fromConnect error
   mapping, unguarded `<-gh.posting`/`<-done` receives.
-- `findRun`: filter pinning (head SHA, since), ctx.Done /
-  REST-error-then-success interleave, and the swallowed REST errors
-  (CS-006: document where ignored).
+- `findRun`: filter pinning (head SHA, since) (#588) and ctx.Done.
 - `unacquiredMacOS` remaining branches: steps-non-empty with empty
-  runner_name; `ciCheck` pagination past page one (gate fails open).
+  runner_name.
 - `printPlan` display branches and ErrRefused/ErrAgentRelease stderr
   assertions; `-json` on `gh-hud release` (Constitution III).
 - `NextTag`/`readCommits` boundaries: the 250-commit truncation, the

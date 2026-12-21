@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -82,6 +84,50 @@ func TestCutRelease_YesAndErrors(t *testing.T) {
 	errb.Reset()
 	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 1 || !strings.Contains(errb.String(), "the Releases view is off") {
 		t.Errorf("code %d err %q", code, errb.String())
+	}
+}
+
+func TestCutRelease_RunNotRead(t *testing.T) {
+	f := &hubtest.Fake{Release: &releases.CutResult{Plan: readyPlan(), WorkflowURL: "https://x/wf", RunErr: "HTTP 502"}}
+	var out, errb bytes.Buffer
+	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 0 ||
+		!strings.Contains(out.String(), "dispatched v1.3.0; couldn't read its runs (HTTP 502): https://x/wf") {
+		t.Errorf("code %d out %q err %q", code, out.String(), errb.String())
+	}
+}
+
+// slowReleaser records whether each call came with a deadline, and answers
+// the cut with cutErr.
+type slowReleaser struct {
+	cutErr    error
+	deadlines []bool
+}
+
+func (s *slowReleaser) ReleasePlan(ctx context.Context, _, _ string) (*releases.Plan, error) {
+	_, ok := ctx.Deadline()
+	s.deadlines = append(s.deadlines, ok)
+	return readyPlan(), nil
+}
+
+func (s *slowReleaser) CutRelease(ctx context.Context, _, _, _ string) (*releases.CutResult, error) {
+	_, ok := ctx.Deadline()
+	s.deadlines = append(s.deadlines, ok)
+	return nil, s.cutErr
+}
+
+// TestCutRelease_TimedOut: the hub finishes a cut its caller gave up on, so
+// a timeout says the release may be going and where to look.
+func TestCutRelease_TimedOut(t *testing.T) {
+	s := &slowReleaser{cutErr: fmt.Errorf("cut: %w", context.DeadlineExceeded)}
+	var out, errb bytes.Buffer
+	code := runCut(s, releaseParams{Repo: "acme/tool", Terminal: true, In: strings.NewReader("y\n"), Out: &out, Err: &errb})
+	if code != 1 || !strings.Contains(errb.String(), "acme/tool v1.3.0 may still be releasing") ||
+		!strings.Contains(errb.String(), "https://github.com/acme/tool/actions/workflows/release.yml") {
+		t.Errorf("code %d, stderr %q", code, errb.String())
+	}
+	// No deadline spans the question: the client bounds each call.
+	if len(s.deadlines) != 2 || s.deadlines[0] || s.deadlines[1] {
+		t.Errorf("calls with a deadline = %v, want none of 2", s.deadlines)
 	}
 }
 
