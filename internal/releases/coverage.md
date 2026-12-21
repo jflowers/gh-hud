@@ -1,22 +1,34 @@
-# Coverage strategy: cutting a release (#549)
+# Coverage strategy: cutting a release (#549) and saying when one is due (#550)
 
-This is the coverage-strategy artifact the #549 slice — "cut a release
-from the Releases pane", PR #553 — owes Constitution IV: the layers,
+This is the coverage-strategy artifact PR #553 owes Constitution IV for
+its two slices — #549, "cut a release from the Releases pane", and #550,
+"say when a release is due": the layers,
 targets, and gates its tests answer to, and the branch inventory that
 says what the suite does not pin yet. It was written after the fact
-because the slice landed without a spec or plan artifact (the review's
+because the slices landed without a spec or plan artifact (the review's
 CRITICAL finding), so it doubles as the record of that debt: every
-not-yet-pinned branch below is filed as follow-up from the review.
+not-yet-pinned branch below is either filed as follow-up from the review
+or accepted with its reason.
 
-## Strategy by layer
+## Strategy by layer: cutting (#549)
 
 | Layer | Tests | Target |
 |---|---|---|
-| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
+| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestRunStateActive`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
 | `internal/api` — wire + refusal | `TestCutRelease_RunsOnlyAsTheVouchedOwner`, `TestCutRelease_OverTheSocket`, `TestReleaseErrorsMapToCodes` (release_test.go), `TestEveryProcedureIsDecidedForTheAgent` (agent_test.go) | The converters round-trip over a real socket, CutRelease is owner-only, and the agent token is decided for every procedure — ReleasePlan allowed, CutRelease refused at both the LAN listener and the handler. |
 | `internal/hub` — hub methods | `TestCutRelease_Dispatches`, `TestCutRelease_Refuses`, `TestCutRelease_OneAtATime` (hub/release_test.go) | The hub re-plans before cutting, refuses what the plan refuses, and holds one cut per repo; `hubtest/fake.go` carries the ReleasePlan/CutRelease fields. |
 | `cmd/gh-hud` — CLI | `TestCutRelease_AsksThenCuts`, `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`, `TestRunReleaseUsage` (release_test.go) | The subcommand asks before cutting, honors `--yes`, and exits 1 on refusal and agent-token errors. |
 | macOS sheet | GHHudChecks `// MARK: cut release (#549)` block (CutReleaseSheet/CutPlan/Releases) | The sheet groups the plan's commits, disables Release unless every check passes, accepts only the planned-or-rechecked tag, and summarizes a first release. |
+
+## Strategy by layer: when a release is due (#550)
+
+| Layer | Tests | Target |
+|---|---|---|
+| `internal/releases` — due rules (due.go, releases.go) | `TestRepoDue_Rules`, `TestParseAge`, `TestParseManifest_ReleaseRules`, `TestNextTagFor`, `TestWatcher_TalliesUnreleasedCommits` (due_test.go) | Each threshold, `off` and the defaults decide as documented; the manifest's rules parse, and a bad block falls back with an error; the watcher tallies commits by kind from the compare it already reads. |
+| `internal/dispatch` — case, answer, snoozes (release_due.go) | `TestReleaseDueCase_OpensAndCloses`, `TestReleaseDueCase_Holds`, `TestSnoozeRelease`, `TestReleaseSnoozes_Unreadable`, `TestReleaseAnswer_Decision`, `TestCaseAction_ReleaseValidates`, `TestRunReleaseCase` (release_due_test.go) | A case opens per due repo, holds while a run, an epic or a snooze does, and closes on a release. Snoozes persist and expire, and an unreadable file is logged. The supervisor's answer is validated, and the hub never executes a release action. |
+| `internal/hub` — snooze and alert | `TestSnoozeRelease_Days` (release_test.go), `TestReleaseDueAlertsOncePerAnswer`, `TestReleaseDueQuietWithAlertsOff` (alerts_test.go) | Days map to a duration and out-of-range ones are refused; one alert per answer, none with alerts off. |
+| `internal/api` — wire | `TestSnoozeRelease_OverTheSocket`, `TestCaseAction_ReleaseRoundTrips` (release_test.go), `TestEveryProcedureIsDecidedForTheAgent` (agent_test.go) | The RPC and the release action survive the wire; the agent token may snooze. |
+| Clients | GHHudChecks `// MARK: release due (#550)` block; Android `CaseRowActionsTest` | The case row's title, status and release tag; Android leaves the release action out and keeps the other actions' indexes. |
 
 ## Gates
 
@@ -44,11 +56,28 @@ not-yet-pinned branch below is filed as follow-up from the review.
   `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`.
 - Mac sheet gating → GHHudChecks cut-release block.
 
+## Traceability (#550 scope → tests)
+
+- Commit types and oldest commit from the compare →
+  `TestWatcher_TalliesUnreleasedCommits`.
+- `repos.yaml` rules, per-repo settings, `off` and defaults →
+  `TestParseManifest_ReleaseRules`, `TestParseAge`, `TestRepoDue_Rules`.
+- Case lifecycle and its holds → `TestReleaseDueCase_OpensAndCloses`,
+  `TestReleaseDueCase_Holds`, `TestSnoozeRelease`.
+- The supervisor's answer, and `release` as an action the hub refuses to
+  run → `TestReleaseAnswer_Decision`, `TestRunReleaseCase`,
+  `TestCaseAction_ReleaseValidates`.
+- Snooze by day, week or next release, saved in the state dir →
+  `TestSnoozeRelease`, `TestSnoozeRelease_Days`,
+  `TestSnoozeRelease_OverTheSocket`, `TestReleaseSnoozes_Unreadable`.
+- Alert when the answer lands → `TestReleaseDueAlertsOncePerAnswer`.
+- The case row → GHHudChecks release-due block.
+
 ## Not yet pinned (filed from the PR #553 review)
 
 Cover-or-accept inventory. Each row names the branch the suite would not
-catch today; all are filed as follow-up issues from the review rather
-than changed in that PR:
+catch today. All are filed as follow-up issues from the review rather
+than changed in that PR, except where a row says it's accepted:
 
 - `ReleasePlanToPB`/`FromPB`, `CutResultToPB`/`FromPB` direct round-trips
   (clamp32, nil-vs-empty, Ready recomputation).
@@ -66,3 +95,11 @@ than changed in that PR:
   no-latest-tag Ahead cap at one page.
 - Per-identifier GoDoc on the check constants (DR-001), gaze baselines
   for the new code.
+- macOS wiring (#618): `HubConnection.snoozeRelease`/`releasePlan`/
+  `cutRelease` requests, the Snooze menu's days (1, 7, 0), the case's
+  **Cut Release…** button building its `CutTarget`, and
+  `CutReleaseSheet`'s call to `cutRelease`.
+- `hub.publish()` routing `ReleaseDue` alerts only on the hub that owns
+  dispatch (#622).
+- `buildHub`'s `disp.SetReleases` call. Accepted: it's one line of wiring
+  in `main`, and without it no release_due case ever opens.
