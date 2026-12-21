@@ -17,6 +17,7 @@ public  final class CutReleaseResponse extends
   private CutReleaseResponse() {
     runUrl_ = "";
     workflowUrl_ = "";
+    runError_ = "";
   }
   private int bitField0_;
   public static final int PLAN_FIELD_NUMBER = 1;
@@ -202,6 +203,78 @@ public  final class CutReleaseResponse extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     workflowUrl_ = value.toStringUtf8();
+
+  }
+
+  public static final int RUN_ERROR_FIELD_NUMBER = 4;
+  private java.lang.String runError_;
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @return The runError.
+   */
+  @java.lang.Override
+  public java.lang.String getRunError() {
+    return runError_;
+  }
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @return The bytes for runError.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRunErrorBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(runError_);
+  }
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @param value The runError to set.
+   */
+  private void setRunError(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    runError_ = value;
+  }
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   */
+  private void clearRunError() {
+
+    runError_ = getDefaultInstance().getRunError();
+  }
+  /**
+   * <pre>
+   * run_error is why the last look for the run failed, "" when the runs
+   * could be read. The release is dispatched either way.
+   * </pre>
+   *
+   * <code>string run_error = 4 [json_name = "runError"];</code>
+   * @param value The bytes for runError to set.
+   */
+  private void setRunErrorBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    runError_ = value.toStringUtf8();
 
   }
 
@@ -496,6 +569,80 @@ public  final class CutReleaseResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * </pre>
+     *
+     * <code>string run_error = 4 [json_name = "runError"];</code>
+     * @return The runError.
+     */
+    @java.lang.Override
+    public java.lang.String getRunError() {
+      return instance.getRunError();
+    }
+    /**
+     * <pre>
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * </pre>
+     *
+     * <code>string run_error = 4 [json_name = "runError"];</code>
+     * @return The bytes for runError.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRunErrorBytes() {
+      return instance.getRunErrorBytes();
+    }
+    /**
+     * <pre>
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * </pre>
+     *
+     * <code>string run_error = 4 [json_name = "runError"];</code>
+     * @param value The runError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRunError(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRunError(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * </pre>
+     *
+     * <code>string run_error = 4 [json_name = "runError"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRunError() {
+      copyOnWrite();
+      instance.clearRunError();
+      return this;
+    }
+    /**
+     * <pre>
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * </pre>
+     *
+     * <code>string run_error = 4 [json_name = "runError"];</code>
+     * @param value The bytes for runError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRunErrorBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRunErrorBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.CutReleaseResponse)
   }
   @java.lang.Override
@@ -516,10 +663,11 @@ public  final class CutReleaseResponse extends
             "plan_",
             "runUrl_",
             "workflowUrl_",
+            "runError_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0001\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
-              "\u0208\u0003\u0208";
+              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u0208\u0003\u0208\u0004\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

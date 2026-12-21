@@ -62,6 +62,12 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 		t.Errorf("cut over the wire = %+v", res)
 	}
 
+	// Why the run couldn't be looked up crosses too.
+	fake.Release = &releases.CutResult{Plan: samplePlan(), WorkflowURL: "https://x/wf", RunErr: "HTTP 502"}
+	if res, err = c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err != nil || res.RunErr != "HTTP 502" || res.RunURL != "" {
+		t.Errorf("cut with an unread run over the wire = %+v, %v", res, err)
+	}
+
 	// An unvouched listener can plan (it only reads) but not cut.
 	fake2 := &hubtest.Fake{Release: &releases.CutResult{Plan: samplePlan()}}
 	c2, _ := serve(t, sockPath(t), fake2)

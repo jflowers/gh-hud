@@ -71,6 +71,18 @@ type CutResult struct {
 	// time (WorkflowURL lists the runs).
 	RunURL      string
 	WorkflowURL string
+	// RunErr is why the last look for the run failed, "" when it could be
+	// read. The release is dispatched either way.
+	RunErr string
+}
+
+// NoRun says why there's no RunURL: the runs couldn't be read, or none
+// showed up yet.
+func (r *CutResult) NoRun() string {
+	if r.RunErr != "" {
+		return "couldn't read its runs (" + r.RunErr + ")"
+	}
+	return "no run showed up yet"
 }
 
 // Cut plans the release again, refuses unless every check passes and the
@@ -108,14 +120,19 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (*CutResult, error) 
 		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, err)
 	}
 	res := &CutResult{Plan: p, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
-	res.RunURL = findRun(ctx, api, p, since, o.Poll, o.Tries)
+	res.RunURL, err = findRun(ctx, api, p, since, o.Poll, o.Tries)
+	if err != nil {
+		res.RunErr = err.Error() // the release is dispatched: not Cut's error
+	}
 	return res, nil
 }
 
 // findRun looks for the workflow_dispatch run of p's workflow on p.Head
 // created since since, tries times, poll apart. "" when none shows up or
-// ctx ends.
-func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.Duration, tries int) string {
+// ctx ends, with the last look's error if it couldn't read the runs; an
+// earlier look's error doesn't matter once a later one reads them.
+func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.Duration, tries int) (string, error) {
+	var lastErr error
 	path := "repos/" + p.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/runs?event=workflow_dispatch&per_page=5"
 	for i := 0; i < tries; i++ {
 		var runs struct {
@@ -125,10 +142,11 @@ func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.D
 				CreatedAt time.Time `json:"created_at"`
 			} `json:"workflow_runs"`
 		}
-		if api.REST(ctx, path, &runs) == nil {
+		lastErr = api.REST(ctx, path, &runs)
+		if lastErr == nil {
 			for _, r := range runs.WorkflowRuns {
 				if r.HeadSHA == p.Head && !r.CreatedAt.Before(since) {
-					return r.HTMLURL
+					return r.HTMLURL, nil
 				}
 			}
 		}
@@ -139,9 +157,9 @@ func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.D
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return ""
+			return "", lastErr
 		case <-t.C:
 		}
 	}
-	return ""
+	return "", lastErr
 }

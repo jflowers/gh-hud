@@ -12688,8 +12688,11 @@ type CutReleaseResponse struct {
 	Plan  *ReleasePlanResponse   `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"` // the plan it released by
 	// run_url is the release run it started, "" when none showed up in
 	// time; workflow_url lists the workflow's runs.
-	RunUrl        string `protobuf:"bytes,2,opt,name=run_url,json=runUrl,proto3" json:"run_url,omitempty"`
-	WorkflowUrl   string `protobuf:"bytes,3,opt,name=workflow_url,json=workflowUrl,proto3" json:"workflow_url,omitempty"`
+	RunUrl      string `protobuf:"bytes,2,opt,name=run_url,json=runUrl,proto3" json:"run_url,omitempty"`
+	WorkflowUrl string `protobuf:"bytes,3,opt,name=workflow_url,json=workflowUrl,proto3" json:"workflow_url,omitempty"`
+	// run_error is why the last look for the run failed, "" when the runs
+	// could be read. The release is dispatched either way.
+	RunError      string `protobuf:"bytes,4,opt,name=run_error,json=runError,proto3" json:"run_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12741,6 +12744,13 @@ func (x *CutReleaseResponse) GetRunUrl() string {
 func (x *CutReleaseResponse) GetWorkflowUrl() string {
 	if x != nil {
 		return x.WorkflowUrl
+	}
+	return ""
+}
+
+func (x *CutReleaseResponse) GetRunError() string {
+	if x != nil {
+		return x.RunError
 	}
 	return ""
 }
@@ -13776,11 +13786,12 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x15SnoozeReleaseResponse\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x16\n" +
-	"\x06latest\x18\x03 \x01(\tR\x06latest\"\x83\x01\n" +
+	"\x06latest\x18\x03 \x01(\tR\x06latest\"\xa0\x01\n" +
 	"\x12CutReleaseResponse\x121\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1d.ghhud.v1.ReleasePlanResponseR\x04plan\x12\x17\n" +
 	"\arun_url\x18\x02 \x01(\tR\x06runUrl\x12!\n" +
-	"\fworkflow_url\x18\x03 \x01(\tR\vworkflowUrl*\x84\x01\n" +
+	"\fworkflow_url\x18\x03 \x01(\tR\vworkflowUrl\x12\x1b\n" +
+	"\trun_error\x18\x04 \x01(\tR\brunError*\x84\x01\n" +
 	"\rRefreshTarget\x12\x1e\n" +
 	"\x1aREFRESH_TARGET_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15REFRESH_TARGET_GITHUB\x10\x01\x12\x19\n" +

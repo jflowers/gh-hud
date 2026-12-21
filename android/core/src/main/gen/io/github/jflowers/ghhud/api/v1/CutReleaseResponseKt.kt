@@ -111,6 +111,33 @@ public object CutReleaseResponseKt {
     public fun clearWorkflowUrl() {
       _builder.clearWorkflowUrl()
     }
+
+    /**
+     * ```
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * ```
+     *
+     * `string run_error = 4 [json_name = "runError"];`
+     */
+    public var runError: kotlin.String
+      @kotlin.jvm.JvmName("getRunError")
+        get() = _builder.runError
+      @kotlin.jvm.JvmName("setRunError")
+        set(value) {
+        _builder.runError = value
+      }
+    /**
+     * ```
+     * run_error is why the last look for the run failed, "" when the runs
+     * could be read. The release is dispatched either way.
+     * ```
+     *
+     * `string run_error = 4 [json_name = "runError"];`
+     */
+    public fun clearRunError() {
+      _builder.clearRunError()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CutReleaseResponse.copy(block: `io.github.jflowers.ghhud.api.v1`.CutReleaseResponseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CutReleaseResponse =

@@ -375,6 +375,54 @@ func TestCut_NoRunShowsUp(t *testing.T) {
 	}
 }
 
+// TestCut_RunLookupErrors: a look that fails isn't "no run yet", and only
+// the last look counts.
+func TestCut_RunLookupErrors(t *testing.T) {
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	cut := func(t *testing.T, api Dispatcher) *CutResult {
+		t.Helper()
+		res, err := Cut(t.Context(), api, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Millisecond, Tries: 2})
+		if err != nil {
+			t.Fatalf("the release was dispatched, so Cut mustn't fail: %v", err)
+		}
+		return res
+	}
+	t.Run("every look fails", func(t *testing.T) {
+		f := releasable()
+		f.errs = map[string]error{runs: errors.New("HTTP 502")}
+		res := cut(t, f)
+		if res.RunURL != "" || res.RunErr != "HTTP 502" || res.NoRun() != "couldn't read its runs (HTTP 502)" {
+			t.Errorf("result = %+v, NoRun %q", res, res.NoRun())
+		}
+		if len(f.posts) != 1 || f.calls[runs] != 2 {
+			t.Errorf("posts %q, %d looks; want one dispatch and 2 looks", f.posts, f.calls[runs])
+		}
+	})
+	t.Run("a later look reads them", func(t *testing.T) {
+		f := releasable()
+		f.resp[runs] = `{"workflow_runs": []}`
+		res := cut(t, &failFirst{fakeGitHub: f, path: runs})
+		if res.RunErr != "" || res.NoRun() != "no run showed up yet" {
+			t.Errorf("result = %+v, NoRun %q", res, res.NoRun())
+		}
+	})
+}
+
+// failFirst fails the first read of path.
+type failFirst struct {
+	*fakeGitHub
+	path   string
+	failed bool
+}
+
+func (f *failFirst) REST(ctx context.Context, path string, out any) error {
+	if path == f.path && !f.failed {
+		f.failed = true
+		return errors.New("HTTP 502")
+	}
+	return f.fakeGitHub.REST(ctx, path, out)
+}
+
 // TestCICheck_ReadsEveryPage: a failure past the first 100 check runs
 // still blocks the release, and a page that can't be read is an error.
 func TestCICheck_ReadsEveryPage(t *testing.T) {

@@ -1607,10 +1607,10 @@ func CutResultToPB(r *releases.CutResult) *pb.CutReleaseResponse {
 	if r == nil {
 		return &pb.CutReleaseResponse{}
 	}
-	return &pb.CutReleaseResponse{Plan: ReleasePlanToPB(r.Plan), RunUrl: r.RunURL, WorkflowUrl: r.WorkflowURL}
+	return &pb.CutReleaseResponse{Plan: ReleasePlanToPB(r.Plan), RunUrl: r.RunURL, WorkflowUrl: r.WorkflowURL, RunError: r.RunErr}
 }
 
 // CutResultFromPB is CutResultToPB's inverse.
 func CutResultFromPB(m *pb.CutReleaseResponse) *releases.CutResult {
-	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl()}
+	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl(), RunErr: m.GetRunError()}
 }
