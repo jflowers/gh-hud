@@ -293,8 +293,8 @@ func TestReadLean_StopsRunsPastFourHours(t *testing.T) {
 	start := time.Now().Add(-5 * time.Hour)
 	for _, tc := range []struct {
 		name, exit string
-		code        int
-		reason      string
+		code       int
+		reason     string
 	}{
 		{"no exit file", "", 1, "stopped after 4h0m0s"},
 		{"termed", "143\n", 1, "stopped after 4h0m0s"},
