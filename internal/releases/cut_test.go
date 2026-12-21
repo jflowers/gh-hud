@@ -173,6 +173,19 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 	}
 }
 
+// Missing an active state would let a second release start beside one that
+// is only waiting for a runner or an approval.
+func TestRunStateActive(t *testing.T) {
+	for state, want := range map[string]bool{
+		"queued": true, "in_progress": true, "waiting": true, "pending": true, "requested": true,
+		"completed": false, "": false,
+	} {
+		if got := runStateActive(state); got != want {
+			t.Errorf("runStateActive(%q) = %v, want %v", state, got, want)
+		}
+	}
+}
+
 func TestNewPlan_FirstRelease(t *testing.T) {
 	f := releasable()
 	f.resp["repos/acme/tool/git/matching-refs/tags/v"] = `[]`
