@@ -8,6 +8,12 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- Claude Code can work an issue (`internal/dispatch/lean.go`,
+  `[agents.claude]`): the `issue@claude` task runs it headless on the hub
+  with one short prompt instead of a uf command, on the CLI's own login. By
+  hand only, and only in the repos the table lists. See "Lean agents" in
+  the README. Wire: `Run.agent` (field 31).
+
 - Auto-merge lands stacked PRs (`internal/dispatch/automerge.go`). A PR
   whose base is the head branch of another of your open PRs in the same
   repo usually has a base with no rules, so GitHub can't arm auto-merge

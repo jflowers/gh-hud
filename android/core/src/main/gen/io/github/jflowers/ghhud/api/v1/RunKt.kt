@@ -763,6 +763,31 @@ public object RunKt {
     public fun clearMoot() {
       _builder.clearMoot()
     }
+
+    /**
+     * ```
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * ```
+     *
+     * `string agent = 31 [json_name = "agent"];`
+     */
+    public var agent: kotlin.String
+      @kotlin.jvm.JvmName("getAgent")
+        get() = _builder.agent
+      @kotlin.jvm.JvmName("setAgent")
+        set(value) {
+        _builder.agent = value
+      }
+    /**
+     * ```
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * ```
+     *
+     * `string agent = 31 [json_name = "agent"];`
+     */
+    public fun clearAgent() {
+      _builder.clearAgent()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =

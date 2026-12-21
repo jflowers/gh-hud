@@ -84,7 +84,7 @@ func runCtl(cmd string, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	hf := addHubFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
-	task := fs.String("task", "", "the task (issue, review, ci, feedback, rebase, …)")
+	task := fs.String("task", "", "the task (issue, review, ci, feedback, rebase, …; issue@claude runs Claude Code where it is set up)")
 	n := fs.Int("n", 20, "runs: how many")
 	refFilter := fs.String("ref", "", "runs: only this item's")
 	last := fs.Int("last", 0, "transcript: only the last N messages (0: the hub's default)")
@@ -678,6 +678,7 @@ type runView struct {
 	Left     []string   `json:"left,omitempty"`
 	Index    string     `json:"index_health,omitempty"`
 	Session  string     `json:"session,omitempty"`
+	Agent    string     `json:"agent,omitempty"`
 	Opencode string     `json:"opencode,omitempty"`
 	Finding  string     `json:"finding,omitempty"`
 }
@@ -686,7 +687,7 @@ func runOf(r dispatch.Run) runView {
 	return runView{ID: r.ID, Task: string(r.Task), Ref: r.Ref, Machine: machineName(r.Machine), Where: r.Workspace,
 		Status: string(r.Status), Auto: r.Auto, Started: r.StartedAt, Finished: r.FinishedAt, Reason: r.Reason,
 		Summary: r.Summary, Branch: r.Branch, Pushed: r.Pushed, Left: r.Left, Index: r.IndexHealth, Session: r.SessionID,
-		Opencode: r.Opencode, Finding: r.FindingText()}
+		Agent: r.Agent, Opencode: r.Opencode, Finding: r.FindingText()}
 }
 
 func printRuns(w io.Writer, rs []runView) {

@@ -79,8 +79,12 @@ func (d *Dispatcher) canQueue(task Task, it model.Item, tasks []Task) error {
 	if it.Ref() == "" {
 		return errors.New("item has no PR/issue number")
 	}
-	if !slices.Contains(tasks, task) {
+	if !slices.Contains(tasks, task.Base()) {
 		return fmt.Errorf("%s doesn't apply to %s", task, it.Ref())
+	}
+	if task.Agent() != "" {
+		_, err := d.leanFor(task, it)
+		return err
 	}
 	if _, _, ok := taskConfig(d.o().Tasks, task, it); !ok {
 		return fmt.Errorf("no command configured for task %q", task)
@@ -128,8 +132,8 @@ func (d *Dispatcher) TryQueued(ctx context.Context, task Task, it model.Item) (R
 // tasks that have a command, whether or not a checkout is free now.
 func (d *Dispatcher) QueueChoices(it model.Item) []Task {
 	var out []Task
-	for _, t := range MenuTasks(it) {
-		if _, _, ok := taskConfig(d.o().Tasks, t, it); ok {
+	for _, t := range d.withLean(it, MenuTasks(it)) {
+		if _, ok := d.commandFor(t, it); ok {
 			out = append(out, t)
 		}
 	}

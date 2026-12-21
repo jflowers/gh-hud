@@ -177,6 +177,7 @@ type Record struct {
 	Fingerprint string // task|ref|updatedAt — re-arms auto-dispatch
 	Auto        bool
 	Runner      string // "local" | "herdr" ("" = legacy local)
+	Agent       string `json:"agent,omitempty"` // lean agent that ran it (lean.go); "" = opencode
 	WSID        string // herdr workspace id (herdr runner)
 	PaneID      string // herdr pane id (herdr runner)
 	AgentName   string // herdr agent name (herdr runner)
@@ -269,6 +270,8 @@ type Options struct {
 	BusyWindow    time.Duration // a foreign session newer than this blocks dispatch
 	Dirty         string        // refuse | stash | stash-tracked
 	Tasks         map[string]config.TaskConfig
+	// Agents are the lean agents, by name (lean.go).
+	Agents map[string]config.AgentConfig
 	// Comments are the comment commands ([comments.<name>], comments.go).
 	Comments map[string]config.CommentConfig
 	StateDir string // default ~/.local/state/gh-hud
@@ -396,6 +399,7 @@ type Dispatcher struct {
 	// Guarded by mu (see tui.go).
 	blockedSince map[string]time.Time // machine|pane → first seen blocked
 	tuiBusy      map[string]bool      // machine|pane → TUI goroutine in flight
+	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
 
 	// graphql runs auto-merge's mutations (a hook for tests).
 	graphql func(ctx context.Context, query string, vars map[string]any) error
@@ -409,6 +413,10 @@ type Dispatcher struct {
 	// Guarded by mu: the state auto-merge last acted on, per PR.
 	mergeTried map[string]string
 
+	// leanReady and leanPull check a lean agent's login and the pull
+	// request it names (hooks for tests; nil uses the real ones).
+	leanReady func(ctx context.Context) error
+	leanPull  func(ctx context.Context, repo string, pr int) (leanPull, string, error)
 	// export runs `opencode export` (exportSession; stubbed in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions (a hook for tests).
@@ -792,6 +800,15 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	if err != nil {
 		return Record{}, err
 	}
+	if task.Agent() != "" {
+		ready := d.leanReady
+		if ready == nil {
+			ready = leanReady
+		}
+		if err := ready(ctx); err != nil {
+			return Record{}, err
+		}
+	}
 	v := d.buildState(ctx)
 	cands := candidates(v, task, it, d.o().InstancesOnly)
 	mark(ctx, "machines")
@@ -799,7 +816,7 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 		return Record{}, fmt.Errorf("%w for %s: %s", errNoTarget, it.Ref(), noPlacement(v, task, it, d.o().InstancesOnly))
 	}
 	// An issue run resumes where its earlier run left work (#61).
-	cands = d.preferOwnLeftovers(cands, task, it.Ref())
+	cands = d.preferOwnLeftovers(cands, task.Base(), it.Ref())
 	var rec Record
 	noToken := false
 	refusals, err := tryCandidates(ctx, cands, func(ctx context.Context, c placement) (bool, error) {
@@ -903,6 +920,15 @@ func (d *Dispatcher) DispatchIn(ctx context.Context, task Task, it model.Item, m
 
 // taskCommand resolves the configured command and record title for task.
 func (d *Dispatcher) taskCommand(task Task, it model.Item) (string, []string, string, error) {
+	if task.Agent() != "" {
+		if _, err := d.leanFor(task, it); err != nil {
+			return "", nil, "", err
+		}
+		if it.Ref() == "" {
+			return "", nil, "", fmt.Errorf("item has no PR/issue number")
+		}
+		return "", nil, fmt.Sprintf("gh-hud ▸ %s %s", task, it.Ref()), nil
+	}
 	tc, _, ok := taskConfig(d.o().Tasks, task, it)
 	if !ok {
 		return "", nil, "", fmt.Errorf("no command configured for task %q", task)
@@ -976,6 +1002,11 @@ func recordLive(r Record, agents []herdrAgent) bool {
 func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title string, auto bool) (_ Record, err error) {
 	if !m.Local && d.o().Runner != "herdr" {
 		return Record{}, fmt.Errorf("remote dispatch requires runner = %q", "herdr")
+	}
+	run := task // with its lean agent, if any
+	task = task.Base()
+	if run.Agent() != "" && !m.Local {
+		return Record{}, fmt.Errorf("%s runs only on the hub", run.Agent())
 	}
 	ref := it.Ref()
 	// A machine you name runs only what its label rules take, like one
@@ -1117,6 +1148,15 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	at.step = "launch"
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
 
+	if run.Agent() != "" {
+		rec, err := d.dispatchLean(run, it, m, co, title, stash, auto)
+		if err == nil {
+			mark(ctx, "launch")
+			rec = d.setStart(rec, startHead, "")
+			d.invalidateScan(co.Dir)
+		}
+		return rec, err
+	}
 	if d.o().Runner == "herdr" {
 		rec, err := d.dispatchHerdr(ctx, task, it, m, co, name, args, title, stash, auto)
 		if !errors.Is(err, errHerdrDown) {
@@ -1546,8 +1586,8 @@ func (d *Dispatcher) choices(it model.Item, tasks []Task) (out []MenuChoice, why
 	suggested := MenuTasks(it)
 	var whys []string
 	configured := 0
-	for _, task := range tasks {
-		tc, _, ok := taskConfig(d.o().Tasks, task, it)
+	for _, task := range d.withLean(it, tasks) {
+		cmd, ok := d.commandFor(task, it)
 		if !ok {
 			continue
 		}
@@ -1559,7 +1599,7 @@ func (d *Dispatcher) choices(it model.Item, tasks []Task) (out []MenuChoice, why
 			}
 			continue
 		}
-		out = append(out, MenuChoice{Task: task, Cmd: tc.Command, Target: placementLabel(cs[0]), Suggested: slices.Contains(suggested, task)})
+		out = append(out, MenuChoice{Task: task, Cmd: cmd, Target: placementLabel(cs[0]), Suggested: slices.Contains(suggested, task)})
 	}
 	switch {
 	case len(out) > 0:

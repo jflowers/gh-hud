@@ -102,8 +102,10 @@ func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
 		return "off"
 	case !m.Local && !v.reach[m.Name]:
 		return "unreachable"
-	case !m.AllowsTask(task):
-		return "doesn't take " + string(task)
+	case !m.AllowsTask(task.Base()):
+		return "doesn't take " + string(task.Base())
+	case task.Agent() != "" && !m.Local:
+		return "doesn't run " + task.Agent()
 	}
 	if b := m.labelBlock(it.Labels); b != "" {
 		return b
@@ -224,7 +226,7 @@ func candidates(v machineView, task Task, it model.Item, instancesOnly bool) []p
 			if instancesOnly && !co.Instance {
 				continue
 			}
-			if v.liveDirs[m.key()][co.Dir] || overlayBlocked(v, task, it, m, co) != "" {
+			if v.liveDirs[m.key()][co.Dir] || overlayBlocked(v, task.Base(), it, m, co) != "" {
 				continue
 			}
 			mine = append(mine, placement{machine: m, checkout: co})

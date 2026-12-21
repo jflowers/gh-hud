@@ -6770,7 +6770,9 @@ type Run struct {
 	// moot: why gh-hud cancelled the run as no longer needed ("PR merged",
 	// "new commits since the review started"); status is failed, but it
 	// isn't a failure to act on unless the run left work.
-	Moot          string `protobuf:"bytes,30,opt,name=moot,proto3" json:"moot,omitempty"`
+	Moot string `protobuf:"bytes,30,opt,name=moot,proto3" json:"moot,omitempty"`
+	// agent: the lean agent that ran it ("claude"); empty for opencode.
+	Agent         string `protobuf:"bytes,31,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7011,6 +7013,13 @@ func (x *Run) GetFindingPending() bool {
 func (x *Run) GetMoot() string {
 	if x != nil {
 		return x.Moot
+	}
+	return ""
+}
+
+func (x *Run) GetAgent() string {
+	if x != nil {
+		return x.Agent
 	}
 	return ""
 }
@@ -12277,7 +12286,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05ws_id\x18\x10 \x01(\tR\x04wsId\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\bR\ablocked\x12?\n" +
 	"\rblocked_since\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\fblockedSince\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xcf\x06\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xe5\x06\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
@@ -12312,7 +12321,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\afinding\x18\x1b \x01(\v2\x11.ghhud.v1.FindingR\afinding\x12!\n" +
 	"\ffinding_note\x18\x1c \x01(\tR\vfindingNote\x12'\n" +
 	"\x0ffinding_pending\x18\x1d \x01(\bR\x0efindingPending\x12\x12\n" +
-	"\x04moot\x18\x1e \x01(\tR\x04moot\"\xa5\x01\n" +
+	"\x04moot\x18\x1e \x01(\tR\x04moot\x12\x14\n" +
+	"\x05agent\x18\x1f \x01(\tR\x05agent\"\xa5\x01\n" +
 	"\aFinding\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05check\x18\x02 \x01(\tR\x05check\x12\x0e\n" +

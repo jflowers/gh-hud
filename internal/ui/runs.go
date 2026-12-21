@@ -203,6 +203,9 @@ func (m *Model) runLines(r dispatch.Run, w int) []string {
 	if r.Auto {
 		lines = append(lines, field("trigger", "auto-dispatch"))
 	}
+	if r.Agent != "" {
+		lines = append(lines, field("agent", r.Agent))
+	}
 	if r.Opencode != "" {
 		lines = append(lines, field("opencode", r.Opencode))
 	}
