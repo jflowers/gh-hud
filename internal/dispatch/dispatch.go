@@ -509,8 +509,12 @@ type Dispatcher struct {
 	// status refresh in flight.
 	epics []epic.Epic
 	// relSrc is where release_due cases come from (release_due.go);
-	// releaseAsk stands in for askAgent on them in tests.
+	// releaseAsk stands in for askAgent on them in tests. snoozesBad is why
+	// the snoozes file last couldn't be read, already logged; logf stands
+	// in for log.Printf in tests.
 	relSrc       ReleaseSource
+	snoozesBad   string
+	logf         func(format string, args ...any)
 	releaseAsk   func(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error)
 	epicsMod     time.Time
 	epicReading  map[string]bool

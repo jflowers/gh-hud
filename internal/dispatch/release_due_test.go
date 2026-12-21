@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -174,6 +176,49 @@ func TestSnoozeRelease(t *testing.T) {
 	d.SetReleases(nil)
 	if _, err := d.SnoozeRelease("acme/tool", time.Hour, now); err == nil {
 		t.Error("snoozed with no Releases view")
+	}
+}
+
+// A snoozes file that's there but unreadable is logged, once until it's
+// fixed; no file at all is the normal first run.
+func TestReleaseSnoozes_Unreadable(t *testing.T) {
+	d, _ := releaseDispatcher(t, dueRepo())
+	var logs []string
+	d.mu.Lock()
+	d.logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	d.mu.Unlock()
+	d.updateTrain(nil)
+	if len(logs) != 0 {
+		t.Fatalf("no file yet: logged %q", logs)
+	}
+
+	corrupt := func() {
+		t.Helper()
+		if err := os.WriteFile(d.releaseSnoozesPath(), []byte(`[{"repo": "acme/`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrupt()
+	d.updateTrain(nil)
+	d.updateTrain(nil)
+	if len(logs) != 1 || !strings.Contains(logs[0], releaseSnoozesName) {
+		t.Fatalf("corrupt file: logged %q, want one line naming it", logs)
+	}
+	if cs := releaseCases(d); len(cs) != 1 {
+		t.Errorf("a corrupt file holds a case: %+v", cs)
+	}
+
+	// The next snooze repairs it; breaking again is news again.
+	if _, err := d.SnoozeRelease("acme/tool", time.Hour, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if cs := releaseCases(d); len(cs) != 0 || len(logs) != 1 {
+		t.Errorf("after a snooze: cases %+v, logs %q", cs, logs)
+	}
+	corrupt()
+	d.updateTrain(nil)
+	if len(logs) != 2 {
+		t.Errorf("corrupt again: logged %q, want a second line", logs)
 	}
 }
 

@@ -26,6 +26,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,21 +145,43 @@ func (d *Dispatcher) releaseSnoozesPath() string {
 	return filepath.Join(d.o().StateDir, releaseSnoozesName)
 }
 
-// releaseSnoozesLocked reads the snoozes. Caller holds d.mu.
+// releaseSnoozesLocked reads the snoozes. No file means none; one that
+// can't be read or parsed also holds nothing, and the log says so. Caller
+// holds d.mu.
 func (d *Dispatcher) releaseSnoozesLocked() map[string]ReleaseSnooze {
 	out := map[string]ReleaseSnooze{}
-	data, err := os.ReadFile(d.releaseSnoozesPath())
-	if err != nil {
-		return out
-	}
 	var list []ReleaseSnooze
-	if json.Unmarshal(data, &list) != nil {
+	data, err := os.ReadFile(d.releaseSnoozesPath())
+	if err == nil {
+		err = json.Unmarshal(data, &list)
+	}
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			d.snoozesBad = ""
+		} else {
+			d.noteSnoozesBadLocked(err)
+		}
 		return out
 	}
+	d.snoozesBad = ""
 	for _, s := range list {
 		out[s.Repo] = s
 	}
 	return out
+}
+
+// noteSnoozesBadLocked logs why the snoozes can't be read, once per
+// reason: every refresh reads them. Caller holds d.mu.
+func (d *Dispatcher) noteSnoozesBadLocked(err error) {
+	if d.snoozesBad == err.Error() {
+		return
+	}
+	d.snoozesBad = err.Error()
+	logf := d.logf
+	if logf == nil {
+		logf = log.Printf
+	}
+	logf("release snoozes: can't read %s, so none hold: %v", d.releaseSnoozesPath(), err)
 }
 
 // SnoozeRelease holds repo's release_due case for the duration, or until
