@@ -361,6 +361,33 @@ func TestCut_Dispatches(t *testing.T) {
 	}
 }
 
+// TestCut_SkipsOtherRuns: a dispatched run on another commit, or one from
+// before the cut, isn't the run it started, wherever it's listed (#588).
+func TestCut_SkipsOtherRuns(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	const (
+		otherHead = `{"head_sha": "2222222bbbb", "html_url": "https://x/runs/other", "created_at": "2026-12-20T12:00:01Z"}`
+		tooOld    = `{"head_sha": "` + head + `", "html_url": "https://x/runs/old", "created_at": "2026-12-20T11:59:49Z"}`
+		started   = `{"head_sha": "` + head + `", "html_url": "https://x/runs/new", "created_at": "2026-12-20T12:00:01Z"}`
+	)
+	for _, c := range []struct{ name, list, want string }{
+		{"only another commit's", otherHead, ""},
+		{"only one from before the cut", tooOld, ""},
+		{"both listed before the one it started", otherHead + "," + tooOld + "," + started, "https://x/runs/new"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := releasable()
+			f.resp[runs] = `{"workflow_runs": [` + c.list + `]}`
+			res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head,
+				Now: func() time.Time { return now }, Poll: time.Millisecond, Tries: 1})
+			if err != nil || res.RunURL != c.want {
+				t.Errorf("run = %+v, %v; want %q", res, err, c.want)
+			}
+		})
+	}
+}
+
 func TestCut_NoRunShowsUp(t *testing.T) {
 	f := releasable()
 	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Millisecond, Tries: 2})
