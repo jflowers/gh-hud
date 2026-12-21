@@ -115,7 +115,7 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 		return 1
 	}
 	if res.RunURL == "" {
-		fmt.Fprintf(p.Out, "dispatched %s; %s: %s\n", plan.Tag, res.NoRun(), res.WorkflowURL)
+		fmt.Fprintf(p.Out, "dispatched %s; %s: %s\n", plan.Tag, releases.NoRun(res), res.WorkflowURL)
 		return 0
 	}
 	fmt.Fprintln(p.Out, res.RunURL)

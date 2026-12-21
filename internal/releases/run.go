@@ -76,9 +76,9 @@ type CutResult struct {
 	RunErr string
 }
 
-// NoRun says why there's no RunURL: the runs couldn't be read, or none
+// NoRun says why r has no RunURL: the runs couldn't be read, or none
 // showed up yet.
-func (r *CutResult) NoRun() string {
+func NoRun(r *CutResult) string {
 	if r.RunErr != "" {
 		return "couldn't read its runs (" + r.RunErr + ")"
 	}
