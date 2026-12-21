@@ -387,13 +387,14 @@ func (c *Coordinator) readPatchState(ctx context.Context, name string) {
 		p.Err = clipLine(why, 200)
 		p.Read = now
 		concern := "patch metrics unread: " + clipLine(why, 60)
-		kept := p.Concerns[:0]
+		kept := make([]string, 0, len(p.Concerns)+1)
 		for _, c := range p.Concerns {
 			if !strings.HasPrefix(c, "patch metrics unread: ") {
 				kept = append(kept, c)
 			}
 		}
-		p.Concerns = append(kept, concern)
+		kept = append(kept, concern)
+		p.Concerns = kept
 		ms.Patch = p
 		return
 	}
