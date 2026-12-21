@@ -375,6 +375,32 @@ func TestCut_NoRunShowsUp(t *testing.T) {
 	}
 }
 
+// TestCICheck_ReadsEveryPage: a failure past the first 100 check runs
+// still blocks the release, and a page that can't be read is an error.
+func TestCICheck_ReadsEveryPage(t *testing.T) {
+	path := "repos/acme/tool/commits/" + head + "/check-runs?per_page=100"
+	full := `{"check_runs": [` + strings.TrimSuffix(strings.Repeat(`{"name": "ok", "conclusion": "success"},`, 100), ",") + `]}`
+	page := func(last string) *fakeGitHub {
+		f := releasable()
+		f.resp[path], f.resp[path+"&page=2"], f.resp[path+"&page=3"] = full, full, last
+		return f
+	}
+
+	c, err := ciCheck(t.Context(), page(`{"check_runs": [{"name": "late", "conclusion": "failure"}]}`), "acme/tool", head)
+	if err != nil || c.OK || !strings.Contains(c.Detail, "late") {
+		t.Errorf("failure on page 3: %+v, %v", c, err)
+	}
+	// Exactly full pages end at an empty one.
+	if c, err = ciCheck(t.Context(), page(`{"check_runs": []}`), "acme/tool", head); err != nil || !c.OK {
+		t.Errorf("200 passing checks: %+v, %v", c, err)
+	}
+	f := page("")
+	f.errs = map[string]error{path + "&page=3": errors.New("HTTP 502")}
+	if c, err = ciCheck(t.Context(), f, "acme/tool", head); err == nil || c.OK {
+		t.Errorf("unreadable page 3: %+v, %v; want an error", c, err)
+	}
+}
+
 func TestCut_Refuses(t *testing.T) {
 	cases := []struct {
 		name string
