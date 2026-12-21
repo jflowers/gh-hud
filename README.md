@@ -195,8 +195,8 @@ can open it).
 
 ### Commands from a shell or another machine
 
-These read and drive the running hub, like the dashboard does. Each takes
-`-json` for output a script or an agent reads:
+These read and drive the running hub, like the dashboard does. Each but
+`release` takes `-json` for output a script or an agent reads:
 
 ```
 gh-hud status                     # machines, live agents, the plan, your queue, epics
@@ -209,6 +209,7 @@ gh-hud pane <run|ref>             # the screen of a run's live pane
 gh-hud rollout [-all]             # how far the fleet and toolkit rollouts have got (-all: every finished one too)
 gh-hud rollout pause|resume|apply-now|skip-wait|retry   # steer the fleet rollout (the F pane)
 gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
+gh-hud release acme/app [tag] [-y]   # plan a release, ask, then cut it (see "Cut Release…")
 gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
 gh-hud dewey reindex [-force] <machine>|-all   # reindex the Dewey vaults there that need it now (see "Reindex the vaults now")
 gh-hud workspaces [-machine M] [-problems]     # every fleet checkout: problem, uncommitted, local-only commits, last upkeep and reindex
