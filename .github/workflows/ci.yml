@@ -97,6 +97,20 @@ jobs:
             go tool cover -func=coverage.out | tail -n 1
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # A floor, not a goal: coverage that only goes down fails the leg.
+      # PLAN-lean-agents.md declares the strategy this ratchets. Raise the
+      # floor as coverage grows; never lower it to merge.
+      - name: Coverage floor
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          total=$(go tool cover -func=coverage.out | tail -n 1 | grep -o '[0-9.]*%')
+          total=${total%\%}
+          floor=66.0
+          if ! awk -v t="$total" -v f="$floor" 'BEGIN { exit (t >= f) ? 0 : 1 }'; then
+            echo "::error::total coverage ${total}% fell below the floor ${floor}%. See PLAN-lean-agents.md."
+            exit 1
+          fi
+          echo "total coverage ${total}% meets the floor ${floor}%."
       - name: Upload coverage for the gaze job
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

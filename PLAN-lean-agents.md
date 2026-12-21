@@ -1,0 +1,53 @@
+# gh-hud — plan: working an issue with Claude Code (issue@claude)
+
+The lean agent lets a configured `[agents.<name>]` work an issue with a
+Claude Code CLI instead of an opencode session: the hub launches `claude`
+detached in the item's checkout, judges its `run-result:` line, and checks
+the pull request it names before reporting. The protocol lives in
+`internal/lean`; `internal/dispatch/lean.go` is dispatch's side of it.
+
+This plan declares the coverage strategy for that change (constitution
+Principle IV). The change shipped without one — PR #657's review flagged
+it — so the strategy is declared here, retroactively but before merge.
+
+## Coverage strategy
+
+Every path a lean run can take has a layer and a test that pins it. Slow
+tests spawn real child processes; they skip under `-short`.
+
+| Path | Layer | Pinned by |
+|---|---|---|
+| Launch: `claude` readiness (missing binary, logged out, logged in, unparseable auth output) | unit, fake `claude` on `PATH` | `internal/lean`: `TestReady` |
+| Launch: the dispatch readiness gate refuses without a record | integration through `Dispatch` | `internal/dispatch`: `TestLean_RefusedWhenNotReady` |
+| Launch: refusal configs (no agent, no binary, log-creation failure, start failure) leave no record | integration through `dispatchLean` | `internal/dispatch`: `TestLean_LaunchFailures` |
+| Launch: success pins the record (own process group, 0o600 log under `StateDir/logs`, title, session ID) | integration, live child | `internal/dispatch`: `TestLean_RunsAndFinishes` |
+| Reap: a run past four hours gets a group `TERM`, its record says why | integration, live child that traps `TERM` | `internal/dispatch`: `TestLean_StopsRunsPastFourHours` |
+| Reap: the stopped-after override in `readLean` (no exit file, termed 143, clean exit) | unit over the finished record | `internal/dispatch`: `TestReadLean_StopsRunsPastFourHours` |
+| Reap: a hub that replaced itself still finishes a zombie child | integration, `ForkExec` zombie | `internal/dispatch`: `TestLean_FinishedAfterHubRestart` |
+| Reap: a cancelled run waits for the agent, then cleans the checkout | integration, live child | `internal/dispatch`: `TestLean_CancelWaitsForAgent` |
+| Judge: result parsing (done, failed, no PR, no line, CLI error, no result event, killed, malformed `run-result:` JSON) | unit over log bytes | `internal/lean`: `TestJudgeLean` |
+| Judge: transcripts render the stream-json log | unit over log bytes | `internal/lean`: `TestLeanTranscript` |
+| PR-verify: the named pull request is open, updated, and by the operator | unit with a `leanPull` hook | `internal/dispatch`: `TestReadLean_ChecksThePull` |
+| Routing: lean tasks are offered only where configured, and only on the hub | unit | `internal/dispatch`: `TestLean_OfferedOnlyWhereConfigured`, `TestLean_HubOnly` |
+| Config: agent parsing, refusals, repo coverage | unit | `internal/config`: `TestAgents_Defaults`, `TestAgents_Refused`, `TestAgentConfig_Covers` |
+
+## Declared deferrals
+
+These edges are tracked as issues rather than covered here:
+
+- The `Run.Agent` wire field (proto 31) round-trips through
+  `RunToPB`/`RunFromPB` with no per-field test (an unpinned round-trip).
+- `leanEnv`'s keep cases (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`)
+  are asserted by removals only; no test pins what survives.
+- The `--append-system-prompt` branch (guarded org rules) is unreachable in
+  tests: every fixture uses an unguarded repo.
+- `Transcript`'s agent branches in `finish.go` and the hub-side `taskFits`
+  lean mapping run only through the dispatch package's tests, if at all.
+
+## The ratchet
+
+CI's test job already produces `coverage.out`; the Coverage floor step in
+`.github/workflows/ci.yml` fails the ubuntu leg when total coverage drops
+below the floor. The floor starts at 66.0% — measured 67.1% of statements
+on Linux with the CI test flags — so coverage only moves up. Raise the
+floor as coverage grows; never lower it to merge.
