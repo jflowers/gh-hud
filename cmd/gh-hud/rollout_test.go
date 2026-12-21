@@ -14,7 +14,8 @@ import (
 )
 
 // rolloutHub is fakeHub mid-rollout: hub done, lap1 draining, lap2
-// patching; and a toolkit release whose pin merged with one repo held.
+// patching with its patch metrics read; and a toolkit release whose
+// pin merged with one repo held.
 func rolloutHub() *hubtest.Fake {
 	f := fakeHub()
 	snap := f.Snap
@@ -27,7 +28,10 @@ func rolloutHub() *hubtest.Fake {
 			{Name: "lap1", State: fleet.StateDraining, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
 				Waited: 90 * time.Second, DrainWhy: "1 agent running"},
 			{Name: "lap2", State: fleet.StatePatching, Reachable: true, Applied: "0123456789abc", AppliedShort: "0123456",
-				Ansible: "lap2 site.yml ok; patch: ok lap2 epoch 2026-12-20"},
+				Ansible:      "lap2 site.yml ok; patch: ok lap2 epoch 2026-12-20",
+				PatchSummary: "12 pending (3 security) · reboot",
+				Patch: fleet.PatchState{Pending: 12, Security: 3, Reboot: true, Read: time.Unix(1797800800, 0),
+					Concerns: []string{"reboot pending for 3 days"}}},
 		}}
 	snap.Toolkit = &toolkit.Snapshot{Rollouts: []toolkit.Rollout{{
 		ID: "dewey@1.4.0", Tool: "dewey", Version: "1.4.0", From: "1.3.2", Stage: toolkit.StageTrack,
@@ -53,6 +57,10 @@ func TestMCPRolloutProgress(t *testing.T) {
 	}
 	if m := fl.Machines[1]; m.Name != "lap1" || m.State != "draining" || m.Waited != "1m30s" || m.DrainWhy != "1 agent running" {
 		t.Errorf("lap1 = %+v", m)
+	}
+	if m := fl.Machines[2]; m.Name != "lap2" || m.Patch != "12 pending (3 security) · reboot" ||
+		!slices.Equal(m.PatchConcerns, []string{"reboot pending for 3 days"}) {
+		t.Errorf("lap2 patch = %+v", m)
 	}
 	if r := fl.Rolling; r == nil || r.Range != "1 commit from 0123456" || r.Summary != "Moves opencode to 1.2.3." ||
 		!slices.Equal(r.Commits, []string{"fedcba9 mise: bump opencode to 1.2.3"}) {
@@ -130,6 +138,7 @@ func TestRolloutCLI(t *testing.T) {
 	}
 	for _, want := range []string{"fleet  rolling  1/3 on abcdef1", "lap1", "draining 1m30s: 1 agent running",
 		"patching", "ansible: lap2 site.yml ok; patch: ok lap2 epoch 2026-12-20",
+		"patch: 12 pending (3 security) · reboot — reboot pending for 3 days",
 		"dewey@1.4.0  [track]", "acme/web: held"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rollout output lacks %q:\n%s", want, out)

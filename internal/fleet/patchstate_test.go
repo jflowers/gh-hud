@@ -241,3 +241,71 @@ func TestAgo_Buckets(t *testing.T) {
 		}
 	}
 }
+
+// The held and macOS thresholds trip on their own seven-day clocks,
+// keep them across a restart, and clear with the conditions.
+func TestPatchState_MacAndHeldThresholds(t *testing.T) {
+	dir := t.TempDir()
+	held := strings.NewReplacer(`source="dnf"} 12`, `source="dnf"} 0`,
+		`source="dnf"} 3`, `source="dnf"} 0`,
+		"fleet_reboot_required 1", "fleet_reboot_required 0",
+		"fleet_patch_versionlock_entries 0", "fleet_patch_versionlock_entries 2").Replace(workerMetrics)
+	mac := strings.Replace(macMetrics, `fleet_updates_restart_pending{source="softwareupdate"} 1`,
+		`fleet_updates_restart_pending{source="softwareupdate"} 0`, 1)
+	h := newHarness(t, dir, map[string]string{"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA})
+	h.run.metricsOut = map[string]string{"lap1": held, "lap2": mac}
+	h.clock.now = time.Unix(1797800800, 0)
+	ctx := context.Background()
+
+	h.coord.readPatchStates(ctx)
+	if c := h.coord.Snapshot().PatchConcerns(); len(c) != 0 {
+		t.Fatalf("concerns on first sight: %v", c)
+	}
+
+	h.clock.now = h.clock.now.Add(6*24*time.Hour + 23*time.Hour + 59*time.Minute)
+	h.coord.readPatchStates(ctx)
+	if c := h.coord.Snapshot().PatchConcerns(); len(c) != 0 {
+		t.Fatalf("concerns a minute early: %v", c)
+	}
+
+	h.clock.now = h.clock.now.Add(2 * time.Minute)
+	h.coord.readPatchStates(ctx)
+	got := h.coord.Snapshot().PatchConcerns()
+	if len(got) != 2 || got[0].Machine != "lap1" ||
+		!reflect.DeepEqual(got[0].Concerns, []string{"2 package versions held back by a rollback for 7 days"}) {
+		t.Fatalf("lap1 concerns = %+v, want the held one", got)
+	}
+	if got[1].Machine != "lap2" ||
+		!reflect.DeepEqual(got[1].Concerns, []string{"1 macOS update pending for 7 days"}) {
+		t.Fatalf("lap2 concerns = %+v, want the macOS one", got)
+	}
+
+	// A restart keeps the clocks.
+	h2 := newHarness(t, dir, map[string]string{"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA})
+	h2.run.metricsOut = h.run.metricsOut
+	h2.clock.now = h.clock.now
+	h2.coord.readPatchStates(ctx)
+	got = h2.coord.Snapshot().PatchConcerns()
+	if len(got) != 2 || got[0].Machine != "lap1" ||
+		!reflect.DeepEqual(got[0].Concerns, []string{"2 package versions held back by a rollback for 7 days"}) ||
+		got[1].Machine != "lap2" ||
+		!reflect.DeepEqual(got[1].Concerns, []string{"1 macOS update pending for 7 days"}) {
+		t.Fatalf("after a restart: %+v", got)
+	}
+
+	// Held back no more: the conditions clear, and with them their clocks.
+	h2.run.metricsOut["lap1"] = strings.Replace(held, "fleet_patch_versionlock_entries 2", "fleet_patch_versionlock_entries 0", 1)
+	h2.run.metricsOut["lap2"] = strings.Replace(mac, `source="softwareupdate"} 1`, `source="softwareupdate"} 0`, 1)
+	h2.coord.readPatchStates(ctx)
+	if c := h2.coord.Snapshot().PatchConcerns(); len(c) != 0 {
+		t.Fatalf("after clearing: %v", c)
+	}
+	for _, name := range []string{"lap1", "lap2"} {
+		h2.coord.mu.Lock()
+		since := len(h2.coord.machineLocked(name).PatchSince)
+		h2.coord.mu.Unlock()
+		if since != 0 {
+			t.Errorf("%s: PatchSince kept %d conditions", name, since)
+		}
+	}
+}

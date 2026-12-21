@@ -304,6 +304,50 @@ func stateOf(t *testing.T, snap Snapshot, name string) MachineStatus {
 	return MachineStatus{}
 }
 
+// Run reads each machine's patch metrics on its own cadence, without a
+// poll or a rollout having to happen first (patchstate.go).
+func TestCoordinatorRunReadsPatchStates(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA},
+		func(h *harness, opts *Options) {
+			opts.PatchEvery = 5 * time.Millisecond
+			h.run.metricsOut = map[string]string{"lap1": workerMetrics}
+			h.clock.now = time.Unix(1797800800, 0)
+		})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		h.coord.Run(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	var lap1 MachineStatus
+	for {
+		lap1 = stateOf(t, h.coord.Snapshot(), "lap1")
+		if !lap1.Patch.Read.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("Run never read lap1's patch metrics: %+v", lap1.Patch)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if lap1.Patch.Pending != 12 || lap1.Patch.Security != 3 || lap1.Patch.OS != "Fedora Linux 44" {
+		t.Errorf("lap1 patch = %+v, want the worker metrics", lap1.Patch)
+	}
+	if want := "12 pending (3 security) · reboot · patched just now"; lap1.PatchSummary != want {
+		t.Errorf("lap1 summary = %q, want %q", lap1.PatchSummary, want)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}
+
 // --- CI gate ------------------------------------------------------------
 
 func TestEvaluateCheckRuns(t *testing.T) {
