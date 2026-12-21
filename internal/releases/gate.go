@@ -13,18 +13,12 @@ import (
 // cancelled, except a macOS job GitHub cancelled before any runner took
 // it (hosted macOS capacity ran short; it never ran).
 func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
-	var runs struct {
-		CheckRuns []struct {
-			ID         int64  `json:"id"`
-			Name       string `json:"name"`
-			Conclusion string `json:"conclusion"`
-		} `json:"check_runs"`
-	}
-	if err := api.REST(ctx, fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=100", repo, sha), &runs); err != nil {
-		return Check{}, fmt.Errorf("read %s's checks: %w", repo, err)
+	runs, err := checkRuns(ctx, api, repo, sha)
+	if err != nil {
+		return Check{}, err
 	}
 	var failed, skipped []string
-	for _, r := range runs.CheckRuns {
+	for _, r := range runs {
 		switch r.Conclusion {
 		case "failure", "timed_out":
 			failed = append(failed, r.Name)
@@ -52,6 +46,38 @@ func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
 		detail += " (never got a macOS runner: " + strings.Join(skipped, ", ") + ")"
 	}
 	return Check{Name: CheckCI, OK: true, Detail: detail}, nil
+}
+
+// checkRun is one check run on a commit.
+type checkRun struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Conclusion string `json:"conclusion"`
+}
+
+// checkRuns reads every page of sha's check runs: a failure on a page left
+// unread would let a release through. A page that can't be read is an
+// error, never a shorter list.
+func checkRuns(ctx context.Context, api API, repo, sha string) ([]checkRun, error) {
+	const perPage = 100
+	path := fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", repo, sha, perPage)
+	var all []checkRun
+	for page := 1; ; page++ {
+		p := path
+		if page > 1 {
+			p = fmt.Sprintf("%s&page=%d", path, page)
+		}
+		var runs struct {
+			CheckRuns []checkRun `json:"check_runs"`
+		}
+		if err := api.REST(ctx, p, &runs); err != nil {
+			return nil, fmt.Errorf("read %s's checks: %w", repo, err)
+		}
+		all = append(all, runs.CheckRuns...)
+		if len(runs.CheckRuns) < perPage {
+			return all, nil
+		}
+	}
 }
 
 // unacquiredMacOS says an Actions job never got a hosted macOS runner: no
