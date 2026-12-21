@@ -584,6 +584,9 @@ type Dispatcher struct {
 	// closingPiece are wrap-up epics' release pieces being closed now
 	// (release_wrapup.go).
 	closingPiece map[string]bool
+	// wrappingUp are the repos whose wrap-up epic is being opened now
+	// (WrapUpRelease). Guarded by mu.
+	wrappingUp map[string]bool
 	// Guarded by mu (branches.go): a sweep in flight, and when the last
 	// automatic one finished.
 	pruning  bool

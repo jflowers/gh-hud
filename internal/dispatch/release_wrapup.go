@@ -100,10 +100,27 @@ func (d *Dispatcher) WrapUpRelease(ctx context.Context, caseID string) (string, 
 	busy := slices.ContainsFunc(d.epics, func(e epic.Epic) bool {
 		return e.Release != nil && e.Release.Repo == repo && e.State != epic.StateClosed
 	})
-	d.mu.Unlock()
-	if busy {
-		return "", fmt.Errorf("%w: %s already has an open wrap-up epic", ErrWrapUp, repo)
+	opening := d.wrappingUp[repo]
+	if !busy && !opening {
+		// Held until the epic is enrolled with its release, when the check
+		// above sees it: a second call meanwhile would open another.
+		if d.wrappingUp == nil {
+			d.wrappingUp = map[string]bool{}
+		}
+		d.wrappingUp[repo] = true
 	}
+	d.mu.Unlock()
+	switch {
+	case busy:
+		return "", fmt.Errorf("%w: %s already has an open wrap-up epic", ErrWrapUp, repo)
+	case opening:
+		return "", fmt.Errorf("%w: %s's wrap-up epic is being opened", ErrWrapUp, repo)
+	}
+	defer func() {
+		d.mu.Lock()
+		delete(d.wrappingUp, repo)
+		d.mu.Unlock()
+	}()
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wrapUpTimeout)
 	defer cancel()

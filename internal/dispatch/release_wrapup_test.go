@@ -166,6 +166,44 @@ func TestWrapUpRelease(t *testing.T) {
 	}
 }
 
+// TestWrapUpRelease_OneAtATime: a second call while the first is still
+// writing to GitHub is refused, and a call that failed doesn't block the
+// next one.
+func TestWrapUpRelease_OneAtATime(t *testing.T) {
+	d, g, c := wrapUpDispatcher(t)
+	reading, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	d.ghREST = func(ctx context.Context, path string, out any) error {
+		first := false
+		once.Do(func() { first = true })
+		if first {
+			close(reading)
+			<-release
+			return errors.New("HTTP 502")
+		}
+		return g.rest(ctx, path, out)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.WrapUpRelease(context.Background(), c.ID)
+		done <- err
+	}()
+	<-reading
+	if _, err := d.WrapUpRelease(context.Background(), c.ID); !errors.Is(err, ErrWrapUp) || !strings.Contains(err.Error(), "is being opened") {
+		t.Errorf("second call while the first runs: %v", err)
+	}
+	close(release)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Errorf("first call: %v, want its read error", err)
+	}
+	if len(g.posts) != 0 {
+		t.Errorf("opened %q", g.posts)
+	}
+	if ref, err := d.WrapUpRelease(context.Background(), c.ID); err != nil || ref != "acme/tool#202" {
+		t.Errorf("after the failed call: %q, %v", ref, err)
+	}
+}
+
 func TestWrapUpRelease_Refuses(t *testing.T) {
 	for _, c := range []struct {
 		name string
