@@ -13,6 +13,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/lean"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -37,8 +38,8 @@ func leanDispatcher(t *testing.T, script string) (*Dispatcher, ghws.Checkout) {
 	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}, PermissionMode: "auto"}}
 	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) { return nil, nil }
 	d.leanReady = func(context.Context) error { return nil }
-	d.leanPull = func(context.Context, string, int) (leanPull, string, error) {
-		p := leanPull{State: "open", UpdatedAt: time.Now()}
+	d.leanPull = func(context.Context, string, int) (lean.Pull, string, error) {
+		p := lean.Pull{State: "open", UpdatedAt: time.Now()}
 		p.User.Login = "me"
 		return p, "me", nil
 	}
@@ -80,6 +81,18 @@ printf '%s\n' '`+leanDone+`'
 	if got.ExitCode == nil || *got.ExitCode != 0 || !strings.HasPrefix(got.Summary, "Opened it.") {
 		t.Errorf("outcome = %v %q %q, want ok", got.ExitCode, got.Summary, got.FailReason)
 	}
+	if got.PID <= 0 || got.PID == syscall.Getpgrp() {
+		t.Errorf("pid %d is not its own process group", got.PID)
+	}
+	if fi, err := os.Stat(got.Log); err != nil || fi.Mode().Perm() != 0o600 || !strings.HasPrefix(got.Log, filepath.Join(d.o().StateDir, "logs")) {
+		t.Errorf("log = %q (%v), want a 0600 file under StateDir/logs", got.Log, err)
+	}
+	if got.Title != "gh-hud ▸ issue@claude acme/r#7" {
+		t.Errorf("title = %q, want the taskCommand title", got.Title)
+	}
+	if got.SessionID == "" {
+		t.Error("no session ID")
+	}
 	argv, _ := os.ReadFile(out + "/argv")
 	for _, want := range []string{"--model\nopus\n", "--permission-mode\nauto\n", "--permission-prompts\nnone\n", "--strict-mcp-config\n", "--session-id\n" + rec.SessionID + "\n", "Resolve https://github.com/acme/r/issues/7 and", `"Closes #7"`} {
 		if !strings.Contains(string(argv), want) {
@@ -95,6 +108,65 @@ printf '%s\n' '`+leanDone+`'
 	if pwd, _ := os.ReadFile(out + "/pwd"); !samePath(strings.TrimSpace(string(pwd)), co.Dir) {
 		t.Errorf("ran in %s, want %s", pwd, co.Dir)
 	}
+}
+
+func TestLean_RefusedWhenNotReady(t *testing.T) {
+	d, _ := leanDispatcher(t, "")
+	d.leanReady = func(context.Context) error {
+		return errors.New("claude isn't logged in on the hub: run `claude auth login` there")
+	}
+	_, err := d.Dispatch(context.Background(), leanTask, leanItem(), false)
+	if err == nil || !strings.Contains(err.Error(), "claude isn't logged in on the hub") {
+		t.Fatalf("Dispatch = %v, want the readiness refusal", err)
+	}
+	if recs := d.snapshot(); len(recs) != 0 {
+		t.Fatalf("refusal left %d records, want none", len(recs))
+	}
+}
+
+func TestLean_LaunchFailures(t *testing.T) {
+	launch := func(t *testing.T, d *Dispatcher, co ghws.Checkout) error {
+		t.Helper()
+		_, err := d.dispatchLean(leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		if recs := d.snapshot(); len(recs) != 0 {
+			t.Fatalf("failure left %d records, want none", len(recs))
+		}
+		return err
+	}
+	t.Run("no agent configured", func(t *testing.T) {
+		d, co := leanDispatcher(t, "")
+		d.opts.Agents = nil
+		err := launch(t, d, co)
+		if err == nil || !strings.HasPrefix(err.Error(), "no [agents.claude] configured") {
+			t.Fatalf("dispatchLean = %v, want the no-agent error", err)
+		}
+	})
+	t.Run("claude missing", func(t *testing.T) {
+		d, co := leanDispatcher(t, "")
+		t.Setenv("PATH", "/nonexistent")
+		err := launch(t, d, co)
+		if err == nil || !strings.HasPrefix(err.Error(), "claude isn't installed on the hub:") {
+			t.Fatalf("dispatchLean = %v, want the missing-claude error", err)
+		}
+	})
+	t.Run("log creation", func(t *testing.T) {
+		d, co := leanDispatcher(t, "")
+		logs := filepath.Join(d.o().StateDir, "logs")
+		os.RemoveAll(logs)
+		writeFile(t, logs, "in the way") // a regular file where the logs dir belongs
+		err := launch(t, d, co)
+		if err == nil || !strings.HasPrefix(err.Error(), "create log:") {
+			t.Fatalf("dispatchLean = %v, want the create-log error", err)
+		}
+	})
+	t.Run("start", func(t *testing.T) {
+		d, co := leanDispatcher(t, "")
+		co.Dir = filepath.Join(t.TempDir(), "gone")
+		err := launch(t, d, co)
+		if err == nil || !strings.HasPrefix(err.Error(), "start claude:") {
+			t.Fatalf("dispatchLean = %v, want the start-claude error", err)
+		}
+	})
 }
 
 func TestLean_CancelWaitsForAgent(t *testing.T) {
@@ -129,7 +201,7 @@ func TestLean_FinishedAfterHubRestart(t *testing.T) {
 	d, co := leanDispatcher(t, "")
 	log := filepath.Join(t.TempDir(), "run.jsonl")
 	writeFile(t, log, leanDone+"\n")
-	writeFile(t, leanExit(log), "0\n")
+	writeFile(t, lean.ExitFile(log), "0\n")
 	// A child nobody waits for, as after the hub replaced itself: it
 	// stays a zombie, which kill(pid, 0) reports as alive.
 	pid, err := syscall.ForkExec("/bin/sh", []string{"sh", "-c", "exit 0"}, &syscall.ProcAttr{Sys: &syscall.SysProcAttr{Setpgid: true}})
@@ -146,29 +218,35 @@ func TestLean_FinishedAfterHubRestart(t *testing.T) {
 	}
 }
 
-func TestJudgeLean(t *testing.T) {
-	n := func(i int) *int { return &i }
-	res := func(text string) string { return `{"type":"result","result":"` + text + `"}` }
-	for _, tc := range []struct {
-		name, log string
-		exit      *int
-		code, pr  int
-		reason    string
-	}{
-		{"done", "noise on stderr\n" + leanDone, n(0), 0, 12, ""},
-		{"failed", res(`run-result: {\"status\":\"failed\",\"why\":\"no access\"}`), n(0), 1, 0, "the agent couldn't finish: no access"},
-		{"done without a pr", res(`run-result: {\"status\":\"done\"}`), n(0), 1, 0, "the agent's run-result: line names no pull request"},
-		{"no line", res("All good."), n(0), 1, 0, "the agent ended without a run-result: line"},
-		{"cli error", `{"type":"result","is_error":true,"result":"Not logged in"}`, n(1), 1, 0, "Not logged in"},
-		{"no result", `{"type":"system"}`, n(3), 1, 0, "claude exited 3 without a result"},
-		{"killed", `{"type":"assi`, nil, 1, 0, "the agent was stopped before it finished"},
-	} {
-		o, pr := judgeLean([]byte(tc.log), tc.exit)
-		if o.code == nil || *o.code != tc.code || pr != tc.pr || o.reason != tc.reason {
-			t.Errorf("%s: code %v pr %d reason %q, want %d %d %q", tc.name, o.code, pr, o.reason, tc.code, tc.pr, tc.reason)
-		}
+func TestLean_StopsRunsPastFourHours(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, co := leanDispatcher(t, "")
+	trap := filepath.Join(t.TempDir(), "termed")
+	log := filepath.Join(t.TempDir(), "run.jsonl")
+	writeFile(t, log, leanDone+"\n") // no .exit file: the supervisor's stop is the story
+	script := "trap 'echo termed >" + trap + "; exit 143' TERM\nwhile :; do sleep 1; done"
+	pid, err := syscall.ForkExec("/bin/sh", []string{"sh", "-c", script}, &syscall.ProcAttr{Sys: &syscall.SysProcAttr{Setpgid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // let sh install the trap before the TERM
+	d.records = []Record{{Task: TaskIssue, Agent: "claude", Ref: "acme/r#7", Repo: "acme/r", Num: 7, Dir: co.Dir, PID: pid, Log: log, Runner: "local", StartedAt: time.Now().UTC().Add(-5 * time.Hour)}}
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !finished(d.snapshot()[0]); time.Sleep(50 * time.Millisecond) {
+		d.observeAgents(nil)
+	}
+	got := waitRun(t, d)
+	if got.FailReason != "stopped after 4h0m0s" {
+		t.Errorf("reason = %q, want the four-hour stop", got.FailReason)
+	}
+	if _, err := os.Stat(trap); err != nil {
+		t.Errorf("the child never saw the TERM: %v", err)
 	}
 }
+
+// judgeLean's rows live in internal/lean (TestJudgeLean), next to the
+// protocol code they exercise.
 
 func TestReadLean_ChecksThePull(t *testing.T) {
 	start := time.Now()
@@ -188,24 +266,52 @@ func TestReadLean_ChecksThePull(t *testing.T) {
 		{"unreachable", "", "", nil, start, errors.New("offline"), -1},
 	} {
 		d := newTestDispatcher(t, "refuse")
-		d.leanPull = func(_ context.Context, repo string, pr int) (leanPull, string, error) {
+		d.leanPull = func(_ context.Context, repo string, pr int) (lean.Pull, string, error) {
 			if repo != "acme/r" || pr != 12 {
 				t.Errorf("asked for %s#%d", repo, pr)
 			}
-			p := leanPull{State: tc.state, MergedAt: tc.merged, UpdatedAt: tc.updated}
+			p := lean.Pull{State: tc.state, MergedAt: tc.merged, UpdatedAt: tc.updated}
 			p.User.Login = tc.by
 			return p, "me", tc.err
 		}
 		log := filepath.Join(t.TempDir(), "log")
 		writeFile(t, log, leanDone)
-		writeFile(t, leanExit(log), "0")
-		o := d.readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start})
+		writeFile(t, lean.ExitFile(log), "0")
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanPull)
 		got := -1
 		if o.code != nil {
 			got = *o.code
 		}
 		if got != tc.code {
 			t.Errorf("%s: code %d (%s), want %d", tc.name, got, o.reason, tc.code)
+		}
+	}
+}
+
+func TestReadLean_StopsRunsPastFourHours(t *testing.T) {
+	d, _ := leanDispatcher(t, "")
+	start := time.Now().Add(-5 * time.Hour)
+	for _, tc := range []struct {
+		name, exit string
+		code        int
+		reason      string
+	}{
+		{"no exit file", "", 1, "stopped after 4h0m0s"},
+		{"termed", "143\n", 1, "stopped after 4h0m0s"},
+		{"clean exit", "0\n", 0, ""},
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+		writeFile(t, log, leanDone)
+		if tc.exit != "" {
+			writeFile(t, lean.ExitFile(log), tc.exit)
+		}
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanPull)
+		got := -1
+		if o.code != nil {
+			got = *o.code
+		}
+		if got != tc.code || o.reason != tc.reason {
+			t.Errorf("%s: code %d (%s), want %d (%s)", tc.name, got, o.reason, tc.code, tc.reason)
 		}
 	}
 }
@@ -247,13 +353,5 @@ func TestLean_HubOnly(t *testing.T) {
 	}
 }
 
-func TestLeanTranscript(t *testing.T) {
-	got, err := leanTranscript([]byte(`{"type":"system"}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"go test"}}]}}
-{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}
-`))
-	want := `{"messages":[{"info":{"role":"assistant"},"parts":[{"text":"Looking","type":"text"},{"state":{"input":{"command":"go test"},"status":"error"},"tool":"Bash","type":"tool"}]}]}`
-	if err != nil || got != want {
-		t.Errorf("transcript = %s, %v\nwant %s", got, err, want)
-	}
-}
+// The transcript rendering's exactness test lives in internal/lean
+// (TestLeanTranscript), next to the protocol code it exercises.

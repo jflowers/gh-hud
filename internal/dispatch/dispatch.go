@@ -27,6 +27,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/lean"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -416,7 +417,7 @@ type Dispatcher struct {
 	// leanReady and leanPull check a lean agent's login and the pull
 	// request it names (hooks for tests; nil uses the real ones).
 	leanReady func(ctx context.Context) error
-	leanPull  func(ctx context.Context, repo string, pr int) (leanPull, string, error)
+	leanPull  func(ctx context.Context, repo string, pr int) (lean.Pull, string, error)
 	// export runs `opencode export` (exportSession; stubbed in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions (a hook for tests).
@@ -800,10 +801,10 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	if err != nil {
 		return Record{}, err
 	}
-	if task.Agent() != "" {
+	if taskAgent(task) != "" {
 		ready := d.leanReady
 		if ready == nil {
-			ready = leanReady
+			ready = func(ctx context.Context) error { return lean.Ready(ctx, botTokenVar) }
 		}
 		if err := ready(ctx); err != nil {
 			return Record{}, err
@@ -816,7 +817,7 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 		return Record{}, fmt.Errorf("%w for %s: %s", errNoTarget, it.Ref(), noPlacement(v, task, it, d.o().InstancesOnly))
 	}
 	// An issue run resumes where its earlier run left work (#61).
-	cands = d.preferOwnLeftovers(cands, task.Base(), it.Ref())
+	cands = d.preferOwnLeftovers(cands, TaskBase(task), it.Ref())
 	var rec Record
 	noToken := false
 	refusals, err := tryCandidates(ctx, cands, func(ctx context.Context, c placement) (bool, error) {
@@ -920,7 +921,7 @@ func (d *Dispatcher) DispatchIn(ctx context.Context, task Task, it model.Item, m
 
 // taskCommand resolves the configured command and record title for task.
 func (d *Dispatcher) taskCommand(task Task, it model.Item) (string, []string, string, error) {
-	if task.Agent() != "" {
+	if taskAgent(task) != "" {
 		if _, err := d.leanFor(task, it); err != nil {
 			return "", nil, "", err
 		}
@@ -1004,9 +1005,9 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		return Record{}, fmt.Errorf("remote dispatch requires runner = %q", "herdr")
 	}
 	run := task // with its lean agent, if any
-	task = task.Base()
-	if run.Agent() != "" && !m.Local {
-		return Record{}, fmt.Errorf("%s runs only on the hub", run.Agent())
+	task = TaskBase(task)
+	if taskAgent(run) != "" && !m.Local {
+		return Record{}, fmt.Errorf("%s runs only on the hub", taskAgent(run))
 	}
 	ref := it.Ref()
 	// A machine you name runs only what its label rules take, like one
@@ -1148,7 +1149,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	at.step = "launch"
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
 
-	if run.Agent() != "" {
+	if taskAgent(run) != "" {
 		rec, err := d.dispatchLean(run, it, m, co, title, stash, auto)
 		if err == nil {
 			mark(ctx, "launch")
