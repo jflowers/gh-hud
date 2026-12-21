@@ -14,7 +14,7 @@ or accepted with its reason.
 
 | Layer | Tests | Target |
 |---|---|---|
-| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCut_RunLookupErrors`, `TestCICheck_ReadsEveryPage`, `TestRunStateActive`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
+| `internal/releases` — plan/cut core | `TestNewPlan_ReadyRelease`, `TestNewPlan_FailedChecks`, `TestNewPlan_FirstRelease`, `TestNewPlan_Errors`, `TestParseCommit`, `TestNextTag`, `TestCut_Dispatches`, `TestCut_NoRunShowsUp`, `TestCut_Refuses`, `TestCut_DispatchFails`, `TestCut_RunLookupErrors`, `TestCut_SkipsOtherRuns`, `TestCICheck_ReadsEveryPage`, `TestRunStateActive`, `TestCallsShipWithTag` (cut_test.go, releases_test.go — pinning plan.go, gate.go, workflow.go, run.go) | Every `NewPlan` GitHub read's failure branch is pinned — a hard error (`errs[path]`) and the tolerated 404s (`TestNewPlan_Errors`) — plus every check-failure path and the full cut/refusal/dispatch/poll cycle. No test touches the network: the `fakeAPI`/`fakeGitHub` seams answer every REST path and POST. |
 | `internal/api` — wire + refusal | `TestCutRelease_RunsOnlyAsTheVouchedOwner`, `TestCutRelease_OverTheSocket`, `TestReleaseErrorsMapToCodes` (release_test.go), `TestEveryProcedureIsDecidedForTheAgent` (agent_test.go) | The converters round-trip over a real socket, CutRelease is owner-only, and the agent token is decided for every procedure — ReleasePlan allowed, CutRelease refused at both the LAN listener and the handler. |
 | `internal/hub` — hub methods | `TestCutRelease_Dispatches`, `TestCutRelease_Refuses`, `TestCutRelease_OneAtATime` (hub/release_test.go) | The hub re-plans before cutting, refuses what the plan refuses, and holds one cut per repo; `hubtest/fake.go` carries the ReleasePlan/CutRelease fields. |
 | `cmd/gh-hud` — CLI | `TestCutRelease_AsksThenCuts`, `TestCutRelease_DoesntCut`, `TestCutRelease_YesAndErrors`, `TestCutRelease_RunNotRead`, `TestCutRelease_TimedOut`, `TestRunReleaseUsage` (release_test.go) | The subcommand asks before cutting, honors `--yes`, and exits 1 on refusal and agent-token errors. |
@@ -50,7 +50,7 @@ or accepted with its reason.
   `TestCut_Refuses`, `TestCutRelease_Refuses`.
 - Cut dispatches and finds the run → `TestCut_Dispatches`,
   `TestCut_NoRunShowsUp`, `TestCut_DispatchFails`,
-  `TestCut_RunLookupErrors`.
+  `TestCut_RunLookupErrors`, `TestCut_SkipsOtherRuns`.
 - One cut per repo, owner-only, agent token denied, snapshot repos only →
   `TestCutRelease_OneAtATime`, `TestCutRelease_RunsOnlyAsTheVouchedOwner`,
   `TestEveryProcedureIsDecidedForTheAgent`.
@@ -87,7 +87,7 @@ than changed in that PR, except where a row says it's accepted:
 - Hub: parallel cuts across repos, reuse after completion, mid-cut caller
   cancellation (`WithoutCancel`), fromConnect error
   mapping, unguarded `<-gh.posting`/`<-done` receives.
-- `findRun`: filter pinning (head SHA, since) (#588) and ctx.Done.
+- `findRun`: ctx.Done.
 - `unacquiredMacOS` remaining branches: steps-non-empty with empty
   runner_name.
 - `printPlan` display branches and ErrRefused/ErrAgentRelease stderr
