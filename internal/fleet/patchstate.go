@@ -83,8 +83,10 @@ type PatchState struct {
 	RunFailed      bool
 	RollbackFailed bool
 	Held           int
-	// Read is when the metrics were read; Err why they couldn't be
-	// (the metrics before it, if any, still stand).
+	// Read is when the metrics were last read, an attempt that may have
+	// failed; Err why it did. A failed read keeps the counts before it,
+	// if any — and the counts stay -1, unknown, until a read succeeds,
+	// so a failed first read never looks healthy.
 	Read time.Time
 	Err  string
 	// Concerns are the thresholds the machine is past, worst first
@@ -98,7 +100,8 @@ func (p PatchState) clone() PatchState {
 }
 
 // Summary is the patch state in a few words for a table cell: "2
-// pending (1 security) · reboot · patched 3d ago"; "" when unknown.
+// pending (1 security) · reboot · patched 3d ago · unread: curl (7)";
+// "" before the first read attempt.
 func (p PatchState) Summary(now time.Time) string {
 	if p.Read.IsZero() {
 		return ""
@@ -122,8 +125,8 @@ func (p PatchState) Summary(now time.Time) string {
 	if !p.LastPatched.IsZero() {
 		parts = append(parts, "patched "+ago(now.Sub(p.LastPatched)))
 	}
-	if len(parts) == 0 && p.Err != "" {
-		return "unread: " + clipLine(p.Err, 60)
+	if p.Err != "" {
+		parts = append(parts, "unread: "+clipLine(p.Err, 60))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -375,8 +378,23 @@ func (c *Coordinator) readPatchState(ctx context.Context, name string) {
 		if why == "" {
 			why = err.Error()
 		}
-		ms.Patch.Err = clipLine(why, 200)
-		ms.Patch.Read = now
+		p := ms.Patch.clone()
+		if !ms.patchReadOK {
+			// No read has succeeded yet: unknown, not healthy. The
+			// counts stay -1 until one does.
+			p = PatchState{Pending: -1, Security: -1, MacOS: -1}
+		}
+		p.Err = clipLine(why, 200)
+		p.Read = now
+		concern := "patch metrics unread: " + clipLine(why, 60)
+		kept := p.Concerns[:0]
+		for _, c := range p.Concerns {
+			if !strings.HasPrefix(c, "patch metrics unread: ") {
+				kept = append(kept, c)
+			}
+		}
+		p.Concerns = append(kept, concern)
+		ms.Patch = p
 		return
 	}
 	p := patchStateOf(parseMetrics(out), now)
@@ -397,6 +415,7 @@ func (c *Coordinator) readPatchState(ctx context.Context, name string) {
 	}
 	p.Concerns = concerns(p, ms.PatchSince, now)
 	ms.Patch = p
+	ms.patchReadOK = true
 	if changed {
 		c.persistLocked()
 	}
