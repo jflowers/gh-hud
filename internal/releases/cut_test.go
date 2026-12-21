@@ -391,8 +391,8 @@ func TestCut_RunLookupErrors(t *testing.T) {
 		f := releasable()
 		f.errs = map[string]error{runs: errors.New("HTTP 502")}
 		res := cut(t, f)
-		if res.RunURL != "" || res.RunErr != "HTTP 502" || res.NoRun() != "couldn't read its runs (HTTP 502)" {
-			t.Errorf("result = %+v, NoRun %q", res, res.NoRun())
+		if res.RunURL != "" || res.RunErr != "HTTP 502" || NoRun(res) != "couldn't read its runs (HTTP 502)" {
+			t.Errorf("result = %+v, NoRun %q", res, NoRun(res))
 		}
 		if len(f.posts) != 1 || f.calls[runs] != 2 {
 			t.Errorf("posts %q, %d looks; want one dispatch and 2 looks", f.posts, f.calls[runs])
@@ -402,8 +402,8 @@ func TestCut_RunLookupErrors(t *testing.T) {
 		f := releasable()
 		f.resp[runs] = `{"workflow_runs": []}`
 		res := cut(t, &failFirst{fakeGitHub: f, path: runs})
-		if res.RunErr != "" || res.NoRun() != "no run showed up yet" {
-			t.Errorf("result = %+v, NoRun %q", res, res.NoRun())
+		if res.RunErr != "" || NoRun(res) != "no run showed up yet" {
+			t.Errorf("result = %+v, NoRun %q", res, NoRun(res))
 		}
 	})
 }
