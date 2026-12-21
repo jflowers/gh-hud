@@ -83,16 +83,20 @@ type Options struct {
 	// Dotfiles is the hub's clone of Config.Repo that fleet-ansible is
 	// exported from (ansible.go); "" is the chezmoi source.
 	Dotfiles string
+	// PatchEvery overrides the patch-metrics read cadence (patchstate.go);
+	// 0 means the default. Tests set it so Run reads fast.
+	PatchEvery time.Duration
 }
 
 // Coordinator runs the GitOps rollout. All state mutation happens on the
 // Run goroutine (or synchronously inside a poll); Snapshot and the controls
 // are thread-safe.
 type Coordinator struct {
-	opts      Options
-	pollEvery time.Duration
-	maxWait   time.Duration
-	isLocal   map[string]bool
+	opts       Options
+	pollEvery  time.Duration
+	patchEvery time.Duration
+	maxWait    time.Duration
+	isLocal    map[string]bool
 
 	mu              sync.Mutex
 	target          string
@@ -178,6 +182,10 @@ func New(opts Options) (*Coordinator, error) {
 	if err != nil || maxWait <= 0 {
 		maxWait, _ = time.ParseDuration(def.MaxWait)
 	}
+	patchEvery := opts.PatchEvery
+	if patchEvery <= 0 {
+		patchEvery = patchReadEvery
+	}
 	if opts.Config.Repo == "" {
 		opts.Config.Repo = def.Repo
 	}
@@ -214,12 +222,13 @@ func New(opts Options) (*Coordinator, error) {
 		}
 	}
 	c := &Coordinator{
-		opts:      opts,
-		pollEvery: poll,
-		maxWait:   maxWait,
-		isLocal:   map[string]bool{},
-		ci:        CIResult{Status: CIUnknown, Detail: "target not polled yet"},
-		wake:      make(chan struct{}, 1),
+		opts:       opts,
+		pollEvery:  poll,
+		patchEvery: patchEvery,
+		maxWait:    maxWait,
+		isLocal:    map[string]bool{},
+		ci:         CIResult{Status: CIUnknown, Detail: "target not polled yet"},
+		wake:       make(chan struct{}, 1),
 	}
 	for _, m := range opts.Machines {
 		c.isLocal[m.Name] = m.Local
@@ -240,7 +249,7 @@ func (c *Coordinator) Run(ctx context.Context) {
 	c.poll(ctx)
 	pollT := time.NewTicker(c.pollEvery)
 	drainT := time.NewTicker(drainCheckEvery)
-	patchT := time.NewTicker(patchReadEvery)
+	patchT := time.NewTicker(c.patchEvery)
 	defer pollT.Stop()
 	defer drainT.Stop()
 	defer patchT.Stop()

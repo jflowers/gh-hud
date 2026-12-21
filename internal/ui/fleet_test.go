@@ -312,6 +312,37 @@ func TestFleetViewAnsibleFailNoteTruncates(t *testing.T) {
 	}
 }
 
+// A machine past a patch threshold shows its concerns in the bad
+// color on the patch row, a quiet one renders its summary as a
+// comment, and the row truncates at the 86-column bound (view.go).
+func TestFleetViewPatchRow(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Machines[0] = fleet.MachineStatus{Name: "lap1", State: fleet.StateCurrent, Reachable: true,
+		PatchSummary: "12 pending (3 security) · reboot",
+		Patch:        fleet.PatchState{Pending: 12, Security: 3, Reboot: true, Concerns: []string{"reboot pending for 3 days"}}}
+	snap.Machines[1] = fleet.MachineStatus{Name: "lap2", State: fleet.StateCurrent, Reachable: true,
+		PatchSummary: "up to date"}
+	m := &Model{cfg: config.Default(), width: 140, height: 30, fleetMode: true, fleetSnap: snap}
+	out := m.fleetView()
+	bad := lipgloss.NewStyle().Foreground(cRed)
+	if want := bad.Render("    patch: 12 pending (3 security) · reboot — reboot pending for 3 days"); !strings.Contains(out, want) {
+		t.Errorf("fleet view missing bad-styled patch row %q:\n%s", want, out)
+	}
+	comment := lipgloss.NewStyle().Foreground(cComment)
+	if want := comment.Render("    patch: up to date"); !strings.Contains(out, want) {
+		t.Errorf("fleet view missing patch summary row %q:\n%s", want, out)
+	}
+	snap.Machines[1].PatchSummary = strings.Repeat("y", 100)
+	m.fleetSnap = snap
+	out = m.fleetView()
+	if strings.Contains(out, strings.Repeat("y", 100)) {
+		t.Error("fleet view rendered an untruncated patch row")
+	}
+	if want := comment.Render(truncatePlain("    patch: "+strings.Repeat("y", 100), 86)); !strings.Contains(out, want) {
+		t.Errorf("fleet view missing truncated patch row %q:\n%s", want, out)
+	}
+}
+
 // The fleet view says what the rollout rolls out: the agent's summary
 // when there is one, else the commits.
 func TestFleetViewRolling(t *testing.T) {
