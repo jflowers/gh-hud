@@ -155,9 +155,12 @@ type machineState struct {
 	Ansible    string
 	// Patch is what the machine's patch metrics said when last read
 	// (patchstate.go); PatchSince is when each patch condition was first
-	// seen, for the thresholds (kept in fleet.json).
-	Patch      PatchState
-	PatchSince map[string]time.Time
+	// seen, for the thresholds (kept in fleet.json). patchReadOK is
+	// whether a read has ever succeeded this run; until one does, a
+	// failed read leaves the counts unknown (-1).
+	Patch       PatchState
+	PatchSince  map[string]time.Time
+	patchReadOK bool
 }
 
 // New builds a Coordinator, defaulting unset options and loading
@@ -823,8 +826,9 @@ type MachineStatus struct {
 	// started.
 	Ansible string
 	// Patch is the machine's patch state (patchstate.go); its Read is
-	// zero before the first read since the hub started. PatchSummary is
-	// it in a few words, as of the snapshot (PatchState.Summary).
+	// zero before the first read attempt since the hub started.
+	// PatchSummary is it in a few words, as of the snapshot
+	// (PatchState.Summary).
 	Patch        PatchState
 	PatchSummary string
 }

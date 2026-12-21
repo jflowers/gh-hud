@@ -151,16 +151,93 @@ func TestPatchState_ReadFailureKeepsTheLastRead(t *testing.T) {
 	h.run.metricsOut = map[string]string{"lap1": workerMetrics}
 	h.run.metricsErr = map[string]error{}
 	ctx := context.Background()
+	h.clock.now = time.Unix(1797800800, 0)
 	h.coord.readPatchStates(ctx)
+	first := stateOf(t, h.coord.Snapshot(), "lap1")
 	h.run.metricsErr["lap1"] = errors.New("exit status 7")
+	h.clock.now = h.clock.now.Add(time.Minute)
 	h.coord.readPatchStates(ctx)
-	var lap1 MachineStatus
-	for _, m := range h.coord.Snapshot().Machines {
-		if m.Name == "lap1" {
-			lap1 = m
+	lap1 := stateOf(t, h.coord.Snapshot(), "lap1")
+	if lap1.Patch.Pending != 12 || lap1.Patch.Security != 3 || !lap1.Patch.Reboot {
+		t.Errorf("lap1 patch = %+v, want the last good counts", lap1.Patch)
+	}
+	if !strings.Contains(lap1.Patch.Err, "Failed to connect") {
+		t.Errorf("lap1 err = %q, want the curl failure", lap1.Patch.Err)
+	}
+	if !lap1.Patch.Read.After(first.Patch.Read) {
+		t.Errorf("lap1 read = %v, want it to advance past %v", lap1.Patch.Read, first.Patch.Read)
+	}
+	if !strings.Contains(lap1.PatchSummary, "12 pending (3 security) · reboot · patched just now · unread: curl: (7)") {
+		t.Errorf("lap1 summary = %q, want the unread suffix", lap1.PatchSummary)
+	}
+	concerns := h.coord.Snapshot().PatchConcerns()
+	if len(concerns) != 1 || concerns[0].Machine != "lap1" ||
+		!strings.Contains(strings.Join(concerns[0].Concerns, "; "), "patch metrics unread: curl: (7)") {
+		t.Errorf("patch concerns = %+v, want lap1's unread note", concerns)
+	}
+}
+
+// A read that fails before any succeeded is unknown, not healthy: the
+// counts stay -1 and the summary says why.
+func TestPatchState_FirstReadFailureIsUnknown(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": targetSHA, "lap2": targetSHA, "hub": targetSHA})
+	h.run.metricsErr = map[string]error{"lap1": errors.New("exit status 7")}
+	h.clock.now = time.Unix(1797800800, 0)
+	h.coord.readPatchStates(context.Background())
+	lap1 := stateOf(t, h.coord.Snapshot(), "lap1")
+	if lap1.Patch.Pending != -1 || lap1.Patch.Security != -1 || lap1.Patch.MacOS != -1 {
+		t.Errorf("lap1 patch = %+v, want unknown counts (-1)", lap1.Patch)
+	}
+	if !strings.Contains(lap1.Patch.Err, "Failed to connect") {
+		t.Errorf("lap1 err = %q, want the curl failure", lap1.Patch.Err)
+	}
+	if want := "unread: curl: (7) Failed to connect to 127.0.0.1 port 9100"; lap1.PatchSummary != want {
+		t.Errorf("lap1 summary = %q, want %q", lap1.PatchSummary, want)
+	}
+	concerns := h.coord.Snapshot().PatchConcerns()
+	if len(concerns) != 1 || concerns[0].Machine != "lap1" ||
+		!reflect.DeepEqual(concerns[0].Concerns, []string{"patch metrics unread: curl: (7) Failed to connect to 127.0.0.1 port 9100"}) {
+		t.Errorf("patch concerns = %+v, want lap1 unread", concerns)
+	}
+}
+
+func TestPatchState_SummaryMatrix(t *testing.T) {
+	now := time.Unix(1797800800, 0)
+	for _, tc := range []struct {
+		name string
+		p    PatchState
+		want string
+	}{
+		{"never attempted", PatchState{}, ""},
+		{"first read failed", PatchState{Pending: -1, Security: -1, MacOS: -1, Read: now, Err: "curl (7)"}, "unread: curl (7)"},
+		{"up to date", PatchState{Pending: 0, Read: now}, "up to date"},
+		{"up to date, last read failed", PatchState{Pending: 0, Read: now, Err: "boom"}, "up to date · unread: boom"},
+		{"pending", PatchState{Pending: 5, Read: now}, "5 pending"},
+		{"security", PatchState{Pending: 12, Security: 3, Read: now}, "12 pending (3 security)"},
+		{"reboot", PatchState{Pending: 12, Security: 3, Reboot: true, Read: now}, "12 pending (3 security) · reboot"},
+		{"run failed", PatchState{Pending: 12, Security: 3, Reboot: true, RunFailed: true, Read: now}, "12 pending (3 security) · reboot · last run failed"},
+		{"patched", PatchState{Pending: 12, Security: 3, Reboot: true, RunFailed: true, LastPatched: now.Add(-3 * 24 * time.Hour), Read: now}, "12 pending (3 security) · reboot · last run failed · patched 3d ago"},
+		{"unread clipped", PatchState{Pending: 0, Read: now, Err: strings.Repeat("boom ", 40)}, "up to date · unread: " + clipLine(strings.Repeat("boom ", 40), 60)},
+	} {
+		if got := tc.p.Summary(now); got != tc.want {
+			t.Errorf("%s: summary = %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	if lap1.Patch.Pending != 12 || !strings.Contains(lap1.Patch.Err, "Failed to connect") {
-		t.Errorf("lap1 patch = %+v", lap1.Patch)
+}
+
+func TestAgo_Buckets(t *testing.T) {
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{30 * time.Minute, "just now"},
+		{5 * time.Hour, "5h ago"},
+		{47*time.Hour + 59*time.Minute, "47h ago"},
+		{48 * time.Hour, "2d ago"},
+		{5 * 24 * time.Hour, "5d ago"},
+	} {
+		if got := ago(tc.d); got != tc.want {
+			t.Errorf("ago(%v) = %q, want %q", tc.d, got, tc.want)
+		}
 	}
 }
