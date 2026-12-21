@@ -239,7 +239,7 @@ func (h *Hub) Dispatch(ctx context.Context, task dispatch.Task, url string) (rec
 
 // taskFits refuses a task that doesn't run on the item's kind.
 func taskFits(task dispatch.Task, it model.Item) error {
-	if slices.Contains(dispatch.KindTasks(it.Kind), task) {
+	if slices.Contains(dispatch.KindTasks(it.Kind), task.Base()) {
 		return nil
 	}
 	what := "an issue"

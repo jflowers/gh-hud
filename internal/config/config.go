@@ -124,6 +124,9 @@ type Config struct {
 	// stops it. Every reindex uses it: the automatic one, a rollout's, a
 	// requested pass.
 	DeweyReindexTimeout time.Duration `toml:"-"`
+	// Agents are the lean agents: other coding CLIs that take a short
+	// prompt instead of a uf command ([agents.<name>], agents.go).
+	Agents map[string]AgentConfig `toml:"agents"`
 	// Comments are slash commands gh-hud posts as you, as comments
 	// ([comments.<name>], comments.go).
 	Comments map[string]CommentConfig `toml:"comments"`
@@ -1042,6 +1045,9 @@ func Load(path string) (*Config, error) {
 				cfg.Dispatch[k] = tc
 			}
 		}
+	}
+	if err := checkAgents(cfg.Agents); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := checkByLabel(cfg.Dispatch); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

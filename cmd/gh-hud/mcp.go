@@ -284,7 +284,7 @@ type workspacesArgs struct {
 
 type taskArgs struct {
 	Ref  string `json:"ref" jsonschema:"the item: owner/repo#N or its URL"`
-	Task string `json:"task,omitempty" jsonschema:"the task (issue, review, ci, feedback, rebase, …); default: the one hud_choices suggests"`
+	Task string `json:"task,omitempty" jsonschema:"the task (issue, review, ci, feedback, rebase, …; issue@claude runs Claude Code where it is set up); default: the one hud_choices suggests"`
 }
 
 type unqueueArgs struct {

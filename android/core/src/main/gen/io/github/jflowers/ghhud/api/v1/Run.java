@@ -41,6 +41,7 @@ public  final class Run extends
     opencode_ = "";
     findingNote_ = "";
     moot_ = "";
+    agent_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1612,6 +1613,73 @@ public  final class Run extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     moot_ = value.toStringUtf8();
+
+  }
+
+  public static final int AGENT_FIELD_NUMBER = 31;
+  private java.lang.String agent_;
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @return The agent.
+   */
+  @java.lang.Override
+  public java.lang.String getAgent() {
+    return agent_;
+  }
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @return The bytes for agent.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAgentBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(agent_);
+  }
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @param value The agent to set.
+   */
+  private void setAgent(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    agent_ = value;
+  }
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   */
+  private void clearAgent() {
+
+    agent_ = getDefaultInstance().getAgent();
+  }
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @param value The bytes for agent to set.
+   */
+  private void setAgentBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    agent_ = value.toStringUtf8();
 
   }
 
@@ -3347,6 +3415,75 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * </pre>
+     *
+     * <code>string agent = 31 [json_name = "agent"];</code>
+     * @return The agent.
+     */
+    @java.lang.Override
+    public java.lang.String getAgent() {
+      return instance.getAgent();
+    }
+    /**
+     * <pre>
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * </pre>
+     *
+     * <code>string agent = 31 [json_name = "agent"];</code>
+     * @return The bytes for agent.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAgentBytes() {
+      return instance.getAgentBytes();
+    }
+    /**
+     * <pre>
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * </pre>
+     *
+     * <code>string agent = 31 [json_name = "agent"];</code>
+     * @param value The agent to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAgent(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAgent(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * </pre>
+     *
+     * <code>string agent = 31 [json_name = "agent"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAgent() {
+      copyOnWrite();
+      instance.clearAgent();
+      return this;
+    }
+    /**
+     * <pre>
+     * agent: the lean agent that ran it ("claude"); empty for opencode.
+     * </pre>
+     *
+     * <code>string agent = 31 [json_name = "agent"];</code>
+     * @param value The bytes for agent to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAgentBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAgentBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -3394,14 +3531,15 @@ public  final class Run extends
             "findingNote_",
             "findingPending_",
             "moot_",
+            "agent_",
           };
           java.lang.String info =
-              "\u0000\u001e\u0000\u0001\u0001\u001e\u001e\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001f\u0000\u0001\u0001\u001f\u001f\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007" +
               "\u000b\u1009\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011" +
               "\u0208\u0012\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018" +
               "\u0007\u0019\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208" +
-              "";
+              "\u001f\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

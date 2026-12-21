@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -87,6 +88,8 @@ type Run struct {
 	// Opencode is the machine's opencode version when the run started
 	// (Record.Opencode); "" when unknown.
 	Opencode string
+	// Agent is the lean agent that ran it (Record.Agent); "" is opencode.
+	Agent string
 }
 
 // runID identifies a record across snapshots.
@@ -154,7 +157,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			SessionID: r.SessionID, PaneID: r.PaneID, WSID: r.WSID, Log: r.Log,
 			Reason: reason, Summary: r.Summary, Left: r.Left, Pushed: r.Pushed,
 			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
-			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode,
+			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode, Agent: r.Agent,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}
@@ -490,13 +493,16 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	m := d.machineFor(r.Machine)
 	id := r.SessionID
 	var o outcome
-	if id == "" {
+	if id == "" && r.Agent == "" {
 		var err error
 		if id, err = findSession(ctx, m, r); errors.Is(err, errUnreachable) {
 			o = outcome{reason: err.Error(), unreachable: true}
 		}
 	}
-	if !o.unreachable {
+	switch {
+	case r.Agent != "":
+		o = d.readLean(ctx, r)
+	case !o.unreachable:
 		o = d.readOutcome(ctx, m, r.Dir, id)
 	}
 	if exitCode != nil {
@@ -966,6 +972,13 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 	if r.SessionID == "" {
 		return "", errNoTranscript
 	}
+	if r.Agent != "" {
+		log, err := os.ReadFile(r.Log)
+		if err != nil {
+			return "", fmt.Errorf("read the run's log: %w", err)
+		}
+		return leanTranscript(log)
+	}
 	return d.export(ctx, d.machineFor(r.Machine), r.Dir, r.SessionID)
 }
 
@@ -979,6 +992,10 @@ func (d *Dispatcher) OpenTranscript(r Run) error {
 		return errNoTranscript
 	}
 	m := d.machineFor(r.Machine)
+	if r.Agent != "" {
+		inner := "cd -- " + shellQuote(r.Dir) + " && exec claude --resume " + shellQuote(r.SessionID)
+		return detachLaunch(termCmd + " sh -c " + shellQuote(inner))
+	}
 	if m.Local {
 		inner := "cd -- " + shellQuote(r.Dir) + " && exec " + shellQuote(opencodeBinary()) + " -s " + shellQuote(r.SessionID)
 		return detachLaunch(termCmd + " sh -c " + shellQuote(inner))

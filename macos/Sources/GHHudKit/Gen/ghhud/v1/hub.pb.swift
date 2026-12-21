@@ -3104,6 +3104,12 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._moot = newValue}
   }
 
+  /// agent: the lean agent that ran it ("claude"); empty for opencode.
+  public var agent: String {
+    get {_storage._agent}
+    set {_uniqueStorage()._agent = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9805,7 +9811,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -9838,6 +9844,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _findingNote: String = String()
     var _findingPending: Bool = false
     var _moot: String = String()
+    var _agent: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9878,6 +9885,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _findingNote = source._findingNote
       _findingPending = source._findingPending
       _moot = source._moot
+      _agent = source._agent
     }
   }
 
@@ -9926,6 +9934,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 28: try { try decoder.decodeSingularStringField(value: &_storage._findingNote) }()
         case 29: try { try decoder.decodeSingularBoolField(value: &_storage._findingPending) }()
         case 30: try { try decoder.decodeSingularStringField(value: &_storage._moot) }()
+        case 31: try { try decoder.decodeSingularStringField(value: &_storage._agent) }()
         default: break
         }
       }
@@ -10028,6 +10037,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       if !_storage._moot.isEmpty {
         try visitor.visitSingularStringField(value: _storage._moot, fieldNumber: 30)
       }
+      if !_storage._agent.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._agent, fieldNumber: 31)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10067,6 +10079,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._findingNote != rhs_storage._findingNote {return false}
         if _storage._findingPending != rhs_storage._findingPending {return false}
         if _storage._moot != rhs_storage._moot {return false}
+        if _storage._agent != rhs_storage._agent {return false}
         return true
       }
       if !storagesAreEqual {return false}

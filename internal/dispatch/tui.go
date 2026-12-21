@@ -358,6 +358,7 @@ func (d *Dispatcher) observeAgents(snaps map[string]agentSnapshot) {
 	}
 
 	dirty := false
+	d.reapLeanLocked(now)
 	for i := range d.records {
 		r := &d.records[i]
 		if r.Runner != "herdr" || finished(*r) {

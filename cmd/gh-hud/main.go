@@ -658,6 +658,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		BusyWindow:          time.Duration(cfg.BusyWindowSecs) * time.Second,
 		Dirty:               cfg.Dirty,
 		Tasks:               cfg.Dispatch,
+		Agents:              cfg.Agents,
 		Comments:            cfg.Comments,
 		AutoMerge:           cfg.AutoMerge,
 		Supervisor:          cfg.Supervisor,

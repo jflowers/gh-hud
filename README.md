@@ -2237,6 +2237,38 @@ auto never fires, since auto-review covers only others' PRs.
 `orgs`/`repos` and `mine` combine (both must match), and none limits `a`: you
 can still dispatch any task by hand on any PR or issue.
 
+### Lean agents
+
+`[agents.claude]` adds Claude Code as a second way to work an issue. It gets
+one short prompt ([`internal/dispatch/prompts/issue.md`](internal/dispatch/prompts/issue.md))
+instead of a uf command: read the issue, implement it, test it, review the
+diff and open a PR, with no spec files. The issue has to say what's wanted.
+
+```toml
+[agents.claude]
+model = "opus"                # required; never left to the CLI's default
+repos = ["jflowers/gh-hud"]   # and orgs, exclude_repos; none set = nowhere
+# permission_mode = "auto"    # or "bypassPermissions"
+```
+
+The agent menu, `gh-hud dispatch --task` and `hud_dispatch` then offer
+`issue@claude` on those repos' issues. It is never the suggested task and
+never starts itself.
+
+- **Where:** the hub only, headless, in the same checkouts and slots as
+  other runs. Log in there first (`claude auth login`); a dispatch is
+  refused when `claude` is missing or logged out.
+- **Billing:** the run doesn't see `ANTHROPIC_*` variables, so it uses the
+  CLI's login rather than an API key from the hub's environment.
+- **Access:** no MCP servers. Nobody answers a question or a permission
+  prompt: an action the permission mode doesn't allow is denied.
+- **Outcome:** the agent ends with a `run-result:` line. A run is ok only if
+  the PR it names is on GitHub, yours, and opened or updated by the run. One
+  that takes over 4 hours is stopped.
+- **After a hub restart** the run goes on, and the hub finishes its record.
+
+Epics, auto-dispatch and PR tasks stay on opencode.
+
 ### Machines
 
 The hub is configured at the top level: `max_concurrent` (default 2) is its

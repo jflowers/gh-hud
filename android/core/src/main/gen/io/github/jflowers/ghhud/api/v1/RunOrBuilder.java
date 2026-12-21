@@ -431,4 +431,24 @@ public interface RunOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMootBytes();
+
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @return The agent.
+   */
+  java.lang.String getAgent();
+  /**
+   * <pre>
+   * agent: the lean agent that ran it ("claude"); empty for opencode.
+   * </pre>
+   *
+   * <code>string agent = 31 [json_name = "agent"];</code>
+   * @return The bytes for agent.
+   */
+  com.google.protobuf.ByteString
+      getAgentBytes();
 }
