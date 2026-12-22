@@ -139,11 +139,11 @@ func TestUnsetEnv_HostileToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(out), "pwned") {
+	if strings.Contains(out, "pwned") {
 		t.Errorf("the hostile token ran: %q", out)
 	}
 	for _, want := range []string{"key:unset", "keep:unset", "bot:unset", "dir:kept", "evil:here"} {
-		if !strings.Contains(string(out), want) {
+		if !strings.Contains(out, want) {
 			t.Errorf("out = %q, want %q in it", out, want)
 		}
 	}
