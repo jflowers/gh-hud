@@ -845,6 +845,17 @@ func (h *Hub) MuteNotifier() (release func()) {
 	return func() { once.Do(func() { h.muted.Add(-1) }) }
 }
 
+// ToolkitNotify posts the toolkit's progress (toolkit.CoordOptions.Notify)
+// as an AlertToolkit, so it reaches the apps and a native client's mute
+// covers it like any other alert.
+func (h *Hub) ToolkitNotify(title, body string) {
+	text := strings.TrimPrefix(title, "toolkit: ")
+	if body != "" {
+		text += ": " + body
+	}
+	h.post([]Alert{{Type: AlertToolkit, Text: text}})
+}
+
 // post sends alerts to the notifier and, as events, to subscribers.
 func (h *Hub) post(alerts []Alert) {
 	if h.muted.Load() == 0 {

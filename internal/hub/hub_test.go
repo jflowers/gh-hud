@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -621,6 +622,38 @@ func TestMuteNotifier(t *testing.T) {
 	for i := range 3 {
 		if e := <-events; e.Kind != EventAlert {
 			t.Errorf("event %d = %+v, want an alert", i, e)
+		}
+	}
+}
+
+// The toolkit's progress is an alert like any other: subscribers get it,
+// and a native client's mute keeps the hub from posting it too.
+func TestToolkitNotifyIsAnAlert(t *testing.T) {
+	var posted []string
+	var mu sync.Mutex
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Notifier: notify.Func(func(title, body string) {
+			mu.Lock()
+			defer mu.Unlock()
+			posted = append(posted, title+"|"+body)
+		})})
+	_, events := h.Subscribe(t.Context())
+
+	h.ToolkitNotify("toolkit: gh-hud@0.3.65", "pin merged; the fleet rolls it out")
+	release := h.MuteNotifier()
+	h.ToolkitNotify("toolkit: scaffold drift", "acme/r no longer match the pins")
+	release()
+
+	mu.Lock()
+	want := []string{AlertTitle + "|gh-hud@0.3.65: pin merged; the fleet rolls it out"}
+	if !reflect.DeepEqual(posted, want) {
+		t.Errorf("posted %q, want %q", posted, want)
+	}
+	mu.Unlock()
+	for _, text := range []string{"gh-hud@0.3.65: pin merged; the fleet rolls it out", "scaffold drift: acme/r no longer match the pins"} {
+		e := <-events
+		if e.Kind != EventAlert || e.Alert.Type != AlertToolkit || e.Alert.Text != text {
+			t.Errorf("event = %+v (%+v), want a toolkit alert %q", e, e.Alert, text)
 		}
 	}
 }

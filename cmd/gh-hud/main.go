@@ -506,7 +506,9 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 
 	// tk is the toolkit, on at start or once its manifest appears.
 	var tkMu sync.Mutex
-	tk := buildToolkit(cfg, stateDir)
+	// h is set below, before the hub runs the toolkit.
+	toolkitNotify := func(title, body string) { h.ToolkitNotify(title, body) }
+	tk := buildToolkit(cfg, stateDir, toolkitNotify)
 	toolkitNow := func() *toolkit.Coordinator {
 		tkMu.Lock()
 		defer tkMu.Unlock()
@@ -540,7 +542,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			if _, err := os.Stat(toolkitManifest(cfg)); err != nil {
 				return nil
 			}
-			c := buildToolkit(cfg, stateDir)
+			c := buildToolkit(cfg, stateDir, toolkitNotify)
 			if c == nil {
 				return nil // a nil *Coordinator is not a nil Toolkit
 			}

@@ -16,7 +16,6 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/ghws"
-	"github.com/jflowers/gh-hud/internal/notify"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -286,7 +285,10 @@ func toolkitOff(cfg *config.Config) bool {
 
 // buildToolkit builds the hub's rollout coordinator, or returns nil when
 // [toolkit] is off or has no manifest.
-func buildToolkit(cfg *config.Config, stateDir string) *toolkit.Coordinator {
+//
+// notifyFn gets the rollout's progress: the hub's ToolkitNotify, so it goes
+// out as an alert the apps show (and that a native client mutes).
+func buildToolkit(cfg *config.Config, stateDir string, notifyFn func(title, body string)) *toolkit.Coordinator {
 	tc := cfg.Toolkit
 	manifest := toolkitManifest(cfg)
 	if toolkitOff(cfg) {
@@ -323,7 +325,7 @@ func buildToolkit(cfg *config.Config, stateDir string) *toolkit.Coordinator {
 			}
 			return canonicalClone(ix, repo)
 		},
-		Notify: notify.OSAScript{}.Notify,
+		Notify: notifyFn,
 	})
 	if err != nil {
 		log.Printf("toolkit: %v", err)

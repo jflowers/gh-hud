@@ -265,6 +265,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Tool rollout progress ("pin merged; the fleet rolls it out", drift,
+  a finished or failed rollout) is a hub alert now, so the Mac app shows
+  it and clicking it opens Toolkit. It used to post through osascript
+  even while the app handled notifications, so it came from Script Editor
+  and opened Script Editor. The phone leaves these out.
+
 - Review asks no longer spend the GraphQL rate budget on PRs that haven't
   changed (#374, #379; `internal/model/reviewask.go`). A PR whose
   `updatedAt` and head are unchanged since its last read replays what
