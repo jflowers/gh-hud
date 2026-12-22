@@ -1088,6 +1088,8 @@ do {
     alert.ref = "lap2:r@hoopoe"
     check(Links.forAlert(alert) == nil, "a reindex alert has no GitHub link")
     check(Links.paneForAlert(.toolRelease) == "toolkit" && Links.paneForAlert(.ready) == nil, "other alerts' panes")
+    check(Links.alertTitle(.toolkit) == "Tool rollout" && Links.paneForAlert(.toolkit) == "toolkit",
+          "a rollout's progress opens Toolkit")
 }
 
 // MARK: history: a posted /fs-code whose issue isn't yours

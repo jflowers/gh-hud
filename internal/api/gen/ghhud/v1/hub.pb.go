@@ -511,6 +511,7 @@ const (
 	AlertType_ALERT_TYPE_REINDEX_FAILED AlertType = 6 // an automatic Dewey reindex of a checkout failed (ref is [machine:]workspace)
 	AlertType_ALERT_TYPE_UPKEEP_FAILED  AlertType = 7 // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
 	AlertType_ALERT_TYPE_RELEASE_DUE    AlertType = 8 // the supervisor answered a release_due case (ref is owner/repo)
+	AlertType_ALERT_TYPE_TOOLKIT        AlertType = 9 // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
 )
 
 // Enum value maps for AlertType.
@@ -525,6 +526,7 @@ var (
 		6: "ALERT_TYPE_REINDEX_FAILED",
 		7: "ALERT_TYPE_UPKEEP_FAILED",
 		8: "ALERT_TYPE_RELEASE_DUE",
+		9: "ALERT_TYPE_TOOLKIT",
 	}
 	AlertType_value = map[string]int32{
 		"ALERT_TYPE_UNSPECIFIED":    0,
@@ -536,6 +538,7 @@ var (
 		"ALERT_TYPE_REINDEX_FAILED": 6,
 		"ALERT_TYPE_UPKEEP_FAILED":  7,
 		"ALERT_TYPE_RELEASE_DUE":    8,
+		"ALERT_TYPE_TOOLKIT":        9,
 	}
 )
 
@@ -13856,7 +13859,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11EVENT_KIND_NOTICE\x10\x01\x12\x14\n" +
-	"\x10EVENT_KIND_ALERT\x10\x02*\x87\x02\n" +
+	"\x10EVENT_KIND_ALERT\x10\x02*\x9f\x02\n" +
 	"\tAlertType\x12\x1a\n" +
 	"\x16ALERT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ALERT_TYPE_READY\x10\x01\x12\x16\n" +
@@ -13866,7 +13869,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x19ALERT_TYPE_TOOLKIT_TARGET\x10\x05\x12\x1d\n" +
 	"\x19ALERT_TYPE_REINDEX_FAILED\x10\x06\x12\x1c\n" +
 	"\x18ALERT_TYPE_UPKEEP_FAILED\x10\a\x12\x1a\n" +
-	"\x16ALERT_TYPE_RELEASE_DUE\x10\b2\xa1\x1b\n" +
+	"\x16ALERT_TYPE_RELEASE_DUE\x10\b\x12\x16\n" +
+	"\x12ALERT_TYPE_TOOLKIT\x10\t2\xa1\x1b\n" +
 	"\n" +
 	"HubService\x12J\n" +
 	"\vGetSnapshot\x12\x1c.ghhud.v1.GetSnapshotRequest\x1a\x1d.ghhud.v1.GetSnapshotResponse\x12F\n" +

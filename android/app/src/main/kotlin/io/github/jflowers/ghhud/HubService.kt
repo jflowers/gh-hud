@@ -69,8 +69,9 @@ class HubService : Service() {
     private suspend fun watch(): Unit = hub.connection.collectLatest { c ->
         coroutineScope {
             // A tool release also waits as an approval, whose notification
-            // goes when it's answered: skip the alert's copy.
-            launch { c.alerts.filter { it.type != AlertType.ALERT_TYPE_TOOL_RELEASE }.collect { post(it) } }
+            // goes when it's answered: skip the alert's copy. A rollout's
+            // progress is for the desk (the Mac), not the phone.
+            launch { c.alerts.filter { it.type !in phoneSkips }.collect { post(it) } }
             val approvals = ApprovalWatch()
             c.state.collect { st ->
                 show(st)
@@ -191,6 +192,9 @@ class HubService : Service() {
         private const val ONGOING = 1
         private const val APPROVAL = 2
         private const val ALERT_IDS = 1000
+
+        /** Alerts the phone doesn't post (see watch). */
+        private val phoneSkips = setOf(AlertType.ALERT_TYPE_TOOL_RELEASE, AlertType.ALERT_TYPE_TOOLKIT)
 
         fun intent(context: Context) = Intent(context, HubService::class.java)
     }

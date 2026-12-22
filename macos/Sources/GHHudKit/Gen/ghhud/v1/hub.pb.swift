@@ -502,6 +502,9 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
 
   /// the supervisor answered a release_due case (ref is owner/repo)
   case releaseDue // = 8
+
+  /// a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
+  case toolkit // = 9
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -519,6 +522,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case 6: self = .reindexFailed
     case 7: self = .upkeepFailed
     case 8: self = .releaseDue
+    case 9: self = .toolkit
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -534,6 +538,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case .reindexFailed: return 6
     case .upkeepFailed: return 7
     case .releaseDue: return 8
+    case .toolkit: return 9
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -549,6 +554,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     .reindexFailed,
     .upkeepFailed,
     .releaseDue,
+    .toolkit,
   ]
 
 }
@@ -5844,7 +5850,7 @@ nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_AlertType: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0\u{1}ALERT_TYPE_TOOLKIT\0")
 }
 
 nonisolated extension Ghhud_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

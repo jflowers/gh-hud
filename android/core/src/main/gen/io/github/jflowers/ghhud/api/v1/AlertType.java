@@ -75,6 +75,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RELEASE_DUE = 8;</code>
    */
   ALERT_TYPE_RELEASE_DUE(8),
+  /**
+   * <pre>
+   * a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
+   * </pre>
+   *
+   * <code>ALERT_TYPE_TOOLKIT = 9;</code>
+   */
+  ALERT_TYPE_TOOLKIT(9),
   UNRECOGNIZED(-1),
   ;
 
@@ -142,6 +150,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RELEASE_DUE = 8;</code>
    */
   public static final int ALERT_TYPE_RELEASE_DUE_VALUE = 8;
+  /**
+   * <pre>
+   * a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
+   * </pre>
+   *
+   * <code>ALERT_TYPE_TOOLKIT = 9;</code>
+   */
+  public static final int ALERT_TYPE_TOOLKIT_VALUE = 9;
 
 
   @java.lang.Override
@@ -173,6 +189,7 @@ public enum AlertType
       case 6: return ALERT_TYPE_REINDEX_FAILED;
       case 7: return ALERT_TYPE_UPKEEP_FAILED;
       case 8: return ALERT_TYPE_RELEASE_DUE;
+      case 9: return ALERT_TYPE_TOOLKIT;
       default: return null;
     }
   }

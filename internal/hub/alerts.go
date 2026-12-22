@@ -43,6 +43,9 @@ const (
 	// AlertReleaseDue: the supervisor answered a release_due case: a
 	// release, or what to wrap up first, waits for you (#550).
 	AlertReleaseDue
+	// AlertToolkit: a tool rollout moved on: its pin PR opened or merged,
+	// a step failed, it finished, or scaffolds drifted from the pins.
+	AlertToolkit
 )
 
 // Alert is one thing worth interrupting the operator for. It stays

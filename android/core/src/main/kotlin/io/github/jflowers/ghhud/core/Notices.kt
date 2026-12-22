@@ -18,6 +18,7 @@ public object Notices {
         AlertType.ALERT_TYPE_REINDEX_FAILED -> "A Dewey reindex failed"
         AlertType.ALERT_TYPE_UPKEEP_FAILED -> "A checkout's upkeep failed"
         AlertType.ALERT_TYPE_RELEASE_DUE -> "A release is due"
+        AlertType.ALERT_TYPE_TOOLKIT -> "Tool rollout"
         else -> "gh-hud"
     }
 

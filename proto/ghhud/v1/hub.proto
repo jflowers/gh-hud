@@ -1602,6 +1602,7 @@ enum AlertType {
   ALERT_TYPE_REINDEX_FAILED = 6; // an automatic Dewey reindex of a checkout failed (ref is [machine:]workspace)
   ALERT_TYPE_UPKEEP_FAILED = 7; // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
   ALERT_TYPE_RELEASE_DUE = 8; // the supervisor answered a release_due case (ref is owner/repo)
+  ALERT_TYPE_TOOLKIT = 9; // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
 }
 
 message Alert {

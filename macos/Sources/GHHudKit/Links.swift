@@ -20,7 +20,7 @@ public enum Links {
     /// GitHub link: "toolkit" or "workspaces"; nil for one about an item.
     public static func paneForAlert(_ t: Ghhud_V1_AlertType) -> String? {
         switch t {
-        case .toolkitTarget, .toolRelease: return "toolkit"
+        case .toolkitTarget, .toolRelease, .toolkit: return "toolkit"
         case .reindexFailed, .upkeepFailed: return "workspaces"
         case .releaseDue: return "plan"
         default: return nil
@@ -38,6 +38,7 @@ public enum Links {
         case .reindexFailed: return "A Dewey reindex failed"
         case .upkeepFailed: return "A checkout's upkeep failed"
         case .releaseDue: return "A release is due"
+        case .toolkit: return "Tool rollout"
         default: return "gh-hud"
         }
     }
