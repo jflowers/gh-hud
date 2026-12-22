@@ -9,16 +9,30 @@ import (
 	"strings"
 )
 
-// ciCheck fails when a check run on sha failed, timed out or was
-// cancelled, except a macOS job GitHub cancelled before any runner took
-// it (hosted macOS capacity ran short; it never ran).
+// ciCheck passes only when every check run on sha has finished and none
+// failed, timed out or was cancelled, except a macOS job GitHub cancelled
+// before any runner took it (hosted macOS capacity ran short; it never
+// ran). A run still queued or going fails it, and so does a commit with no
+// check runs at all: a release can't be undone, so CI that hasn't spoken
+// yet is never read as green.
 func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
 	runs, err := checkRuns(ctx, api, repo, sha)
 	if err != nil {
 		return Check{}, err
 	}
-	var failed, skipped []string
+	short := sha
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	if len(runs) == 0 {
+		return Check{Name: CheckCI, Detail: "no checks ran on " + short}, nil
+	}
+	var failed, running, skipped []string
 	for _, r := range runs {
+		if r.unfinished() {
+			running = append(running, r.Name)
+			continue
+		}
 		switch r.Conclusion {
 		case "failure", "timed_out":
 			failed = append(failed, r.Name)
@@ -34,14 +48,17 @@ func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
 			}
 		}
 	}
-	short := sha
-	if len(short) > 7 {
-		short = short[:7]
-	}
+	var bad []string
 	if len(failed) > 0 {
-		return Check{Name: CheckCI, Detail: "failed on " + short + ": " + strings.Join(failed, ", ")}, nil
+		bad = append(bad, "failed on "+short+": "+strings.Join(failed, ", "))
 	}
-	detail := "nothing failed on " + short
+	if len(running) > 0 {
+		bad = append(bad, "still running on "+short+": "+strings.Join(running, ", "))
+	}
+	if len(bad) > 0 {
+		return Check{Name: CheckCI, Detail: strings.Join(bad, "; ")}, nil
+	}
+	detail := "every check passed on " + short
 	if len(skipped) > 0 {
 		detail += " (never got a macOS runner: " + strings.Join(skipped, ", ") + ")"
 	}
@@ -52,7 +69,14 @@ func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
 type checkRun struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
+	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
+}
+
+// unfinished says the run hasn't completed: it is queued, waiting or in
+// progress. GitHub gives no conclusion until a run completes.
+func (r checkRun) unfinished() bool {
+	return r.Conclusion == "" || (r.Status != "" && r.Status != "completed")
 }
 
 // checkRuns reads every page of sha's check runs: a failure on a page left
