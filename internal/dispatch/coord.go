@@ -285,6 +285,12 @@ const (
 // well: the issue's workflow starts the next run.
 const reasonAwaitsTrigger = "ran; waits for its next trigger"
 
+// AwaitsTrigger reports whether the stage is a labelled issue's wait for
+// its next trigger after a run that went well.
+func (s Stage) AwaitsTrigger() bool {
+	return s.Kind == StageWait && s.Reason == reasonAwaitsTrigger
+}
+
 // autoCooldown is how long a task waits before running again on the same
 // PR, even when the PR changed.
 const autoCooldown = 30 * time.Minute

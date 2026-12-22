@@ -2499,6 +2499,7 @@ command = "/uf.run-pipeline-plan #{num}"   # ordinary issues: on `a` only
 label = "dewey-distill"                    # matched case-insensitively
 command = "/dewey-distill-auto #{num}"
 auto = true                                # optional; else the task's auto
+hide_waiting = true                        # optional; see below
 ```
 
 The first matching rule wins, in config order. `orgs`, `mine` and
@@ -2508,7 +2509,11 @@ command that will run. A labelled issue can stay open between runs (the
 weekly `dewey-distill` workflow comments on its open issue rather than
 opening another), so after a run that went well it waits
 (`ran; waits for its next trigger`) instead of coming to you; the next
-trigger comment updates the issue and starts it again. Rules on other tasks, or without a label or command,
+trigger comment updates the issue and starts it again. Set `hide_waiting`
+on the rule to leave such issues off the Plan while they wait; they come
+back when the next trigger makes them due, while they run, and when a run
+fails or is held, so a broken one still shows. Hiding them only changes
+what the Plan draws, not what auto-dispatch does. Rules on other tasks, or without a label or command,
 stop the config from loading, naming the entry. gh-hud also searches your
 `orgs` for open issues carrying each rule's label, assigned or not, since a
 scheduled workflow opens its issue as `GITHUB_TOKEN`, which can't assign
@@ -3313,6 +3318,7 @@ auto = false
 # label = "dewey-distill"      # first match wins; case-insensitive
 # command = "/dewey-distill-auto #{num}"
 # auto = true                  # optional; overrides the task's auto
+# hide_waiting = true          # optional; off the Plan between triggers
 
 # [[overlays]]                 # issues in a stealth overlay's repo run in
 # repo = "me/org-uf-agents"    # a checkout of the repo it's linked into

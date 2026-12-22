@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/epic"
@@ -361,6 +362,32 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 		}
 	}
 	return rows
+}
+
+// Shown is the plan as the Plan views draw it: rows leaves out a labelled
+// issue that waits for its next trigger when its by_label rule sets
+// hide_waiting. The auto pass walks Plan itself, so hiding changes nothing
+// it does.
+func (d *Dispatcher) Shown(rows []PlanRow) []PlanRow {
+	hide := map[string]bool{}
+	for _, tc := range d.o().Tasks {
+		for _, r := range tc.ByLabel {
+			if r.HideWaiting {
+				hide[strings.ToLower(r.Label)] = true
+			}
+		}
+	}
+	if len(hide) == 0 {
+		return rows
+	}
+	out := make([]PlanRow, 0, len(rows))
+	for _, r := range rows {
+		if r.Queued == 0 && r.Stage.AwaitsTrigger() && hide[strings.ToLower(r.Rule)] {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // liveRows are the runs still going that no other row shows: on an item
