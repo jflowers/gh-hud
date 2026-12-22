@@ -234,7 +234,7 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 	if err != nil {
 		return Record{}, fmt.Errorf("herdr tab: %w", err)
 	}
-	if err := herdrPaneReady(ctx, m, paneID, false, false); err != nil {
+	if err := herdrPaneReady(ctx, m, paneID, false, agentSetup{}); err != nil {
 		closePane(ctx, m, paneID)
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
 	}
