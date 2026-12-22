@@ -96,3 +96,45 @@ func TestLabelledIssueWaitsForNextTrigger(t *testing.T) {
 		t.Errorf("retriggered distill: stageOf = %+v, want %+v", got, want)
 	}
 }
+
+// hide_waiting on a by_label rule leaves its issues off the Plan views only
+// while they wait for their next trigger. Every other stage still shows,
+// as do a row you queued and a rule that doesn't set it; Plan itself, which
+// the auto pass walks, keeps every row.
+func TestShownHidesTriggerWaits(t *testing.T) {
+	now := time.Now()
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = distillTasks()
+	d.opts.Tasks["issue"].ByLabel[0].HideWaiting = true
+
+	distill := model.Item{Kind: model.KindIssue, Repo: "jflowers/gh-hud", Num: 337, Title: "Weekly dewey-distill", Labels: []string{"Dewey-Distill"}, UpdatedAt: now.Add(-2 * time.Hour)}
+	runs := []Run{{Task: TaskIssue, Ref: distill.Ref(), Status: RunOK, StartedAt: now.Add(-time.Hour), Fingerprint: fingerprint(TaskIssue, distill)}}
+	plan := d.Plan([]model.Item{distill}, runs)
+	if len(plan) != 1 || !plan[0].Stage.AwaitsTrigger() {
+		t.Fatalf("plan = %+v, want the distill issue waiting for its trigger", plan)
+	}
+	if got := d.Shown(plan); len(got) != 0 {
+		t.Errorf("Shown = %+v, want the trigger wait hidden", got)
+	}
+
+	waits := Stage{Kind: StageWait, Task: TaskIssue, Reason: reasonAwaitsTrigger}
+	rows := []PlanRow{
+		{Item: model.Item{Num: 1}, Task: TaskIssue, Rule: "dewey-distill", Stage: waits},
+		{Item: model.Item{Num: 2}, Task: TaskIssue, Rule: "dewey-distill", Stage: Stage{Kind: StageWait, Task: TaskIssue, Reason: "failed, retry in 15m"}},
+		{Item: model.Item{Num: 3}, Task: TaskIssue, Rule: "dewey-distill", Stage: Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: reasonRunFailed}},
+		{Item: model.Item{Num: 4}, Task: TaskIssue, Rule: "dewey-distill", Stage: waits, Queued: 1},
+		{Item: model.Item{Num: 5}, Task: TaskIssue, Rule: "weekly-report", Stage: waits},
+	}
+	var nums []int
+	for _, r := range d.Shown(rows) {
+		nums = append(nums, r.Item.Num)
+	}
+	if want := []int{2, 3, 4, 5}; !slices.Equal(nums, want) {
+		t.Errorf("Shown kept %v, want %v", nums, want)
+	}
+
+	d.opts.Tasks = distillTasks() // hide_waiting off
+	if got := d.Shown(rows); len(got) != len(rows) {
+		t.Errorf("without hide_waiting Shown kept %d of %d rows", len(got), len(rows))
+	}
+}

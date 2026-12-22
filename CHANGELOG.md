@@ -8,6 +8,11 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- `hide_waiting = true` on a `[[dispatch.issue.by_label]]` rule leaves its
+  issues off the Plan while they wait for their next trigger
+  (`ran; waits for its next trigger`), such as the weekly `dewey-distill`
+  issues. They show again when due, running, held or needing you.
+  - Only the Plan views change; auto-dispatch still walks every row.
 - The hub's `max_concurrent = 0` keeps every dispatch off the hub, so
   agents run only on the `[[machines]]` workers. It used to be clamped to
   the default 2.

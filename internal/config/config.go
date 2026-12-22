@@ -433,6 +433,10 @@ type LabelRule struct {
 	// Auto, when set, replaces the task's auto for matching items, so
 	// scheduled issues can auto-dispatch while the rest stay manual.
 	Auto *bool `toml:"auto"`
+	// HideWaiting leaves a matching issue off the Plan while it waits for
+	// its next trigger after a run that went well. It still shows when it
+	// is due, running, held or needs you.
+	HideWaiting bool `toml:"hide_waiting"`
 }
 
 // ForLabels is the task config for an item with labels: the first

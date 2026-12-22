@@ -31,6 +31,8 @@ type Dispatcher interface {
 	AutoDispatch(ctx context.Context, items []model.Item) []string
 	Stage(it model.Item, runs []dispatch.Run) dispatch.Stage
 	Plan(items []model.Item, runs []dispatch.Run) []dispatch.PlanRow
+	// Shown is the plan as the Plan views draw it (rows a config hides left out).
+	Shown(rows []dispatch.PlanRow) []dispatch.PlanRow
 	Queue() []dispatch.QueueEntry
 	Cases() []dispatch.Case
 	SnoozeRelease(repo string, d time.Duration, now time.Time) (dispatch.ReleaseSnooze, error)
@@ -901,7 +903,7 @@ func (h *Hub) publish() {
 			for _, it := range cur.Res.Items {
 				stages[it.URL] = d.Stage(it, cur.Runs)
 			}
-			plan = d.Plan(cur.Res.Items, cur.Runs)
+			plan = d.Shown(d.Plan(cur.Res.Items, cur.Runs))
 		}
 	}
 

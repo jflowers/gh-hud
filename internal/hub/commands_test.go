@@ -32,6 +32,8 @@ func (d *fakeDisp) Calls() []string {
 	return slices.Clone(d.calls)
 }
 
+func (d *fakeDisp) Shown(rows []dispatch.PlanRow) []dispatch.PlanRow { return rows }
+
 func (d *fakeDisp) Plan(items []model.Item, _ []dispatch.Run) []dispatch.PlanRow {
 	var rows []dispatch.PlanRow
 	for i, e := range d.Queue() {
