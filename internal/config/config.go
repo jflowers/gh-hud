@@ -1069,7 +1069,7 @@ func Load(path string) (*Config, error) {
 			}
 		}
 	}
-	if err := checkAgents(cfg.Agents); err != nil {
+	if err := checkAgents(cfg.Agents, cfg.Machines); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := checkByLabel(cfg.Dispatch); err != nil {

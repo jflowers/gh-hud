@@ -1,0 +1,129 @@
+package lean
+
+// A lean run on a worker machine. The hub can't start it as its own child
+// there, so it writes a launcher script beside the run's log on the worker
+// (Launcher) and has a herdr pane run it, where the run can be watched.
+// The launcher leaves three files beside the log: the process group it
+// runs in (PgidFile), the agent's exit status (ExitFile) and the log
+// itself. The hub reads them back over ssh: the probe (Probe) says
+// whether the run is still going, Stop ends it, and the log is read for
+// the verdict and the transcript.
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// RemoteDir is where a worker keeps its lean runs' logs and launchers.
+const RemoteDir = "$HOME/.local/state/gh-hud/lean"
+
+// PgidFile is where a remote lean run's process group is written.
+func PgidFile(log string) string { return log + ".pgid" }
+
+// quote quotes s so a POSIX shell reads it as exactly one word.
+func quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// unsetEnv is the shell that drops what Env drops, for a shell whose
+// environment gh-hud can't see: model API keys and endpoints, a Claude
+// session's settings (keeping the login and where it's kept) and the
+// tokens named in dropTokens.
+func unsetEnv(dropTokens []string) string {
+	drop := "ANTHROPIC_*|CLAUDE*"
+	for _, t := range dropTokens {
+		drop += "|" + t
+	}
+	return `for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case $v in CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN) ;; ` + drop + `) unset "$v" ;; esac
+done
+`
+}
+
+// StatusScript prints `claude auth status` with the run's environment, or
+// {"missing":true} when claude isn't installed.
+func StatusScript(dropTokens ...string) string {
+	return unsetEnv(dropTokens) + `command -v claude >/dev/null 2>&1 || { echo '{"missing":true}'; exit 0; }
+exec claude auth status
+`
+}
+
+// ParseStatus reads StatusScript's output on the machine called where;
+// runErr is how the command ended (it exits non-zero when logged out, and
+// still answers).
+func ParseStatus(out string, runErr error, where string) error {
+	var st struct {
+		Missing  bool `json:"missing"`
+		LoggedIn bool `json:"loggedIn"`
+	}
+	if jerr := json.Unmarshal([]byte(strings.TrimSpace(out)), &st); jerr != nil {
+		return fmt.Errorf("claude auth status on %s: %w", where, errors.Join(runErr, jerr))
+	}
+	switch {
+	case st.Missing:
+		return fmt.Errorf("claude isn't installed on %s", where)
+	case !st.LoggedIn:
+		return fmt.Errorf("claude isn't logged in on %s: run `claude auth login` there", where)
+	}
+	return nil
+}
+
+// Launcher is the script that runs claude with args in dir. Kept at the
+// log's path plus .sh, it logs to log and leaves the run's process group and
+// exit status beside it, and shows the log while the run goes on. A
+// SIGTERM to the group stops claude and still leaves the exit status; the
+// run is over once the group is empty.
+func Launcher(dir string, args []string, dropTokens ...string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = quote(a)
+	}
+	return `#!/bin/sh
+# A gh-hud lean run. gh-hud reads the files beside this one.
+log=${0%.sh}
+done_() { echo "$1" >"$log.exit.tmp" && mv "$log.exit.tmp" "$log.exit"; exit "$1"; }
+ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
+` + unsetEnv(dropTokens) + `cd -- ` + quote(dir) + ` || done_ 1
+bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127; }
+trap : TERM
+"$bin" ` + strings.Join(q, " ") + ` </dev/null >>"$log" 2>&1 &
+pid=$!
+tail -n +1 -f "$log" 2>/dev/null &
+show=$!
+while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
+kill "$show" 2>/dev/null
+done_ "$rc"
+`
+}
+
+// WriteScript writes body to RemoteDir/name on the machine that runs it,
+// readable only by its user, and prints the file's path.
+func WriteScript(name, body string) string {
+	path := `"` + RemoteDir + `/"` + quote(name)
+	return `mkdir -p "` + RemoteDir + `" && umask 077 && printf %s ` + quote(base64.StdEncoding.EncodeToString([]byte(body))) +
+		` | base64 -d >` + path + ` && echo ` + path + "\n"
+}
+
+// Probe states of a remote run.
+const (
+	ProbeLive   = "live"   // still running
+	ProbeExited = "exited" // the exit status is written
+	ProbeGone   = "gone"   // nothing runs and no exit status: it was killed
+)
+
+// ProbeScript prints the run's state (ProbeLive, ProbeExited or
+// ProbeGone), after sending its group SIGTERM when stop is set.
+func ProbeScript(log string, pgid int, stop bool) string {
+	s := "pg=" + strconv.Itoa(pgid) + "; log=" + quote(log) + "\n"
+	if stop {
+		s += `kill -TERM -- "-$pg" 2>/dev/null` + "\n"
+	}
+	return s + `if kill -0 -- "-$pg" 2>/dev/null; then echo ` + ProbeLive + `
+elif [ -f "$log.exit" ]; then echo ` + ProbeExited + `
+else echo ` + ProbeGone + `; fi
+`
+}

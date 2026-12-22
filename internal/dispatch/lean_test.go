@@ -37,7 +37,7 @@ func leanDispatcher(t *testing.T, script string) (*Dispatcher, ghws.Checkout) {
 	d.opts.Runner = "local"
 	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}, PermissionMode: "auto"}}
 	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) { return nil, nil }
-	d.leanReady = func(context.Context) error { return nil }
+	d.leanReady = func(context.Context, Machine) error { return nil }
 	d.leanPull = func(context.Context, string, int) (lean.Pull, string, error) {
 		p := lean.Pull{State: "open", UpdatedAt: time.Now()}
 		p.User.Login = "me"
@@ -111,23 +111,39 @@ printf '%s\n' '`+leanDone+`'
 }
 
 func TestLean_RefusedWhenNotReady(t *testing.T) {
-	d, _ := leanDispatcher(t, "")
-	d.leanReady = func(context.Context) error {
-		return errors.New("claude isn't logged in on the hub: run `claude auth login` there")
+	d, co := leanDispatcher(t, "")
+	var asked Machine
+	d.leanReady = func(_ context.Context, m Machine) error {
+		asked = m
+		return errors.New("claude isn't logged in on hub: run `claude auth login` there")
 	}
-	_, err := d.Dispatch(context.Background(), leanTask, leanItem(), false)
-	if err == nil || !strings.Contains(err.Error(), "claude isn't logged in on the hub") {
+	_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), d.localMachine(), co, false)
+	if err == nil || !strings.Contains(err.Error(), "claude isn't logged in on hub") {
 		t.Fatalf("Dispatch = %v, want the readiness refusal", err)
+	}
+	if !asked.Local {
+		t.Errorf("asked %q, want the hub", asked.Name)
 	}
 	if recs := d.snapshot(); len(recs) != 0 {
 		t.Fatalf("refusal left %d records, want none", len(recs))
 	}
 }
 
+func TestLean_RefusedOffItsMachines(t *testing.T) {
+	d, co := leanDispatcher(t, "")
+	cfg := d.opts.Agents["claude"]
+	cfg.Machines = []string{"mini2"}
+	d.opts.Agents["claude"] = cfg
+	_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), d.localMachine(), co, false)
+	if err == nil || !strings.Contains(err.Error(), "claude doesn't run on hub") {
+		t.Fatalf("Dispatch = %v, want a refusal naming the hub", err)
+	}
+}
+
 func TestLean_LaunchFailures(t *testing.T) {
 	launch := func(t *testing.T, d *Dispatcher, co ghws.Checkout) error {
 		t.Helper()
-		_, err := d.dispatchLean(leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		_, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false)
 		if recs := d.snapshot(); len(recs) != 0 {
 			t.Fatalf("failure left %d records, want none", len(recs))
 		}
@@ -277,7 +293,7 @@ func TestReadLean_ChecksThePull(t *testing.T) {
 		log := filepath.Join(t.TempDir(), "log")
 		writeFile(t, log, leanDone)
 		writeFile(t, lean.ExitFile(log), "0")
-		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanPull)
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, readLocal, d.leanPull)
 		got := -1
 		if o.code != nil {
 			got = *o.code
@@ -305,7 +321,7 @@ func TestReadLean_StopsRunsPastFourHours(t *testing.T) {
 		if tc.exit != "" {
 			writeFile(t, lean.ExitFile(log), tc.exit)
 		}
-		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanPull)
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, readLocal, d.leanPull)
 		got := -1
 		if o.code != nil {
 			got = *o.code
@@ -341,17 +357,30 @@ func TestLean_OfferedOnlyWhereConfigured(t *testing.T) {
 	}
 }
 
-func TestLean_HubOnly(t *testing.T) {
-	v := testView()
-	for _, m := range pickMachines(v, leanTask, leanItem()) {
-		if !m.Local {
-			t.Errorf("placed on %s", m.Name)
+func TestLean_PlacedOnItsMachines(t *testing.T) {
+	for _, tc := range []struct {
+		machines []string
+		want     []string
+	}{
+		{nil, []string{config.HubMachine}},
+		{[]string{"lap2"}, []string{"lap2"}},
+		{[]string{config.HubMachine, "lap1"}, []string{config.HubMachine, "lap1"}},
+	} {
+		v := testView()
+		v.agents = map[string]config.AgentConfig{"claude": {Machines: tc.machines}}
+		if got := machineNames(pickMachines(v, leanTask, leanItem())); !equalNames(got, tc.want...) {
+			t.Errorf("machines %q: placed on %q, want %q", tc.machines, got, tc.want)
 		}
-	}
-	if len(pickMachines(v, leanTask, leanItem())) != 1 {
-		t.Error("the hub doesn't take it")
+		if tc.machines == nil {
+			if b := machineBlock(v, leanTask, leanItem(), v.remotes[0]); b != "doesn't run claude" {
+				t.Errorf("lap1 says %q, want doesn't run claude", b)
+			}
+		}
 	}
 }
 
 // The transcript rendering's exactness test lives in internal/lean
 // (TestLeanTranscript), next to the protocol code it exercises.
+
+// readLocal reads a lean run's files on the hub.
+func readLocal(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) }

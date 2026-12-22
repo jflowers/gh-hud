@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -509,7 +508,7 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	}
 	switch {
 	case r.Agent != "":
-		o = readLean(ctx, r, d.leanPull)
+		o = readLean(ctx, r, func(ctx context.Context, path string) ([]byte, error) { return leanFile(ctx, m, path) }, d.leanPull)
 	case !o.unreachable:
 		o = d.readOutcome(ctx, m, r.Dir, id)
 	}
@@ -981,7 +980,7 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 		return "", errNoTranscript
 	}
 	if r.Agent != "" {
-		log, err := os.ReadFile(r.Log)
+		log, err := leanFile(ctx, d.machineFor(r.Machine), r.Log)
 		if err != nil {
 			return "", fmt.Errorf("read the run's log: %w", err)
 		}
@@ -1000,9 +999,13 @@ func (d *Dispatcher) OpenTranscript(r Run) error {
 		return errNoTranscript
 	}
 	m := d.machineFor(r.Machine)
-	if r.Agent != "" {
+	if r.Agent != "" && m.Local {
 		inner := "cd -- " + shellQuote(r.Dir) + " && exec claude --resume " + shellQuote(r.SessionID)
 		return detachLaunch(termCmd + " sh -c " + shellQuote(inner))
+	}
+	if r.Agent != "" {
+		inner := "cd -- " + shellQuoteTilde(r.Dir) + " && exec claude --resume " + shellQuote(r.SessionID)
+		return detachLaunch(termCmd + " ssh -t " + shellQuote(m.SSH) + " " + shellQuote("bash -lc "+shellQuote(inner)))
 	}
 	if m.Local {
 		inner := "cd -- " + shellQuote(r.Dir) + " && exec " + shellQuote(opencodeBinary()) + " -s " + shellQuote(r.SessionID)

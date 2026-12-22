@@ -94,6 +94,13 @@ func (d *Dispatcher) cancelRun(ctx context.Context, id, moot string) error {
 		return errors.New("run not found")
 	}
 
+	if rec.Agent != "" && rec.Machine != "" {
+		if err := d.cancelLeanRemote(ctx, rec); err != nil {
+			d.uncancel(rec)
+			return err
+		}
+		return nil
+	}
 	if rec.Runner != "herdr" {
 		// Local: the process group setpgid gave it; dispatchLocal's Wait
 		// finishes the record.
