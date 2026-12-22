@@ -116,13 +116,15 @@ const (
 )
 
 // ProbeScript prints the run's state (ProbeLive, ProbeExited or
-// ProbeGone), after sending its group SIGTERM when stop is set.
+// ProbeGone), after sending its group SIGTERM when stop is set. The
+// negative-pgid kills carry no "--" separator: dash's kill builtin
+// rejects it, and a worker's /bin/sh may be dash.
 func ProbeScript(log string, pgid int, stop bool) string {
 	s := "pg=" + strconv.Itoa(pgid) + "; log=" + quote(log) + "\n"
 	if stop {
-		s += `kill -TERM -- "-$pg" 2>/dev/null` + "\n"
+		s += `kill -TERM -"$pg" 2>/dev/null` + "\n"
 	}
-	return s + `if kill -0 -- "-$pg" 2>/dev/null; then echo ` + ProbeLive + `
+	return s + `if kill -0 -"$pg" 2>/dev/null; then echo ` + ProbeLive + `
 elif [ -f "$log.exit" ]; then echo ` + ProbeExited + `
 else echo ` + ProbeGone + `; fi
 `

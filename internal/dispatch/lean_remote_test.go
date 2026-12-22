@@ -33,8 +33,20 @@ case "$1 $2" in
 "agent list") echo '{"result":{"agents":[]}}' ;;
 "pane wait-output") echo '{"result":{"matched_line":"ghhud-1-ready"}}' ;;
 "pane run")
+  # A real pane runs the command detached, in its own process group,
+  # and pane run returns at once. exec makes the backgrounded shell
+  # become the run instead of waiting on it with the caller's stdio
+  # still open (what a plain eval would do); setsid gives the run its
+  # own process group. Where setsid is missing (macOS), set -m makes
+  # bash put the job in its own process group.
   case "$4" in
-  "sh "*) [ -n "$LEAN_PANE_IGNORES" ] || { set -m; eval "$4" >/dev/null 2>&1 </dev/null & } ;;
+  "sh "*) [ -n "$LEAN_PANE_IGNORES" ] || {
+    if command -v setsid >/dev/null 2>&1; then
+      eval "exec setsid $4 >/dev/null 2>&1 </dev/null" &
+    else
+      set -m; eval "exec $4 >/dev/null 2>&1 </dev/null" &
+    fi
+  } ;;
   esac
   echo '{"result":{}}' ;;
 *) echo '{"result":{}}' ;;
