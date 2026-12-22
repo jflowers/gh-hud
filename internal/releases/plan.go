@@ -21,7 +21,7 @@ import (
 const (
 	CheckTag        = "tag"        // semver, new, newer than the latest
 	CheckUnreleased = "unreleased" // commits since the latest tag
-	CheckCI         = "ci"         // no check run failed on HEAD
+	CheckCI         = "ci"         // every check run on HEAD finished and none failed
 	CheckWorkflow   = "workflow"   // a workflow that calls ship with a tag input
 	CheckRunning    = "running"    // no release run queued or in progress
 )

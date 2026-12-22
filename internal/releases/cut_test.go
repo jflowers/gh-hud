@@ -105,7 +105,7 @@ func TestNewPlan_ReadyRelease(t *testing.T) {
 	if !p.Ready() {
 		t.Fatalf("not ready: %v", p.Failed())
 	}
-	if c := checkOf(p, CheckCI); !strings.Contains(c.Detail, "never got a macOS runner: build (macos-14)") {
+	if c := checkOf(p, CheckCI); c.Detail != "every check passed on 1111111 (never got a macOS runner: build (macos-14))" {
 		t.Errorf("ci detail = %q", c.Detail)
 	}
 	var names []string
@@ -142,6 +142,20 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 		{"cancelled linux job", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [], "labels": ["ubuntu-latest"]}`
 		}, CheckCI, "build (macos-14)"},
+		{"ci queued and running", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [
+				{"id": 1, "name": "test", "status": "queued", "conclusion": null},
+				{"id": 3, "name": "lint", "status": "in_progress", "conclusion": null},
+				{"id": 4, "name": "vet", "status": "completed", "conclusion": "success"}]}`
+		}, CheckCI, "still running on 1111111: test, lint"},
+		{"ci failed and running", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [
+				{"id": 1, "name": "test", "status": "completed", "conclusion": "failure"},
+				{"id": 3, "name": "lint", "status": "waiting", "conclusion": null}]}`
+		}, CheckCI, "failed on 1111111: test; still running on 1111111: lint"},
+		{"no check runs", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
+		}, CheckCI, "no checks ran on 1111111"},
 		{"no ship workflow", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/contents/.github/workflows"] = `[{"name": "ci.yml", "type": "file"}]`
 		}, CheckWorkflow, "no workflow calls jflowers/ship"},

@@ -56,7 +56,7 @@ func releasableGitHub() *fakeGitHub {
 		"repos/acme/tool/commits/main":                                                          `{"sha": "` + relHead + `"}`,
 		"repos/acme/tool/git/matching-refs/tags/v":                                              `[{"ref": "refs/tags/v1.2.3"}]`,
 		"repos/acme/tool/compare/v1.2.3..." + relHead:                                           `{"ahead_by": 1, "commits": [{"sha": "a1", "commit": {"message": "fix: x"}}]}`,
-		"repos/acme/tool/commits/" + relHead + "/check-runs?per_page=100":                       `{"check_runs": []}`,
+		"repos/acme/tool/commits/" + relHead + "/check-runs?per_page=100":                       `{"check_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}`,
 		"repos/acme/tool/contents/.github/workflows":                                            `[{"name": "release.yml", "type": "file"}]`,
 		"repos/acme/tool/contents/.github/workflows/release.yml":                                `{"content": "` + wf + `"}`,
 		"repos/acme/tool/actions/workflows/release.yml/runs?per_page=10":                        `{"workflow_runs": []}`,

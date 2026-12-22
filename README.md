@@ -455,8 +455,10 @@ sheet shows:
 - the checks `gh ship release` makes:
   - the tag is semver, new and newer than the latest;
   - there are commits since the latest tag;
-  - nothing failed on the default branch's HEAD, where a macOS job that
-    never got a runner doesn't count;
+  - every check run on the default branch's HEAD has finished and none
+    failed, where a macOS job that never got a runner doesn't count. A
+    check still queued or running blocks the release, and so does a HEAD
+    no check ran on;
   - the repo has a workflow that calls ship with a `tag` input;
   - no release run is going.
 
