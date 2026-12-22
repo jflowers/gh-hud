@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/gh"
+	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -113,5 +116,75 @@ func TestDotfilesClone(t *testing.T) {
 	c.Toolkit.Dotfiles = ""
 	if got := dotfilesClone(c); got != filepath.Join(home, ".local", "share", "chezmoi") {
 		t.Errorf("dotfilesClone default: got %q want the chezmoi source", got)
+	}
+}
+
+// The coordinator buildHub wires up must report its notices through the hub
+// as AlertToolkit alerts, not straight to the OS notifier: reverting
+// buildToolkit's Notify wiring to notify.OSAScript, or notifying before
+// hub.New assigns the hub's named return, leaves this test failing instead
+// of the bug it pins.
+func TestBuildHubToolkitNotifyIsAnAlert(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The manifest exists (buildToolkit requires one) but does not parse,
+	// so the coordinator's first Step fails on it and reports the failure —
+	// a notify-worthy transition that runs no git or gh command.
+	manifest := filepath.Join(dir, "toolkit.toml")
+	if err := os.WriteFile(manifest, []byte("not a valid manifest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A rollout in flight, so the very first Step has something to advance.
+	seed := `{"rollouts":[{"id":"uf@0.22.0","tool":"uf","version":"0.22.0","stage":"pin","started":"2026-12-22T20:00:00Z","updated":"2026-12-22T20:00:00Z"}]}`
+	if err := os.WriteFile(filepath.Join(state, "toolkit.json"), []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.toml")
+	conf := "orgs = [\"gh-hud-test-no-such-org\"]\n" +
+		"notify = false\n" +
+		"runner = \"local\"\n" +
+		"ghws_root = \"" + filepath.Join(dir, "ghws") + "\"\n" +
+		"\n" +
+		"[toolkit]\n" +
+		"manifest = \"" + manifest + "\"\n" +
+		"dotfiles = \"" + filepath.Join(dir, "dotfiles") + "\"\n"
+	if err := os.WriteFile(cfgPath, []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Orgs = []string{"gh-hud-test-no-such-org"}
+	cfg.Toolkit.Manifest = manifest
+	cfg.Toolkit.Dotfiles = filepath.Join(dir, "dotfiles")
+
+	h, cleanup, _ := buildHub(cfg, cfgPath, gh.New(), state, false, nil)
+	t.Cleanup(cleanup)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	_, events := h.Subscribe(ctx)
+	// Muted so the OS notifier stays quiet; the test reads the event stream.
+	release := h.MuteNotifier()
+	defer release()
+
+	go h.Run(ctx)
+
+	// The coordinator's failure notice must arrive as an AlertToolkit. A
+	// bare receive could hang forever on a missed delivery, so guard it.
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case e := <-events:
+			if e.Kind != hub.EventAlert || e.Alert == nil || e.Alert.Type != hub.AlertToolkit {
+				continue
+			}
+			if !strings.HasPrefix(e.Alert.Text, "uf@0.22.0 failed: manifest:") {
+				t.Errorf("alert text %q, want the rollout failure", e.Alert.Text)
+			}
+			return
+		case <-deadline:
+			t.Fatal("the toolkit's failure notice never reached the hub")
+		}
 	}
 }
