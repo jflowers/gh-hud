@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -450,7 +451,7 @@ func TestOpenTranscriptCmd(t *testing.T) {
 		t.Errorf("remote lean: ssh host not quoted: %q", got)
 	}
 	// No session yet: refuse instead of opening a blank transcript.
-	if _, err := openTranscriptCmd(Run{Agent: "claude"}, Machine{Local: true}); err != errNoTranscript {
+	if _, err := openTranscriptCmd(Run{Agent: "claude"}, Machine{Local: true}); !errors.Is(err, errNoTranscript) {
 		t.Errorf("no session: %v, want errNoTranscript", err)
 	}
 	// An opencode run on the hub names the binary opencodeBinary found.
