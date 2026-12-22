@@ -25,7 +25,7 @@ func reloadHub(t *testing.T, path string, d *fakeDisp) *Hub {
 		ConfigPath: path,
 		Fetch:      func(context.Context) *model.FetchResult { return nil },
 		DispatchOptions: func(c *config.Config) dispatch.Options {
-			return dispatch.Options{Agent: c.Agent, MaxConcurrent: c.MaxConcurrent}
+			return dispatch.Options{Agent: c.Agent, MaxConcurrent: c.MaxConcurrent, NoHubSlots: c.MaxConcurrent == 0}
 		},
 	}
 	if d != nil {
@@ -75,6 +75,35 @@ func TestApplyConfig(t *testing.T) {
 	}
 	if w := h.Snapshot().ConfigWarnings; len(w) != 1 || !strings.Contains(w[0], "restart the hub to apply runner, hub.listen, dirs") {
 		t.Errorf("warnings %q", w)
+	}
+}
+
+// A reload to max_concurrent = 0 rebuilds the dispatcher options with the
+// hub's slots off, so the hub keeps taking no dispatch after a reload.
+func TestApplyConfig_ReloadToZeroKeepsHubSlotsOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	writeConfig(t, path, "max_concurrent = 2\n")
+	d := &fakeDisp{owner: true}
+	h := reloadHub(t, path, d)
+
+	next, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.MaxConcurrent = 0
+	changes, restart := h.ApplyConfig(next)
+
+	if want := []string{"max_concurrent 2→0"}; !slices.Equal(changes, want) {
+		t.Errorf("changes %q, want %q", changes, want)
+	}
+	if len(restart) != 0 {
+		t.Errorf("restart %q, want none", restart)
+	}
+	if len(d.opts) != 1 || d.opts[0].MaxConcurrent != 0 || !d.opts[0].NoHubSlots {
+		t.Errorf("dispatcher options %+v, want zero slots with the flag", d.opts)
+	}
+	if got := h.Config().MaxConcurrent; got != 0 {
+		t.Errorf("max_concurrent %d after apply, want 0", got)
 	}
 }
 
