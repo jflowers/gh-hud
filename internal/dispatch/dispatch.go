@@ -227,6 +227,13 @@ type Record struct {
 	// <err>", a machine problem, or a skip. "" when the checkout isn't a
 	// Dewey vault or the run left work behind.
 	IndexHealth string `json:"index_health,omitempty"`
+	// Arm is the run's arm in the ripwire trial ("control" or "ripwire",
+	// ripwire.go); "" when it wasn't in the trial. Ripwire is the
+	// machine's ripwire version then, LegendSeen whether its opencode
+	// legend-seen plugin was installed.
+	Arm        string `json:"arm,omitempty"`
+	Ripwire    string `json:"ripwire,omitempty"`
+	LegendSeen bool   `json:"legend_seen,omitempty"`
 	// Opencode is the machine's `opencode --version` when the run started
 	// (as last polled, see opencodeVersion); "" when unknown.
 	Opencode string `json:"opencode,omitempty"`
@@ -335,6 +342,8 @@ type Options struct {
 	LearningsPR bool
 	// AutoMerge says where to turn on auto-merge (automerge.go).
 	AutoMerge config.AutoMergeConfig
+	// RipwireTrial is [ripwire_trial] (ripwire.go).
+	RipwireTrial config.RipwireTrialConfig
 	// Supervisor configures the supervisor agent (supervisor_run.go).
 	Supervisor config.SupervisorConfig
 	// Epics bounds the work started on approved epics (epic_run.go).
@@ -568,6 +577,9 @@ type Dispatcher struct {
 	// dispatch to a guarded repo (orgrules.go); nil is prepareOrgRules.
 	// A hook for tests, which must not write to the real home.
 	prepareRules func(ctx context.Context, m Machine) error
+	// prepareRipwire reads a machine's ripwire before a trial dispatch
+	// (ripwire.go); nil is prepareRipwire. A hook for tests.
+	prepareRipwire func(ctx context.Context, m Machine) (ripwireInfo, error)
 	// busyAgents lists m's live herdr agents for busyDirs (a hook for
 	// tests, which must not see the host's own agents; nil asks herdr).
 	busyAgents func(ctx context.Context, m Machine) ([]herdrAgent, map[string]string, error)
@@ -1052,6 +1064,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		}
 		mark(ctx, "bot")
 	}
+	var setup agentSetup
 	if wantsOrgRules(it) {
 		prep := d.prepareRules
 		if prep == nil {
@@ -1061,6 +1074,19 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 			return Record{}, err
 		}
 		mark(ctx, "rules")
+		setup.Instructions = append(setup.Instructions, orgRulesFile)
+	}
+	if arm := ripwireArm(d.o(), run, it); arm != "" {
+		prep := d.prepareRipwire
+		if prep == nil {
+			prep = prepareRipwire
+		}
+		info, err := prep(ctx, m)
+		if err != nil {
+			return Record{}, err
+		}
+		mark(ctx, "ripwire")
+		setup = setup.withRipwire(arm, info)
 	}
 	recs := d.snapshot()
 	snaps := d.agentsSnapshot(ctx)
@@ -1182,7 +1208,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		return rec, err
 	}
 	if d.o().Runner == "herdr" {
-		rec, err := d.dispatchHerdr(ctx, task, it, m, co, name, args, title, stash, auto)
+		rec, err := d.dispatchHerdr(ctx, task, it, m, co, name, args, title, stash, auto, setup)
 		if !errors.Is(err, errHerdrDown) {
 			if err == nil {
 				mark(ctx, "launch")
@@ -1202,7 +1228,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		}
 		// Local herdr server unreachable: fall through to the local runner.
 	}
-	rec, err := d.dispatchLocal(task, it, co, name, args, title, stash, auto)
+	rec, err := d.dispatchLocal(task, it, co, name, args, title, stash, auto, setup)
 	if err == nil {
 		mark(ctx, "launch")
 		rec = d.setStart(rec, startHead, d.opencodeVersion(m))
@@ -1238,7 +1264,7 @@ func (d *Dispatcher) setStart(rec Record, head, opencode string) Record {
 
 // dispatchLocal launches a detached local opencode run (the fallback
 // runner when herdr is unavailable).
-func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, name string, args []string, title, stash string, auto bool) (Record, error) {
+func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, name string, args []string, title, stash string, auto bool, setup agentSetup) (Record, error) {
 	logPath := filepath.Join(d.o().StateDir, "logs", fmt.Sprintf("%d-%s-%s.log", time.Now().Unix(), task, sanitize(it.Ref())))
 	f, err := os.Create(logPath)
 	if err != nil {
@@ -1249,13 +1275,11 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	if runsAsBot(task, it) {
 		cmd = botCommand(opencodeBinary(), argv)
 	}
-	if wantsOrgRules(it) {
-		env, err := orgRulesEnv()
-		if err != nil {
-			f.Close()
-			return Record{}, fmt.Errorf("org-names rule: %w", err)
-		}
-		cmd.Env = append(os.Environ(), env)
+	if env, err := setup.localEnv(); err != nil {
+		f.Close()
+		return Record{}, fmt.Errorf("agent setup: %w", err)
+	} else if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
 	}
 	cmd.Dir = co.Dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -1283,6 +1307,9 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 		Auto:        auto,
 		Basis:       ciBasis(task, it),
 		Start:       startState(it),
+		Arm:         setup.Arm,
+		Ripwire:     setup.Ripwire,
+		LegendSeen:  setup.LegendSeen,
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
@@ -1318,7 +1345,7 @@ func closePane(ctx context.Context, m Machine, paneID string) {
 	_, _ = herdrRun(cctx, m, "pane", "close", paneID)
 }
 
-func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title, stash string, auto bool) (Record, error) {
+func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title, stash string, auto bool, setup agentSetup) (Record, error) {
 	if err := ensureHerdrServer(ctx, m); err != nil {
 		if !m.Local {
 			return Record{}, err // already classified unreachable
@@ -1344,7 +1371,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		return Record{}, fmt.Errorf("herdr tab: %w", err)
 	}
 	bot := runsAsBot(task, it)
-	if err := herdrPaneReady(ctx, m, paneID, bot, wantsOrgRules(it)); err != nil {
+	if err := herdrPaneReady(ctx, m, paneID, bot, setup); err != nil {
 		closePane(ctx, m, paneID)
 		if errors.Is(err, errBotToken) {
 			return Record{}, botTokenError(m, it.Ref())
@@ -1393,6 +1420,9 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		WSID:        wsID,
 		PaneID:      paneID,
 		AgentName:   agentName,
+		Arm:         setup.Arm,
+		Ripwire:     setup.Ripwire,
+		LegendSeen:  setup.LegendSeen,
 	}
 	if mode == modeTUI {
 		rec.Mode = modeTUI

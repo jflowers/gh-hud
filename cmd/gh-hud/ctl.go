@@ -681,13 +681,20 @@ type runView struct {
 	Agent    string     `json:"agent,omitempty"`
 	Opencode string     `json:"opencode,omitempty"`
 	Finding  string     `json:"finding,omitempty"`
+	// Arm is the run's ripwire trial arm (control or ripwire), Ripwire
+	// the machine's ripwire version, LegendSeen whether its legend-seen
+	// plugin was installed.
+	Arm        string `json:"arm,omitempty"`
+	Ripwire    string `json:"ripwire,omitempty"`
+	LegendSeen bool   `json:"legend_seen,omitempty"`
 }
 
 func runOf(r dispatch.Run) runView {
 	return runView{ID: r.ID, Task: string(r.Task), Ref: r.Ref, Machine: machineName(r.Machine), Where: r.Workspace,
 		Status: string(r.Status), Auto: r.Auto, Started: r.StartedAt, Finished: r.FinishedAt, Reason: r.Reason,
 		Summary: r.Summary, Branch: r.Branch, Pushed: r.Pushed, Left: r.Left, Index: r.IndexHealth, Session: r.SessionID,
-		Agent: r.Agent, Opencode: r.Opencode, Finding: r.FindingText()}
+		Agent: r.Agent, Opencode: r.Opencode, Finding: r.FindingText(),
+		Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen}
 }
 
 func printRuns(w io.Writer, rs []runView) {

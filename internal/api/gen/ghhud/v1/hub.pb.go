@@ -6786,7 +6786,14 @@ type Run struct {
 	// isn't a failure to act on unless the run left work.
 	Moot string `protobuf:"bytes,30,opt,name=moot,proto3" json:"moot,omitempty"`
 	// agent: the lean agent that ran it ("claude"); empty for opencode.
-	Agent         string `protobuf:"bytes,31,opt,name=agent,proto3" json:"agent,omitempty"`
+	Agent string `protobuf:"bytes,31,opt,name=agent,proto3" json:"agent,omitempty"`
+	// arm: the run's arm in the ripwire trial ("control" or "ripwire");
+	// empty when it wasn't in the trial. ripwire: the machine's ripwire
+	// version then; legend_seen: whether its opencode legend-seen plugin
+	// was installed (#626).
+	Arm           string `protobuf:"bytes,32,opt,name=arm,proto3" json:"arm,omitempty"`
+	Ripwire       string `protobuf:"bytes,33,opt,name=ripwire,proto3" json:"ripwire,omitempty"`
+	LegendSeen    bool   `protobuf:"varint,34,opt,name=legend_seen,json=legendSeen,proto3" json:"legend_seen,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7036,6 +7043,27 @@ func (x *Run) GetAgent() string {
 		return x.Agent
 	}
 	return ""
+}
+
+func (x *Run) GetArm() string {
+	if x != nil {
+		return x.Arm
+	}
+	return ""
+}
+
+func (x *Run) GetRipwire() string {
+	if x != nil {
+		return x.Ripwire
+	}
+	return ""
+}
+
+func (x *Run) GetLegendSeen() bool {
+	if x != nil {
+		return x.LegendSeen
+	}
+	return false
 }
 
 // Finding is what a ci run found, with the PR state it holds for: it
@@ -13206,7 +13234,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05ws_id\x18\x10 \x01(\tR\x04wsId\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\bR\ablocked\x12?\n" +
 	"\rblocked_since\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\fblockedSince\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xe5\x06\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xb2\a\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
@@ -13242,7 +13270,11 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\ffinding_note\x18\x1c \x01(\tR\vfindingNote\x12'\n" +
 	"\x0ffinding_pending\x18\x1d \x01(\bR\x0efindingPending\x12\x12\n" +
 	"\x04moot\x18\x1e \x01(\tR\x04moot\x12\x14\n" +
-	"\x05agent\x18\x1f \x01(\tR\x05agent\"\xa5\x01\n" +
+	"\x05agent\x18\x1f \x01(\tR\x05agent\x12\x10\n" +
+	"\x03arm\x18  \x01(\tR\x03arm\x12\x18\n" +
+	"\aripwire\x18! \x01(\tR\aripwire\x12\x1f\n" +
+	"\vlegend_seen\x18\" \x01(\bR\n" +
+	"legendSeen\"\xa5\x01\n" +
 	"\aFinding\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05check\x18\x02 \x01(\tR\x05check\x12\x0e\n" +

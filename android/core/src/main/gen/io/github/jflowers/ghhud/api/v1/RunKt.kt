@@ -788,6 +788,71 @@ public object RunKt {
     public fun clearAgent() {
       _builder.clearAgent()
     }
+
+    /**
+     * ```
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * ```
+     *
+     * `string arm = 32 [json_name = "arm"];`
+     */
+    public var arm: kotlin.String
+      @kotlin.jvm.JvmName("getArm")
+        get() = _builder.arm
+      @kotlin.jvm.JvmName("setArm")
+        set(value) {
+        _builder.arm = value
+      }
+    /**
+     * ```
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * ```
+     *
+     * `string arm = 32 [json_name = "arm"];`
+     */
+    public fun clearArm() {
+      _builder.clearArm()
+    }
+
+    /**
+     * `string ripwire = 33 [json_name = "ripwire"];`
+     */
+    public var ripwire: kotlin.String
+      @kotlin.jvm.JvmName("getRipwire")
+        get() = _builder.ripwire
+      @kotlin.jvm.JvmName("setRipwire")
+        set(value) {
+        _builder.ripwire = value
+      }
+    /**
+     * `string ripwire = 33 [json_name = "ripwire"];`
+     */
+    public fun clearRipwire() {
+      _builder.clearRipwire()
+    }
+
+    /**
+     * `bool legend_seen = 34 [json_name = "legendSeen"];`
+     */
+    public var legendSeen: kotlin.Boolean
+      @kotlin.jvm.JvmName("getLegendSeen")
+        get() = _builder.legendSeen
+      @kotlin.jvm.JvmName("setLegendSeen")
+        set(value) {
+        _builder.legendSeen = value
+      }
+    /**
+     * `bool legend_seen = 34 [json_name = "legendSeen"];`
+     */
+    public fun clearLegendSeen() {
+      _builder.clearLegendSeen()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =

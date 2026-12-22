@@ -669,6 +669,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		Agents:              cfg.Agents,
 		Comments:            cfg.Comments,
 		AutoMerge:           cfg.AutoMerge,
+		RipwireTrial:        cfg.RipwireTrial,
 		Supervisor:          cfg.Supervisor,
 		Epics:               cfg.Epics,
 		Branches:            cfg.Branches,

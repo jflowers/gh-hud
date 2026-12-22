@@ -1040,6 +1040,13 @@ message Run {
   string moot = 30;
   // agent: the lean agent that ran it ("claude"); empty for opencode.
   string agent = 31;
+  // arm: the run's arm in the ripwire trial ("control" or "ripwire");
+  // empty when it wasn't in the trial. ripwire: the machine's ripwire
+  // version then; legend_seen: whether its opencode legend-seen plugin
+  // was installed (#626).
+  string arm = 32;
+  string ripwire = 33;
+  bool legend_seen = 34;
 }
 
 // Finding is what a ci run found, with the PR state it holds for: it

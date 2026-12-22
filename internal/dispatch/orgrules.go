@@ -21,8 +21,6 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/jflowers/gh-hud/internal/model"
@@ -39,9 +37,6 @@ const (
 	// orgRulesFile is orgRulesRel for the shell: $HOME is expanded
 	// where the line runs.
 	orgRulesFile = `$HOME/` + orgRulesRel
-
-	// orgRulesExport points opencode at the rule in a dispatch pane.
-	orgRulesExport = `export OPENCODE_CONFIG_CONTENT="{\"instructions\":[\"` + orgRulesFile + `\"]}"`
 
 	// orgRulesEOF ends the rule's heredoc.
 	orgRulesEOF = "GHHUD_ORG_RULES"
@@ -85,15 +80,4 @@ func prepareOrgRules(ctx context.Context, m Machine) error {
 		return fmt.Errorf("write the org-names rule on %s: %q", machineLabel(m), strings.TrimSpace(out))
 	}
 	return nil
-}
-
-// orgRulesEnv is the OPENCODE_CONFIG_CONTENT entry for the local runner,
-// which starts opencode without a shell.
-func orgRulesEnv() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	path := filepath.Join(home, filepath.FromSlash(orgRulesRel))
-	return fmt.Sprintf(`OPENCODE_CONFIG_CONTENT={"instructions":[%q]}`, path), nil
 }

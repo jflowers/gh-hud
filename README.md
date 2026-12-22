@@ -2625,6 +2625,35 @@ dispatch_mode = "run"        # except lap1, headless
 dirty = "stash"              # or "stash-tracked" to leave untracked files
 ```
 
+### The ripwire trial
+
+`[ripwire_trial]` runs an A/B test of [ripwire](https://github.com/redhat-et/ripwire)'s
+own workflow instructions on dispatched opencode agents (#626). It's off by
+default.
+
+```toml
+[ripwire_trial]
+enabled = true
+exclude = ["acme/big-monorepo", "rebase"]   # repos, owners or task names kept out
+```
+
+- **Arms.** A hash of the item ref puts each PR or issue in one arm, so all
+  of its runs (review, feedback, re-review) stay together. **control** gets
+  today's dispatch. **ripwire** also gets `hooks/ripwire-workflow.md` from
+  the machine's mise install of ripwire, unchanged, in opencode's
+  instructions (with the org-names rule, when there is one), so its
+  subagents get it too.
+- **Legend-seen.** Each arm sets `RIPWIRE_LEGEND_SEEN` (`1` for ripwire,
+  `0` for control), which turns ripwire's opencode legend-seen plugin on or
+  off for the run when the plugin is installed.
+- **What's not in the trial.** Lean agents, supervisor runs and distill runs
+  aren't in it.
+- **Where it runs.** A machine where `mise where github:redhat-et/ripwire`
+  has no workflow file refuses a trial dispatch in either arm, so both arms
+  see the same machines.
+- **What each run records.** `arm`, the machine's `ripwire` version and
+  `legend_seen` (whether the plugin was installed), shown by `hud_run`.
+
 ## Auto-merge
 
 gh-hud can turn on GitHub auto-merge for your own PRs, so GitHub merges each
