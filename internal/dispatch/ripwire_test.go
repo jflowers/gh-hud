@@ -3,15 +3,18 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -179,4 +182,158 @@ func TestPaneSetupRipwire(t *testing.T) {
 	if env, err := (agentSetup{}).localEnv(); err != nil || len(env) != 0 {
 		t.Errorf("empty setup env %q, %v", env, err)
 	}
+}
+
+// TestDispatchIn_RipwireTrialGate: the trial gate sits inside DispatchIn,
+// ahead of the record and the launch. An armed dispatch probes ripwire on
+// the machine it is about to use and carries the arm, the version and the
+// legend into the record and the child env; an excluded repo never probes;
+// a failing probe aborts the dispatch, leaving no record and no launch.
+func TestDispatchIn_RipwireTrialGate(t *testing.T) {
+	// The arm is a pure function of the ref, so find a ref per arm now
+	// instead of hard-coding numbers the salt would own.
+	refR, refC := 0, 0
+	for n := 1; refR == 0 || refC == 0; n++ {
+		switch ripwireArm(trialOn(), TaskIssue, model.Item{Repo: "acme/r", Num: n}) {
+		case armRipwire:
+			refR = n
+		case armControl:
+			refC = n
+		}
+	}
+
+	// One opencode stub answers every invocation: it records the env the
+	// child received on run, answers the version probe, and leaves session
+	// list empty so the run finishes fast. The sentinel legend proves what
+	// the child inherited when no arm appended its override.
+	out, bin := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	envPath := filepath.Join(out, "env")
+	writeExec(t, filepath.Join(bin, "opencode"), fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = run ]; then env > %s; fi\nif [ \"$1\" = --version ]; then echo 'opencode 1.2.3'; fi\nexit 0\n", shellQuote(envPath)))
+	t.Setenv("RIPWIRE_LEGEND_SEEN", "outside-the-trial")
+	// This test may itself run inside an armed session, so an inherited
+	// OPENCODE_CONFIG_CONTENT must not fake an unarmed child env.
+	if v, ok := os.LookupEnv("OPENCODE_CONFIG_CONTENT"); ok {
+		os.Unsetenv("OPENCODE_CONFIG_CONTENT")
+		t.Cleanup(func() { os.Setenv("OPENCODE_CONFIG_CONTENT", v) })
+	}
+	ocOnce, ocBin = sync.Once{}, ""
+	t.Cleanup(func() { ocOnce, ocBin = sync.Once{}, "" })
+
+	// gate dispatches one issue through the trial gate and returns the
+	// dispatcher, the dispatched record and the env the child received.
+	gate := func(t *testing.T, exclude []string, num int, probe func(context.Context, Machine) (ripwireInfo, error)) (*Dispatcher, Record, string) {
+		t.Helper()
+		_, work := setupClone(t)
+		d := newTestDispatcher(t, "refuse")
+		d.opts.RipwireTrial = config.RipwireTrialConfig{Enabled: true, Exclude: exclude}
+		d.opts.Runner = "local"
+		d.opts.Tasks = map[string]config.TaskConfig{"issue": {Command: "/uf.triage-issue {num}"}}
+		if probe != nil {
+			d.prepareRipwire = probe
+		}
+		d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) {
+			return nil, nil
+		}
+		it := model.Item{Kind: model.KindIssue, Repo: "acme/r", Num: num}
+		co := ghws.Checkout{Dir: work, Workspace: "acme@luna", Repo: "acme/r", Instance: true}
+		rec, err := d.DispatchIn(context.Background(), TaskIssue, it, d.localMachine(), co, false)
+		if err != nil {
+			t.Fatalf("dispatch: %v", err)
+		}
+		waitRun(t, d)
+		env, err := os.ReadFile(envPath)
+		if err != nil {
+			t.Fatalf("child env: %v", err)
+		}
+		return d, rec, string(env)
+	}
+
+	t.Run("ripwire arm", func(t *testing.T) {
+		var probed []Machine
+		d, rec, env := gate(t, nil, refR, func(_ context.Context, m Machine) (ripwireInfo, error) {
+			probed = append(probed, m)
+			return testRipwireInfo, nil
+		})
+		if len(probed) != 1 || probed[0].Name != config.HubMachine {
+			t.Fatalf("probed machines %v, want one %s", probed, config.HubMachine)
+		}
+		if rec.Arm != armRipwire || rec.Ripwire != testRipwireInfo.Version || !rec.LegendSeen {
+			t.Errorf("record arm %q ripwire %q legend %v", rec.Arm, rec.Ripwire, rec.LegendSeen)
+		}
+		for _, want := range []string{"RIPWIRE_LEGEND_SEEN=1\n", testRipwireInfo.Workflow, "OPENCODE_CONFIG_CONTENT="} {
+			if !strings.Contains(env, want) {
+				t.Errorf("child env missing %q:\n%s", want, env)
+			}
+		}
+		runs := d.Runs(context.Background())
+		if len(runs) != 1 || runs[0].Arm != armRipwire || runs[0].Ripwire != testRipwireInfo.Version || !runs[0].LegendSeen {
+			t.Errorf("runs %+v", runs)
+		}
+	})
+
+	t.Run("control arm", func(t *testing.T) {
+		var probed []Machine
+		d, rec, env := gate(t, nil, refC, func(_ context.Context, m Machine) (ripwireInfo, error) {
+			probed = append(probed, m)
+			return testRipwireInfo, nil
+		})
+		if len(probed) != 1 {
+			t.Fatalf("probe calls = %d, want 1", len(probed))
+		}
+		if rec.Arm != armControl || rec.Ripwire != testRipwireInfo.Version || !rec.LegendSeen {
+			t.Errorf("record arm %q ripwire %q legend %v", rec.Arm, rec.Ripwire, rec.LegendSeen)
+		}
+		if !strings.Contains(env, "RIPWIRE_LEGEND_SEEN=0\n") || strings.Contains(env, "OPENCODE_CONFIG_CONTENT=") {
+			t.Errorf("control child env wrong:\n%s", env)
+		}
+		if runs := d.Runs(context.Background()); len(runs) != 1 || runs[0].Arm != armControl {
+			t.Errorf("runs %+v", runs)
+		}
+	})
+
+	t.Run("excluded repo never arms", func(t *testing.T) {
+		d, rec, env := gate(t, []string{"acme/r"}, refR, func(context.Context, Machine) (ripwireInfo, error) {
+			t.Error("the probe ran on an excluded repo")
+			return ripwireInfo{}, nil
+		})
+		if rec.Arm != "" || rec.Ripwire != "" || rec.LegendSeen {
+			t.Errorf("unarmed record arm %q ripwire %q legend %v", rec.Arm, rec.Ripwire, rec.LegendSeen)
+		}
+		if !strings.Contains(env, "RIPWIRE_LEGEND_SEEN=outside-the-trial\n") || strings.Contains(env, "RIPWIRE_LEGEND_SEEN=1") || strings.Contains(env, "RIPWIRE_LEGEND_SEEN=0") || strings.Contains(env, "OPENCODE_CONFIG_CONTENT=") {
+			t.Errorf("unarmed child env wrong:\n%s", env)
+		}
+		if runs := d.Runs(context.Background()); len(runs) != 1 || runs[0].Arm != "" {
+			t.Errorf("runs %+v", runs)
+		}
+	})
+
+	t.Run("probe failure aborts the dispatch", func(t *testing.T) {
+		_, work := setupClone(t)
+		d := newTestDispatcher(t, "refuse")
+		d.opts.RipwireTrial = config.RipwireTrialConfig{Enabled: true}
+		d.opts.Runner = "local"
+		d.opts.Tasks = map[string]config.TaskConfig{"issue": {Command: "/uf.triage-issue {num}"}}
+		calls := 0
+		d.prepareRipwire = func(context.Context, Machine) (ripwireInfo, error) {
+			calls++
+			return ripwireInfo{}, errors.New("no ripwire on this machine")
+		}
+		it := model.Item{Kind: model.KindIssue, Repo: "acme/r", Num: refR}
+		co := ghws.Checkout{Dir: work, Workspace: "acme@luna", Repo: "acme/r", Instance: true}
+		if _, err := d.DispatchIn(context.Background(), TaskIssue, it, d.localMachine(), co, false); err == nil || !strings.Contains(err.Error(), "no ripwire on this machine") {
+			t.Fatalf("err = %v, want the probe error", err)
+		}
+		if calls != 1 {
+			t.Errorf("probe calls = %d, want 1", calls)
+		}
+		if recs := d.snapshot(); len(recs) != 0 {
+			t.Errorf("aborted dispatch left %d records", len(recs))
+		}
+		for _, ev := range d.CheckoutHistory() {
+			if ev.Kind == EventLaunch {
+				t.Errorf("aborted dispatch launched: %+v", ev)
+			}
+		}
+	})
 }
