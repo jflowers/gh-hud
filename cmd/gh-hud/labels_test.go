@@ -31,3 +31,19 @@ func TestDispatchOptionsRemoveUnmanaged(t *testing.T) {
 		t.Errorf("machine = %+v", m)
 	}
 }
+
+// #693: max_concurrent = 0 must reach the dispatcher as NoHubSlots, or
+// normalizeOptions clamps it back to 2 and the hub quietly regains slots.
+func TestDispatchOptions_NoHubSlotsTracksMaxConcurrent(t *testing.T) {
+	for _, tc := range []struct {
+		max  int
+		want bool
+	}{{0, true}, {2, false}, {3, false}} {
+		cfg := config.Default()
+		cfg.MaxConcurrent = tc.max
+		o := dispatchOptions(cfg, t.TempDir(), nil, nil)
+		if o.NoHubSlots != tc.want {
+			t.Errorf("max_concurrent = %d: NoHubSlots = %v, want %v", tc.max, o.NoHubSlots, tc.want)
+		}
+	}
+}

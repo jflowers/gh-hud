@@ -1,8 +1,11 @@
 package dispatch
 
 import (
+	"context"
 	"testing"
 
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -49,5 +52,47 @@ func TestSlotFreeHubNoSlots(t *testing.T) {
 	err := d.slotFree(localM(0), "acme/r#1", nil, nil)
 	if err == nil || err.Error() != "hub takes no dispatch (max_concurrent = 0)" {
 		t.Errorf("slotFree = %v", err)
+	}
+}
+
+// New must keep the zero: with NoHubSlots the clamp leaves MaxConcurrent at
+// 0, and the hub machine the dispatcher builds carries it.
+func TestNew_NoHubSlotsKeepsHubMaxAtZero(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), StateDir: t.TempDir(), MaxConcurrent: 0, NoHubSlots: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.epicWork.Wait)
+	if hub := d.localMachine(); hub.Max != 0 {
+		t.Errorf("hub.Max = %d, want 0", hub.Max)
+	}
+
+	d, err = New(Options{Root: t.TempDir(), StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.epicWork.Wait)
+	if hub := d.localMachine(); hub.Max != 2 {
+		t.Errorf("unset options: hub.Max = %d, want the clamp to 2", hub.Max)
+	}
+}
+
+// The refusal travels the production path: DispatchIn → dispatchCore →
+// slotFree refuses a dispatch aimed at the 0-slot hub.
+func TestDispatchIn_RefusesHubZeroSlots(t *testing.T) {
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = map[string]config.TaskConfig{"rebase": {Command: "/uf.rebase-pr {num}"}}
+	d.opts.MaxConcurrent = 0
+	d.opts.NoHubSlots = true
+	hub := d.localMachine()
+	if hub.Max != 0 {
+		t.Fatalf("hub.Max = %d, want 0", hub.Max)
+	}
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 150, HeadBranch: "pr-head"}
+	co := ghws.Checkout{Dir: work, Workspace: "acme@luna", Repo: "acme/r", Instance: true}
+	_, err := d.DispatchIn(context.Background(), TaskRebase, it, hub, co, false)
+	if err == nil || err.Error() != "hub takes no dispatch (max_concurrent = 0)" {
+		t.Fatalf("err = %v, want the zero-slot refusal", err)
 	}
 }
