@@ -423,3 +423,53 @@ func TestJudgeSessionTextToolCall(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenTranscriptCmd(t *testing.T) {
+	// A lean run on the hub opens a local claude --resume.
+	got, err := openTranscriptCmd(Run{Agent: "claude", Dir: "/a dir b", SessionID: "s1"},
+		Machine{Name: "hub", Local: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := termCmd + " sh -c " + shellQuote(`cd -- '/a dir b' && exec claude --resume 's1'`); got != want {
+		t.Errorf("local lean:\n got %q\nwant %q", got, want)
+	}
+	// A lean run on a worker goes over ssh, with ~ left alone for the
+	// login shell and the whole inner command nested in bash -lc.
+	got, err = openTranscriptCmd(Run{Agent: "claude", Dir: "~/a dir b", SessionID: "s'1"},
+		Machine{Name: "fakew", SSH: "fakew"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := shellQuote(`cd -- ` + shellQuoteTilde("~/a dir b") + ` && exec claude --resume ` + shellQuote("s'1"))
+	want := termCmd + " ssh -t " + shellQuote("fakew") + " " + shellQuote("bash -lc "+inner)
+	if got != want {
+		t.Errorf("remote lean:\n got %q\nwant %q", got, want)
+	}
+	if !strings.Contains(got, `ssh -t 'fakew'`) {
+		t.Errorf("remote lean: ssh host not quoted: %q", got)
+	}
+	// No session yet: refuse instead of opening a blank transcript.
+	if _, err := openTranscriptCmd(Run{Agent: "claude"}, Machine{Local: true}); err != errNoTranscript {
+		t.Errorf("no session: %v, want errNoTranscript", err)
+	}
+	// An opencode run on the hub names the binary opencodeBinary found.
+	got, err = openTranscriptCmd(Run{Dir: "/a dir b", SessionID: "s1"}, Machine{Name: "hub", Local: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = termCmd + " sh -c " + shellQuote(`cd -- '/a dir b' && exec `+shellQuote(opencodeBinary())+` -s 's1'`)
+	if got != want {
+		t.Errorf("local opencode:\n got %q\nwant %q", got, want)
+	}
+	// An opencode run on a worker keeps opencode -s inside bash -lc.
+	got, err = openTranscriptCmd(Run{Dir: "~/a dir b", SessionID: "s1"}, Machine{Name: "fakew", SSH: "fakew"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = termCmd + " ssh -t " + shellQuote("fakew") + " " +
+		shellQuote("bash -lc "+shellQuote(`cd -- `+shellQuoteTilde("~/a dir b")+` && exec opencode -s 's1'`))
+	if got != want {
+		t.Errorf("remote opencode:\n got %q\nwant %q", got, want)
+	}
+}

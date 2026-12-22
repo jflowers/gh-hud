@@ -44,6 +44,13 @@ func launch(t *testing.T, args ...string) (string, *exec.Cmd) {
 // probe runs ProbeScript for the run logging to log.
 func probe(t *testing.T, log string, stop bool) string {
 	t.Helper()
+	return probeWith(t, "sh", log, stop)
+}
+
+// probeWith runs ProbeScript through shell (sh on the host, or dash to
+// prove the script works where kill rejects "--" forms).
+func probeWith(t *testing.T, shell, log string, stop bool) string {
+	t.Helper()
 	var pgid int
 	for range 100 {
 		if b, err := os.ReadFile(PgidFile(log)); err == nil {
@@ -55,22 +62,177 @@ func probe(t *testing.T, log string, stop bool) string {
 	if pgid == 0 {
 		t.Fatal("the launcher wrote no process group")
 	}
-	out, err := LocalShell(context.Background(), ProbeScript(log, pgid, stop))
+	out, err := exec.Command(shell, "-c", ProbeScript(log, pgid, stop)).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(out)
+	return strings.TrimSpace(string(out))
+}
+
+// probeUntil polls ProbeScript until it reports want: the launcher's tail
+// can outlive the run by a few milliseconds after a fast exit.
+func probeUntil(t *testing.T, shell, log string, stop bool, want string) string {
+	t.Helper()
+	got := ""
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got = probeWith(t, shell, log, stop); got == want {
+			return got
+		}
+	}
+	return got
+}
+
+func TestProbeScript_KillForms(t *testing.T) {
+	// dash rejects `kill -- -PGID`, so the script must keep the forms
+	// without "--". Lock them so nobody reintroduces it.
+	for _, stop := range []bool{false, true} {
+		script := ProbeScript("/tmp/run.jsonl", 999999, stop)
+		if strings.Contains(script, "--") {
+			t.Errorf("stop=%v: ProbeScript contains \"--\":\n%s", stop, script)
+		}
+		for _, want := range []string{`kill -0 -"$pg" 2>/dev/null`, `[ -f "$log.exit" ]`} {
+			if !strings.Contains(script, want) {
+				t.Errorf("stop=%v: ProbeScript lacks %q:\n%s", stop, want, script)
+			}
+		}
+		if got, want := strings.Contains(script, `kill -TERM -"$pg" 2>/dev/null`), stop; got != want {
+			t.Errorf("stop=%v: kill -TERM present = %v, want %v:\n%s", stop, got, want, script)
+		}
+	}
+}
+
+func TestProbe_Dash(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	dash, err := exec.LookPath("dash")
+	if err != nil {
+		t.Skip("dash isn't installed")
+	}
+	writeClaude(t, `echo started; sleep 30`)
+	log, cmd := launch(t, "-p", "x")
+	if got := probeWith(t, dash, log, false); got != ProbeLive {
+		t.Fatalf("dash probe = %q, want %q", got, ProbeLive)
+	}
+	probeWith(t, dash, log, true)
+	_ = cmd.Wait()
+	if got := probeUntil(t, dash, log, false, ProbeExited); got != ProbeExited {
+		t.Errorf("after stop, dash probe = %q, want %q", got, ProbeExited)
+	}
+	b, _ := os.ReadFile(ExitFile(log))
+	if rc := strings.TrimSpace(string(b)); rc != "143" {
+		t.Errorf("exit file = %q, want 143 (SIGTERM)", rc)
+	}
+}
+
+func TestUnsetEnv_HostileToken(t *testing.T) {
+	// Drop tokens come from the config. A hostile one must not splice
+	// new case arms or commands into the script.
+	t.Setenv("ANTHROPIC_API_KEY", "x")
+	t.Setenv("CLAUDE_CONFIG_DIR", "kept")
+	t.Setenv("BOT_TOKEN", "secret")
+	t.Setenv("KEEP_TOKEN", "v")
+	t.Setenv("EVIL", "here")
+	script := unsetEnv([]string{"BOT_TOKEN", "KEEP_*", `EVIL') ;; *) echo pwned`}) +
+		`echo "key:${ANTHROPIC_API_KEY-unset} dir:${CLAUDE_CONFIG_DIR:-unset} keep:${KEEP_TOKEN:-unset} bot:${BOT_TOKEN:-unset} evil:${EVIL:-unset}"`
+	out, err := LocalShell(context.Background(), script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "pwned") {
+		t.Errorf("the hostile token ran: %q", out)
+	}
+	for _, want := range []string{"key:unset", "keep:unset", "bot:unset", "dir:kept", "evil:here"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("out = %q, want %q in it", out, want)
+		}
+	}
+}
+
+func TestWriteScript_PrivateAndExclusive(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	lean := filepath.Join(os.Getenv("HOME"), ".local/state/gh-hud/lean")
+	if _, err := LocalShell(context.Background(), WriteScript("run.jsonl.sh", "body")); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(lean); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("dir: %v, %v; want mode 700", st, err)
+	}
+	// A symlink where the script would land must be refused, like the
+	// local runner's O_EXCL.
+	target := filepath.Join(t.TempDir(), "evil")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(lean, "run2.jsonl.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LocalShell(context.Background(), WriteScript("run2.jsonl.sh", "body")); err == nil {
+		t.Error("WriteScript followed a symlink, want a refusal")
+	}
+	if b, _ := os.ReadFile(target); len(b) != 0 {
+		t.Errorf("the symlink target was written: %q", b)
+	}
+}
+
+func TestLauncher_RefusesAStolenLog(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	// The log's path is predictable, so a symlink planted there must not
+	// be followed: the launcher refuses instead of reporting a process
+	// group that isn't ours.
+	writeClaude(t, `echo started; sleep 30`)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ANTHROPIC_API_KEY", "x")
+	t.Setenv("CLAUDE_CONFIG_DIR", "kept")
+	dir := t.TempDir()
+	out, err := LocalShell(context.Background(), WriteScript("run.jsonl.sh", Launcher(dir, []string{"-p", "x"}, "BOT_TOKEN")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.TrimSpace(out)
+	log := strings.TrimSuffix(script, ".sh")
+	evil := filepath.Join(t.TempDir(), "evil")
+	if err := os.WriteFile(evil, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(evil, log); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() })
+	_ = cmd.Wait()
+	if b, err := os.ReadFile(ExitFile(log)); err != nil || strings.TrimSpace(string(b)) != "1" {
+		t.Errorf("exit file = %q, %v; want 1 (refused)", b, err)
+	}
+	if _, err := os.Stat(PgidFile(log)); !os.IsNotExist(err) {
+		t.Errorf("pgid file exists after a refused launch: %v", err)
+	}
+	if b, _ := os.ReadFile(evil); len(b) != 0 {
+		t.Errorf("the stolen log was written: %q", b)
+	}
 }
 
 func TestLauncher_Finishes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
 	writeClaude(t, `pwd; echo "args:$*"; echo "key:${ANTHROPIC_API_KEY-unset} dir:$CLAUDE_CONFIG_DIR bot:${BOT_TOKEN-unset}"; exit 3`)
 	t.Setenv("BOT_TOKEN", "secret")
 	log, cmd := launch(t, "-p", "it's a prompt")
 	if err := cmd.Wait(); err == nil {
 		t.Error("the launcher exited 0, want claude's 3")
 	}
-	if got := probe(t, log, false); got != ProbeExited {
+	if got := probeUntil(t, "sh", log, false, ProbeExited); got != ProbeExited {
 		t.Errorf("probe = %q, want %q", got, ProbeExited)
+	}
+	if st, err := os.Stat(log); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("log: %v, %v; want mode 600", st, err)
 	}
 	b, _ := os.ReadFile(log)
 	for _, want := range []string{"args:-p it's a prompt", "key:unset dir:kept bot:unset"} {
@@ -84,6 +246,9 @@ func TestLauncher_Finishes(t *testing.T) {
 }
 
 func TestLauncher_Stop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
 	writeClaude(t, `echo started; sleep 30`)
 	log, cmd := launch(t, "-p", "x")
 	if got := probe(t, log, false); got != ProbeLive {
@@ -91,7 +256,7 @@ func TestLauncher_Stop(t *testing.T) {
 	}
 	probe(t, log, true)
 	_ = cmd.Wait()
-	if got := probe(t, log, false); got != ProbeExited {
+	if got := probeUntil(t, "sh", log, false, ProbeExited); got != ProbeExited {
 		t.Errorf("after stop, probe = %q, want %q", got, ProbeExited)
 	}
 	b, _ := os.ReadFile(ExitFile(log))
@@ -101,6 +266,9 @@ func TestLauncher_Stop(t *testing.T) {
 }
 
 func TestLauncher_Missing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
 	t.Setenv("PATH", "/usr/bin:/bin")
 	log, cmd := launch(t, "-p", "x")
 	_ = cmd.Wait()

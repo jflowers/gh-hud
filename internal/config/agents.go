@@ -16,7 +16,7 @@ const DefaultPermissionMode = "auto"
 
 // AgentConfig is one [agents.<name>] table: a coding agent other than
 // opencode that takes a short prompt instead of a uf command
-// (dispatch/lean.go). It runs on the machines Machines names, started by
+// (dispatch/lean.go). It runs on the machines the Machines field names, started by
 // hand.
 type AgentConfig struct {
 	// Model is the model the agent runs, as its CLI takes it. Required:
