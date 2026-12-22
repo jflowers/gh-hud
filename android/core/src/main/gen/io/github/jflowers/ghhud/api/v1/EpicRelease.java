@@ -192,6 +192,47 @@ public  final class EpicRelease extends
     released_ = false;
   }
 
+  public static final int COMMENTED_FIELD_NUMBER = 5;
+  private boolean commented_;
+  /**
+   * <pre>
+   * commented: the "Released …" comment is on the piece, so a retry after
+   * the close failed only closes it.
+   * </pre>
+   *
+   * <code>bool commented = 5 [json_name = "commented"];</code>
+   * @return The commented.
+   */
+  @java.lang.Override
+  public boolean getCommented() {
+    return commented_;
+  }
+  /**
+   * <pre>
+   * commented: the "Released …" comment is on the piece, so a retry after
+   * the close failed only closes it.
+   * </pre>
+   *
+   * <code>bool commented = 5 [json_name = "commented"];</code>
+   * @param value The commented to set.
+   */
+  private void setCommented(boolean value) {
+    
+    commented_ = value;
+  }
+  /**
+   * <pre>
+   * commented: the "Released …" comment is on the piece, so a retry after
+   * the close failed only closes it.
+   * </pre>
+   *
+   * <code>bool commented = 5 [json_name = "commented"];</code>
+   */
+  private void clearCommented() {
+
+    commented_ = false;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.EpicRelease parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -470,6 +511,49 @@ public  final class EpicRelease extends
       return this;
     }
 
+    /**
+     * <pre>
+     * commented: the "Released …" comment is on the piece, so a retry after
+     * the close failed only closes it.
+     * </pre>
+     *
+     * <code>bool commented = 5 [json_name = "commented"];</code>
+     * @return The commented.
+     */
+    @java.lang.Override
+    public boolean getCommented() {
+      return instance.getCommented();
+    }
+    /**
+     * <pre>
+     * commented: the "Released …" comment is on the piece, so a retry after
+     * the close failed only closes it.
+     * </pre>
+     *
+     * <code>bool commented = 5 [json_name = "commented"];</code>
+     * @param value The commented to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommented(boolean value) {
+      copyOnWrite();
+      instance.setCommented(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * commented: the "Released …" comment is on the piece, so a retry after
+     * the close failed only closes it.
+     * </pre>
+     *
+     * <code>bool commented = 5 [json_name = "commented"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCommented() {
+      copyOnWrite();
+      instance.clearCommented();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.EpicRelease)
   }
   @java.lang.Override
@@ -490,10 +574,11 @@ public  final class EpicRelease extends
             "tag_",
             "piece_",
             "released_",
+            "commented_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0007";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0007\u0005\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

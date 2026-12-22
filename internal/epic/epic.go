@@ -180,6 +180,9 @@ type Release struct {
 	Tag      string `json:"tag"`
 	Piece    string `json:"piece"` // owner/repo#N
 	Released bool   `json:"released,omitempty"`
+	// Commented: the "Released …" comment is on the piece, so a retry
+	// after the close failed only closes it, never comments twice.
+	Commented bool `json:"commented,omitempty"`
 }
 
 // BudgetSpent reports whether an approved epic has used its run budget:

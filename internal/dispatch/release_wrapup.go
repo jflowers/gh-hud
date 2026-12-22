@@ -247,20 +247,32 @@ func (d *Dispatcher) closeReleasedPiecesLocked() {
 }
 
 // closeReleasePiece comments on and closes a wrap-up epic's release piece,
-// then marks it released.
+// then marks it released. The comment is recorded as soon as it posts, so
+// when the close fails the next pass only closes: a retry never posts the
+// same public comment again (#633).
 func (d *Dispatcher) closeReleasePiece(epicRef string, rel epic.Release, r releases.Repo) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	err := d.closeReleasePieceOn(ctx, rel, r)
+	commented, err := d.closeReleasePieceOn(ctx, rel, r)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.closingPiece, rel.Piece)
+	i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == epicRef })
+	if i < 0 || d.epics[i].Release == nil {
+		i = -1
+	}
 	if err != nil {
+		if commented && i >= 0 && !d.epics[i].Release.Commented {
+			// A new value: Epics() hands out copies sharing this pointer.
+			next := *d.epics[i].Release
+			next.Commented = true
+			d.epics[i].Release = &next
+			d.saveEpicsLocked()
+		}
 		d.supNotes = append(d.supNotes, fmt.Sprintf("release %s %s landed, but closing %s failed: %v", rel.Repo, r.Latest, rel.Piece, err))
 		return
 	}
-	if i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == epicRef }); i >= 0 && d.epics[i].Release != nil {
-		// A new value: Epics() hands out copies sharing this pointer.
+	if i >= 0 {
 		done := *d.epics[i].Release
 		done.Released = true
 		d.epics[i].Release = &done
@@ -269,21 +281,26 @@ func (d *Dispatcher) closeReleasePiece(epicRef string, rel epic.Release, r relea
 	d.supNotes = append(d.supNotes, fmt.Sprintf("release %s %s landed: closed %s, so %s can finish", rel.Repo, r.Latest, rel.Piece, epicRef))
 }
 
-func (d *Dispatcher) closeReleasePieceOn(ctx context.Context, rel epic.Release, r releases.Repo) error {
+// closeReleasePieceOn comments on the piece, unless rel says it already
+// did, then closes it. commented says the comment is on the piece, posted
+// now or before, even when the close then fails.
+func (d *Dispatcher) closeReleasePieceOn(ctx context.Context, rel epic.Release, r releases.Repo) (commented bool, err error) {
 	_, num, _ := epic.ParseRef(rel.Piece)
 	var iss ghIssue
 	if err := d.rest(ctx, "repos/"+rel.Repo+"/issues/"+strconv.Itoa(num), &iss); err != nil {
-		return err
+		return rel.Commented, err
 	}
 	if iss.State != "open" {
-		return nil // closed by hand: nothing to do
+		return rel.Commented, nil // closed by hand: nothing to do
 	}
-	body := fmt.Sprintf("Released %s.", r.Latest)
-	if r.ReleaseURL != "" {
-		body = fmt.Sprintf("Released %s: %s", r.Latest, r.ReleaseURL)
+	if !rel.Commented {
+		body := fmt.Sprintf("Released %s.", r.Latest)
+		if r.ReleaseURL != "" {
+			body = fmt.Sprintf("Released %s: %s", r.Latest, r.ReleaseURL)
+		}
+		if err := d.mutate(ctx, addCommentMutation, map[string]any{"id": iss.NodeID, "body": body}, nil); err != nil {
+			return false, fmt.Errorf("commenting: %w", err)
+		}
 	}
-	if err := d.mutate(ctx, addCommentMutation, map[string]any{"id": iss.NodeID, "body": body}, nil); err != nil {
-		return fmt.Errorf("commenting: %w", err)
-	}
-	return d.mutate(ctx, closeIssueMutation, map[string]any{"id": iss.NodeID}, nil)
+	return true, d.mutate(ctx, closeIssueMutation, map[string]any{"id": iss.NodeID}, nil)
 }

@@ -51,4 +51,15 @@ public interface EpicReleaseOrBuilder extends
    * @return The released.
    */
   boolean getReleased();
+
+  /**
+   * <pre>
+   * commented: the "Released …" comment is on the piece, so a retry after
+   * the close failed only closes it.
+   * </pre>
+   *
+   * <code>bool commented = 5 [json_name = "commented"];</code>
+   * @return The commented.
+   */
+  boolean getCommented();
 }

@@ -3833,6 +3833,10 @@ public nonisolated struct Ghhud_V1_EpicRelease: Sendable {
 
   public var released: Bool = false
 
+  /// commented: the "Released …" comment is on the piece, so a retry after
+  /// the close failed only closes it.
+  public var commented: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -11507,7 +11511,7 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
 
 nonisolated extension Ghhud_V1_EpicRelease: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EpicRelease"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}tag\0\u{1}piece\0\u{1}released\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}tag\0\u{1}piece\0\u{1}released\0\u{1}commented\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11519,6 +11523,7 @@ nonisolated extension Ghhud_V1_EpicRelease: SwiftProtobuf.Message, SwiftProtobuf
       case 2: try { try decoder.decodeSingularStringField(value: &self.tag) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.piece) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.released) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.commented) }()
       default: break
       }
     }
@@ -11537,6 +11542,9 @@ nonisolated extension Ghhud_V1_EpicRelease: SwiftProtobuf.Message, SwiftProtobuf
     if self.released != false {
       try visitor.visitSingularBoolField(value: self.released, fieldNumber: 4)
     }
+    if self.commented != false {
+      try visitor.visitSingularBoolField(value: self.commented, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -11545,6 +11553,7 @@ nonisolated extension Ghhud_V1_EpicRelease: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.tag != rhs.tag {return false}
     if lhs.piece != rhs.piece {return false}
     if lhs.released != rhs.released {return false}
+    if lhs.commented != rhs.commented {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

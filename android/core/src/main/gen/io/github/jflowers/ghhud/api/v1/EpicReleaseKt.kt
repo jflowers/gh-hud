@@ -102,6 +102,33 @@ public object EpicReleaseKt {
     public fun clearReleased() {
       _builder.clearReleased()
     }
+
+    /**
+     * ```
+     * commented: the "Released …" comment is on the piece, so a retry after
+     * the close failed only closes it.
+     * ```
+     *
+     * `bool commented = 5 [json_name = "commented"];`
+     */
+    public var commented: kotlin.Boolean
+      @kotlin.jvm.JvmName("getCommented")
+        get() = _builder.commented
+      @kotlin.jvm.JvmName("setCommented")
+        set(value) {
+        _builder.commented = value
+      }
+    /**
+     * ```
+     * commented: the "Released …" comment is on the piece, so a retry after
+     * the close failed only closes it.
+     * ```
+     *
+     * `bool commented = 5 [json_name = "commented"];`
+     */
+    public fun clearCommented() {
+      _builder.clearCommented()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.EpicRelease.copy(block: `io.github.jflowers.ghhud.api.v1`.EpicReleaseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.EpicRelease =

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -412,17 +414,18 @@ func TestWrapUpEpic_CloseReleasePieceFailsSoft(t *testing.T) {
 		note string
 		muts int
 		done bool
+		said bool // the comment is recorded as posted
 	}{
 		{"closed by hand", func(g *wrapGitHub) {
 			g.issues["repos/acme/tool/issues/201"] = `{"number": 201, "node_id": "I_201", "state": "closed"}`
-		}, "landed: closed acme/tool#201, so acme/tool#202 can finish", 0, true},
+		}, "landed: closed acme/tool#201, so acme/tool#202 can finish", 0, true, false},
 		{"unreadable piece", func(g *wrapGitHub) {
 			delete(g.issues, "repos/acme/tool/issues/201")
-		}, "landed, but closing acme/tool#201 failed", 0, false},
+		}, "landed, but closing acme/tool#201 failed", 0, false, false},
 		{"comment fails", func(g *wrapGitHub) { g.failOn = "addComment" },
-			"landed, but closing acme/tool#201 failed", 1, false},
+			"landed, but closing acme/tool#201 failed", 1, false, false},
 		{"close fails", func(g *wrapGitHub) { g.failOn = "closeIssue" },
-			"landed, but closing acme/tool#201 failed", 2, false},
+			"landed, but closing acme/tool#201 failed", 2, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d, _ := releaseDispatcher(t, dueRepo())
@@ -437,13 +440,16 @@ func TestWrapUpEpic_CloseReleasePieceFailsSoft(t *testing.T) {
 			d.closeReleasePiece("acme/tool#202", rel, releases.Repo{Repo: "acme/tool", Latest: "v1.3.0", ReleaseURL: "https://github.com/acme/tool/releases/tag/v1.3.0"})
 			d.mu.Lock()
 			notes := slices.Clone(d.supNotes[before:])
-			done := d.epics[0].Release.Released
+			done, said := d.epics[0].Release.Released, d.epics[0].Release.Commented
 			d.mu.Unlock()
 			g.mu.Lock()
 			muts := len(g.muts)
 			g.mu.Unlock()
 			if done != c.done {
 				t.Errorf("released = %v, want %v", done, c.done)
+			}
+			if said != c.said {
+				t.Errorf("commented = %v, want %v", said, c.said)
 			}
 			if len(notes) != 1 || !strings.Contains(notes[0], c.note) {
 				t.Errorf("notes = %q, want %q", notes, c.note)
@@ -452,5 +458,65 @@ func TestWrapUpEpic_CloseReleasePieceFailsSoft(t *testing.T) {
 				t.Errorf("mutations = %d, want %d", muts, c.muts)
 			}
 		})
+	}
+}
+
+// When the close fails after the comment posted, the comment is recorded
+// and every later pass only closes: the piece never gets the same public
+// comment twice (#633).
+func TestWrapUpEpic_CloseRetryDoesNotCommentAgain(t *testing.T) {
+	released := dueRepo()
+	released.Latest, released.ReleaseURL = "v1.3.0", "https://github.com/acme/tool/releases/tag/v1.3.0"
+	d, _ := releaseDispatcher(t, released)
+	g := &wrapGitHub{issues: map[string]string{"repos/acme/tool/issues/201": openIssue(201)}, failOn: "closeIssue"}
+	d.ghREST, d.ghMutate = g.rest, g.mutate
+	d.mu.Lock()
+	d.epics = []epic.Epic{{Ref: "acme/tool#202", State: epic.StateApproved, Release: &epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: "acme/tool#201"}}}
+	d.mu.Unlock()
+
+	// pass runs the train's pass and waits for the close it starts.
+	pass := func() {
+		t.Helper()
+		d.updateTrain(nil)
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			d.mu.Lock()
+			closing := len(d.closingPiece)
+			d.mu.Unlock()
+			if closing == 0 {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the close never finished")
+	}
+	pass()
+	pass() // the close fails again
+	if rel := d.Epics()[0].Release; rel.Released || !rel.Commented {
+		t.Fatalf("after failed closes: %+v, want commented, not released", rel)
+	}
+	data, err := os.ReadFile(filepath.Join(d.o().StateDir, epicsName))
+	if err != nil || !strings.Contains(string(data), `"commented": true`) {
+		t.Errorf("saved epics don't record the comment: %v\n%s", err, data)
+	}
+
+	g.mu.Lock()
+	g.failOn = ""
+	g.mu.Unlock()
+	pass()
+	if rel := d.Epics()[0].Release; !rel.Released {
+		t.Fatalf("after the close worked: %+v, want released", rel)
+	}
+	want := []string{
+		`addComment {"body":"Released v1.3.0: https://github.com/acme/tool/releases/tag/v1.3.0","id":"I_201"}`,
+		`closeIssue {"id":"I_201"}`,
+		`closeIssue {"id":"I_201"}`,
+		`closeIssue {"id":"I_201"}`,
+	}
+	g.mu.Lock()
+	got := slices.Clone(g.muts)
+	g.mu.Unlock()
+	if !slices.Equal(got, want) {
+		t.Errorf("mutations = %q, want one comment then closes", got)
 	}
 }
