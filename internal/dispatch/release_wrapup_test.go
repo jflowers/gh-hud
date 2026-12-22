@@ -520,3 +520,93 @@ func TestWrapUpEpic_CloseRetryDoesNotCommentAgain(t *testing.T) {
 		t.Errorf("mutations = %q, want one comment then closes", got)
 	}
 }
+
+// A release piece that isn't an issue in the epic's repo (a broken or
+// tampered epics.json) is never read or closed, and says why (#634).
+func TestWrapUpEpic_MalformedReleasePieceFailsClosed(t *testing.T) {
+	for _, piece := range []string{"acme/tool#0", "acme/tool", "acme/other#201", "#201", ""} {
+		t.Run(piece, func(t *testing.T) {
+			d, _ := releaseDispatcher(t, dueRepo())
+			g := &wrapGitHub{issues: map[string]string{
+				"repos/acme/tool/issues/0":    openIssue(0),
+				"repos/acme/other/issues/201": openIssue(201),
+			}}
+			d.ghREST, d.ghMutate = g.rest, g.mutate
+			rel := epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: piece}
+			d.mu.Lock()
+			d.epics = []epic.Epic{{Ref: "acme/tool#202", State: epic.StateApproved, Release: &rel}}
+			before := len(d.supNotes)
+			d.mu.Unlock()
+			d.closeReleasePiece("acme/tool#202", rel, releases.Repo{Repo: "acme/tool", Latest: "v1.3.0"})
+			d.mu.Lock()
+			notes := slices.Clone(d.supNotes[before:])
+			done := d.epics[0].Release.Released
+			d.mu.Unlock()
+			g.mu.Lock()
+			muts := len(g.muts)
+			g.mu.Unlock()
+			if done || muts != 0 || len(notes) != 1 || !strings.Contains(notes[0], "isn't an issue in acme/tool") {
+				t.Errorf("released=%v muts=%d notes=%q", done, muts, notes)
+			}
+		})
+	}
+}
+
+// countingRelSrc hands out first on the first read and then on every
+// later one, counting reads.
+type countingRelSrc struct {
+	mu           sync.Mutex
+	first, later releases.Snapshot
+	reads        int
+}
+
+func (s *countingRelSrc) Snapshot() releases.Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads++
+	if s.reads == 1 {
+		return s.first
+	}
+	return s.later
+}
+
+// A pass reads the snapshot once: a publish between reads can't hand the
+// close a repo it didn't release, which commented "Released ." (#635). A
+// pass with no wrap-up epic doesn't read it at all.
+func TestWrapUpEpic_ClosePassReadsSnapshotOnce(t *testing.T) {
+	released := dueRepo()
+	released.Latest, released.ReleaseURL = "v1.3.0", "https://github.com/acme/tool/releases/tag/v1.3.0"
+	d, _ := releaseDispatcher(t, released)
+	g := &wrapGitHub{issues: map[string]string{"repos/acme/tool/issues/201": openIssue(201)}}
+	d.ghREST, d.ghMutate = g.rest, g.mutate
+
+	src := &countingRelSrc{first: releases.Snapshot{Repos: []releases.Repo{released}}}
+	d.mu.Lock()
+	d.relSrc = src
+	d.closeReleasedPiecesLocked() // no epics
+	d.mu.Unlock()
+	src.mu.Lock()
+	reads := src.reads
+	src.mu.Unlock()
+	if reads != 0 {
+		t.Errorf("a pass with no wrap-up epic read the snapshot %d times", reads)
+	}
+
+	d.mu.Lock()
+	d.epics = []epic.Epic{{Ref: "acme/tool#202", State: epic.StateApproved, Release: &epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: "acme/tool#201"}}}
+	d.closeReleasedPiecesLocked()
+	d.mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !d.Epics()[0].Release.Released {
+		time.Sleep(10 * time.Millisecond)
+	}
+	src.mu.Lock()
+	reads = src.reads
+	src.mu.Unlock()
+	g.mu.Lock()
+	got := slices.Clone(g.muts)
+	g.mu.Unlock()
+	if reads != 1 || len(got) == 0 || got[0] != `addComment {"body":"Released v1.3.0: https://github.com/acme/tool/releases/tag/v1.3.0","id":"I_201"}` {
+		t.Errorf("reads=%d mutations=%q", reads, got)
+	}
+}
