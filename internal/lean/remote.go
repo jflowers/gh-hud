@@ -29,6 +29,50 @@ func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// caseTokenSafe reports whether t can sit in a shell case pattern
+// verbatim: identifier characters plus the pattern's own wildcards.
+// Anything else could splice a new pattern arm or command, so it goes
+// through casePattern instead.
+func caseTokenSafe(t string) bool {
+	if t == "" {
+		return false
+	}
+	for i, r := range t {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_', r == '*', r == '?':
+		case r >= '0' && r <= '9', r == '-':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// casePattern renders t as a shell case pattern. Safe tokens pass
+// through unchanged; everything else is quoted character by character —
+// a quoted character is literal, so metacharacters can't splice a new
+// pattern arm — leaving * and ? bare so wildcard tokens keep matching.
+func casePattern(t string) string {
+	if caseTokenSafe(t) {
+		return t
+	}
+	var b strings.Builder
+	for _, r := range t {
+		switch r {
+		case '*', '?':
+			b.WriteRune(r)
+		case '\'':
+			b.WriteString(`"'"`)
+		default:
+			b.WriteString("'" + string(r) + "'")
+		}
+	}
+	return b.String()
+}
+
 // unsetEnv is the shell that drops what Env drops, for a shell whose
 // environment gh-hud can't see: model API keys and endpoints, a Claude
 // session's settings (keeping the login and where it's kept) and the
@@ -36,7 +80,10 @@ func quote(s string) string {
 func unsetEnv(dropTokens []string) string {
 	drop := "ANTHROPIC_*|CLAUDE*"
 	for _, t := range dropTokens {
-		drop += "|" + t
+		if t == "" {
+			continue
+		}
+		drop += "|" + casePattern(t)
 	}
 	return `for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $v in CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN) ;; ` + drop + `) unset "$v" ;; esac
@@ -84,8 +131,11 @@ func Launcher(dir string, args []string, dropTokens ...string) string {
 	}
 	return `#!/bin/sh
 # A gh-hud lean run. gh-hud reads the files beside this one.
+umask 077
+set -C
 log=${0%.sh}
 done_() { echo "$1" >"$log.exit.tmp" && mv "$log.exit.tmp" "$log.exit"; exit "$1"; }
+true >"$log" 2>/dev/null || done_ 1
 ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
 ` + unsetEnv(dropTokens) + `cd -- ` + quote(dir) + ` || done_ 1
 bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127; }
@@ -104,7 +154,7 @@ done_ "$rc"
 // readable only by its user, and prints the file's path.
 func WriteScript(name, body string) string {
 	path := `"` + RemoteDir + `/"` + quote(name)
-	return `mkdir -p "` + RemoteDir + `" && umask 077 && printf %s ` + quote(base64.StdEncoding.EncodeToString([]byte(body))) +
+	return `umask 077 && mkdir -p "` + RemoteDir + `" && set -C && printf %s ` + quote(base64.StdEncoding.EncodeToString([]byte(body))) +
 		` | base64 -d >` + path + ` && echo ` + path + "\n"
 }
 

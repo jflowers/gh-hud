@@ -992,25 +992,35 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 // termCmd opens a command in a new terminal window.
 const termCmd = "/Applications/Ghostty.app/Contents/MacOS/ghostty -e"
 
-// OpenTranscript opens the run's opencode session (opencode -s <id>) on
-// its machine in a new terminal window.
-func (d *Dispatcher) OpenTranscript(r Run) error {
+// openTranscriptCmd builds the terminal command that opens the run's
+// transcript on its machine in a new window: claude --resume for a lean
+// run, opencode -s otherwise. m is the machine the run is on.
+func openTranscriptCmd(r Run, m Machine) (string, error) {
 	if r.SessionID == "" {
-		return errNoTranscript
+		return "", errNoTranscript
 	}
-	m := d.machineFor(r.Machine)
 	if r.Agent != "" && m.Local {
 		inner := "cd -- " + shellQuote(r.Dir) + " && exec claude --resume " + shellQuote(r.SessionID)
-		return detachLaunch(termCmd + " sh -c " + shellQuote(inner))
+		return termCmd + " sh -c " + shellQuote(inner), nil
 	}
 	if r.Agent != "" {
 		inner := "cd -- " + shellQuoteTilde(r.Dir) + " && exec claude --resume " + shellQuote(r.SessionID)
-		return detachLaunch(termCmd + " ssh -t " + shellQuote(m.SSH) + " " + shellQuote("bash -lc "+shellQuote(inner)))
+		return termCmd + " ssh -t " + shellQuote(m.SSH) + " " + shellQuote("bash -lc "+shellQuote(inner)), nil
 	}
 	if m.Local {
 		inner := "cd -- " + shellQuote(r.Dir) + " && exec " + shellQuote(opencodeBinary()) + " -s " + shellQuote(r.SessionID)
-		return detachLaunch(termCmd + " sh -c " + shellQuote(inner))
+		return termCmd + " sh -c " + shellQuote(inner), nil
 	}
 	inner := "cd -- " + shellQuoteTilde(r.Dir) + " && exec opencode -s " + shellQuote(r.SessionID)
-	return detachLaunch(termCmd + " ssh -t " + shellQuote(m.SSH) + " " + shellQuote("bash -lc "+shellQuote(inner)))
+	return termCmd + " ssh -t " + shellQuote(m.SSH) + " " + shellQuote("bash -lc "+shellQuote(inner)), nil
+}
+
+// OpenTranscript opens the run's opencode session (opencode -s <id>) on
+// its machine in a new terminal window.
+func (d *Dispatcher) OpenTranscript(r Run) error {
+	cmd, err := openTranscriptCmd(r, d.machineFor(r.Machine))
+	if err != nil {
+		return err
+	}
+	return detachLaunch(cmd)
 }

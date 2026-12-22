@@ -274,7 +274,13 @@ func leanPgid(ctx context.Context, m Machine, log string) (int, error) {
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
 		}
-		time.Sleep(500 * time.Millisecond)
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
+		case <-timer.C:
+		}
 	}
 }
 
