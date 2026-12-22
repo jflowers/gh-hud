@@ -195,17 +195,26 @@ func (d *Dispatcher) WrapUpRelease(ctx context.Context, caseID string) (string, 
 	return epRef, nil
 }
 
+// releasedPiece is a wrap-up epic whose release landed, by index, with the
+// repo as the snapshot that showed it.
+type releasedPiece struct {
+	epic int
+	repo releases.Repo
+}
+
 // releasedPiecesLocked are the wrap-up epics whose release landed but whose
-// release piece gh-hud hasn't closed yet, by index. Caller holds d.mu.
-func (d *Dispatcher) releasedPiecesLocked() []int {
-	if d.relSrc == nil {
+// release piece gh-hud hasn't closed yet. It reads the snapshot once, so
+// each piece's repo is the one that showed its tag, never a later
+// publish's (#635). Caller holds d.mu.
+func (d *Dispatcher) releasedPiecesLocked() []releasedPiece {
+	if d.relSrc == nil || !slices.ContainsFunc(d.epics, func(e epic.Epic) bool { return e.Release != nil }) {
 		return nil
 	}
 	latest := map[string]releases.Repo{}
 	for _, r := range d.relSrc.Snapshot().Repos {
 		latest[r.Repo] = r
 	}
-	var out []int
+	var out []releasedPiece
 	for i, e := range d.epics {
 		rel := e.Release
 		if rel == nil || rel.Released || e.State == epic.StateClosed || d.closingPiece[rel.Piece] {
@@ -215,7 +224,7 @@ func (d *Dispatcher) releasedPiecesLocked() []int {
 		if !ok || r.Latest == "" || !semver.IsValid(r.Latest) || semver.Compare(r.Latest, rel.Tag) < 0 {
 			continue
 		}
-		out = append(out, i)
+		out = append(out, releasedPiece{epic: i, repo: r})
 	}
 	return out
 }
@@ -230,19 +239,13 @@ func (d *Dispatcher) closeReleasedPiecesLocked() {
 	if !owner {
 		return
 	}
-	for _, i := range d.releasedPiecesLocked() {
-		e := d.epics[i]
-		var r releases.Repo
-		for _, x := range d.relSrc.Snapshot().Repos {
-			if x.Repo == e.Release.Repo {
-				r = x
-			}
-		}
+	for _, p := range d.releasedPiecesLocked() {
+		e := d.epics[p.epic]
 		if d.closingPiece == nil {
 			d.closingPiece = map[string]bool{}
 		}
 		d.closingPiece[e.Release.Piece] = true
-		go d.closeReleasePiece(e.Ref, *e.Release, r)
+		go d.closeReleasePiece(e.Ref, *e.Release, p.repo)
 	}
 }
 
@@ -285,9 +288,14 @@ func (d *Dispatcher) closeReleasePiece(epicRef string, rel epic.Release, r relea
 // did, then closes it. commented says the comment is on the piece, posted
 // now or before, even when the close then fails.
 func (d *Dispatcher) closeReleasePieceOn(ctx context.Context, rel epic.Release, r releases.Repo) (commented bool, err error) {
-	_, num, _ := epic.ParseRef(rel.Piece)
+	repo, num, ok := epic.ParseRef(rel.Piece)
+	if !ok || repo != rel.Repo {
+		// A tampered or broken epics.json: never guess an issue to close
+		// (#634).
+		return rel.Commented, fmt.Errorf("the release piece %q isn't an issue in %s", rel.Piece, rel.Repo)
+	}
 	var iss ghIssue
-	if err := d.rest(ctx, "repos/"+rel.Repo+"/issues/"+strconv.Itoa(num), &iss); err != nil {
+	if err := d.rest(ctx, "repos/"+repo+"/issues/"+strconv.Itoa(num), &iss); err != nil {
 		return rel.Commented, err
 	}
 	if iss.State != "open" {
