@@ -83,7 +83,7 @@ type Config struct {
 	// dashboard against ghws checkouts.
 	GhwsRoot       string `toml:"ghws_root"`
 	Agent          string `toml:"agent"`
-	MaxConcurrent  int    `toml:"max_concurrent"`
+	MaxConcurrent  int    `toml:"max_concurrent"` // the hub's slots; 0 = no dispatch on the hub
 	BusyWindowSecs int    `toml:"busy_window_secs"`
 	// Dirty is the policy for checkouts with uncommitted files: refuse
 	// (default), stash, or stash-tracked.
@@ -1005,7 +1005,9 @@ func Load(path string) (*Config, error) {
 	if cfg.Agent == "" {
 		cfg.Agent = "autonomy"
 	}
-	if cfg.MaxConcurrent < 1 {
+	// The hub's slots: unset keeps Default's 2, and an explicit 0 means the
+	// hub takes no dispatch (its agents all run on the workers).
+	if cfg.MaxConcurrent < 0 {
 		cfg.MaxConcurrent = 2
 	}
 	if cfg.BusyWindowSecs < 60 {

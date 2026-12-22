@@ -8,6 +8,14 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The hub's `max_concurrent = 0` keeps every dispatch off the hub, so
+  agents run only on the `[[machines]]` workers. It used to be clamped to
+  the default 2.
+  - Placement skips the hub ("no slots (max_concurrent = 0)"), and a
+    dispatch aimed at it is refused.
+  - Upkeep, drains and fleet rollouts still run on the hub.
+  - Tasks only the hub runs (such as `issue@claude`) and items whose labels
+    every worker excludes wait until a machine takes them.
 - **Wrap Up First…** on a due release's case opens an epic that ends in the
   release (#558, slice 3 of #548).
   - It opens "Release <repo> <tag>" with the wrap-up issues and a
