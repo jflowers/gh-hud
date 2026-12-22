@@ -662,6 +662,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		Root:                cfg.GhwsRoot,
 		Agent:               cfg.Agent,
 		MaxConcurrent:       cfg.MaxConcurrent,
+		NoHubSlots:          cfg.MaxConcurrent == 0,
 		BusyWindow:          time.Duration(cfg.BusyWindowSecs) * time.Second,
 		Dirty:               cfg.Dirty,
 		Tasks:               cfg.Dispatch,

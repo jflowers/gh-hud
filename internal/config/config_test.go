@@ -79,7 +79,7 @@ func TestLoadClampsAndMerge(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 	toml := `
 agent = "fast"
-max_concurrent = 0
+max_concurrent = -1
 busy_window_secs = 10
 dirty = "bogus"
 runner = "bogus"
@@ -880,5 +880,30 @@ command = "/opt/bin/gh-slack-notify"
 machine = "nowhere"
 `); err == nil || !strings.Contains(err.Error(), "nowhere") {
 		t.Fatalf("an unknown machine: %v", err)
+	}
+}
+
+// max_concurrent = 0 turns the hub's dispatch off; a negative value is
+// clamped to the default.
+func TestLoadHubMaxConcurrentZero(t *testing.T) {
+	for _, tc := range []struct {
+		toml string
+		want int
+	}{
+		{"max_concurrent = 0\n", 0},
+		{"max_concurrent = -1\n", 2},
+		{"max_concurrent = 3\n", 3},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tc.toml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load(%q): %v", tc.toml, err)
+		}
+		if c.MaxConcurrent != tc.want {
+			t.Errorf("%q: MaxConcurrent = %d, want %d", tc.toml, c.MaxConcurrent, tc.want)
+		}
 	}
 }

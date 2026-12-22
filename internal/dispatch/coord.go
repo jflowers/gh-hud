@@ -231,6 +231,9 @@ func (d *Dispatcher) slotFree(m Machine, ref string, recs []Record, agents []her
 			running++
 		}
 	}
+	if m.Max == 0 {
+		return fmt.Errorf("%s takes no dispatch (max_concurrent = 0)", machineLabel(m))
+	}
 	starting := d.startsAhead(m.key(), ref, live)
 	if running+starting < m.Max {
 		return nil

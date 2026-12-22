@@ -267,10 +267,13 @@ type Session struct {
 type Options struct {
 	Root          string // ghws root; sessions outside it are ignored
 	Agent         string // opencode agent for headless runs (default "autonomy")
-	MaxConcurrent int
-	BusyWindow    time.Duration // a foreign session newer than this blocks dispatch
-	Dirty         string        // refuse | stash | stash-tracked
-	Tasks         map[string]config.TaskConfig
+	MaxConcurrent int    // the hub's slots (default 2)
+	// NoHubSlots is max_concurrent = 0: the hub takes no dispatch, and
+	// MaxConcurrent stays 0 instead of defaulting to 2.
+	NoHubSlots bool
+	BusyWindow time.Duration // a foreign session newer than this blocks dispatch
+	Dirty      string        // refuse | stash | stash-tracked
+	Tasks      map[string]config.TaskConfig
 	// Agents are the lean agents, by name (lean.go).
 	Agents map[string]config.AgentConfig
 	// Comments are the comment commands ([comments.<name>], comments.go).
@@ -662,7 +665,10 @@ func normalizeOptions(opts *Options) error {
 	if opts.Agent == "" {
 		opts.Agent = "autonomy"
 	}
-	if opts.MaxConcurrent < 1 {
+	switch {
+	case opts.NoHubSlots:
+		opts.MaxConcurrent = 0
+	case opts.MaxConcurrent < 1:
 		opts.MaxConcurrent = 2
 	}
 	if opts.BusyWindow <= 0 {

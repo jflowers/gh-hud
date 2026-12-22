@@ -2356,7 +2356,9 @@ Epics, auto-dispatch and PR tasks stay on opencode.
 ### Machines
 
 The hub is configured at the top level: `max_concurrent` (default 2) is its
-slot count, it accepts every task, and top-level `labels` and
+slot count (`0` keeps every dispatch off the hub, so agents run only on the
+workers; tasks that run only on the hub, such as `issue@claude`, then
+wait), it accepts every task, and top-level `labels` and
 `exclude_labels` are its label rules (below). Each `[[machines]]` entry
 adds a worker reached over ssh:
 
@@ -3241,7 +3243,7 @@ agent = "autonomy"         # opencode agent for headless dispatch (unattended: a
 runner = "herdr"           # dispatch runner: herdr (default) | local
 dispatch_mode = "run"      # herdr runner: run (headless, default) | tui (agents can ask questions)
 blocked_notify_secs = 180  # notify when a dispatched agent stays blocked this long (0 = off)
-max_concurrent = 2         # max simultaneously dispatched agents (hub)
+max_concurrent = 2         # max simultaneously dispatched agents (hub; 0 = none, workers only)
 # labels = ["big"]                          # hub: only items with one of these labels (empty = any)
 # exclude_labels = ["opencode-v2-migration"] # hub: never items with any of these
 busy_window_secs = 900     # foreign session newer than this blocks dispatch

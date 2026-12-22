@@ -100,6 +100,8 @@ func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
 	switch {
 	case !m.Enabled:
 		return "off"
+	case m.Max == 0:
+		return "no slots (max_concurrent = 0)"
 	case !m.Local && !v.reach[m.Name]:
 		return "unreachable"
 	case !m.AllowsTask(TaskBase(task)):
