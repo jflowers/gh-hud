@@ -17,8 +17,10 @@ func fakeSSH(t *testing.T) {
 	bin := t.TempDir()
 	// ssh [-o option]... <host> <command> (see sshArgs). GH_HUD_TEST_SSH_FAIL
 	// makes the fake refuse the way a real ssh does when it can't reach the
-	// host, so tests can fail a remote leg on purpose.
-	writeFile(t, filepath.Join(bin, "ssh"), "#!/bin/sh\n[ -n \"$GH_HUD_TEST_SSH_FAIL\" ] && exit 255\nwhile [ \"$1\" = -o ]; do shift 2; done\nshift\nexec /bin/sh -c \"$1\"\n")
+	// host, so tests can fail a remote leg on purpose: write refuses only
+	// the launcher write (the one ssh command that pipes through base64);
+	// any other non-empty value refuses every call.
+	writeFile(t, filepath.Join(bin, "ssh"), "#!/bin/sh\nwhile [ \"$1\" = -o ]; do shift 2; done\nshift\nfail=${GH_HUD_TEST_SSH_FAIL:-}\nif [ \"$fail\" = write ]; then\n  case \"$1\" in *base64*) exit 255 ;; esac\nelif [ -n \"$fail\" ]; then\n  exit 255\nfi\nexec /bin/sh -c \"$1\"\n")
 	if err := os.Chmod(filepath.Join(bin, "ssh"), 0o755); err != nil {
 		t.Fatal(err)
 	}

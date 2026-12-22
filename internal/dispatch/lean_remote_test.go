@@ -28,7 +28,7 @@ echo "$*" >>` + shellQuote(calls) + `
 [ "$1" = --machine ] && shift 2
 fail=${LEAN_HERDR_FAIL:-}
 case "$1 $2" in
-"status server") echo running ;;
+"status server") [ "$fail" = server ] && { echo boom >&2; exit 1; }; echo running ;;
 "machine status") echo '[{"label":"fakew","status":"reachable"}]' ;;
 "workspace list") [ "$fail" = workspace ] && { echo boom >&2; exit 1; }; echo '{"result":{"workspaces":[]}}' ;;
 "workspace create") [ "$fail" = workspace ] && { echo boom >&2; exit 1; }; echo '{"result":{"workspace":{"workspace_id":"w1"}}}' ;;
@@ -247,9 +247,11 @@ func TestLeanRemote_LaunchFailures(t *testing.T) {
 printf '%s\n' '` + leanDone + `'
 `
 	for _, tc := range []struct {
-		name, knob, want string
-		closedPane       bool
+		name, knob, sshKnob, want string
+		closedPane                bool
 	}{
+		{name: "herdr server", knob: "server", want: "machine unreachable: herdr --machine fakew status server"},
+		{name: "ssh write", sshKnob: "write", want: "write the launcher on fakew"},
 		{name: "herdr workspace", knob: "workspace", want: "herdr workspace:"},
 		{name: "herdr tab", knob: "tab", want: "herdr tab:"},
 		{name: "pane ready", knob: "wait", want: "herdr pane ready:", closedPane: true},
@@ -258,6 +260,7 @@ printf '%s\n' '` + leanDone + `'
 		t.Run(tc.name, func(t *testing.T) {
 			d, w, co, calls := remoteLean(t, ok)
 			t.Setenv("LEAN_HERDR_FAIL", tc.knob)
+			t.Setenv("GH_HUD_TEST_SSH_FAIL", tc.sshKnob)
 			_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Dispatch = %v, want it refusing with %q", err, tc.want)
