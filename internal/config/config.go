@@ -132,6 +132,8 @@ type Config struct {
 	Comments map[string]CommentConfig `toml:"comments"`
 	// AutoMerge turns on GitHub auto-merge for your PRs ([auto_merge]).
 	AutoMerge AutoMergeConfig `toml:"auto_merge"`
+	// RipwireTrial is the ripwire A/B trial ([ripwire_trial], ripwire.go).
+	RipwireTrial RipwireTrialConfig `toml:"ripwire_trial"`
 	// Supervisor starts a read-only agent on cases the rules can't settle
 	// ([supervisor]).
 	Supervisor SupervisorConfig `toml:"supervisor"`
@@ -364,6 +366,17 @@ const (
 
 // AutoMergeConfig says where gh-hud turns on GitHub auto-merge for your own
 // PRs. Off by default, and with orgs and repos both empty it covers nothing.
+// RipwireTrialConfig is [ripwire_trial]: the A/B trial of ripwire's
+// workflow instructions on dispatched opencode agents (jflowers/gh-hud#626).
+// Off by default.
+type RipwireTrialConfig struct {
+	Enabled bool `toml:"enabled"`
+	// Exclude keeps work out of the trial: an "owner/name" repo, an owner,
+	// or a task name (review, feedback, issue, ci, rebase). Excluded runs
+	// get today's dispatch and no arm.
+	Exclude []string `toml:"exclude"`
+}
+
 type AutoMergeConfig struct {
 	Enabled   bool     `toml:"enabled"`
 	Orgs      []string `toml:"orgs"`       // repo owners covered

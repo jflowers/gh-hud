@@ -75,7 +75,7 @@ func TestPrepareOrgRulesWritesFile(t *testing.T) {
 func TestPaneSetupOrgRules(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	line := strings.Replace(paneSetup(false, true), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_CONFIG_CONTENT"`, 1)
+	line := strings.Replace(paneSetup(false, orgRulesSetup), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_CONFIG_CONTENT"`, 1)
 	out, err := exec.Command("sh", "-c", line).Output()
 	if err != nil {
 		t.Fatalf("pane setup: %v", err)
@@ -89,29 +89,13 @@ func TestPaneSetupOrgRules(t *testing.T) {
 	if want := filepath.Join(home, filepath.FromSlash(orgRulesRel)); len(cfg.Instructions) != 1 || cfg.Instructions[0] != want {
 		t.Fatalf("instructions = %q, want [%s]", cfg.Instructions, want)
 	}
-	if strings.Contains(paneSetup(false, false), "OPENCODE_CONFIG_CONTENT") || strings.Contains(paneSetup(true, false), "OPENCODE_CONFIG_CONTENT") {
+	if strings.Contains(paneSetup(false, agentSetup{}), "OPENCODE_CONFIG_CONTENT") || strings.Contains(paneSetup(true, agentSetup{}), "OPENCODE_CONFIG_CONTENT") {
 		t.Fatal("a pane without rules sets OPENCODE_CONFIG_CONTENT")
 	}
-	if !strings.Contains(paneSetup(true, true), orgRulesExport) {
+	if !strings.Contains(paneSetup(true, orgRulesSetup), "OPENCODE_CONFIG_CONTENT") {
 		t.Fatal("a bot pane with rules drops the export")
 	}
 }
 
-func TestOrgRulesEnv(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	env, err := orgRulesEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	val, ok := strings.CutPrefix(env, "OPENCODE_CONFIG_CONTENT=")
-	if !ok {
-		t.Fatalf("env = %q", env)
-	}
-	var cfg struct {
-		Instructions []string `json:"instructions"`
-	}
-	if err := json.Unmarshal([]byte(val), &cfg); err != nil || len(cfg.Instructions) != 1 || cfg.Instructions[0] != filepath.Join(home, filepath.FromSlash(orgRulesRel)) {
-		t.Fatalf("env = %q (%v)", env, err)
-	}
-}
+// orgRulesSetup is the setup of a dispatch to a guarded repo.
+var orgRulesSetup = agentSetup{Instructions: []string{orgRulesFile}}

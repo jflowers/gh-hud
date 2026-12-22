@@ -86,6 +86,12 @@ type Run struct {
 	// IndexHealth is the checkout's Dewey index health after the run (see
 	// Record.IndexHealth).
 	IndexHealth string
+	// Arm, Ripwire and LegendSeen are the run's ripwire trial arm, the
+	// machine's ripwire version and whether its legend-seen plugin was
+	// installed (Record.Arm, ripwire.go); "" when it wasn't in the trial.
+	Arm        string
+	Ripwire    string
+	LegendSeen bool
 	// Opencode is the machine's opencode version when the run started
 	// (Record.Opencode); "" when unknown.
 	Opencode string
@@ -159,6 +165,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			Reason: reason, Summary: r.Summary, Left: r.Left, Pushed: r.Pushed,
 			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
 			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode, Agent: r.Agent,
+			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}

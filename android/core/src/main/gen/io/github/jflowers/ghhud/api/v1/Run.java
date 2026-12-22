@@ -42,6 +42,8 @@ public  final class Run extends
     findingNote_ = "";
     moot_ = "";
     agent_ = "";
+    arm_ = "";
+    ripwire_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1681,6 +1683,161 @@ public  final class Run extends
     checkByteStringIsUtf8(value);
     agent_ = value.toStringUtf8();
 
+  }
+
+  public static final int ARM_FIELD_NUMBER = 32;
+  private java.lang.String arm_;
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @return The arm.
+   */
+  @java.lang.Override
+  public java.lang.String getArm() {
+    return arm_;
+  }
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @return The bytes for arm.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getArmBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(arm_);
+  }
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @param value The arm to set.
+   */
+  private void setArm(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    arm_ = value;
+  }
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   */
+  private void clearArm() {
+
+    arm_ = getDefaultInstance().getArm();
+  }
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @param value The bytes for arm to set.
+   */
+  private void setArmBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    arm_ = value.toStringUtf8();
+
+  }
+
+  public static final int RIPWIRE_FIELD_NUMBER = 33;
+  private java.lang.String ripwire_;
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @return The ripwire.
+   */
+  @java.lang.Override
+  public java.lang.String getRipwire() {
+    return ripwire_;
+  }
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @return The bytes for ripwire.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRipwireBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(ripwire_);
+  }
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @param value The ripwire to set.
+   */
+  private void setRipwire(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    ripwire_ = value;
+  }
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   */
+  private void clearRipwire() {
+
+    ripwire_ = getDefaultInstance().getRipwire();
+  }
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @param value The bytes for ripwire to set.
+   */
+  private void setRipwireBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ripwire_ = value.toStringUtf8();
+
+  }
+
+  public static final int LEGEND_SEEN_FIELD_NUMBER = 34;
+  private boolean legendSeen_;
+  /**
+   * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+   * @return The legendSeen.
+   */
+  @java.lang.Override
+  public boolean getLegendSeen() {
+    return legendSeen_;
+  }
+  /**
+   * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+   * @param value The legendSeen to set.
+   */
+  private void setLegendSeen(boolean value) {
+    
+    legendSeen_ = value;
+  }
+  /**
+   * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+   */
+  private void clearLegendSeen() {
+
+    legendSeen_ = false;
   }
 
   public static io.github.jflowers.ghhud.api.v1.Run parseFrom(
@@ -3484,6 +3641,167 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * </pre>
+     *
+     * <code>string arm = 32 [json_name = "arm"];</code>
+     * @return The arm.
+     */
+    @java.lang.Override
+    public java.lang.String getArm() {
+      return instance.getArm();
+    }
+    /**
+     * <pre>
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * </pre>
+     *
+     * <code>string arm = 32 [json_name = "arm"];</code>
+     * @return The bytes for arm.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getArmBytes() {
+      return instance.getArmBytes();
+    }
+    /**
+     * <pre>
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * </pre>
+     *
+     * <code>string arm = 32 [json_name = "arm"];</code>
+     * @param value The arm to set.
+     * @return This builder for chaining.
+     */
+    public Builder setArm(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setArm(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * </pre>
+     *
+     * <code>string arm = 32 [json_name = "arm"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearArm() {
+      copyOnWrite();
+      instance.clearArm();
+      return this;
+    }
+    /**
+     * <pre>
+     * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+     * empty when it wasn't in the trial. ripwire: the machine's ripwire
+     * version then; legend_seen: whether its opencode legend-seen plugin
+     * was installed (#626).
+     * </pre>
+     *
+     * <code>string arm = 32 [json_name = "arm"];</code>
+     * @param value The bytes for arm to set.
+     * @return This builder for chaining.
+     */
+    public Builder setArmBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setArmBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+     * @return The ripwire.
+     */
+    @java.lang.Override
+    public java.lang.String getRipwire() {
+      return instance.getRipwire();
+    }
+    /**
+     * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+     * @return The bytes for ripwire.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRipwireBytes() {
+      return instance.getRipwireBytes();
+    }
+    /**
+     * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+     * @param value The ripwire to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRipwire(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRipwire(value);
+      return this;
+    }
+    /**
+     * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRipwire() {
+      copyOnWrite();
+      instance.clearRipwire();
+      return this;
+    }
+    /**
+     * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+     * @param value The bytes for ripwire to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRipwireBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRipwireBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+     * @return The legendSeen.
+     */
+    @java.lang.Override
+    public boolean getLegendSeen() {
+      return instance.getLegendSeen();
+    }
+    /**
+     * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+     * @param value The legendSeen to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLegendSeen(boolean value) {
+      copyOnWrite();
+      instance.setLegendSeen(value);
+      return this;
+    }
+    /**
+     * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLegendSeen() {
+      copyOnWrite();
+      instance.clearLegendSeen();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -3532,14 +3850,17 @@ public  final class Run extends
             "findingPending_",
             "moot_",
             "agent_",
+            "arm_",
+            "ripwire_",
+            "legendSeen_",
           };
           java.lang.String info =
-              "\u0000\u001f\u0000\u0001\u0001\u001f\u001f\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007" +
-              "\u000b\u1009\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011" +
-              "\u0208\u0012\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018" +
-              "\u0007\u0019\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208" +
-              "\u001f\u0208";
+              "\u0000\"\u0000\u0001\u0001\"\"\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u1009" +
+              "\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011\u0208\u0012" +
+              "\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0007\u0019" +
+              "\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208\u001f\u0208" +
+              " \u0208!\u0208\"\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

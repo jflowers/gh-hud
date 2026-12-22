@@ -3137,6 +3137,25 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._agent = newValue}
   }
 
+  /// arm: the run's arm in the ripwire trial ("control" or "ripwire");
+  /// empty when it wasn't in the trial. ripwire: the machine's ripwire
+  /// version then; legend_seen: whether its opencode legend-seen plugin
+  /// was installed (#626).
+  public var arm: String {
+    get {_storage._arm}
+    set {_uniqueStorage()._arm = newValue}
+  }
+
+  public var ripwire: String {
+    get {_storage._ripwire}
+    set {_uniqueStorage()._ripwire = newValue}
+  }
+
+  public var legendSeen: Bool {
+    get {_storage._legendSeen}
+    set {_uniqueStorage()._legendSeen = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10175,7 +10194,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10209,6 +10228,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _findingPending: Bool = false
     var _moot: String = String()
     var _agent: String = String()
+    var _arm: String = String()
+    var _ripwire: String = String()
+    var _legendSeen: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10250,6 +10272,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _findingPending = source._findingPending
       _moot = source._moot
       _agent = source._agent
+      _arm = source._arm
+      _ripwire = source._ripwire
+      _legendSeen = source._legendSeen
     }
   }
 
@@ -10299,6 +10324,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 29: try { try decoder.decodeSingularBoolField(value: &_storage._findingPending) }()
         case 30: try { try decoder.decodeSingularStringField(value: &_storage._moot) }()
         case 31: try { try decoder.decodeSingularStringField(value: &_storage._agent) }()
+        case 32: try { try decoder.decodeSingularStringField(value: &_storage._arm) }()
+        case 33: try { try decoder.decodeSingularStringField(value: &_storage._ripwire) }()
+        case 34: try { try decoder.decodeSingularBoolField(value: &_storage._legendSeen) }()
         default: break
         }
       }
@@ -10404,6 +10432,15 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       if !_storage._agent.isEmpty {
         try visitor.visitSingularStringField(value: _storage._agent, fieldNumber: 31)
       }
+      if !_storage._arm.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._arm, fieldNumber: 32)
+      }
+      if !_storage._ripwire.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ripwire, fieldNumber: 33)
+      }
+      if _storage._legendSeen != false {
+        try visitor.visitSingularBoolField(value: _storage._legendSeen, fieldNumber: 34)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10444,6 +10481,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._findingPending != rhs_storage._findingPending {return false}
         if _storage._moot != rhs_storage._moot {return false}
         if _storage._agent != rhs_storage._agent {return false}
+        if _storage._arm != rhs_storage._arm {return false}
+        if _storage._ripwire != rhs_storage._ripwire {return false}
+        if _storage._legendSeen != rhs_storage._legendSeen {return false}
         return true
       }
       if !storagesAreEqual {return false}

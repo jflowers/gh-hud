@@ -47,7 +47,7 @@ func TestRunsAsBotMatrix(t *testing.T) {
 // server started with, so a rotated key reaches the next agent, and it
 // runs as you: no bot token, no GH_TOKEN, no guard.
 func TestPaneSetupOtherTasksStayOnOperator(t *testing.T) {
-	line := paneSetup(false, false)
+	line := paneSetup(false, agentSetup{})
 	for _, s := range []string{"export GH_TOKEN", botGuardDir} {
 		if strings.Contains(line, s) {
 			t.Errorf("plain pane setup mentions %q: %s", s, line)
@@ -98,15 +98,19 @@ func writeAgentEnv(t *testing.T, home, contents string) {
 }
 
 func TestPaneSetupBot(t *testing.T) {
-	// A guarded org's dispatch adds the org rules to the line, so every
-	// variant must fit, not only the plain bot one.
+	// A guarded org's dispatch in the ripwire arm adds the most to the
+	// line, so every variant must fit, not only the plain bot one.
 	for _, v := range []struct{ bot, rules bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
-		n := len(paneSetup(v.bot, v.rules))
+		setup := agentSetup{}
+		if v.rules {
+			setup = orgRulesSetup.withRipwire(armRipwire, testRipwireInfo)
+		}
+		n := len(paneSetup(v.bot, setup))
 		if n >= 1000 {
 			t.Errorf("paneSetup(bot=%v, rules=%v) is %d bytes; a line typed before the shell is up must fit the 1024-byte tty buffer", v.bot, v.rules, n)
 		}
 	}
-	if strings.Contains(paneSetup(true, false), testBotToken) {
+	if strings.Contains(paneSetup(true, agentSetup{}), testBotToken) {
 		t.Fatal("setup line holds a token value")
 	}
 	cases := []struct {
@@ -135,7 +139,7 @@ func TestPaneSetupBot(t *testing.T) {
 				if c.noGuard {
 					os.Remove(filepath.Join(home, ".local/share/gh-hud/guard/gh"))
 				}
-				script := paneSetup(true, false) + `; printf 'token=%s\ngh=%s\n' "$GH_TOKEN" "$(command -v gh)"`
+				script := paneSetup(true, agentSetup{}) + `; printf 'token=%s\ngh=%s\n' "$GH_TOKEN" "$(command -v gh)"`
 				cmd := exec.Command(shell, "-c", script)
 				cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "RANDOM=1"}
 				if c.env != "" {

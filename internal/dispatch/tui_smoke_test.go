@@ -61,7 +61,7 @@ func TestTUISmoke(t *testing.T) {
 	}
 	co := ghws.Checkout{Workspace: "ghhud-tui-smoke", Dir: dir}
 	it := model.Item{Kind: model.KindPR, Repo: "acme/smoke", Num: 7}
-	rec, err := d.dispatchHerdr(ctx, TaskReview, it, m, co, "ghhud-smoke-ask", []string{"via-api"}, "smoke", "", false)
+	rec, err := d.dispatchHerdr(ctx, TaskReview, it, m, co, "ghhud-smoke-ask", []string{"via-api"}, "smoke", "", false, agentSetup{})
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}

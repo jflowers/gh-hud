@@ -304,8 +304,8 @@ const dispatchPermission = `{"external_directory":{"*":"deny","/tmp/**":"allow",
 // probe runs only after the export succeeded. With bot set the pane also
 // switches to the bot account, and answers errBotToken when it can't.
 // With rules set it points opencode at the org-names rule (orgrules.go).
-func herdrPaneReady(ctx context.Context, m Machine, paneID string, bot, rules bool) error {
-	_, _ = herdrRun(ctx, m, "pane", "run", paneID, paneSetup(bot, rules))
+func herdrPaneReady(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup) error {
+	_, _ = herdrRun(ctx, m, "pane", "run", paneID, paneSetup(bot, setup))
 	raw, err := herdrRun(ctx, m, "pane", "wait-output", paneID, "--regex", "ghhud-[0-9]+-(ready|notoken)", "--timeout", "15000")
 	if err != nil {
 		return err
@@ -351,13 +351,13 @@ const supervisorRepairOnly = `export OPENCODE_SUPERVISOR_MODE=repair-only`
 // (#119); a plain pane then drops the bot token. A bot pane
 // prints -notoken instead of the ready probe when it can't switch account,
 // so the agent never starts as the operator. The line names the variable
-// and never holds its value, so the pane transcript stays clean. With
-// rules set the org-names rule joins opencode's instructions, after
-// agent-env so nothing there drops it.
-func paneSetup(bot, rules bool) string {
+// and never holds its value, so the pane transcript stays clean. The
+// dispatch's setup (instructions, trial variables; agentsetup.go) is
+// exported after agent-env, so nothing there drops it.
+func paneSetup(bot bool, setup agentSetup) string {
 	line := "export OPENCODE_PERMISSION=" + shellQuote(dispatchPermission) + " && " + headlessQuestions + "; " + supervisorRepairOnly + "; " + agentEnvLoad
-	if rules {
-		line += "; " + orgRulesExport
+	if x := setup.paneExports(); x != "" {
+		line += "; " + x
 	}
 	if !bot {
 		// agent-env carries the bot token too; a plain pane runs as you.

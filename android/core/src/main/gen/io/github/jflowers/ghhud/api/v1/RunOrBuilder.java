@@ -451,4 +451,48 @@ public interface RunOrBuilder extends
    */
   com.google.protobuf.ByteString
       getAgentBytes();
+
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @return The arm.
+   */
+  java.lang.String getArm();
+  /**
+   * <pre>
+   * arm: the run's arm in the ripwire trial ("control" or "ripwire");
+   * empty when it wasn't in the trial. ripwire: the machine's ripwire
+   * version then; legend_seen: whether its opencode legend-seen plugin
+   * was installed (#626).
+   * </pre>
+   *
+   * <code>string arm = 32 [json_name = "arm"];</code>
+   * @return The bytes for arm.
+   */
+  com.google.protobuf.ByteString
+      getArmBytes();
+
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @return The ripwire.
+   */
+  java.lang.String getRipwire();
+  /**
+   * <code>string ripwire = 33 [json_name = "ripwire"];</code>
+   * @return The bytes for ripwire.
+   */
+  com.google.protobuf.ByteString
+      getRipwireBytes();
+
+  /**
+   * <code>bool legend_seen = 34 [json_name = "legendSeen"];</code>
+   * @return The legendSeen.
+   */
+  boolean getLegendSeen();
 }
