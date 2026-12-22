@@ -64,6 +64,9 @@ Thumbs.db
 # Logs
 *.log
 
+# Go coverage profiles
+coverage.out
+
 # Gaze build artifacts
 .gaze/*
 !.gaze/baseline.json
