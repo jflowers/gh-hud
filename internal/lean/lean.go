@@ -3,12 +3,12 @@
 // with, and the log it writes — read back as events, a verdict, and a
 // transcript.
 //
-// A lean run is headless and local to the hub. It gets no MCP servers (the
-// user's include gh-hud's own, which can dispatch) and none of the hub's
-// model API keys, which would bill the run to the key instead of the CLI's
-// login. Its output is the run's log; a small shell wrapper (Script)
-// writes the exit status beside it, so a hub that restarted mid-run can
-// still finish the record.
+// A lean run is headless, on the hub or on a worker (remote.go). It gets
+// no MCP servers (the user's include gh-hud's own, which can dispatch) and
+// none of the machine's model API keys, which would bill the run to the
+// key instead of the CLI's login. Its output is the run's log; a small
+// shell wrapper (Script, or Launcher on a worker) writes the exit status
+// beside it, so a hub that restarted mid-run can still finish the record.
 //
 // The agent ends with a run-result line. "done" is checked against GitHub:
 // the run succeeded only if the pull request it names is there.
@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -103,28 +102,24 @@ func Binary() (string, error) {
 	return p, nil
 }
 
+// Shell runs a POSIX shell script on a machine and returns what it
+// printed, and how it ended.
+type Shell func(ctx context.Context, script string) (string, error)
+
+// LocalShell runs a script on the hub.
+func LocalShell(ctx context.Context, script string) (string, error) {
+	out, err := exec.CommandContext(ctx, "sh", "-c", script).Output()
+	return string(out), err
+}
+
 // Ready refuses a lean run before any checkout is touched when the agent
-// isn't installed or logged in.
-func Ready(ctx context.Context, dropTokens ...string) error {
-	bin, err := Binary()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// isn't installed or logged in on the machine called where, which run
+// reaches.
+func Ready(ctx context.Context, where string, run Shell, dropTokens ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "auth", "status")
-	cmd.Env = Env(os.Environ(), dropTokens...)
-	out, err := cmd.Output() // exits non-zero when logged out, and still answers
-	var st struct {
-		LoggedIn bool `json:"loggedIn"`
-	}
-	if jerr := json.Unmarshal(out, &st); jerr != nil {
-		return fmt.Errorf("claude auth status: %w", errors.Join(err, jerr))
-	}
-	if !st.LoggedIn {
-		return errors.New("claude isn't logged in on the hub: run `claude auth login` there")
-	}
-	return nil
+	out, err := run(ctx, StatusScript(dropTokens...))
+	return ParseStatus(out, err, where)
 }
 
 // NewSessionID is a random (version 4) UUID.

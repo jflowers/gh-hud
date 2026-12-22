@@ -1,0 +1,202 @@
+package dispatch
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/lean"
+)
+
+// fakeLeanHerdr is a herdr whose panes run what they're given here, in a
+// process group of their own as a pane's shell has it, and that sees no
+// agents (it doesn't recognize a headless claude). Its calls go to the
+// returned file.
+func fakeLeanHerdr(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	bin := filepath.Join(dir, "herdr")
+	script := `#!/bin/sh
+echo "$*" >>` + shellQuote(calls) + `
+[ "$1" = --machine ] && shift 2
+case "$1 $2" in
+"status server") echo running ;;
+"workspace list") echo '{"result":{"workspaces":[]}}' ;;
+"workspace create") echo '{"result":{"workspace":{"workspace_id":"w1"}}}' ;;
+"tab create") echo '{"result":{"root_pane":{"pane_id":"w1:p1"}}}' ;;
+"agent list") echo '{"result":{"agents":[]}}' ;;
+"pane wait-output") echo '{"result":{"matched_line":"ghhud-1-ready"}}' ;;
+"pane run")
+  case "$4" in
+  "sh "*) [ -n "$LEAN_PANE_IGNORES" ] || { set -m; eval "$4" >/dev/null 2>&1 </dev/null & } ;;
+  esac
+  echo '{"result":{}}' ;;
+*) echo '{"result":{}}' ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	herdrBinary() // settle the once, then swap the path
+	old := herdrBinaryPath
+	herdrBinaryPath = bin
+	t.Cleanup(func() { herdrBinaryPath = old })
+	return calls
+}
+
+// remoteLean is a dispatcher with a worker, fakew, whose ssh and herdr run
+// here, where [agents.claude] runs, and a fake claude on PATH that runs
+// script.
+func remoteLean(t *testing.T, script string) (*Dispatcher, Machine, ghws.Checkout, string) {
+	t.Helper()
+	fakeSSH(t)
+	calls := fakeLeanHerdr(t)
+	t.Setenv("HOME", t.TempDir())
+	bin := t.TempDir()
+	writeFile(t, filepath.Join(bin, "claude"), "#!/bin/sh\n"+script)
+	if err := os.Chmod(filepath.Join(bin, "claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// ssh runs a login shell, whose profile may put a real claude first.
+	writeFile(t, filepath.Join(os.Getenv("HOME"), ".bash_profile"), "PATH="+shellQuote(bin)+":$PATH\n")
+	upstream, _ := setupClone(t)
+	root := t.TempDir()
+	dir := ghwsCheckout(t, root, "acme@a", upstream, "r")
+	w := Machine{Name: "fakew", SSH: "fakew", Max: 1, GhwsRoot: root, Enabled: true}
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Runner = "herdr"
+	d.opts.Machines = []Machine{w}
+	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}, PermissionMode: "auto", Machines: []string{"fakew"}}}
+	d.leanPull = func(context.Context, string, int) (lean.Pull, string, error) {
+		p := lean.Pull{State: "open", UpdatedAt: time.Now()}
+		p.User.Login = "me"
+		return p, "me", nil
+	}
+	old := leanProbeEvery
+	leanProbeEvery = 0
+	t.Cleanup(func() { leanProbeEvery = old })
+	return d, w, ghws.Checkout{Dir: dir, Workspace: "acme@a", Repo: "acme/r", Instance: true}, calls
+}
+
+// reapUntilFinished runs the reaper until the only record is finished.
+func reapUntilFinished(t *testing.T, d *Dispatcher) Record {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		d.mu.Lock()
+		d.reapLeanLocked(time.Now())
+		d.mu.Unlock()
+		if recs := d.snapshot(); len(recs) == 1 && finished(recs[0]) {
+			return recs[0]
+		}
+	}
+	t.Fatal("the run never finished")
+	return Record{}
+}
+
+func TestLeanRemote_RunsInAPaneAndFinishes(t *testing.T) {
+	d, w, co, calls := remoteLean(t, `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+printf '%s\n' '`+leanDone+`'
+`)
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Machine != "fakew" || rec.Runner != "herdr" || rec.PaneID != "w1:p1" || rec.PID <= 0 || rec.Agent != "claude" {
+		t.Errorf("record = machine %q runner %q pane %q pgid %d agent %q", rec.Machine, rec.Runner, rec.PaneID, rec.PID, rec.Agent)
+	}
+	if want := filepath.Join(os.Getenv("HOME"), ".local/state/gh-hud/lean") + "/"; !strings.HasPrefix(rec.Log, want) {
+		t.Errorf("log = %q, want it under %s", rec.Log, want)
+	}
+	if !recordLive(rec, nil) {
+		t.Error("a running remote lean run isn't live without a herdr agent")
+	}
+	got := reapUntilFinished(t, d)
+	if got.ExitCode == nil || *got.ExitCode != 0 || !strings.HasPrefix(got.Summary, "Opened it.") {
+		t.Errorf("outcome = %v %q %q, want ok", got.ExitCode, got.Summary, got.FailReason)
+	}
+	tr, err := d.Transcript(context.Background(), Run{SessionID: got.SessionID, Agent: "claude", Machine: "fakew", Log: got.Log})
+	if err != nil || !strings.HasPrefix(tr, `{"messages":`) {
+		t.Errorf("transcript = %.80q, %v", tr, err)
+	}
+	b, _ := os.ReadFile(calls)
+	for _, want := range []string{"--machine fakew pane run w1:p1 sh '" + rec.Log + ".sh'", "--machine fakew pane close w1:p1"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("herdr calls lack %q:\n%s", want, b)
+		}
+	}
+}
+
+func TestLeanRemote_NotLoggedIn(t *testing.T) {
+	d, w, co, _ := remoteLean(t, `echo '{"loggedIn":false}'; exit 1`)
+	_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err == nil || !strings.Contains(err.Error(), "claude isn't logged in on fakew") {
+		t.Fatalf("Dispatch = %v, want the login refusal naming fakew", err)
+	}
+}
+
+func TestLeanRemote_Cancel(t *testing.T) {
+	d, w, co, _ := remoteLean(t, `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+echo started; sleep 60
+`)
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CancelRun(context.Background(), runID(rec)); err != nil {
+		t.Fatal(err)
+	}
+	var got Record
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if recs := d.snapshot(); len(recs) == 1 && finished(recs[0]) {
+			got = recs[0]
+			break
+		}
+	}
+	if !got.Cancelled || got.FinishedAt == nil {
+		t.Fatalf("after cancel: cancelled %v finished %v", got.Cancelled, got.FinishedAt)
+	}
+	if st, err := leanState(context.Background(), w, got, false); err != nil || st == lean.ProbeLive {
+		t.Errorf("after cancel the run is %q (%v), want it gone", st, err)
+	}
+}
+
+func TestLeanRemote_StopsRunsPastFourHours(t *testing.T) {
+	d, w, co, _ := remoteLean(t, `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+sleep 60
+`)
+	if _, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	d.records[0].StartedAt = time.Now().Add(-lean.MaxRun - time.Minute)
+	d.mu.Unlock()
+	got := reapUntilFinished(t, d)
+	if got.ExitCode == nil || *got.ExitCode != 1 || !strings.Contains(got.FailReason, "stopped after 4h0m0s") {
+		t.Errorf("outcome = %v %q, want stopped after 4h", got.ExitCode, got.FailReason)
+	}
+}
+
+func TestLeanRemote_LauncherNeverStarts(t *testing.T) {
+	d, w, co, calls := remoteLean(t, `echo '{"loggedIn":true}'`)
+	t.Setenv("LEAN_PANE_IGNORES", "1")
+	old := leanStartWait
+	leanStartWait = time.Second
+	t.Cleanup(func() { leanStartWait = old })
+	_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err == nil || !strings.Contains(err.Error(), "the launcher on fakew didn't start") {
+		t.Fatalf("Dispatch = %v, want the launcher refusal", err)
+	}
+	if recs := d.snapshot(); len(recs) != 0 {
+		t.Errorf("left %d records, want none", len(recs))
+	}
+	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), "pane close w1:p1") {
+		t.Errorf("the pane was left open:\n%s", b)
+	}
+}

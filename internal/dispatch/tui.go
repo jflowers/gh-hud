@@ -370,8 +370,8 @@ func (d *Dispatcher) observeAgents(snaps map[string]agentSnapshot) {
 	d.reapLeanLocked(now)
 	for i := range d.records {
 		r := &d.records[i]
-		if r.Runner != "herdr" || finished(*r) {
-			continue
+		if r.Runner != "herdr" || r.Agent != "" || finished(*r) {
+			continue // a lean run is reapLeanLocked's
 		}
 		snap, ok := snaps[r.Machine]
 		if !ok || !snap.ok {

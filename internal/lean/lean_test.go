@@ -51,16 +51,16 @@ func writeClaude(t *testing.T, script string) {
 
 func TestReady(t *testing.T) {
 	t.Run("missing binary", func(t *testing.T) {
-		t.Setenv("PATH", "/nonexistent")
-		err := Ready(context.Background())
-		want := `claude isn't installed on the hub: exec: "claude": executable file not found in $PATH`
+		t.Setenv("PATH", "/usr/bin:/bin")
+		err := Ready(context.Background(), "the hub", LocalShell)
+		want := "claude isn't installed on the hub"
 		if err == nil || err.Error() != want {
 			t.Errorf("Ready = %v, want %s", err, want)
 		}
 	})
 	t.Run("logged out", func(t *testing.T) {
 		writeClaude(t, `printf '{"loggedIn": false}\n'`)
-		err := Ready(context.Background())
+		err := Ready(context.Background(), "the hub", LocalShell)
 		want := "claude isn't logged in on the hub: run `claude auth login` there"
 		if err == nil || err.Error() != want {
 			t.Errorf("Ready = %v, want %s", err, want)
@@ -68,14 +68,14 @@ func TestReady(t *testing.T) {
 	})
 	t.Run("logged in", func(t *testing.T) {
 		writeClaude(t, `printf '{"loggedIn": true}\n'`)
-		if err := Ready(context.Background()); err != nil {
+		if err := Ready(context.Background(), "the hub", LocalShell); err != nil {
 			t.Errorf("Ready = %v, want nil", err)
 		}
 	})
 	t.Run("unparseable status", func(t *testing.T) {
 		writeClaude(t, `printf 'not json\n'`)
-		err := Ready(context.Background())
-		if err == nil || !strings.HasPrefix(err.Error(), "claude auth status:") || !strings.Contains(err.Error(), "invalid character") {
+		err := Ready(context.Background(), "the hub", LocalShell)
+		if err == nil || !strings.HasPrefix(err.Error(), "claude auth status on the hub:") || !strings.Contains(err.Error(), "invalid character") {
 			t.Errorf("Ready = %v, want a claude auth status parse error", err)
 		}
 	})
