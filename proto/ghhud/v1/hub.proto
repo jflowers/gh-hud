@@ -1264,6 +1264,9 @@ message EpicRelease {
   string tag = 2;
   string piece = 3;
   bool released = 4;
+  // commented: the "Released …" comment is on the piece, so a retry after
+  // the close failed only closes it.
+  bool commented = 5;
 }
 
 // EpicReplan is a proposed change to an epic's plan (epic.Replan), made on

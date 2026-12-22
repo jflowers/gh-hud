@@ -8405,11 +8405,14 @@ func (x *Epic) GetRelease() *EpicRelease {
 // cutting tag, which only you do (Cut Release…); gh-hud closes it once the
 // repo has released tag or later (released).
 type EpicRelease struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
-	Tag           string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	Piece         string                 `protobuf:"bytes,3,opt,name=piece,proto3" json:"piece,omitempty"`
-	Released      bool                   `protobuf:"varint,4,opt,name=released,proto3" json:"released,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Repo     string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Tag      string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
+	Piece    string                 `protobuf:"bytes,3,opt,name=piece,proto3" json:"piece,omitempty"`
+	Released bool                   `protobuf:"varint,4,opt,name=released,proto3" json:"released,omitempty"`
+	// commented: the "Released …" comment is on the piece, so a retry after
+	// the close failed only closes it.
+	Commented     bool `protobuf:"varint,5,opt,name=commented,proto3" json:"commented,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8468,6 +8471,13 @@ func (x *EpicRelease) GetPiece() string {
 func (x *EpicRelease) GetReleased() bool {
 	if x != nil {
 		return x.Released
+	}
+	return false
+}
+
+func (x *EpicRelease) GetCommented() bool {
+	if x != nil {
+		return x.Commented
 	}
 	return false
 }
@@ -13365,12 +13375,13 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"run_budget\x18\x18 \x01(\x03R\trunBudget\x12.\n" +
 	"\areplans\x18\x19 \x03(\v2\x14.ghhud.v1.EpicReplanR\areplans\x12#\n" +
 	"\rapproved_adds\x18\x1a \x03(\tR\fapprovedAdds\x12/\n" +
-	"\arelease\x18\x1b \x01(\v2\x15.ghhud.v1.EpicReleaseR\arelease\"e\n" +
+	"\arelease\x18\x1b \x01(\v2\x15.ghhud.v1.EpicReleaseR\arelease\"\x83\x01\n" +
 	"\vEpicRelease\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x14\n" +
 	"\x05piece\x18\x03 \x01(\tR\x05piece\x12\x1a\n" +
-	"\breleased\x18\x04 \x01(\bR\breleased\"\xfa\x01\n" +
+	"\breleased\x18\x04 \x01(\bR\breleased\x12\x1c\n" +
+	"\tcommented\x18\x05 \x01(\bR\tcommented\"\xfa\x01\n" +
 	"\n" +
 	"EpicReplan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
