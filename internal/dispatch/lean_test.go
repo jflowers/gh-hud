@@ -367,7 +367,8 @@ func TestLean_PlacedOnItsMachines(t *testing.T) {
 		{[]string{config.HubMachine, "lap1"}, []string{config.HubMachine, "lap1"}},
 	} {
 		v := testView()
-		v.agents = map[string]config.AgentConfig{"claude": {Machines: tc.machines}}
+		ac := config.AgentConfig{Machines: tc.machines}
+		v.runsOn = func(agent, machine string) bool { return agent == "claude" && ac.RunsOn(machine) }
 		if got := machineNames(pickMachines(v, leanTask, leanItem())); !equalNames(got, tc.want...) {
 			t.Errorf("machines %q: placed on %q, want %q", tc.machines, got, tc.want)
 		}
