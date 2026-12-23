@@ -36,11 +36,11 @@ const (
 	// the machine that created the opencode session.
 	tuiSessionSkew = 30 * time.Second
 
-	// headlessGrace is how long a headless herdr run may be absent from
-	// the agent list after launch (registration lag) before it counts as
-	// finished; headlessMaxAge bounds which unfinished records are judged
+	// registerGrace is how long a herdr run may be absent from the agent
+	// list after launch (registration lag) before it counts as finished;
+	// headlessMaxAge bounds which unfinished headless records are judged
 	// at all, so records from before outcomes were read stay as they are.
-	headlessGrace  = time.Minute
+	registerGrace  = time.Minute
 	headlessMaxAge = 24 * time.Hour
 )
 
@@ -307,7 +307,16 @@ func tuiPhaseOf(r Record, agents []herdrAgent, now time.Time) tuiPhase {
 		}
 		return tuiFinished
 	}
+	if !r.Worked && registering(r, now) {
+		return tuiLive
+	}
 	return tuiGone
+}
+
+// registering reports whether r launched so recently that its agent may
+// not be in herdr's list yet, so its absence doesn't mean it ended.
+func registering(r Record, now time.Time) bool {
+	return now.Sub(r.StartedAt) < registerGrace
 }
 
 // paneKey identifies a herdr pane across machines.
@@ -373,7 +382,7 @@ func (d *Dispatcher) observeAgents(snaps map[string]agentSnapshot) {
 			// Headless run: finished once its agent left the pane. Old
 			// records (from before outcomes were read) and runs still
 			// registering are left alone.
-			if now.Sub(r.StartedAt) < headlessGrace || now.Sub(r.StartedAt) > headlessMaxAge || recordLive(*r, snap.agents) || d.tuiBusy[k] {
+			if now.Sub(r.StartedAt) > headlessMaxAge || recordLive(*r, snap.agents) || d.tuiBusy[k] {
 				continue
 			}
 			d.tuiBusy[k] = true

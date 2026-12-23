@@ -1011,7 +1011,8 @@ func liveOnRef(recs []Record, ref, key string, agents []herdrAgent, snaps map[st
 // recordLive reports whether a dispatched agent is still running. Local
 // records are tracked by PID; herdr records by the pane's live agent entry
 // on the record's machine (entries clear when the process exits); TUI
-// records by the agent's herdr state, since the TUI never exits.
+// records by the agent's herdr state, since the TUI never exits. A herdr
+// agent not listed yet is live while it may still be registering.
 func recordLive(r Record, agents []herdrAgent) bool {
 	if r.ExitCode != nil || r.FinishedAt != nil {
 		return false
@@ -1025,7 +1026,7 @@ func recordLive(r Record, agents []herdrAgent) bool {
 				return true
 			}
 		}
-		return false
+		return registering(r, time.Now())
 	}
 	return pidAlive(r.PID)
 }
@@ -1088,7 +1089,6 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		mark(ctx, "ripwire")
 		setup = setup.withRipwire(arm, info)
 	}
-	recs := d.snapshot()
 	snaps := d.agentsSnapshot(ctx)
 	// Busy checks against the target machine use a fresh agent list: the
 	// cached snapshot can lag an agent that just exited (cross-machine
@@ -1101,7 +1101,12 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 	mark(ctx, "agents")
 
-	if err := d.slotFree(m, ref, recs, agents); err != nil {
+	// The records come after the agent list, which takes seconds: a start
+	// that went on record and released meanwhile must be in them. The
+	// starts ahead come before the records (startsAhead).
+	ahead := d.startsAhead(m.key(), ref)
+	recs := d.snapshot()
+	if err := slotFree(m, ahead, recs, agents); err != nil {
 		return Record{}, err
 	}
 	if r, ok := liveOnRef(recs, ref, m.key(), agents, snaps); ok {

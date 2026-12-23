@@ -199,30 +199,26 @@ func (d *Dispatcher) reserve(task Task, ref string, m Machine, dir string) (func
 	}, nil
 }
 
-// startsAhead counts the dispatches to machine key that reserved before
-// ref and are not yet among the live refs there: each is in preflight or
-// launch and will take a slot that the run records don't show yet. Only
-// those ahead count, so of starts racing for the last slot the first to
-// reserve gets it, rather than each refusing for the others.
-func (d *Dispatcher) startsAhead(key, ref string, live map[string]bool) int {
+// startsAhead lists the dispatches to machine key that reserved before
+// ref: each is in preflight or launch and will take a slot that the run
+// records may not show yet. Only those ahead count, so of starts racing
+// for the last slot the first to reserve gets it, rather than each
+// refusing for the others. Read it before the records: a start goes on
+// record before it releases, so one missing here is there.
+func (d *Dispatcher) startsAhead(key, ref string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	n := 0
-	for _, r := range d.starting[key] {
-		if r == ref {
-			break
-		}
-		if !live[r] {
-			n++
-		}
+	starts := d.starting[key]
+	if i := slices.Index(starts, ref); i >= 0 {
+		starts = starts[:i]
 	}
-	return n
+	return slices.Clone(starts)
 }
 
-// slotFree refuses a dispatch of ref to m when the agents live there and
-// the starts ahead of it in preflight or launch fill m's slots. recs and
-// agents are the run records and m's agent list.
-func (d *Dispatcher) slotFree(m Machine, ref string, recs []Record, agents []herdrAgent) error {
+// slotFree refuses a dispatch to m when the agents live there and the
+// starts ahead of it (startsAhead) fill m's slots. recs and agents are
+// the run records, read after ahead, and m's agent list.
+func slotFree(m Machine, ahead []string, recs []Record, agents []herdrAgent) error {
 	live := map[string]bool{}
 	running := 0
 	for _, r := range recs {
@@ -234,7 +230,12 @@ func (d *Dispatcher) slotFree(m Machine, ref string, recs []Record, agents []her
 	if m.Max == 0 {
 		return fmt.Errorf("%s takes no dispatch (max_concurrent = 0)", machineLabel(m))
 	}
-	starting := d.startsAhead(m.key(), ref, live)
+	starting := 0
+	for _, r := range ahead {
+		if !live[r] { // on record and live already: counted above
+			starting++
+		}
+	}
 	if running+starting < m.Max {
 		return nil
 	}

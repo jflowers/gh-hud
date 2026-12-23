@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -315,18 +317,18 @@ func TestSlotFree_CountsStartsAhead(t *testing.T) {
 	}
 
 	// One running, none ahead: the first start gets the last slot.
-	if err := d.slotFree(m, "acme/r#1", recs, nil); err != nil {
+	if err := slotFree(m, d.startsAhead("lap1", "acme/r#1"), recs, nil); err != nil {
 		t.Errorf("first start: %v", err)
 	}
 	// The second counts the first, still in preflight.
-	err := d.slotFree(m, "acme/r#2", recs, nil)
+	err := slotFree(m, d.startsAhead("lap1", "acme/r#2"), recs, nil)
 	if err == nil || err.Error() != "max_concurrent reached on lap1 (1 agents running, 1 starting, 2 slots)" {
 		t.Errorf("second start = %v", err)
 	}
 
 	// The first is on record before its claim goes: counted once, as running.
 	recs = append(recs, Record{Ref: "acme/r#1", Machine: "lap1", PID: os.Getpid()})
-	err = d.slotFree(m, "acme/r#2", recs, nil)
+	err = slotFree(m, d.startsAhead("lap1", "acme/r#2"), recs, nil)
 	if err == nil || err.Error() != "max_concurrent reached on lap1 (2 agents running)" {
 		t.Errorf("second start, first on record = %v", err)
 	}
@@ -334,11 +336,11 @@ func TestSlotFree_CountsStartsAhead(t *testing.T) {
 	// The first's claim goes and the other run ends: the second fits.
 	releases[0]()
 	recs = recs[1:]
-	if err := d.slotFree(m, "acme/r#2", recs, nil); err != nil {
+	if err := slotFree(m, d.startsAhead("lap1", "acme/r#2"), recs, nil); err != nil {
 		t.Errorf("second start after a slot freed: %v", err)
 	}
 	// Another machine's starts never count here.
-	if err := d.slotFree(Machine{Name: "lap2", Max: 1}, "acme/r#3", nil, nil); err != nil {
+	if err := slotFree(Machine{Name: "lap2", Max: 1}, d.startsAhead("lap2", "acme/r#3"), nil, nil); err != nil {
 		t.Errorf("start on another machine: %v", err)
 	}
 	releases[1]()
@@ -357,6 +359,7 @@ func TestSlotFree_RacingStartsTakeOneSlot(t *testing.T) {
 	checked.Add(n)
 	var mu sync.Mutex
 	var took []string
+	refused := map[string]int{}
 	errs := make([]error, n)
 	for i := range n {
 		done.Go(func() {
@@ -372,11 +375,14 @@ func TestSlotFree_RacingStartsTakeOneSlot(t *testing.T) {
 			// batch of starts by hand together, and none is on record yet:
 			// each holds its claim until all have checked.
 			reserved.Wait()
-			if err := d.slotFree(m, ref, nil, nil); err == nil {
-				mu.Lock()
+			err = slotFree(m, d.startsAhead("lap1", ref), nil, nil)
+			mu.Lock()
+			if err == nil {
 				took = append(took, ref)
-				mu.Unlock()
+			} else {
+				refused[err.Error()]++
 			}
+			mu.Unlock()
 			checked.Done()
 			checked.Wait()
 			release()
@@ -390,6 +396,47 @@ func TestSlotFree_RacingStartsTakeOneSlot(t *testing.T) {
 	}
 	if len(took) != 1 {
 		t.Errorf("%d starts took the one slot: %v", len(took), took)
+	}
+	// Each of the others counts exactly the starts that reserved before it.
+	want := map[string]int{}
+	for ahead := 1; ahead < n; ahead++ {
+		want[fmt.Sprintf("max_concurrent reached on lap1 (0 agents running, %d starting, 1 slots)", ahead)] = 1
+	}
+	if !maps.Equal(refused, want) {
+		t.Errorf("refusals = %v, want %v", refused, want)
+	}
+}
+
+// A start releases its claim once it is on record, but herdr may not list
+// its agent yet (#463). It holds its slot meanwhile, for registerGrace.
+func TestSlotFree_CountsRegisteringAgents(t *testing.T) {
+	for _, mode := range []string{"", modeTUI} {
+		t.Run("mode="+mode, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			m := Machine{Name: "lap1", Max: 1}
+			release, err := d.reserve(TaskReview, "acme/r#1", m, "/w/1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := Record{Ref: "acme/r#1", Machine: "lap1", Runner: "herdr", Mode: mode, PaneID: "w1:p1", StartedAt: time.Now()}
+			release()
+
+			check := func() error {
+				return slotFree(m, d.startsAhead("lap1", "acme/r#2"), []Record{rec}, nil)
+			}
+			if err := check(); err == nil || err.Error() != "max_concurrent reached on lap1 (1 agents running)" {
+				t.Errorf("agent not listed yet: %v", err)
+			}
+			rec.StartedAt = time.Now().Add(-registerGrace - time.Second)
+			if err := check(); err != nil {
+				t.Errorf("agent still not listed after registerGrace: %v", err)
+			}
+			rec.StartedAt = time.Now()
+			rec.FinishedAt = &rec.StartedAt
+			if err := check(); err != nil {
+				t.Errorf("run already finished: %v", err)
+			}
+		})
 	}
 }
 
@@ -415,5 +462,55 @@ func TestDispatchIn_RefusesWhenStartsFillSlots(t *testing.T) {
 	_, err = d.DispatchIn(context.Background(), TaskRebase, it, testLocalMachine, co, false)
 	if err == nil || err.Error() != "max_concurrent reached on hub (1 agents running, 1 starting, 2 slots)" {
 		t.Fatalf("err = %v, want the starting-count refusal", err)
+	}
+}
+
+// Listing herdr's agents takes seconds. A start that goes on record and
+// releases its claim meanwhile must still count: dispatchCore reads the
+// records after that call, not before.
+func TestDispatchIn_CountsStartRecordedDuringAgentList(t *testing.T) {
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Runner = "herdr"
+	d.opts.Tasks = map[string]config.TaskConfig{"rebase": {Command: "/uf.rebase-pr {num}"}}
+	m := testLocalMachine
+	m.Max = 1
+	release, err := d.reserve(TaskRebase, "acme/r#8", m, "/w/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// This herdr says it was asked, then answers once told to.
+	dir := t.TempDir()
+	asked, answer := filepath.Join(dir, "asked"), filepath.Join(dir, "answer")
+	script := "#!/bin/sh\ntouch '" + asked + "'\ni=0; while [ ! -e '" + answer + "' ] && [ $i -lt 500 ]; do i=$((i+1)); sleep 0.02; done\n" +
+		`echo '{"id":"1","result":{"agents":[]}}'` + "\n"
+	fakeHerdr(t)
+	if err := os.WriteFile(herdrBinaryPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var other sync.WaitGroup
+	other.Go(func() {
+		for range 500 {
+			if _, err := os.Stat(asked); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		d.mu.Lock()
+		d.records = append(d.records, Record{Ref: "acme/r#8", Dir: "/w/start", Runner: "herdr", PaneID: "w1:p1", StartedAt: time.Now()})
+		d.mu.Unlock()
+		release()
+		if err := os.WriteFile(answer, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	})
+
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 150, HeadBranch: "pr-head"}
+	co := ghws.Checkout{Dir: work, Workspace: "acme@luna", Repo: "acme/r", Instance: true}
+	_, err = d.DispatchIn(context.Background(), TaskRebase, it, m, co, false)
+	other.Wait()
+	if err == nil || err.Error() != "max_concurrent reached on hub (1 agents running)" {
+		t.Fatalf("err = %v, want the slot refusal", err)
 	}
 }
