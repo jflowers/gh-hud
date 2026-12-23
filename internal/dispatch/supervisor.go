@@ -480,7 +480,7 @@ func (d *Dispatcher) saveDecisionsLocked() {
 // writeAtomic writes a file through a temp file and a rename.
 func writeAtomic(path string, data []byte) bool {
 	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) != nil {
+	if os.WriteFile(tmp, data, 0o600) != nil { //nolint:gosec // G703: a fixed name in the state dir
 		return false
 	}
 	return os.Rename(tmp, path) == nil
