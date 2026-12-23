@@ -265,6 +265,23 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- Cut Release (the Mac app and `gh-hud release`) releases the newest
+  green commit, as `gh ship release` v0.14.0 does (#771), so a repo that
+  gets commits faster than its CI finishes still releases.
+  - The CI check judges only the release workflow's `ci_checks` when it
+    passes them, each needing success as ship's preflight does. Unrelated
+    green runs on the commit, such as issue automation, no longer pass it.
+    Without `ci_checks`, the old rule stays.
+  - The plan walks back first-parent from HEAD, at most 30 commits and
+    never to the latest tag, and lists the commits it passed over and why.
+  - A commit older than HEAD is released from a `ship/release/<tag>`
+    branch, deleted once the run starts; a branch it can't delete is
+    reported. A `tag-`, `npm-` or `cue-release.yml` caller pinning ship
+    older than v0.14.0 can release only HEAD.
+  - New commits on the branch after you plan no longer refuse the cut;
+    the planned commit leaving the branch does.
+  - `CutReleaseRequest` gains `sha`; `head` keeps its meaning, so an older
+    CLI or Mac app still cuts against a newer hub.
 - No round limit on reviews in `fullsend-ai` (#357), where a maintainer who
   has reviewed a PR is bound to see it through. Auto-dispatch keeps reviewing
   such a PR past 2 rounds, even past an explicit `max_rounds`, and the rules
