@@ -36,9 +36,9 @@ public interface CutReleaseRequestOrBuilder extends
 
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -47,9 +47,9 @@ public interface CutReleaseRequestOrBuilder extends
   java.lang.String getHead();
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -57,4 +57,28 @@ public interface CutReleaseRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHeadBytes();
+
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @return The sha.
+   */
+  java.lang.String getSha();
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @return The bytes for sha.
+   */
+  com.google.protobuf.ByteString
+      getShaBytes();
 }

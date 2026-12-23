@@ -65,9 +65,9 @@ public object CutReleaseRequestKt {
 
     /**
      * ```
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * ```
      *
      * `string head = 3 [json_name = "head"];`
@@ -81,15 +81,44 @@ public object CutReleaseRequestKt {
       }
     /**
      * ```
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * ```
      *
      * `string head = 3 [json_name = "head"];`
      */
     public fun clearHead() {
       _builder.clearHead()
+    }
+
+    /**
+     * ```
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * ```
+     *
+     * `string sha = 4 [json_name = "sha"];`
+     */
+    public var sha: kotlin.String
+      @kotlin.jvm.JvmName("getSha")
+        get() = _builder.sha
+      @kotlin.jvm.JvmName("setSha")
+        set(value) {
+        _builder.sha = value
+      }
+    /**
+     * ```
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * ```
+     *
+     * `string sha = 4 [json_name = "sha"];`
+     */
+    public fun clearSha() {
+      _builder.clearSha()
     }
   }
 }

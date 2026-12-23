@@ -470,15 +470,17 @@ public final class HubConnection {
         return Self.result(await client.wrapUpRelease(request: req, headers: hub.authHeaders))
     }
 
-    /// Releases a repo as tag, from the plan you saw for head: the hub
-    /// plans again and refuses unless every check passes and the branch
-    /// hasn't moved, then runs the repo's release workflow.
-    public func cutRelease(repo: String, tag: String, head: String) async -> Result<Ghhud_V1_CutReleaseResponse, CommandError> {
+    /// Releases a repo as tag, from the plan you saw for sha (the commit it
+    /// releases), with head (the branch HEAD then) alongside for hubs built
+    /// before sha: the hub plans again and refuses unless every check
+    /// passes, then runs the repo's release workflow.
+    public func cutRelease(repo: String, tag: String, head: String, sha: String) async -> Result<Ghhud_V1_CutReleaseResponse, CommandError> {
         guard let hub, let client = slowCommands else { return .failure(.notConnected) }
         var req = Ghhud_V1_CutReleaseRequest()
         req.repo = repo
         req.tag = tag
         req.head = head
+        req.sha = sha
         let resp = await client.cutRelease(request: req, headers: hub.authHeaders)
         if let err = resp.error { return .failure(Self.cutError(code: err.code, why: err.message ?? String(describing: err.code))) }
         return Self.result(resp)

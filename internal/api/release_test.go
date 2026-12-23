@@ -30,10 +30,10 @@ func TestCutRelease_RunsOnlyAsTheVouchedOwner(t *testing.T) {
 	for _, who := range []string{hub.CallerOwner, hub.CallerAgent, ""} {
 		fake := &hubtest.Fake{Release: &releases.CutResult{Plan: samplePlan(), RunURL: "https://x/runs/1"}}
 		s := &Server{b: fake}
-		req := connect.NewRequest(&pb.CutReleaseRequest{Repo: "acme/tool", Tag: "v2.0.0", Head: "abc"})
+		req := connect.NewRequest(&pb.CutReleaseRequest{Repo: "acme/tool", Tag: "v2.0.0", Head: "abc", Sha: "def"})
 		res, err := s.CutRelease(callAs(t.Context(), who), req)
 		if who == hub.CallerOwner {
-			if err != nil || res.Msg.GetRunUrl() != "https://x/runs/1" || fake.Called("CutRelease acme/tool v2.0.0 abc") != 1 {
+			if err != nil || res.Msg.GetRunUrl() != "https://x/runs/1" || fake.Called("CutRelease acme/tool v2.0.0 abc def") != 1 {
 				t.Errorf("owner: %v, %v, calls %q", res, err, fake.Calls)
 			}
 			continue
@@ -54,7 +54,7 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 	if !reflect.DeepEqual(p, samplePlan()) || p.Ready() {
 		t.Errorf("plan over the wire = %+v", p)
 	}
-	res, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc")
+	res, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 
 	// Why the run couldn't be looked up crosses too.
 	fake.Release = &releases.CutResult{Plan: samplePlan(), WorkflowURL: "https://x/wf", RunErr: "HTTP 502"}
-	if res, err = c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err != nil || res.RunErr != "HTTP 502" || res.RunURL != "" {
+	if res, err = c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); err != nil || res.RunErr != "HTTP 502" || res.RunURL != "" {
 		t.Errorf("cut with an unread run over the wire = %+v, %v", res, err)
 	}
 
@@ -74,7 +74,7 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 	if _, err := c2.ReleasePlan(t.Context(), "acme/tool", ""); err != nil {
 		t.Errorf("plan over an unstamped listener: %v", err)
 	}
-	if _, err := c2.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err == nil || !strings.Contains(err.Error(), "only the owner may cut a release") {
+	if _, err := c2.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); err == nil || !strings.Contains(err.Error(), "only the owner may cut a release") {
 		t.Errorf("cut over an unstamped listener: %v", err)
 	}
 }
@@ -85,21 +85,21 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 func TestCutRelease_NoAnswer(t *testing.T) {
 	fake := &hubtest.Fake{Err: fmt.Errorf("%w: ci failed", releases.ErrRefused)}
 	c, stop := serve(t, sockPath(t), fake, WithOwnerCaller())
-	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err == nil || errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "ci failed") {
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); err == nil || errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "ci failed") {
 		t.Errorf("refused: %v; want the hub's no", err)
 	}
 	fake.Err = errors.New("HTTP 502")
-	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "HTTP 502") {
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Errorf("hub failed midway: %v; want no answer", err)
 	}
 	stop()
-	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); !errors.Is(err, ErrNoAnswer) {
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("hub gone: %v; want no answer", err)
 	}
 
 	// An unvouched caller is refused: an answer.
 	c2, _ := serve(t, sockPath(t), &hubtest.Fake{})
-	if _, err := c2.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err == nil || errors.Is(err, ErrNoAnswer) {
+	if _, err := c2.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc", "def"); err == nil || errors.Is(err, ErrNoAnswer) {
 		t.Errorf("unvouched: %v; want the hub's no", err)
 	}
 

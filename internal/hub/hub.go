@@ -298,11 +298,13 @@ type Backend interface {
 	// ReleasePlan reads what releasing a repo in ship's repos.yaml as tag
 	// ("" for the suggested tag) would be, and checks it (#549).
 	// CutRelease plans it again and, when every check passes and the
-	// default branch is still at head, runs its release workflow. They
+	// plan still matches what the client approved — sha (the commit it
+	// releases), or head (the branch HEAD it was approved for) when sha
+	// is empty — runs its release workflow. They
 	// fail with ErrNoReleases when the Releases view is off; the agent
 	// token can't cut a release (ErrAgentRelease).
 	ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error)
-	CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error)
+	CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error)
 	// SnoozeRelease holds repo's release_due case for days (1 to 90),
 	// until its next release (0), or lifts the snooze (-1) (#550).
 	SnoozeRelease(ctx context.Context, repo string, days int) (dispatch.ReleaseSnooze, error)

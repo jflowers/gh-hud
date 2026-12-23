@@ -36,7 +36,7 @@ func TestCutRelease_AsksThenCuts(t *testing.T) {
 		}
 	}
 	// It cuts the plan's tag at the plan's commit, not a fresh read's.
-	if f.Called("ReleasePlan acme/tool") != 1 || f.Called("CutRelease acme/tool v1.3.0 1111111aaaa") != 1 {
+	if f.Called("ReleasePlan acme/tool") != 1 || f.Called("CutRelease acme/tool v1.3.0 1111111aaaa 1111111aaaa") != 1 {
 		t.Errorf("calls = %q", f.Calls)
 	}
 }
@@ -113,7 +113,7 @@ func TestCutRelease_OlderCommit(t *testing.T) {
 	if !strings.Contains(errb.String(), "delete it by hand") {
 		t.Errorf("err %q, want the branch left behind", errb.String())
 	}
-	if f.Called("CutRelease acme/tool v1.3.0 3333333cccc") != 1 {
+	if f.Called("CutRelease acme/tool v1.3.0 1111111aaaa 3333333cccc") != 1 {
 		t.Errorf("calls = %q", f.Calls)
 	}
 }
@@ -140,7 +140,7 @@ func (s *slowReleaser) ReleasePlan(ctx context.Context, _, _ string) (*releases.
 	return readyPlan(), nil
 }
 
-func (s *slowReleaser) CutRelease(ctx context.Context, _, _, _ string) (*releases.CutResult, error) {
+func (s *slowReleaser) CutRelease(ctx context.Context, _, _, _, _ string) (*releases.CutResult, error) {
 	_, ok := ctx.Deadline()
 	s.deadlines = append(s.deadlines, ok)
 	return nil, s.cutErr

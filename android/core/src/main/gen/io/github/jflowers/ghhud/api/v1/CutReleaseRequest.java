@@ -18,6 +18,7 @@ public  final class CutReleaseRequest extends
     repo_ = "";
     tag_ = "";
     head_ = "";
+    sha_ = "";
   }
   public static final int REPO_FIELD_NUMBER = 1;
   private java.lang.String repo_;
@@ -117,9 +118,9 @@ public  final class CutReleaseRequest extends
   private java.lang.String head_;
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -131,9 +132,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -146,9 +147,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -162,9 +163,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -175,9 +176,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved releases (ReleasePlanResponse
-   * .sha); the cut refuses unless it's still on the default branch and
-   * still passes every check.
+   * head is the commit the plan you approved was for (ReleasePlanResponse
+   * .head), the default branch's HEAD then: clients built before sha send
+   * only it, and the cut refuses when the branch moved since.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -187,6 +188,83 @@ public  final class CutReleaseRequest extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     head_ = value.toStringUtf8();
+
+  }
+
+  public static final int SHA_FIELD_NUMBER = 4;
+  private java.lang.String sha_;
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @return The sha.
+   */
+  @java.lang.Override
+  public java.lang.String getSha() {
+    return sha_;
+  }
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @return The bytes for sha.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getShaBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(sha_);
+  }
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @param value The sha to set.
+   */
+  private void setSha(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    sha_ = value;
+  }
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   */
+  private void clearSha() {
+
+    sha_ = getDefaultInstance().getSha();
+  }
+  /**
+   * <pre>
+   * sha is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha), the newest green one, which may be behind head. The hub prefers
+   * sha, falling back to head for clients that don't send it.
+   * </pre>
+   *
+   * <code>string sha = 4 [json_name = "sha"];</code>
+   * @param value The bytes for sha to set.
+   */
+  private void setShaBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    sha_ = value.toStringUtf8();
 
   }
 
@@ -387,9 +465,9 @@ public  final class CutReleaseRequest extends
 
     /**
      * <pre>
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -401,9 +479,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -416,9 +494,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -433,9 +511,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -448,9 +526,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved releases (ReleasePlanResponse
-     * .sha); the cut refuses unless it's still on the default branch and
-     * still passes every check.
+     * head is the commit the plan you approved was for (ReleasePlanResponse
+     * .head), the default branch's HEAD then: clients built before sha send
+     * only it, and the cut refuses when the branch moved since.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -461,6 +539,85 @@ public  final class CutReleaseRequest extends
         com.google.protobuf.ByteString value) {
       copyOnWrite();
       instance.setHeadBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * </pre>
+     *
+     * <code>string sha = 4 [json_name = "sha"];</code>
+     * @return The sha.
+     */
+    @java.lang.Override
+    public java.lang.String getSha() {
+      return instance.getSha();
+    }
+    /**
+     * <pre>
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * </pre>
+     *
+     * <code>string sha = 4 [json_name = "sha"];</code>
+     * @return The bytes for sha.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getShaBytes() {
+      return instance.getShaBytes();
+    }
+    /**
+     * <pre>
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * </pre>
+     *
+     * <code>string sha = 4 [json_name = "sha"];</code>
+     * @param value The sha to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSha(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSha(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * </pre>
+     *
+     * <code>string sha = 4 [json_name = "sha"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSha() {
+      copyOnWrite();
+      instance.clearSha();
+      return this;
+    }
+    /**
+     * <pre>
+     * sha is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha), the newest green one, which may be behind head. The hub prefers
+     * sha, falling back to head for clients that don't send it.
+     * </pre>
+     *
+     * <code>string sha = 4 [json_name = "sha"];</code>
+     * @param value The bytes for sha to set.
+     * @return This builder for chaining.
+     */
+    public Builder setShaBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setShaBytes(value);
       return this;
     }
 
@@ -483,10 +640,11 @@ public  final class CutReleaseRequest extends
             "repo_",
             "tag_",
             "head_",
+            "sha_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208";
+              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

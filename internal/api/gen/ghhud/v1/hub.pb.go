@@ -12488,10 +12488,14 @@ type CutReleaseRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Repo  string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Tag   string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	// head is the commit the plan you approved releases (ReleasePlanResponse
-	// .sha); the cut refuses unless it's still on the default branch and
-	// still passes every check.
-	Head          string `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
+	// head is the commit the plan you approved was for (ReleasePlanResponse
+	// .head), the default branch's HEAD then: clients built before sha send
+	// only it, and the cut refuses when the branch moved since.
+	Head string `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
+	// sha is the commit the plan you approved releases (ReleasePlanResponse
+	// .sha), the newest green one, which may be behind head. The hub prefers
+	// sha, falling back to head for clients that don't send it.
+	Sha           string `protobuf:"bytes,4,opt,name=sha,proto3" json:"sha,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12543,6 +12547,13 @@ func (x *CutReleaseRequest) GetTag() string {
 func (x *CutReleaseRequest) GetHead() string {
 	if x != nil {
 		return x.Head
+	}
+	return ""
+}
+
+func (x *CutReleaseRequest) GetSha() string {
+	if x != nil {
+		return x.Sha
 	}
 	return ""
 }
@@ -13874,11 +13885,12 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\fReleaseCheck\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x03 \x01(\tR\x06detail\"M\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\"_\n" +
 	"\x11CutReleaseRequest\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x12\n" +
-	"\x04head\x18\x03 \x01(\tR\x04head\">\n" +
+	"\x04head\x18\x03 \x01(\tR\x04head\x12\x10\n" +
+	"\x03sha\x18\x04 \x01(\tR\x03sha\">\n" +
 	"\x14SnoozeReleaseRequest\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x12\n" +
 	"\x04days\x18\x02 \x01(\x05R\x04days\"/\n" +
