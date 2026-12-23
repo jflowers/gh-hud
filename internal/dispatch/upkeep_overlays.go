@@ -99,6 +99,7 @@ for o in ` + list + `; do
   u=$(git -C "$o" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || { printf 'OV left\t%s\tno upstream\n' "$o"; continue; }
   r=${u%%/*}
   git -C "$o" fetch -q "$r" 2>/dev/null || { printf 'OV left\t%s\tfetch %s failed\n' "$o" "$r"; continue; }
+  git -C "$o" remote set-head "$r" -a >/dev/null 2>&1
   def=$(git -C "$o" symbolic-ref -q --short "refs/remotes/$r/HEAD" 2>/dev/null); def=${def#"$r"/}
   if [ -z "$def" ]; then
     for c in main master; do
