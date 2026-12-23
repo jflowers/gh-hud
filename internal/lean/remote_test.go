@@ -298,6 +298,40 @@ func TestLauncher_Stop(t *testing.T) {
 	}
 }
 
+func TestLauncher_StopBeforeClaudeStarts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	// The hub can stop a run as soon as the pgid file is there, which may
+	// be before claude is started. The launcher must keep that stop and
+	// pass it on, not die without an exit status or let claude run on. A
+	// ps that sends the stop right after reporting the group lands it
+	// at the earliest moment the hub could.
+	realPS, err := exec.LookPath("ps")
+	if err != nil {
+		t.Skip("ps isn't installed")
+	}
+	writeClaude(t, `echo started; sleep 30`)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\n"+Quote(realPS)+` "$@"; kill -TERM $PPID`+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	log, cmd := launch(t, "-p", "x")
+	waited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(10 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-waited
+		t.Fatal("the launcher outlived an early stop: claude ran on")
+	}
+	if b, err := os.ReadFile(ExitFile(log)); err != nil || strings.TrimSpace(string(b)) != "143" {
+		t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+	}
+}
+
 func TestLauncher_Missing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")
