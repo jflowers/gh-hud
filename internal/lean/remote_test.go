@@ -344,17 +344,20 @@ case "$2" in *.pgid) kill -TERM $PPID ;; esac
 	}
 }
 
-// nativeClaude makes claude on PATH the sleep binary. A script standing in
-// for claude can drop a TERM that lands while its shell starts up; a
-// native program, like the real claude, can't.
+// nativeClaude makes claude on PATH this test binary, which TestMain
+// runs as a sleep under that name. A script standing in for claude can
+// drop a TERM that lands while its shell starts up; a native program,
+// like the real claude, can't. A link to sleep isn't enough: where sleep
+// is part of a multicall coreutils, as on Ubuntu 26.04, it won't run
+// under another name.
 func nativeClaude(t *testing.T) {
 	t.Helper()
-	sleep, err := exec.LookPath("sleep")
+	self, err := os.Executable()
 	if err != nil {
-		t.Skip("sleep isn't installed")
+		t.Skip("can't find the test binary:", err)
 	}
 	dir := t.TempDir()
-	if err := os.Symlink(sleep, filepath.Join(dir, "claude")); err != nil {
+	if err := os.Symlink(self, filepath.Join(dir, "claude")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
