@@ -215,6 +215,45 @@ func TestWorkspacesIndexStatusCadence(t *testing.T) {
 	}
 }
 
+// A checkout gh-hud is reindexing or keeping up is never read, even when
+// it's due: the reindex holds dewey.lock, and the failed read would stand
+// as the index's check. Once the slot is released it's read again.
+func TestWorkspacesIndexStatusSkipsHeldSlot(t *testing.T) {
+	_, work := setupClone(t)
+	calls := countingDewey(t)
+	writeLearning(t, work, "x.md")
+	writeFile(t, filepath.Join(work, ".uf", "dewey", "graph.db"), "")
+	d := newTestDispatcher(t, "refuse")
+	ctx := WithIndexStatus(context.Background())
+	key := d.localMachine().key()
+	now := time.Now()
+
+	for _, slot := range []struct {
+		name          string
+		take          func(string, string) error
+		release       func(string, string)
+		before, after int
+	}{
+		{"reindexing", d.takeReindexSlot, d.releaseReindexSlot, 0, 1},
+		{"upkeeping", d.takeUpkeepSlot, d.releaseUpkeepSlot, 1, 2},
+	} {
+		if err := slot.take(key, work); err != nil {
+			t.Fatalf("%s: take the slot: %v", slot.name, err)
+		}
+		h := pollIndex(ctx, t, d, work, "", now)
+		slot.release(key, work)
+		if n := calls(); n != slot.before {
+			t.Errorf("%s: %d dewey status calls while the slot is held, want %d", slot.name, n, slot.before)
+		}
+		if slot.before == 0 && h.Index != IndexUnchecked {
+			t.Errorf("%s: index = %q, want %q", slot.name, h.Index, IndexUnchecked)
+		}
+		if h := pollIndex(ctx, t, d, work, "", now); calls() != slot.after || h.Index != "reindex needed: no embeddings" {
+			t.Errorf("%s: after release: %d calls, index %q", slot.name, calls(), h.Index)
+		}
+	}
+}
+
 func TestWorkspacesScriptSkipsDeweyStatus(t *testing.T) {
 	if s := workspacesScript([]string{"/w/a"}); strings.Contains(s, "status --json") || strings.Contains(s, "curl") ||
 		strings.Contains(s, "mise which dewey") || strings.Contains(s, "learnings/") {
