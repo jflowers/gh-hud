@@ -49,7 +49,7 @@ func TestPickMachinesHubNoSlots(t *testing.T) {
 
 func TestSlotFreeHubNoSlots(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	err := d.slotFree(localM(0), "acme/r#1", nil, nil)
+	err := slotFree(localM(0), d.startsAhead(localM(0).key(), "acme/r#1"), nil, nil)
 	if err == nil || err.Error() != "hub takes no dispatch (max_concurrent = 0)" {
 		t.Errorf("slotFree = %v", err)
 	}
