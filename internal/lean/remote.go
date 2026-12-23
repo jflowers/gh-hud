@@ -123,11 +123,8 @@ func ParseStatus(out string, runErr error, where string) error {
 // log's path plus .sh, it logs to log and leaves the run's process group and
 // exit status beside it, and shows the log while the run goes on. A
 // SIGTERM to the group stops claude and still leaves the exit status; the
-// run is over once the group is empty. The trap is set before the pgid
-// file is written, so a stop sent before claude is started is kept. It
-// is passed on until claude is gone: a TERM sent just after the fork can
-// land while the child still has the launcher's trap and be lost, so one
-// isn't enough.
+// run is over once the group is empty. stopTrap is set before the pgid
+// file is written, so any stop the hub can send is passed on to claude.
 func Launcher(dir string, args []string, dropTokens ...string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
@@ -140,20 +137,12 @@ set -C
 log=${0%.sh}
 done_() { echo "$1" >"$log.exit.tmp" && mv "$log.exit.tmp" "$log.exit"; exit "$1"; }
 true >"$log" 2>/dev/null || done_ 1
-stop=
-trap 'stop=1' TERM
-ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
+` + stopTrap + `ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
 ` + unsetEnv(dropTokens) + `cd -- ` + Quote(dir) + ` || done_ 1
 bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127; }
 "$bin" ` + strings.Join(q, " ") + ` </dev/null >>"$log" 2>&1 &
-pid=$!
-tail -n +1 -f "$log" 2>/dev/null &
+` + stopStarted + `tail -n +1 -f "$log" 2>/dev/null &
 show=$!
-nudge=
-if [ -n "$stop" ]; then
-  ( while kill -TERM "$pid" 2>/dev/null; do sleep 1; done ) &
-  nudge=$!
-fi
 while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
 kill "$show" $nudge 2>/dev/null
 done_ "$rc"

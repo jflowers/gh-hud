@@ -42,11 +42,35 @@ const (
 	resultLine = "run-result:"
 	// MaxRun is how long a lean run may take before it is stopped.
 	MaxRun = 4 * time.Hour
-	// Script runs "$@" and leaves its exit status in the file $1. The
-	// trap has it outlive a cancel's SIGTERM until the agent is gone,
-	// so nothing is still writing when the checkout is cleaned up.
-	Script = `trap : TERM; f=$1; shift; "$@"; rc=$?; echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
+	// Script runs "$@" and leaves its exit status in the file $1. Its
+	// stopTrap has it outlive a cancel's SIGTERM until the agent is
+	// gone, so nothing is still writing when the checkout is cleaned up,
+	// and passes the stop on however it lands around the agent's start.
+	Script = `f=$1; shift
+` + stopTrap + `"$@" &
+` + stopStarted + `while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
+kill $nudge 2>/dev/null
+echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
 )
+
+// stopTrap is the shell that keeps a launcher alive through a stop
+// (SIGTERM to its process group) and passes the stop on to the agent it
+// starts. One TERM isn't enough: a stop that lands while the launcher is
+// forking (macOS doesn't restart fork for a pending signal) never reaches
+// the newborn child, and one that lands just after can be lost while the
+// child still has this trap. So once the agent's pid is known, a stop
+// starts a helper that sends it TERM every second until it's gone. The
+// launcher runs stopStarted right after the agent's fork, then waits.
+const stopTrap = `stop= pid= nudge=
+nudge_() { [ -n "$nudge" ] || { ( while sleep 1; kill -TERM "$pid" 2>/dev/null; do :; done ) & nudge=$!; }; }
+trap 'stop=1; [ -z "$pid" ] || nudge_' TERM
+`
+
+// stopStarted follows the agent's fork in a launcher that set stopTrap:
+// it notes the agent's pid and passes on a stop that came before it.
+const stopStarted = `pid=$!
+[ -z "$stop" ] || nudge_
+`
 
 // Prompt is the prompt for an issue; note says what an earlier run left,
 // "" for nothing.
