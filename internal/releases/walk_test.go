@@ -405,6 +405,25 @@ func TestCut_HeadMovedSinceThePlan(t *testing.T) {
 	}
 }
 
+// TestCut_LegacyHeadRefusesARedHead: a request that sends no sha gets the
+// pre-sha behavior — the plan's HEAD judged on its own CI, never a walk
+// back — so a red HEAD with a green ancestor refuses the cut instead of
+// releasing the ancestor.
+func TestCut_LegacyHeadRefusesARedHead(t *testing.T) {
+	f := walkable()
+	_, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", PlanHead: head, Poll: time.Millisecond, Tries: 1})
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "ci: 1111111: ci_checks not passed: Lint in_progress, Test (ubuntu-latest) in_progress") {
+		t.Errorf("err = %v, want ErrRefused naming 1111111's CI", err)
+	}
+	if len(f.writes) != 0 {
+		t.Errorf("wrote %q despite refusing", f.writes)
+	}
+	// The green ancestor stays unreleased: the walk never read its CI.
+	if f.calls[runsPath(green)] != 0 {
+		t.Error("walked back to the green ancestor for a request that sent no sha")
+	}
+}
+
 // TestCut_ReleaseBranchLeftOver: a branch from an earlier cut is moved to
 // the commit with force.
 func TestCut_ReleaseBranchLeftOver(t *testing.T) {
