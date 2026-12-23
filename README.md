@@ -395,8 +395,18 @@ Plan, Clear Gate on a gated piece, and Reread or Drop from the epic's
 menu; **Enroll Epic** in the toolbar adds one), then what agents start
 next in order: your queue, the auto steps due, and what's running,
 waiting, needs you or is merging. A queued task moves earlier or later
-(⌥⌘↑/⌥⌘↓) and ⌫ takes it off the queue; the right-click menu also
-queues a row's task, starts an agent or opens the item. Agents lists the sessions and the runs behind them,
+(⌥⌘↑/⌥⌘↓) and ⌫ takes it off the queue.
+
+Every Plan row, a case, an epic, an epic's piece or a task, works like a
+row in the other panes: double-click opens it on GitHub (a case opens its
+PRs), ⌘D starts an agent on it, and the right-click menu has its commands,
+the run commands and its links. An escalated case shows the supervisor's
+reasons and a button for each step it can run; one that posts a comment
+shows the comment and asks first, and one with an undo window offers
+**Undo** in the notice bar. A case left to you says why the supervisor
+prepared nothing.
+
+Agents lists the sessions and the runs behind them,
 with the selected one's outcome below: where it ran, how long it took,
 the reason it failed, what it left behind or pushed, its checkout's
 Dewey index health after the run, and its final message. Double-click watches a session; the right-click menu re-checks

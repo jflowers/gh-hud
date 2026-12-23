@@ -11,6 +11,11 @@ public enum Links {
         return URL(string: "https://github.com/\(parts[0])/issues/\(n)")
     }
 
+    /// A pull request's page.
+    public static func pull(_ repo: String, _ num: Int64) -> URL? {
+        num > 0 && repo.contains("/") ? URL(string: "https://github.com/\(repo)/pull/\(num)") : nil
+    }
+
     /// Where clicking an alert's notification goes.
     public static func forAlert(_ a: Ghhud_V1_Alert) -> URL? {
         forRef(a.ref) ?? forRef(a.run.ref) ?? forRef(a.session.ref)

@@ -130,6 +130,54 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
     /// The drafted replies a review_reply proposal posts.
     public let replies: [Reply]
     public var isReview: Bool { id.hasPrefix("review_reply|") }
+    /// Why it stands as it does, on one line: an escalation's summary, or
+    /// how the supervisor's last answer ended when the case is left to you.
+    public let why: String
+    /// What an escalation suggests you do, in prose.
+    public let options: [String]
+    /// The steps its decision can run for you (#322).
+    public let actions: [Action]
+    /// The PRs it's about, or the fix it was linked to.
+    public let prs: [PR]
+    /// Left to you with nothing prepared: no proposal, action or release.
+    public let bare: Bool
+    /// The status beside the title: short when `why` says the rest.
+    public let headline: String
+
+    /// A step a decision carries: what its button says, and its place in
+    /// the decision, which is what the hub runs it by.
+    public struct Action: Equatable, Sendable {
+        public let caseID: String
+        public let index: Int32
+        public let label: String
+        /// The comment it posts as you, exactly; "" for other kinds.
+        public let comment: String
+        /// The PRs it touches: "#2536, #2537".
+        public let scope: String
+        /// It waits out an undo window before it runs.
+        public let undoable: Bool
+    }
+
+    public struct PR: Equatable, Sendable {
+        public let repo: String
+        public let num: Int64
+        public var ref: String { "\(repo)#\(num)" }
+        public var url: URL? { Links.pull(repo, num) }
+    }
+
+    /// PRs a double-click opens at once; with more, it opens the repo's
+    /// list of them.
+    static let openAtOnce = 5
+
+    /// What opening the case shows on GitHub.
+    public var urls: [URL] {
+        if let release { return [URL(string: "https://github.com/\(release.repo)/releases")].compactMap(\.self) }
+        if prs.count > Self.openAtOnce {
+            return [URL(string: "https://github.com/\(prs[0].repo)/pulls")].compactMap(\.self)
+        }
+        return prs.compactMap(\.url)
+    }
+
     /// A release_due case (#550): the repo, the tag its answer would cut,
     /// and what the supervisor said.
     public let release: Release?
@@ -183,12 +231,36 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
         } else {
             (status, tone) = ("needs you", .warn)
         }
+        let escalated = !waiting && !due && c.hasDecision && c.decision.kind == "escalate"
+        why = escalated ? Self.oneLine(c.decision.summary) : waiting || c.hasDecision || c.supervising ? "" : Self.oneLine(c.note)
+        headline = escalated && !why.isEmpty ? "escalated" + (c.decision.by.isEmpty ? "" : " (\(c.decision.by))") : status
+        options = escalated ? c.decision.options.map(Self.oneLine) : []
+        actions = waiting || !c.hasDecision ? [] : c.decision.actions.enumerated().compactMap { i, a in
+            switch a.kind {
+            case .rerunWorkflow, .rerunCheck, .reinspect, .postComment, .noopPush, .dispatch:
+                return Action(caseID: c.id, index: Int32(i), label: a.label,
+                              comment: a.kind == .postComment ? a.comment : "",
+                              scope: a.prNumbers.map { "#\($0)" }.joined(separator: ", "),
+                              undoable: a.kind == .noopPush || a.kind == .dispatch)
+            default: // a release has its own buttons; a newer hub's kind has none here
+                return nil
+            }
+        }
+        let decision = waiting ? c.proposal.decision : c.decision
+        var nums = c.pr > 0 ? [c.pr] : c.facts.prs
+        if decision.fixPr > 0, !nums.contains(decision.fixPr) { nums.insert(decision.fixPr, at: 0) }
+        prs = due ? [] : nums.map { PR(repo: c.repo, num: $0) }
+        bare = !waiting && !due && !c.supervising && actions.isEmpty && (!c.hasDecision || escalated)
         summary = waiting ? c.proposal.decision.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") : ""
         proposal = waiting ? c.proposal.id : nil
         replies = waiting ? c.proposal.decision.replies.map { r in
             Reply(place: r.line > 0 ? "\(r.path):\(r.line)" : r.path, author: r.author,
                   quote: r.quote.split(whereSeparator: \.isWhitespace).joined(separator: " "), body: r.body)
         } : []
+    }
+
+    private static func oneLine(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     static func reason(_ d: Ghhud_V1_Decision) -> String {
@@ -207,8 +279,13 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
 /// An enrolled epic: where its plan stands, and its pieces still to do.
 public struct EpicRow: Identifiable, Equatable, Sendable {
     public struct Piece: Identifiable, Equatable, Sendable {
-        public var id: String { ref }
+        /// Unique in the plan: an issue can be a piece of two epics, and
+        /// have a row of its own.
+        public var id: String { "piece|\(epic)|\(ref)" }
+        public let epic: String
         public let ref: String // owner/repo#N
+        /// The PR that closes it, when one is open.
+        public let pr: URL?
         public let short: String // "#N", or shorter for the epic's owner
         public let title: String
         public let state: String
@@ -318,7 +395,8 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
             .filter { $0.element.state != "done" && $0.element.state != "dropped" }
             .sorted { (rank[$0.element.state] ?? 7, $0.offset) < (rank[$1.element.state] ?? 7, $1.offset) }
             .map { _, n in
-                Piece(ref: n.ref, short: Self.short(repo, n.ref), title: n.title, state: n.state,
+                Piece(epic: e.ref, ref: n.ref, pr: Links.pull(String(n.ref.prefix { $0 != "#" }), n.pr),
+                      short: Self.short(repo, n.ref), title: n.title, state: n.state,
                       note: [n.note, n.area.isEmpty ? "" : "[" + n.area.joined(separator: ", ") + "]"].filter { !$0.isEmpty }.joined(separator: "  "),
                       active: ["ready", "in_progress", "running"].contains(n.state),
                       clearable: approved && n.state == "gated" && !n.gate.isEmpty && !n.cleared,
@@ -371,7 +449,61 @@ public struct EpicRow: Identifiable, Equatable, Sendable {
     }
 }
 
+/// What a selected row of the Plan pane is.
+public enum PlanTarget: Equatable, Sendable {
+    case item(PlanItem)
+    case openCase(CaseRow)
+    case epic(EpicRow)
+    case piece(EpicRow.Piece)
+
+    /// What a double-click opens on GitHub.
+    public var urls: [URL] {
+        switch self {
+        case .item(let r): return [r.url].compactMap(\.self)
+        case .openCase(let c): return c.urls
+        case .epic(let e): return [e.url].compactMap(\.self)
+        case .piece(let p): return [p.pr ?? Links.forRef(p.ref)].compactMap(\.self)
+        }
+    }
+}
+
 public enum PlanList {
+    /// The row with an id, whichever part of the pane it's in.
+    public static func target(_ id: String?, in s: Ghhud_V1_Snapshot) -> PlanTarget? {
+        guard let id else { return nil }
+        if let r = groups(s).flatMap(\.rows).first(where: { $0.id == id }) { return .item(r) }
+        if let c = cases(s).first(where: { $0.id == id }) { return .openCase(c) }
+        for e in epics(s) {
+            if e.id == id { return .epic(e) }
+            if let p = e.open.first(where: { $0.id == id }) { return .piece(p) }
+        }
+        return nil
+    }
+
+    /// The item a ref names, for the item commands: the snapshot's own, or
+    /// one made of the ref when the dashboard doesn't list it.
+    public static func itemRow(ref: String, url: URL?, title: String, in s: Ghhud_V1_Snapshot) -> ItemRow {
+        let known = s.result.items.first { $0.num > 0 && "\($0.repo)#\($0.num)" == ref }
+            ?? s.plan.map(\.item).first { $0.num > 0 && "\($0.repo)#\($0.num)" == ref }
+        var it = known ?? Ghhud_V1_Item()
+        if known == nil {
+            let parts = ref.split(separator: "#", maxSplits: 1)
+            it.repo = parts.first.map(String.init) ?? ""
+            it.num = parts.count > 1 ? Int64(parts[1]) ?? 0 : 0
+            it.url = (url ?? Links.forRef(ref))?.absoluteString ?? ""
+            it.title = title
+        }
+        return itemRow(it, ref: ref, in: s)
+    }
+
+    /// An item with the run its commands act on: the live one if there is
+    /// one, else the newest.
+    public static func itemRow(_ it: Ghhud_V1_Item, ref: String, in s: Ghhud_V1_Snapshot) -> ItemRow {
+        let runs = s.runs.filter { $0.ref == ref }
+        let run = runs.first { $0.status == "running" || $0.status == "blocked" } ?? runs.first
+        return ItemRow(it, me: s.result.user, run: run, stage: s.stages[it.url])
+    }
+
     /// The plan rows under their headings, in start order; the rows the
     /// next pass tries to start are numbered.
     public static func groups(_ s: Ghhud_V1_Snapshot) -> [PlanGroup] {

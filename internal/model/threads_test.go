@@ -96,7 +96,7 @@ func TestBotThreadResolvedByBot(t *testing.T) {
 
 // The query reads the last comment's body, for the review-resolve marker.
 func TestThreadsQueryReadsLastBody(t *testing.T) {
-	if !strings.Contains(prFields, "last: comments(last: 1) { nodes { author { login } body } }") {
+	if !strings.Contains(prFields, "last: comments(last: 1) { nodes { author { login __typename } body } }") {
 		t.Error("prFields doesn't read the last thread comment's body")
 	}
 }
@@ -247,8 +247,8 @@ func TestOlderThreads(t *testing.T) {
 		var th threadNode
 		th.ID, th.IsResolved = id, resolved
 		th.Comments.Nodes = append(th.Comments.Nodes, struct {
-			Author author `json:"author"`
-		}{author{Login: "reviewer"}})
+			Author threadAuthor `json:"author"`
+		}{threadAuthor{Login: "reviewer"}})
 		return th
 	}
 	pages := func(oldOpen bool) func(owner, name string, num int, before string) (threadPage, error) {
@@ -294,5 +294,30 @@ func TestOlderThreads(t *testing.T) {
 	readOlderThreads(nodes, func(string, string, int, string) (threadPage, error) { return threadPage{}, errors.New("boom") })
 	if it := BuildPRItem(nodes[0], "me", NewBotFilter(nil)); !it.ThreadsMore || it.ThreadsClear() {
 		t.Errorf("page failed: ThreadsMore %v, ThreadsClear %v; want true, false", it.ThreadsMore, it.ThreadsClear())
+	}
+}
+
+// A GitHub app's threads are a bot's even when known_bots doesn't name it
+// (CodeRabbit's opened a review_reply case nobody could draft for), and a
+// person's stay a person's.
+func TestThreadsByAppNotInKnownBots(t *testing.T) {
+	n := prNodeFromJSON(t, `{
+		"number": 1098, "url": "u", "repository": {"nameWithOwner": "acme/r"}, "author": {"login": "me"},
+		"reviewThreads": {"nodes": [
+			{"id": "T1", "comments": {"nodes": [{"author": {"login": "coderabbitai", "__typename": "Bot"}}]},
+				"last": {"nodes": [{"author": {"login": "coderabbitai", "__typename": "Bot"}}]}},
+			{"id": "T2", "isOutdated": true, "comments": {"nodes": [{"author": {"login": "coderabbitai", "__typename": "Bot"}}]},
+				"last": {"nodes": [{"author": {"login": "coderabbitai", "__typename": "Bot"}}]}},
+			{"id": "T3", "comments": {"nodes": [{"author": {"login": "alice", "__typename": "User"}}]},
+				"last": {"nodes": [{"author": {"login": "alice", "__typename": "User"}}]}}
+		]}
+	}`)
+	it := BuildPRItem(n, "me", NewBotFilter(nil))
+	if it.Thread != 1 || it.ThreadOpen != 1 || it.BotThread != 2 || it.BotThreadOpen != 1 {
+		t.Errorf("Thread %d, ThreadOpen %d, BotThread %d, BotThreadOpen %d; want 1, 1, 2, 1",
+			it.Thread, it.ThreadOpen, it.BotThread, it.BotThreadOpen)
+	}
+	if !strings.Contains(threadFields, "login __typename") {
+		t.Error("the query doesn't ask for the author's type")
 	}
 }

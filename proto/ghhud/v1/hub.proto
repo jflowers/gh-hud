@@ -1123,6 +1123,10 @@ message Case {
   // pr: a review_reply case's PR, whose review threads wait on you; its
   // proposal's decision (kind answer) carries the drafted replies.
   int64 pr = 9;
+  // note: how the supervisor's last answer ended when the case is left to
+  // you, e.g. "no replies drafted: …"; empty while it has a decision, a
+  // waiting proposal or a run.
+  string note = 10;
 }
 
 // CaseFacts are what a case looked like.

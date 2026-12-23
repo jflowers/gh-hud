@@ -23,6 +23,7 @@ public  final class Case extends
     kind_ = "";
     repo_ = "";
     check_ = "";
+    note_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -511,6 +512,83 @@ public  final class Case extends
   private void clearPr() {
 
     pr_ = 0L;
+  }
+
+  public static final int NOTE_FIELD_NUMBER = 10;
+  private java.lang.String note_;
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @return The note.
+   */
+  @java.lang.Override
+  public java.lang.String getNote() {
+    return note_;
+  }
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @return The bytes for note.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getNoteBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(note_);
+  }
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @param value The note to set.
+   */
+  private void setNote(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    note_ = value;
+  }
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   */
+  private void clearNote() {
+
+    note_ = getDefaultInstance().getNote();
+  }
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @param value The bytes for note to set.
+   */
+  private void setNoteBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    note_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.Case parseFrom(
@@ -1122,6 +1200,85 @@ public  final class Case extends
       return this;
     }
 
+    /**
+     * <pre>
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * </pre>
+     *
+     * <code>string note = 10 [json_name = "note"];</code>
+     * @return The note.
+     */
+    @java.lang.Override
+    public java.lang.String getNote() {
+      return instance.getNote();
+    }
+    /**
+     * <pre>
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * </pre>
+     *
+     * <code>string note = 10 [json_name = "note"];</code>
+     * @return The bytes for note.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getNoteBytes() {
+      return instance.getNoteBytes();
+    }
+    /**
+     * <pre>
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * </pre>
+     *
+     * <code>string note = 10 [json_name = "note"];</code>
+     * @param value The note to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNote(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setNote(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * </pre>
+     *
+     * <code>string note = 10 [json_name = "note"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearNote() {
+      copyOnWrite();
+      instance.clearNote();
+      return this;
+    }
+    /**
+     * <pre>
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * </pre>
+     *
+     * <code>string note = 10 [json_name = "note"];</code>
+     * @param value The bytes for note to set.
+     * @return This builder for chaining.
+     */
+    public Builder setNoteBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setNoteBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Case)
   }
   @java.lang.Override
@@ -1148,11 +1305,12 @@ public  final class Case extends
             "supervising_",
             "proposal_",
             "pr_",
+            "note_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0007\b\u1009\u0002\t\u0002" +
-              "";
+              "\n\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

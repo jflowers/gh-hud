@@ -8,6 +8,17 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- Every row of the Mac app's Plan pane has actions, as in the other panes.
+  - Cases, epics and their pieces open on GitHub with a double-click and
+    have a right-click menu; ⌘D starts an agent on the selected row.
+  - An escalated case shows its reasons in full and a button per case
+    action (#322). A comment is shown and confirmed before it posts, and
+    an action with an undo window offers Undo.
+  - A plan row's menu has the run commands (watch, re-check, transcript).
+  - "and N more" under an epic now shows the rest.
+- A case left to you says why (`Case.note`): nothing was drafted, you
+  rejected the answer, or what approving it did. The Mac app and the TUI
+  show it.
 - `hide_waiting = true` on a `[[dispatch.issue.by_label]]` rule leaves its
   issues off the Plan while they wait for their next trigger
   (`ran; waits for its next trigger`), such as the weekly `dewey-distill`
@@ -270,6 +281,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A GitHub app's review threads count as a bot's even when `known_bots`
+  doesn't name it. CodeRabbit's counted as a person's and opened a "review
+  threads" case that needed you, though no reply could be drafted for it.
+- The Mac app builds with the Command Line Tools again: three views had
+  taken up `@State`, a macro only Xcode ships.
 - Tool rollout progress ("pin merged; the fleet rolls it out", drift,
   a finished or failed rollout) is a hub alert now, so the Mac app shows
   it and clicking it opens Toolkit. It used to post through osascript

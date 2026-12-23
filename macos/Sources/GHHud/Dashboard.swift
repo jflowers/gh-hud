@@ -27,11 +27,20 @@ final class DashboardState: ObservableObject {
     @Published var notice: Notice?
     @Published var agentSelection: AgentRow.ID?
     @Published var workspaceSelection: WorkspaceRow.ID?
+    /// A checkout action that pushes or opens a PR, waiting for its
+    /// confirmation.
+    @Published var confirmCheckout: (row: WorkspaceRow, action: WorkspaceActions.Action)?
     @Published var showStale = false
     @Published var liveOnly = false
     @Published var planSelection: PlanItem.ID?
     @Published var dropping: EpicRow?
     @Published var finishing: EpicRow?
+    /// The due release waiting for you to confirm its wrap-up epic.
+    @Published var wrapping: CaseRow?
+    /// The case action waiting for you to confirm the comment it posts.
+    @Published var posting: CaseRow.Action?
+    /// The epics showing every open piece, by ref.
+    @Published var wholeEpics: Set<EpicRow.ID> = []
     /// The live run waiting for you to confirm its cancel.
     @Published var cancelling: CancelAsk?
     /// The PR waiting for you to confirm a nudge of its maintainers.
@@ -266,7 +275,7 @@ struct DashboardView: View {
             pane
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let n = ui.notice {
-                        NoticeBar(notice: n) { ui.notice = nil }
+                        NoticeBar(notice: n, undo: PlanCommands(conn: conn, ui: ui).undo) { ui.notice = nil }
                     }
                 }
                 .confirmationDialog(

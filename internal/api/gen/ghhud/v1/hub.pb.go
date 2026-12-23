@@ -7539,7 +7539,11 @@ type Case struct {
 	Proposal    *Proposal              `protobuf:"bytes,8,opt,name=proposal,proto3" json:"proposal,omitempty"`        // a proposal waiting for you
 	// pr: a review_reply case's PR, whose review threads wait on you; its
 	// proposal's decision (kind answer) carries the drafted replies.
-	Pr            int64 `protobuf:"varint,9,opt,name=pr,proto3" json:"pr,omitempty"`
+	Pr int64 `protobuf:"varint,9,opt,name=pr,proto3" json:"pr,omitempty"`
+	// note: how the supervisor's last answer ended when the case is left to
+	// you, e.g. "no replies drafted: …"; empty while it has a decision, a
+	// waiting proposal or a run.
+	Note          string `protobuf:"bytes,10,opt,name=note,proto3" json:"note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7635,6 +7639,13 @@ func (x *Case) GetPr() int64 {
 		return x.Pr
 	}
 	return 0
+}
+
+func (x *Case) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
 }
 
 // CaseFacts are what a case looked like.
@@ -13317,7 +13328,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05added\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05added\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\x05 \x01(\tR\tlastError\x124\n" +
-	"\aexpires\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\"\x91\x02\n" +
+	"\aexpires\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\"\xa5\x02\n" +
 	"\x04Case\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -13327,7 +13338,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\bdecision\x18\x06 \x01(\v2\x12.ghhud.v1.DecisionR\bdecision\x12 \n" +
 	"\vsupervising\x18\a \x01(\bR\vsupervising\x12.\n" +
 	"\bproposal\x18\b \x01(\v2\x12.ghhud.v1.ProposalR\bproposal\x12\x0e\n" +
-	"\x02pr\x18\t \x01(\x03R\x02pr\"g\n" +
+	"\x02pr\x18\t \x01(\x03R\x02pr\x12\x12\n" +
+	"\x04note\x18\n" +
+	" \x01(\tR\x04note\"g\n" +
 	"\tCaseFacts\x12\x10\n" +
 	"\x03prs\x18\x01 \x03(\x03R\x03prs\x12\x17\n" +
 	"\aon_base\x18\x02 \x01(\bR\x06onBase\x12\x19\n" +

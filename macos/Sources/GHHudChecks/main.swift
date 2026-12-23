@@ -721,6 +721,50 @@ do {
     check(fs.title == "acme/app#40 needs-human" && fs.scope.isEmpty && fs.proposal == "p3"
           && fs.status == "supervisor proposes posting /fs-fix drop the retry in sync.go:40 as you", "fullsend case \(fs.title) \(fs.status)")
 
+    // What a case left to you says and offers.
+    var left = Ghhud_V1_Case()
+    left.id = "review_reply|acme/r|#7"
+    left.kind = "review_reply"
+    left.repo = "acme/r"
+    left.pr = 7
+    left.facts.prs = [7]
+    left.note = "no replies drafted:\nneeds a code change"
+    let lr = CaseRow(left)
+    check(lr.bare && lr.status == "needs you" && lr.headline == "needs you" && lr.why == "no replies drafted: needs a code change"
+          && lr.actions.isEmpty && lr.prs.map(\.ref) == ["acme/r#7"]
+          && lr.urls.map(\.absoluteString) == ["https://github.com/acme/r/pull/7"], "case left to you \(lr)")
+    check(!drafted.bare && drafted.why.isEmpty && !CaseRow(c).bare, "a drafted or supervised case isn't bare")
+    var esc = Ghhud_V1_Case()
+    esc.id = "shared_failure|acme/r|gate"
+    esc.kind = "shared_failure"
+    esc.repo = "acme/r"
+    esc.check = "gate"
+    esc.facts.prs = [1, 2]
+    esc.decision.kind = "escalate"
+    esc.decision.by = "sup"
+    esc.decision.summary = "Needs an\nok"
+    esc.decision.options = ["Post  it"]
+    var a0 = Ghhud_V1_CaseAction()
+    a0.kind = .release; a0.label = "Release"
+    var a1 = Ghhud_V1_CaseAction()
+    a1.kind = .postComment; a1.label = "Authorize"; a1.comment = "/ok-to-test abc"; a1.prNumbers = [1, 2]
+    var a2 = Ghhud_V1_CaseAction()
+    a2.kind = .noopPush; a2.label = "Push"
+    esc.decision.actions = [a0, a1, a2]
+    let ec = CaseRow(esc)
+    check(ec.headline == "escalated (sup)" && ec.why == "Needs an ok" && ec.options == ["Post it"] && !ec.bare, "escalated case \(ec)")
+    check(ec.actions.map(\.index) == [1, 2] && ec.actions.map(\.undoable) == [false, true]
+          && ec.actions[0].comment == "/ok-to-test abc" && ec.actions[0].scope == "#1, #2" && ec.actions[1].comment.isEmpty,
+          "case actions keep the hub's index \(ec.actions)")
+    check(ec.urls.count == 2, "a few PRs all open")
+    esc.facts.prs = [1, 2, 3, 4, 5, 6]
+    check(CaseRow(esc).urls.map(\.absoluteString) == ["https://github.com/acme/r/pulls"], "many PRs open the repo's list")
+    esc.proposal.id = "p9"
+    check(CaseRow(esc).actions.isEmpty, "a waiting proposal hides the old decision's actions")
+    c.proposal.status = "pending"
+    c.supervising = false
+    check(CaseRow(c).prs.map(\.num) == [9, 1, 2], "the proposed fix comes first \(CaseRow(c).prs)")
+
     func node(_ ref: String, _ state: String, gate: String = "") -> Ghhud_V1_EpicNode {
         var n = Ghhud_V1_EpicNode()
         n.ref = ref
@@ -772,6 +816,28 @@ do {
     fin.state = "closed"
     fin.closedNote = "finished by gh-hud"
     check(EpicRow(fin).planToFinish == nil && EpicRow(fin).status == "finished by gh-hud · 1/2 done, 0 ready, 0 in progress", "closed epic \(EpicRow(fin).status)")
+    // Every row in the pane resolves to its commands and its link.
+    var withPR = e
+    withPR.plan.nodes[3].pr = 77
+    var ps = Ghhud_V1_Snapshot()
+    ps.plan = [row(1, task: "fix", kind: "next")]
+    ps.cases = [left]
+    ps.epics = [withPR]
+    func urls(_ id: String?) -> [String]? { PlanList.target(id, in: ps)?.urls.map(\.absoluteString) }
+    check(urls("fix|acme/r#1") == PlanList.groups(ps)[0].rows[0].url.map { [$0.absoluteString] }, "a plan row's target")
+    check(urls(left.id) == ["https://github.com/acme/r/pull/7"], "a case's target")
+    check(urls("acme/r#50") == ["https://github.com/acme/r/issues/50"], "an epic's target \(urls("acme/r#50") ?? [])")
+    check(urls("piece|acme/r#50|acme/lib#4") == ["https://github.com/acme/lib/pull/77"], "a piece opens its PR")
+    check(urls("piece|acme/r#50|acme/r#52") == ["https://github.com/acme/r/issues/52"], "a piece with no PR opens its issue")
+    check(urls("gone") == nil && urls(nil) == nil, "no such row")
+    var oldRun = Ghhud_V1_Run(), newRun = Ghhud_V1_Run()
+    oldRun.id = "old"; oldRun.ref = "acme/lib#4"; oldRun.status = "running"
+    newRun.id = "new"; newRun.ref = "acme/lib#4"; newRun.status = "ok"
+    ps.runs = [newRun, oldRun]
+    let made = PlanList.itemRow(ref: "acme/lib#4", url: nil, title: "T", in: ps)
+    check(made.id == "https://github.com/acme/lib/issues/4" && made.ref == "acme/lib#4" && made.latestRun?.id == "old",
+          "an unlisted item, with its live run \(made)")
+
     e.state = "planned"
     check(EpicRow(e).planToApprove == "p1" && !EpicRow(e).open[2].clearable, "planned: approve the plan, gates wait")
     e.plan.stale = true

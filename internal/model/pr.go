@@ -566,19 +566,16 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		if t.IsResolved {
 			continue
 		}
-		opener := ""
-		if len(t.Comments.Nodes) > 0 {
-			opener = t.Comments.Nodes[0].Author.Login
-		}
+		byBot := len(t.Comments.Nodes) > 0 && t.Comments.Nodes[0].Author.isBot(bots)
 		// Done: nothing left in it but the resolve. Its last word is mine
 		// (answered), a review bot declared its own finding fixed, or it is
 		// a bot's finding on code that has since changed.
 		if lw := t.Last.Nodes; t.ID != "" && ((me != "" && len(lw) > 0 && lw[0].Author.Login == me) ||
-			(len(lw) > 0 && botResolved(lw[0].Author.Login, lw[0].Body, bots)) ||
-			(t.IsOutdated && opener != "" && bots.IsBot(opener))) {
+			(len(lw) > 0 && botResolved(lw[0].Author, lw[0].Body, bots)) ||
+			(t.IsOutdated && byBot)) {
 			it.DoneThreads = append(it.DoneThreads, t.ID)
 		}
-		if opener != "" && bots.IsBot(opener) {
+		if byBot {
 			it.BotThread++
 			if lw := t.Last.Nodes; t.ID != "" && len(lw) > 0 && NeedsHumanReply(lw[0].Body) {
 				it.NeedsHumanThreads = append(it.NeedsHumanThreads, t.ID)
@@ -588,7 +585,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 			// dealt with; the rest are for feedback to answer.
 			last := t.Last.Nodes
 			answered := me != "" && len(last) > 0 && last[0].Author.Login == me
-			resolved := len(last) > 0 && botResolved(last[0].Author.Login, last[0].Body, bots)
+			resolved := len(last) > 0 && botResolved(last[0].Author, last[0].Body, bots)
 			if !t.IsOutdated && !answered && !resolved {
 				it.BotThreadOpen++
 			}
@@ -709,8 +706,8 @@ func fixReplyField(body, key string) string {
 
 // botResolved says whether a thread's last comment is a review bot closing
 // its own finding.
-func botResolved(login, body string, bots *BotFilter) bool {
-	return bots.IsBot(login) && strings.HasPrefix(strings.TrimSpace(body), reviewResolveMarker)
+func botResolved(by threadAuthor, body string, bots *BotFilter) bool {
+	return by.isBot(bots) && strings.HasPrefix(strings.TrimSpace(body), reviewResolveMarker)
 }
 
 // threadsRequired reports whether the base branch's rules hold a merge

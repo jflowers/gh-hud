@@ -440,6 +440,26 @@ public final class HubConnection {
         return Self.result(await client.releasePlan(request: req, headers: hub.authHeaders))
     }
 
+    /// Runs one of a case's actions, by its place in the decision. The
+    /// answer's status says whether it ran ("ok"), waits out its undo
+    /// window ("pending_undo"), or didn't run ("superseded", "error").
+    public func executeCaseAction(caseID: String, index: Int32) async -> Result<Ghhud_V1_ExecuteCaseActionResponse, CommandError> {
+        guard let hub, let client = slowCommands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_ExecuteCaseActionRequest()
+        req.caseID = caseID
+        req.actionIndex = index
+        return Self.result(await client.executeCaseAction(request: req, headers: hub.authHeaders))
+    }
+
+    /// Stops a case action while its undo window is open.
+    public func cancelPendingAction(caseID: String, index: Int32) async -> Result<Ghhud_V1_CancelPendingActionResponse, CommandError> {
+        guard let hub, let client = commands else { return .failure(.notConnected) }
+        var req = Ghhud_V1_CancelPendingActionRequest()
+        req.caseID = caseID
+        req.actionIndex = index
+        return Self.result(await client.cancelPendingAction(request: req, headers: hub.authHeaders))
+    }
+
     /// Opens and enrolls the wrap-up epic a release_due case's answer
     /// proposes (#558); the epic's ref, and a note when something must be
     /// fixed by hand.

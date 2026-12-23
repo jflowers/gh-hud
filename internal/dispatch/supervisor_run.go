@@ -89,6 +89,26 @@ type supState struct {
 	// answer is a release_due case's escalation, which stands on the
 	// case as its decision (release_due.go).
 	answer *Proposal
+	// settled is an answer that no longer waits for you: the case's Note
+	// says how it ended.
+	settled *Proposal
+}
+
+// outcome says how a settled proposal ended, for a case left to you.
+func (p Proposal) outcome() string {
+	switch p.Status {
+	case ProposalRejected:
+		return "you rejected the supervisor's answer"
+	case ProposalRefused:
+		return "the supervisor's answer couldn't be applied: " + p.Note
+	case ProposalApproved:
+		if p.Note != "" {
+			return p.Note
+		}
+		return "you approved: " + p.Decision.Summary
+	default:
+		return p.Decision.Summary
+	}
 }
 
 // supervising is the stage of a PR whose shared failure the supervisor is
@@ -126,6 +146,10 @@ func (d *Dispatcher) supStatesLocked() map[string]supState {
 		case p.Status == ProposalApplied && strings.HasPrefix(p.Decision.Case, string(CaseReleaseDue)+"|"):
 			st := out[p.Decision.Case]
 			st.answer = &p
+			out[p.Decision.Case] = st
+		default:
+			st := out[p.Decision.Case]
+			st.settled = &p
 			out[p.Decision.Case] = st
 		}
 	}

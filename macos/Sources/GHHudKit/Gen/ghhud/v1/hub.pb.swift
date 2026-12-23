@@ -3414,6 +3414,14 @@ public nonisolated struct Ghhud_V1_Case: @unchecked Sendable {
     set {_uniqueStorage()._pr = newValue}
   }
 
+  /// note: how the supervisor's last answer ended when the case is left to
+  /// you, e.g. "no replies drafted: …"; empty while it has a decision, a
+  /// waiting proposal or a run.
+  public var note: String {
+    get {_storage._note}
+    set {_uniqueStorage()._note = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10793,7 +10801,7 @@ nonisolated extension Ghhud_V1_QueueEntry: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Case"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0\u{1}note\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10805,6 +10813,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _supervising: Bool = false
     var _proposal: Ghhud_V1_Proposal? = nil
     var _pr: Int64 = 0
+    var _note: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10824,6 +10833,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _supervising = source._supervising
       _proposal = source._proposal
       _pr = source._pr
+      _note = source._note
     }
   }
 
@@ -10851,6 +10861,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 7: try { try decoder.decodeSingularBoolField(value: &_storage._supervising) }()
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._proposal) }()
         case 9: try { try decoder.decodeSingularInt64Field(value: &_storage._pr) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._note) }()
         default: break
         }
       }
@@ -10890,6 +10901,9 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if _storage._pr != 0 {
         try visitor.visitSingularInt64Field(value: _storage._pr, fieldNumber: 9)
       }
+      if !_storage._note.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._note, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10908,6 +10922,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._supervising != rhs_storage._supervising {return false}
         if _storage._proposal != rhs_storage._proposal {return false}
         if _storage._pr != rhs_storage._pr {return false}
+        if _storage._note != rhs_storage._note {return false}
         return true
       }
       if !storagesAreEqual {return false}

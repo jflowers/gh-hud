@@ -4,7 +4,8 @@ import SwiftUI
 
 // The Plan pane: the TUI's tab p. Open cases and enrolled epics, then what
 // agents work on next in start order and what's running, waiting, stopped
-// and merging.
+// and merging. Every row works like the other panes' rows: double-click
+// opens it on GitHub, and the right-click menu has its commands.
 
 struct PlanPane: View {
     let conn: HubConnection
@@ -21,12 +22,15 @@ struct PlanPane: View {
             Text(PlanList.summary(s)).font(.callout).foregroundStyle(.secondary)
             if !cases.isEmpty {
                 Section("Cases") {
-                    ForEach(cases) { c in CaseView(row: c, cmds: cmds) }
+                    ForEach(cases) { c in CaseView(row: c, cmds: cmds).tag(c.id) }
                 }
             }
             if !epics.isEmpty {
                 Section("Epics") {
-                    ForEach(epics) { e in EpicView(row: e, cmds: cmds) }
+                    ForEach(epics) { e in
+                        EpicView(row: e, cmds: cmds).tag(e.id).listRowSeparator(.hidden, edges: .bottom)
+                        EpicPieces(row: e, cmds: cmds, ui: ui)
+                    }
                 }
             }
             ForEach(groups) { g in
@@ -41,11 +45,9 @@ struct PlanPane: View {
             }
         }
         .contextMenu(forSelectionType: PlanItem.ID.self) { ids in
-            if let r = rows.first(where: { ids.contains($0.id) }) {
-                cmds.menu(r)
-            }
+            if let t = PlanList.target(ids.first, in: conn.snapshot) { cmds.menu(t) }
         } primaryAction: { ids in
-            if let u = rows.first(where: { ids.contains($0.id) })?.url { NSWorkspace.shared.open(u) }
+            if let t = PlanList.target(ids.first, in: conn.snapshot) { cmds.open(t.urls) }
         }
         .onDeleteCommand {
             if let r = selected(rows), r.queued != nil { cmds.unqueue(r) }
@@ -71,6 +73,24 @@ struct PlanPane: View {
         } message: { e in
             Text("gh-hud posts the summary shown under \(e.ref) as you, then closes the epic as completed.")
         }
+        .confirmationDialog(
+            "Open a wrap-up epic for \(ui.wrapping?.release?.name ?? "")?",
+            isPresented: Binding(get: { ui.wrapping != nil }, set: { if !$0 { ui.wrapping = nil } }),
+            presenting: ui.wrapping
+        ) { c in
+            Button("Open Epic") { cmds.wrapUp(c) }
+        } message: { c in
+            Text("gh-hud opens \u{201C}Release \(c.release?.name ?? "")\u{201D} with \(c.release?.issues ?? "") and a release piece as sub-issues, as you, and enrolls it. Its plan waits for your approval; the release is still yours to cut.")
+        }
+        .confirmationDialog(
+            "\(ui.posting?.label ?? "")?",
+            isPresented: Binding(get: { ui.posting != nil }, set: { if !$0 { ui.posting = nil } }),
+            presenting: ui.posting
+        ) { a in
+            Button("Post as You") { cmds.run(a) }
+        } message: { a in
+            Text("gh-hud posts this comment on \(a.scope.isEmpty ? "the case's PR" : a.scope), as you:\n\n\(a.comment)")
+        }
         .sheet(isPresented: $ui.enrolling) {
             EnrollSheet(conn: conn, ui: ui)
         }
@@ -91,7 +111,16 @@ struct PlanTools: ToolbarContent {
         let rows = PlanList.groups(conn.snapshot).flatMap(\.rows)
         let picked = rows.first { $0.id == ui.planSelection }
         let queued = picked?.queued != nil && cmds.off == nil
+        let agentRow = PlanList.target(ui.planSelection, in: conn.snapshot).flatMap(cmds.agentRow)
         ToolbarItemGroup {
+            Button {
+                if let agentRow { ItemCommands(conn: conn, ui: ui).startAgent(agentRow) }
+            } label: {
+                Label("Start Agent", systemImage: "play.circle")
+            }
+            .help(cmds.off ?? agentRow.map { "Start an agent on \($0.ref)" } ?? "Select an issue or PR to start an agent on")
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(agentRow == nil || cmds.off != nil)
             Button {
                 if let picked { cmds.move(picked, by: -1) }
             } label: {
@@ -138,17 +167,56 @@ struct PlanCommands {
         conn.status == .connected ? ItemList.commandsOff(conn.snapshot) : "Not connected to the hub"
     }
 
-    private func row(_ r: PlanItem) -> ItemRow { ItemRow(r.item, me: conn.snapshot.result.user) }
+    private var items: ItemCommands { ItemCommands(conn: conn, ui: ui) }
+
+    private func row(_ r: PlanItem) -> ItemRow { PlanList.itemRow(r.item, ref: r.ref, in: conn.snapshot) }
+
+    private func row(_ p: CaseRow.PR) -> ItemRow {
+        PlanList.itemRow(ref: p.ref, url: p.url, title: "", in: conn.snapshot)
+    }
+
+    private func row(_ p: EpicRow.Piece) -> ItemRow {
+        PlanList.itemRow(ref: p.ref, url: nil, title: p.title, in: conn.snapshot)
+    }
+
+    /// The issue or PR Start Agent acts on, when the row is about one.
+    func agentRow(_ t: PlanTarget) -> ItemRow? {
+        switch t {
+        case .item(let r): return r.missing ? nil : row(r)
+        case .openCase(let c): return c.prs.count == 1 ? row(c.prs[0]) : nil
+        case .epic: return nil
+        case .piece(let p): return row(p)
+        }
+    }
+
+    func open(_ urls: [URL]) {
+        for u in urls { NSWorkspace.shared.open(u) }
+    }
+
+    /// The right-click menu of any row: its own commands, the item
+    /// commands the other panes have, then the links.
+    @ViewBuilder
+    func menu(_ t: PlanTarget) -> some View {
+        switch t {
+        case .item(let r): menu(r)
+        case .openCase(let c): menu(c)
+        case .epic(let e): menu(e)
+        case .piece(let p): menu(p)
+        }
+        if !t.urls.isEmpty {
+            Divider()
+            Button(t.urls.count > 1 ? "Open \(t.urls.count) on GitHub" : "Open on GitHub") { open(t.urls) }
+            Button(t.urls.count > 1 ? "Copy \(t.urls.count) Links" : "Copy Link") {
+                copy(t.urls.map(\.absoluteString).joined(separator: "\n"))
+            }
+        }
+    }
 
     @ViewBuilder
-    func menu(_ r: PlanItem) -> some View {
+    private func menu(_ r: PlanItem) -> some View {
         let off = off
-        if let u = r.url {
-            Button("Open on GitHub") { NSWorkspace.shared.open(u) }
-            Button("Copy Link") { copy(u.absoluteString) }
-            Divider()
-        }
-        Button("Start Agent…") { ui.sheet = AgentRequest(row: row(r), queue: false) }
+        let one = row(r)
+        Button("Start Agent…") { items.startAgent(one) }
             .disabled(off != nil || r.missing)
         if r.queued != nil {
             Button("Move Earlier") { move(r, by: -1) }.disabled(off != nil)
@@ -162,23 +230,126 @@ struct PlanCommands {
         } else if !r.task.isEmpty {
             Button("Queue \(r.task)") { enqueue(r) }.disabled(off != nil)
         } else {
-            Button("Add to Queue…") { ui.sheet = AgentRequest(row: row(r), queue: true) }.disabled(off != nil)
-        }
-        if Nudge.ref(url: r.item.url) != nil {
-            let cmds = ItemCommands(conn: conn, ui: ui)
-            Button("Nudge Maintainers…") { cmds.askNudge(url: r.item.url) }
-                .disabled(cmds.nudgeOff(url: r.item.url) != nil)
-        }
-        if let run = liveRun(r) {
-            Divider()
-            Button("Cancel \(run.task) Run…") {
-                ItemCommands(conn: conn, ui: ui).askCancel(id: run.id, label: "\(run.task) on \(r.ref)")
-            }
-            .disabled(off != nil)
+            Button("Add to Queue…") { items.queue(one) }.disabled(off != nil)
         }
         if r.gated {
-            Divider()
             Button("Clear Gate") { clearGate(epic: r.epic, piece: r.ref) }.disabled(off != nil)
+        }
+        if Nudge.ref(url: r.item.url) != nil {
+            Button("Nudge Maintainers…") { items.askNudge(url: r.item.url) }
+                .disabled(items.nudgeOff(url: r.item.url) != nil)
+        }
+        items.runMenu(one)
+    }
+
+    @ViewBuilder
+    private func menu(_ c: CaseRow) -> some View {
+        let off = off
+        if c.proposal != nil {
+            Button(c.isReview ? "Post as You" : "Approve") { approve(c) }.disabled(off != nil)
+            Button("Reject") { reject(c) }.disabled(off != nil)
+            Divider()
+        }
+        if !c.actions.isEmpty {
+            ForEach(c.actions, id: \.index) { a in
+                Button(a.title) { ask(a) }.disabled(off != nil)
+            }
+            Divider()
+        }
+        if let r = c.release {
+            releaseMenu(c, r).disabled(off != nil)
+        }
+        if c.prs.count == 1 {
+            items.menu(row(c.prs[0]))
+        } else {
+            ForEach(c.prs, id: \.ref) { p in
+                Menu("#\(p.num)") {
+                    items.menu(row(p))
+                    if let u = p.url {
+                        Divider()
+                        Button("Open on GitHub") { open([u]) }
+                        Button("Copy Link") { copy(u.absoluteString) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A due release's commands, as buttons under the case or in its menu.
+    @ViewBuilder
+    func releaseMenu(_ c: CaseRow, _ r: CaseRow.Release) -> some View {
+        if !r.wrapUp.isEmpty {
+            Button("Wrap Up First…") { ui.wrapping = c }
+                .help("Open an epic of \(r.issues) that ends in releasing \(r.tag); you approve its plan, and cut the release yourself")
+        }
+        Button(r.tag.isEmpty ? "Cut Release…" : "Cut Release \(r.tag)…") {
+            ui.cutting = CutTarget(id: r.repo, tag: r.tag)
+        }
+        .help("Plan the release, check it, then run its release workflow")
+        Menu("Snooze") {
+            Button("For a Day") { snooze(r.repo, days: 1) }
+            Button("For a Week") { snooze(r.repo, days: 7) }
+            Button("Until the Next Release") { snooze(r.repo, days: 0) }
+        }
+        .fixedSize()
+    }
+
+    /// An epic's commands: its right-click menu and its … button.
+    @ViewBuilder
+    func menu(_ e: EpicRow) -> some View {
+        let off = off
+        if e.planToApprove != nil {
+            Button(e.approveTitle) { approve(e) }.disabled(off != nil)
+        }
+        if e.planToFinish != nil {
+            Button("Finish Epic…") { ui.finishing = e }.disabled(off != nil)
+        }
+        Button("Reread") { reread(e) }.disabled(off != nil)
+        Button("Drop…", role: .destructive) { ui.dropping = e }.disabled(off != nil)
+    }
+
+    @ViewBuilder
+    private func menu(_ p: EpicRow.Piece) -> some View {
+        let off = off
+        if p.clearable {
+            Button("Clear Gate") { clearGate(epic: p.epic, piece: p.ref) }.disabled(off != nil)
+            Divider()
+        }
+        items.menu(row(p))
+        if p.pr != nil, let u = Links.forRef(p.ref) {
+            Divider()
+            Button("Open Issue \(p.short)") { open([u]) }
+        }
+    }
+
+    /// Runs a case action, or asks first when it posts a comment as you.
+    func ask(_ a: CaseRow.Action) {
+        if a.comment.isEmpty { run(a) } else { ui.posting = a }
+    }
+
+    func run(_ a: CaseRow.Action) {
+        // The hub runs an action by its place in the decision, so one you
+        // looked at must still be the one there.
+        guard PlanList.cases(conn.snapshot).contains(where: { $0.actions.contains(a) }) else {
+            ui.say("\(a.label): the case changed, so nothing ran", bad: true)
+            return
+        }
+        ui.say("\(a.label)…")
+        Task {
+            switch await conn.executeCaseAction(caseID: a.caseID, index: a.index) {
+            case .success(let r) where r.status == "pending_undo": ui.say(r.result, undo: a)
+            case .success(let r): ui.say(r.result, bad: r.status != "ok")
+            case .failure(let why): ui.say("\(a.label): \(why)", bad: true)
+            }
+        }
+    }
+
+    func undo(_ a: CaseRow.Action) {
+        Task {
+            switch await conn.cancelPendingAction(caseID: a.caseID, index: a.index) {
+            case .success(let r): ui.say(r.result, bad: r.status != "cancelled")
+            case .failure(let why): ui.say("Can't undo \(a.label): \(why)", bad: true)
+            }
         }
     }
 
@@ -196,13 +367,6 @@ struct PlanCommands {
             if case .failure(let why) = await conn.moveQueued(task: r.task, ref: r.ref, by: delta) {
                 ui.say("Can't move \(r.task) \(r.ref): \(why)", bad: true)
             }
-        }
-    }
-
-    /// The run going on the row's PR or issue, if any.
-    func liveRun(_ r: PlanItem) -> Ghhud_V1_Run? {
-        conn.snapshot.runs.first { run in
-            run.ref == r.ref && (run.status == "running" || run.status == "blocked")
         }
     }
 
@@ -369,7 +533,6 @@ struct PlanRowView: View {
 struct CaseView: View {
     let row: CaseRow
     let cmds: PlanCommands
-    @State private var confirmWrap = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -378,7 +541,35 @@ struct CaseView: View {
                 Text(row.title).fontWeight(.medium)
                 Text(row.scope).foregroundStyle(.secondary)
                 Spacer()
-                Text(row.status).foregroundStyle(row.tone.color).lineLimit(1)
+                Text(row.headline).foregroundStyle(row.tone.color).lineLimit(1)
+            }
+            if !row.why.isEmpty {
+                Text(row.why).foregroundStyle(.secondary).lineLimit(4).padding(.leading, 22)
+            }
+            ForEach(Array(row.options.enumerated()), id: \.offset) { _, o in
+                Text("• \(o)").font(.callout).foregroundStyle(.secondary).lineLimit(2).padding(.leading, 22)
+            }
+            if !row.actions.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack { actionButtons }
+                    VStack(alignment: .leading) { actionButtons }
+                }
+                .controlSize(.small)
+                .disabled(cmds.off != nil)
+                .padding(.leading, 22)
+            }
+            if row.bare, !row.urls.isEmpty {
+                HStack {
+                    Button(row.isReview ? "Open Review Threads" : row.urls.count > 1 ? "Open \(row.urls.count) PRs" : "Open on GitHub") {
+                        cmds.open(row.urls)
+                    }
+                    if let one = cmds.agentRow(.openCase(row)) {
+                        Button("Start Agent…") { cmds.ui.sheet = AgentRequest(row: one, queue: false) }
+                            .disabled(cmds.off != nil)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.leading, 22)
             }
             if row.proposal != nil {
                 if !row.summary.isEmpty {
@@ -402,40 +593,45 @@ struct CaseView: View {
                 if !r.why.isEmpty {
                     Text(r.why).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                 }
-                HStack {
-                    if !r.wrapUp.isEmpty {
-                        Button("Wrap Up First…") { confirmWrap = true }
-                            .help("Open an epic of \(r.wrapUp.map { "#\($0)" }.joined(separator: ", ")) that ends in releasing \(r.tag); you approve its plan, and cut the release yourself")
-                            .confirmationDialog("Open a wrap-up epic for \(r.repo) \(r.tag)?", isPresented: $confirmWrap) {
-                                Button("Open Epic") { cmds.wrapUp(row) }
-                            } message: {
-                                Text("gh-hud opens \u{201C}Release \(r.repo) \(r.tag)\u{201D} with \(r.wrapUp.map { "#\($0)" }.joined(separator: ", ")) and a release piece as sub-issues, as you, and enrolls it. Its plan waits for your approval; the release is still yours to cut.")
-                            }
-                    }
-                    Button(r.tag.isEmpty ? "Cut Release…" : "Cut Release \(r.tag)…") {
-                        cmds.ui.cutting = CutTarget(id: r.repo, tag: r.tag)
-                    }
-                    .help("Plan the release, check it, then run its release workflow")
-                    Menu("Snooze") {
-                        Button("For a Day") { cmds.snooze(r.repo, days: 1) }
-                        Button("For a Week") { cmds.snooze(r.repo, days: 7) }
-                        Button("Until the Next Release") { cmds.snooze(r.repo, days: 0) }
-                    }
-                    .fixedSize()
-                }
+                HStack { cmds.releaseMenu(row, r) }
                 .controlSize(.small)
                 .disabled(cmds.off != nil)
             }
         }
         .padding(.vertical, 2)
     }
+
+    private var actionButtons: some View {
+        ForEach(row.actions, id: \.index) { a in
+            Button(a.title) { cmds.ask(a) }.help(a.help)
+        }
+    }
+}
+
+extension CaseRow.Action {
+    /// A button that asks first ends in …, as elsewhere.
+    var title: String { comment.isEmpty ? label : label + "…" }
+
+    var help: String {
+        let on = scope.isEmpty ? "" : " on \(scope)"
+        if !comment.isEmpty { return "Posts \u{201C}\(comment)\u{201D}\(on), as you; asks first" }
+        return undoable ? "Runs\(on) after a few seconds, while you can undo it" : "Runs\(on) at once"
+    }
+}
+
+extension CaseRow.Release {
+    /// "acme/tool v1.2.0"
+    var name: String { "\(repo) \(tag)" }
+    var issues: String { wrapUp.map { "#\($0)" }.joined(separator: ", ") }
+}
+
+extension EpicRow {
+    var approveTitle: String { budgetToGrant.map { "Approve Again (\($0) More Runs)" } ?? "Approve Plan" }
 }
 
 struct EpicView: View {
     let row: EpicRow
     let cmds: PlanCommands
-    /// Open pieces listed before "and N more".
-    private let shown = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -446,19 +642,13 @@ struct EpicView: View {
                 Spacer()
                 Text(row.status).foregroundStyle(row.tone.color).lineLimit(1)
                 Menu {
-                    if let u = row.url {
-                        Button("Open on GitHub") { NSWorkspace.shared.open(u) }
-                    }
-                    Button("Reread") { cmds.reread(row) }
-                    Divider()
-                    Button("Drop…", role: .destructive) { cmds.ui.dropping = row }
+                    cmds.menu(.epic(row))
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .disabled(cmds.off != nil)
             }
             if !row.changes.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
@@ -483,7 +673,7 @@ struct EpicView: View {
                 .padding(.leading, 22)
             }
             if row.planToApprove != nil {
-                Button(row.budgetToGrant.map { "Approve Again (\($0) More Runs)" } ?? "Approve Plan") { cmds.approve(row) }
+                Button(row.approveTitle) { cmds.approve(row) }
                     .controlSize(.small)
                     .disabled(cmds.off != nil)
             }
@@ -499,35 +689,67 @@ struct EpicView: View {
                 }
                 .padding(.leading, 22)
             }
-            ForEach(row.open.prefix(shown)) { p in
-                HStack(spacing: 6) {
-                    Text(EpicRow.mark(p.state)).frame(width: 14)
-                        .help(EpicRow.markHelp(p.state))
-                    Text(p.short).foregroundStyle(.secondary)
-                    Text(p.title).lineLimit(1)
-                    if !p.note.isEmpty {
-                        Text("· \(p.note)").foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if p.clearable {
-                        Button("Clear Gate") { cmds.clearGate(epic: row.ref, piece: p.ref) }
-                            .controlSize(.small)
-                            .disabled(cmds.off != nil)
-                    }
-                    if let tag = p.cut, let repo = row.releaseRepo {
-                        Button("Cut Release \(tag)…") { cmds.ui.cutting = CutTarget(id: repo, tag: tag) }
-                            .controlSize(.small)
-                            .help("Plan the release, check it, then run its release workflow; this piece closes once it's out")
-                            .disabled(cmds.off != nil)
-                    }
-                }
-                .padding(.leading, 22)
-                .opacity(p.active ? 1 : 0.65)
-            }
-            if row.open.count > shown {
-                Text("and \(row.open.count - shown) more").font(.caption).foregroundStyle(.secondary).padding(.leading, 22)
-            }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// An epic's open pieces, a list row each, so each can be selected, opened
+/// and right-clicked like any other row.
+struct EpicPieces: View {
+    let row: EpicRow
+    let cmds: PlanCommands
+    @ObservedObject var ui: DashboardState
+    /// Open pieces listed before "Show N More".
+    private let shown = 8
+
+    var body: some View {
+        let whole = ui.wholeEpics.contains(row.id)
+        ForEach(whole ? row.open : Array(row.open.prefix(shown))) { p in
+            PieceView(piece: p, releaseRepo: row.releaseRepo, cmds: cmds)
+                .tag(p.id)
+                .listRowSeparator(.hidden)
+        }
+        if row.open.count > shown {
+            Button(whole ? "Show Fewer" : "Show \(row.open.count - shown) More") {
+                if whole { ui.wholeEpics.remove(row.id) } else { ui.wholeEpics.insert(row.id) }
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+            .padding(.leading, 22)
+            .selectionDisabled()
+        }
+    }
+}
+
+struct PieceView: View {
+    let piece: EpicRow.Piece
+    let releaseRepo: String?
+    let cmds: PlanCommands
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(EpicRow.mark(piece.state)).frame(width: 14)
+                .help(EpicRow.markHelp(piece.state))
+            Text(piece.short).foregroundStyle(.secondary)
+            Text(piece.title).lineLimit(1)
+            if !piece.note.isEmpty {
+                Text("· \(piece.note)").foregroundStyle(.secondary).lineLimit(1)
+            }
+            if piece.clearable {
+                Button("Clear Gate") { cmds.clearGate(epic: piece.epic, piece: piece.ref) }
+                    .controlSize(.small)
+                    .disabled(cmds.off != nil)
+            }
+            if let tag = piece.cut, let releaseRepo {
+                Button("Cut Release \(tag)…") { cmds.ui.cutting = CutTarget(id: releaseRepo, tag: tag) }
+                    .controlSize(.small)
+                    .help("Plan the release, check it, then run its release workflow; this piece closes once it's out")
+                    .disabled(cmds.off != nil)
+            }
+        }
+        .padding(.leading, 22)
+        .opacity(piece.active ? 1 : 0.65)
     }
 }
 
