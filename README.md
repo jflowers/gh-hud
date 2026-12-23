@@ -2827,6 +2827,15 @@ next poll. After the local apply succeeds, a banner says gh-hud restarts
 into the new binary once idle (see "The hub"). With `self_restart = false`
 it reminds you to restart it.
 
+When the round ends with every machine current, gh-hud notifies once for
+that target ("fleet rollout done: 933d94d"): how many machines are
+current, how long the rollout took, which machines it applied to, and how
+many commits it rolled out. If unreachable machines were skipped, the
+notice names them, and a second, full notice follows once they take the
+target. A target that every machine already had sends nothing. The notice
+state is kept in `fleet.json`, so the hub's restart after its own apply
+doesn't repeat it.
+
 A commit range that only bumps tool pins skips the drain. mise installs
 each version in a directory of its own, and an agent that's running keeps
 the binaries it started with, so the machine applies with its agents
@@ -3401,7 +3410,7 @@ max_wait = "4h"            # drain grace before notifying (never forces)
 drain = "auto"             # "auto": a pin-only commit range applies undrained; "always": drain every apply
 summary = "agent"          # "agent": an agent sums up what a rollout rolls out; "commits": list the commits only
 ansible = "auto"           # "auto": run ansible/fleet-ansible for a range that changes ansible/; "off": never
-notify = true              # herdr push notifications (phone via Ovis)
+notify = true              # herdr push notifications (phone via Ovis): failures, blocks, long drains, rollout done
 ```
 
 ## Development

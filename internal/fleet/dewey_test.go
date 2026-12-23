@@ -288,8 +288,8 @@ func TestRolloutReindexesVaultsWhenDeweyChanges(t *testing.T) {
 	if h.coord.Busy() {
 		t.Error("Busy after the reindexes ended")
 	}
-	if h.notes.count() != 0 {
-		t.Errorf("notes = %v", h.notes.notes)
+	if n := h.notes.others(); len(n) != 0 {
+		t.Errorf("notes = %v", n)
 	}
 
 	// The next rollout leaves dewey alone: nothing is reindexed.
@@ -334,8 +334,8 @@ func TestRolloutReindexFailureDoesNotFailRollout(t *testing.T) {
 	if got := filterEvents(fd.eventLog(), "reindex lap1"); len(got) != 3 {
 		t.Errorf("lap1 reindexes = %v, want all three tried", got)
 	}
-	if h.notes.count() != 1 || !strings.Contains(h.notes.notes[0], "Dewey reindex incomplete on lap1") {
-		t.Errorf("notes = %v, want one about lap1", h.notes.notes)
+	if n := h.notes.others(); len(n) != 1 || !strings.Contains(n[0], "Dewey reindex incomplete on lap1") {
+		t.Errorf("notes = %v, want one about lap1", n)
 	}
 }
 

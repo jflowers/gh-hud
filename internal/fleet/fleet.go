@@ -108,7 +108,12 @@ type Coordinator struct {
 	skipWait        bool
 	rolloutDone     bool
 	notifiedBlocked string
-	machines        []*machineState
+	// done is this rollout's record for its completion notification
+	// (done.go): when it started, the machines it applied to, and which
+	// notices went out. Kept in fleet.json so a hub restart neither loses
+	// it nor sends a notice twice.
+	done     rolloutRecord
+	machines []*machineState
 
 	wake chan struct{}
 	// passWork counts the running Dewey reindex passes (deweypass.go).
@@ -406,6 +411,7 @@ func (c *Coordinator) planLocked() (string, op) {
 			ms.State = StateSkipped
 		}
 	}
+	c.notifyRoundLocked()
 	return "", opNone
 }
 
@@ -433,6 +439,7 @@ func (c *Coordinator) newTargetLocked(sha string) {
 	c.blocked = false
 	c.rolloutDone = false
 	c.skipWait = false
+	c.done = rolloutRecord{Target: sha, Started: c.opts.Clock.Now()}
 	for _, ms := range c.machines {
 		ms.State = StatePending
 		ms.LastErr = ""
@@ -633,6 +640,7 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	ms.State = StateCurrent
 	ms.Reachable = true
 	ms.LastErr = ""
+	c.done.appliedLocked(target, name)
 	c.startRolloutReindexLocked(name, ms.DeweyBefore, ms.deweyBeforeErr)
 	ms.DeweyBefore, ms.deweyBeforeErr = "", ""
 	ms.Pruned = pruned

@@ -225,6 +225,32 @@ func (f *fakeNotifier) count() int {
 	return len(f.notes)
 }
 
+// others is the notes besides a rollout's completion notice (done.go).
+func (f *fakeNotifier) others() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, n := range f.notes {
+		if !strings.HasPrefix(n, "fleet rollout done: ") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// done is the completion notices.
+func (f *fakeNotifier) done() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, n := range f.notes {
+		if strings.HasPrefix(n, "fleet rollout done: ") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 type fakeClock struct{ now time.Time }
 
 func (f *fakeClock) Now() time.Time { return f.now }
@@ -509,8 +535,11 @@ func TestRolloutHappyPath(t *testing.T) {
 	if len(h.sched.drain) != 0 {
 		t.Errorf("drain set = %v, want empty after completion", h.sched.drain)
 	}
-	if n := h.notes.count(); n != 0 {
-		t.Errorf("notifications = %d, want 0 on a clean rollout", n)
+	if n := h.notes.others(); len(n) != 0 {
+		t.Errorf("notifications = %v, want only the completion notice on a clean rollout", n)
+	}
+	if d := h.notes.done(); len(d) != 1 || d[0] != "fleet rollout done: "+shortSHA(targetSHA)+" | 3/3 machines current; applied on lap1, lap2, hub." {
+		t.Errorf("completion notices = %q", d)
 	}
 
 	// A new target restarts the rollout: every machine is pending again.
