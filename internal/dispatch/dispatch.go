@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -447,6 +448,7 @@ type Dispatcher struct {
 	starting map[string][]string
 	stateMod time.Time // state.json mtime at the last load or save
 	ownMu    sync.Mutex
+	closing  bool // guarded by ownMu: stopping, so no launch and no new lock (Drain)
 	// optsMu guards opts, which SetOptions swaps on a config reload; read
 	// it through o(). retired are machines a reload removed, kept so runs
 	// already on them stay reachable.
@@ -2443,9 +2445,27 @@ func (d *Dispatcher) loadState() {
 		return
 	}
 	var recs []Record
-	if json.Unmarshal(data, &recs) == nil {
-		d.records = recs
+	if err := json.Unmarshal(data, &recs); err != nil {
+		d.keepBadState(path, data, err)
+		return
 	}
+	d.records = recs
+}
+
+// keepBadState copies a state.json that doesn't parse to state.json.bad
+// and says so: the next save replaces the file, and with it every run on
+// record.
+func (d *Dispatcher) keepBadState(path string, data []byte, cause error) {
+	logf := d.logf
+	if logf == nil {
+		logf = log.Printf
+	}
+	bad := path + ".bad"
+	if !writeAtomic(bad, data) {
+		logf("dispatch: %s doesn't parse, and couldn't be copied to %s: %v", path, bad, cause)
+		return
+	}
+	logf("dispatch: %s doesn't parse, so its runs are lost to this gh-hud; kept a copy in %s: %v", path, bad, cause)
 }
 
 func (d *Dispatcher) saveStateLocked() {
@@ -2463,7 +2483,10 @@ func (d *Dispatcher) saveStateLocked() {
 		return
 	}
 	path := filepath.Join(d.o().StateDir, "state.json")
-	_ = os.WriteFile(path, data, 0o600)
+	// Never in place: a quit part way would leave a file that doesn't parse.
+	if !writeAtomic(path, data) {
+		return
+	}
 	if st, err := os.Stat(path); err == nil {
 		d.stateMod = st.ModTime()
 	}

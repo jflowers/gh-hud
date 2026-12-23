@@ -294,6 +294,7 @@ the paths. The hub runs `gh`, `git`, `ssh`, `herdr` and `opencode`, so
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>60</integer>
   <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/gh-hud.log</string>
 </dict>
 </plist>
@@ -310,6 +311,10 @@ With `KeepAlive`, launchd restarts the hub if it exits. While a dashboard
 runs its own hub, `gh-hud serve` exits with "already serving" and launchd
 retries every 10 seconds, taking over once that dashboard quits. Start
 your dashboards after the agent to attach to it from the start.
+
+Asked to stop, the hub cancels the agent launches in progress and waits up
+to 45 seconds for each to be recorded or undone, so no agent outlives it
+unrecorded. `ExitTimeOut` keeps launchd from killing it before that.
 
 The hub reads its config when it starts: restart it after editing
 `config.toml`.

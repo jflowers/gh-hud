@@ -136,5 +136,10 @@ func (c *Coordinator) persistLocked() {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(c.statePath(), data, 0o600)
+	// Through a rename: a quit part way through a write in place would
+	// leave a file that doesn't parse, and the rollout forgotten.
+	tmp := c.statePath() + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, c.statePath())
+	}
 }
