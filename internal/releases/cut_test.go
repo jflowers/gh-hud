@@ -139,6 +139,14 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 		{"cancelled while running", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "GitHub Actions 3", "steps": [{}], "labels": ["macos-14"]}`
 		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		// Either sign of a runner means the job started: a cancel then is
+		// a failure, not GitHub running short of macOS runners (#590).
+		{"cancelled after a runner took it, before a step", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "GitHub Actions 3", "steps": [], "labels": ["macos-14"]}`
+		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		{"cancelled with steps and no runner name", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [{}], "labels": ["macos-14"]}`
+		}, CheckCI, "failed on 1111111: build (macos-14)"},
 		{"cancelled linux job", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [], "labels": ["ubuntu-latest"]}`
 		}, CheckCI, "build (macos-14)"},
@@ -545,5 +553,106 @@ func TestCallsShipWithTag(t *testing.T) {
 		if got := callsShipWithTag([]byte(src)); got != want {
 			t.Errorf("callsShipWithTag(%q) = %v, want %v", src, got, want)
 		}
+	}
+}
+
+// cancelOnLook ends the cut's context at its first look for the run, and
+// that look fails.
+type cancelOnLook struct {
+	*fakeGitHub
+	path   string
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnLook) REST(ctx context.Context, path string, out any) error {
+	if path == c.path {
+		c.fakeAPI.mu.Lock()
+		if c.calls == nil {
+			c.calls = map[string]int{}
+		}
+		c.calls[path]++
+		c.fakeAPI.mu.Unlock()
+		c.cancel()
+		return errors.New("HTTP 502")
+	}
+	return c.fakeGitHub.REST(ctx, path, out)
+}
+
+// TestCut_RunLookupEndsWithItsContext: a context that ends while Cut waits
+// to look again stops the looking at once, with the last look's error;
+// the release is dispatched, so Cut still succeeds (#590).
+func TestCut_RunLookupEndsWithItsContext(t *testing.T) {
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f := releasable()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	api := &cancelOnLook{fakeGitHub: f, path: runs, cancel: cancel}
+	type result struct {
+		res *CutResult
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := Cut(ctx, api, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Hour, Tries: 3})
+		done <- result{res, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil || r.res.RunURL != "" || r.res.RunErr != "HTTP 502" {
+			t.Errorf("result = %+v, %v; want dispatched, no run, the look's error", r.res, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Cut waited out its poll after its context ended")
+	}
+	if len(f.posts) != 1 || f.calls[runs] != 1 {
+		t.Errorf("posts %q, %d looks; want one dispatch and one look", f.posts, f.calls[runs])
+	}
+}
+
+// TestCut_RunFoundAfterAFailedLook: a look that fails and a later one
+// that finds the run report the run and no error (#590).
+func TestCut_RunFoundAfterAFailedLook(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f := releasable()
+	f.resp[runs] = `{"workflow_runs": [{"head_sha": "` + head + `", "html_url": "https://x/runs/new", "created_at": "2026-12-20T12:00:01Z"}]}`
+	res, err := Cut(t.Context(), &failFirst{fakeGitHub: f, path: runs}, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head,
+		Now: func() time.Time { return now }, Poll: time.Millisecond, Tries: 3})
+	if err != nil || res.RunURL != "https://x/runs/new" || res.RunErr != "" {
+		t.Errorf("result = %+v, %v; want the run, no error", res, err)
+	}
+	if f.calls[runs] != 1 { // failFirst answered the first look itself
+		t.Errorf("fake looks = %d, want 1 after the failed one", f.calls[runs])
+	}
+}
+
+// TestCut_DefaultPoll: with no Poll or Tries set, a run on the first look
+// is reported without waiting.
+func TestCut_DefaultPoll(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f := releasable()
+	f.resp[runs] = `{"workflow_runs": [{"head_sha": "` + head + `", "html_url": "https://x/runs/new", "created_at": "2026-12-20T12:00:01Z"}]}`
+	start := time.Now()
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Now: func() time.Time { return now }})
+	if err != nil || res.RunURL != "https://x/runs/new" {
+		t.Errorf("result = %+v, %v", res, err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("took %v: a run on the first look needs no wait", time.Since(start))
+	}
+}
+
+// TestCut_PlanReadFails: a plan that can't be read is Cut's error, and
+// nothing is dispatched.
+func TestCut_PlanReadFails(t *testing.T) {
+	f := releasable()
+	f.errs = map[string]error{"repos/acme/tool/commits/" + head + "/check-runs?per_page=100": errors.New("HTTP 502")}
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Millisecond, Tries: 1})
+	if res != nil || err == nil || !strings.Contains(err.Error(), "read acme/tool's checks: HTTP 502") || errors.Is(err, ErrRefused) {
+		t.Errorf("Cut = %+v, %v; want the read error", res, err)
+	}
+	if len(f.posts) != 0 {
+		t.Errorf("dispatched anyway: %q", f.posts)
 	}
 }
