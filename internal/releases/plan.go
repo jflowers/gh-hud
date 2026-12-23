@@ -231,23 +231,7 @@ func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, he
 		return Check{Name: CheckCI, Detail: wf.File + ": " + wf.CIChecksErr}, nil
 	}
 	if want != "" && want != p.Head {
-		var cmp struct {
-			Status string `json:"status"`
-		}
-		if err := api.REST(ctx, "repos/"+p.Repo+"/compare/"+url.PathEscape(p.Branch)+"..."+url.PathEscape(want), &cmp); err != nil {
-			if notFound(err) {
-				return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't a commit in %s", shortSHA(want), p.Repo)}, nil
-			}
-			return Check{}, fmt.Errorf("compare %s with %s: %w", shortSHA(want), p.Branch, err)
-		}
-		if cmp.Status != "behind" && cmp.Status != "identical" {
-			return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't on %s", shortSHA(want), p.Branch)}, nil
-		}
-		c, err := ciCheck(ctx, api, p.Repo, want, wf.CIChecks)
-		if err == nil && c.OK {
-			p.SHA = want
-		}
-		return c, err
+		return p.wantCommit(ctx, api, wf, want)
 	}
 	if want != "" || (p.Latest != "" && p.Ahead <= 0) {
 		// HEAD was asked for, or there's nothing since the latest tag to
@@ -258,8 +242,39 @@ func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, he
 		}
 		return c, err
 	}
-	cur := head
+	return p.walkBack(ctx, api, wf, head)
+}
+
+// wantCommit checks want, a commit asked for that isn't HEAD: it must be a
+// commit in the repo and on Branch, and its CI must pass. p.SHA is it when
+// it does.
+func (p *Plan) wantCommit(ctx context.Context, api API, wf releaseWorkflow, want string) (Check, error) {
+	var cmp struct {
+		Status string `json:"status"`
+	}
+	if err := api.REST(ctx, "repos/"+p.Repo+"/compare/"+url.PathEscape(p.Branch)+"..."+url.PathEscape(want), &cmp); err != nil {
+		if notFound(err) {
+			return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't a commit in %s", shortSHA(want), p.Repo)}, nil
+		}
+		return Check{}, fmt.Errorf("compare %s with %s: %w", shortSHA(want), p.Branch, err)
+	}
+	if cmp.Status != "behind" && cmp.Status != "identical" {
+		return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't on %s", shortSHA(want), p.Branch)}, nil
+	}
+	c, err := ciCheck(ctx, api, p.Repo, want, wf.CIChecks)
+	if err == nil && c.OK {
+		p.SHA = want
+	}
+	return c, err
+}
+
+// walkBack walks first-parent back from head to the newest commit whose CI
+// passed, at most maxWalk commits and never to the latest tag's commit;
+// the commits it passes over go in PassedOver. SHA stays "" when none
+// passed.
+func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head ghCommit) (Check, error) {
 	latestSHA, latestRead := "", false
+	cur := head
 	for {
 		c, err := ciCheck(ctx, api, p.Repo, cur.SHA, wf.CIChecks)
 		if err != nil {
@@ -273,23 +288,9 @@ func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, he
 			return c, nil
 		}
 		p.PassedOver = append(p.PassedOver, c.Detail)
-		stop := ""
-		switch parent := cur.parent(); {
-		case len(p.PassedOver) >= maxWalk:
-			stop = fmt.Sprintf("none of the newest %d commits on %s passed CI", maxWalk, p.Branch)
-		case parent == "":
-			stop = "no commit on " + p.Branch + " passed CI"
-		default:
-			if p.Latest != "" && !latestRead {
-				t, err := readCommit(ctx, api, p.Repo, p.Latest)
-				if err != nil {
-					return Check{}, fmt.Errorf("read %s's %s: %w", p.Repo, p.Latest, err)
-				}
-				latestSHA, latestRead = t.SHA, true
-			}
-			if parent == latestSHA {
-				stop = "no commit on " + p.Branch + " since " + p.Latest + " passed CI"
-			}
+		stop, err := p.walkStop(ctx, api, cur, &latestSHA, &latestRead)
+		if err != nil {
+			return Check{}, err
 		}
 		if stop != "" {
 			return Check{Name: CheckCI, Detail: p.PassedOver[0] + "; " + stop}, nil
@@ -298,6 +299,30 @@ func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, he
 			return Check{}, fmt.Errorf("read %s's %s history: %w", p.Repo, p.Branch, err)
 		}
 	}
+}
+
+// walkStop says why the walk stops at cur — "" to keep walking, an error
+// when the latest tag's commit can't be read. The tag's commit is read
+// once, when the walk first might reach it.
+func (p *Plan) walkStop(ctx context.Context, api API, cur ghCommit, latestSHA *string, latestRead *bool) (string, error) {
+	parent := cur.parent()
+	switch {
+	case len(p.PassedOver) >= maxWalk:
+		return fmt.Sprintf("none of the newest %d commits on %s passed CI", maxWalk, p.Branch), nil
+	case parent == "":
+		return "no commit on " + p.Branch + " passed CI", nil
+	}
+	if p.Latest != "" && !*latestRead {
+		t, err := readCommit(ctx, api, p.Repo, p.Latest)
+		if err != nil {
+			return "", fmt.Errorf("read %s's %s: %w", p.Repo, p.Latest, err)
+		}
+		*latestSHA, *latestRead = t.SHA, true
+	}
+	if parent == *latestSHA {
+		return "no commit on " + p.Branch + " since " + p.Latest + " passed CI", nil
+	}
+	return "", nil
 }
 
 // semverTags is the repo's vX.Y.Z[-pre] tags, oldest first.
