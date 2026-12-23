@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -446,4 +447,55 @@ func containsMsg(msgs []string, sub string) bool {
 		}
 	}
 	return false
+}
+
+// A learnings PR the bot approves lands on the same pass. The refresh's
+// data predates the approval (REVIEW_REQUIRED, BLOCKED), so arming is
+// tried first; GitHub refuses it as already clean, and the PR merges
+// instead of waiting a refresh. A PR that isn't ready is only armed.
+func TestApprovedChoreMergesOnSamePass(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	cfg := testMergeConfig
+	cfg.Repos = []string{"unbound-force/gaze"}
+	d.opts.AutoMerge = cfg
+	var calls []string
+	clean := true
+	d.graphql = func(_ context.Context, query string, _ map[string]any) error {
+		calls = append(calls, query)
+		if query == enableAutoMergeMutation && clean {
+			return errors.New("gh graphql: gh: Pull request Pull request is in clean status: exit status 1")
+		}
+		return nil
+	}
+	d.choreFiles = func(context.Context, choreKind, model.Item) error { return nil }
+	d.approve = func(context.Context, choreKind, model.Item) error { return nil }
+	ctx := context.Background()
+	it := learningsPR()
+	it.AutoMergeOn, it.AutoMergeAllowed, it.RequiredReviews = false, true, 1
+	it.ReviewDecision, it.MergeState, it.CI = "REVIEW_REQUIRED", "BLOCKED", model.CIOK
+
+	got := d.AutoMerge(ctx, []model.Item{it})
+	if !containsMsg(got, "approved learnings unbound-force/gaze#358") || !containsMsg(got, "merged unbound-force/gaze#358") {
+		t.Fatalf("msgs = %v", got)
+	}
+	if !slices.Equal(calls, []string{enableAutoMergeMutation, mergeNowMutation}) {
+		t.Fatalf("calls = %v", calls)
+	}
+
+	// Checks still running: arming is refused the same way, but the PR
+	// isn't ready, so nothing merges and the refusal is reported.
+	calls = nil
+	it.Num, it.HeadOID, it.CI, it.ChecksRunning = 359, "ghi", model.CIPending, 1
+	got = d.AutoMerge(ctx, []model.Item{it})
+	if !containsMsg(got, "failed") || slices.Contains(calls, mergeNowMutation) {
+		t.Fatalf("msgs = %v, calls = %v", got, calls)
+	}
+
+	// Not yet mergeable after the approval: arming succeeds as before.
+	calls, clean = nil, false
+	it.Num, it.HeadOID, it.CI, it.ChecksRunning = 360, "jkl", model.CIOK, 0
+	got = d.AutoMerge(ctx, []model.Item{it})
+	if !containsMsg(got, "auto-merge on for unbound-force/gaze#360") || !slices.Equal(calls, []string{enableAutoMergeMutation}) {
+		t.Fatalf("msgs = %v, calls = %v", got, calls)
+	}
 }

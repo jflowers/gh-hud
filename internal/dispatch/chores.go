@@ -227,9 +227,10 @@ func approveChoreGH(ctx context.Context, k choreKind, it model.Item) error {
 // from there. In one of chore_repos (no branch rules to wait on, such as
 // a private repo on GitHub Free), gh-hud merges it itself once its checks
 // haven't failed and aren't running.
-func (d *Dispatcher) approveChores(ctx context.Context, items []model.Item) []string {
+func (d *Dispatcher) approveChores(ctx context.Context, items []model.Item) ([]string, map[string]bool) {
 	cfg := d.o()
 	var msgs []string
+	approved := map[string]bool{}
 	for _, it := range items {
 		k, ok := choreKindOf(it)
 		if !ok || !choreApprovalDue(k, it, cfg.AutoMerge.HoldLabel, cfg.HumanGate) {
@@ -275,10 +276,11 @@ func (d *Dispatcher) approveChores(ctx context.Context, items []model.Item) []st
 			msgs = append(msgs, fmt.Sprintf("%s %s not approved: %v", k.name, ref, err))
 			continue
 		}
+		approved[ref] = true
 		msgs = append(msgs, fmt.Sprintf("approved %s %s as %s", k.name, ref, botLogin))
 	}
 	sort.Strings(msgs)
-	return msgs
+	return msgs, approved
 }
 
 // rebaseDependabot asks Dependabot to rebase its armed PRs that the branch

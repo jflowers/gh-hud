@@ -182,6 +182,21 @@ func stacked(it model.Item, heads map[string]bool) bool {
 		heads[stackKey(it.Repo, it.BaseBranch)]
 }
 
+// cleanRefusal reports GitHub refusing to arm auto-merge because the PR
+// is already mergeable: nothing is pending for auto-merge to wait on.
+func cleanRefusal(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "is in clean status")
+}
+
+// mergeReadyButState reports a PR that passes mergeNow's own checks
+// (approved, threads clear, checks that ran and passed) apart from the
+// merge state, which cleanRefusal has just shown to be CLEAN.
+func mergeReadyButState(it model.Item) bool {
+	return it.ReviewDecision == "APPROVED" && it.ThreadsClear() &&
+		(it.CI == model.CIOK || it.CI == model.CINone) && it.ChecksRunning == 0 &&
+		len(it.CancelledChecks) == 0
+}
+
 // cleanReady reports a PR GitHub calls CLEAN whose checks all pass.
 func cleanReady(it model.Item) bool {
 	return it.MergeState == "CLEAN" && (it.CI == model.CIOK || it.CI == model.CINone)
@@ -222,11 +237,17 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 		return runs
 	}
 	msgs := sup
-	msgs = append(msgs, d.approveChores(ctx, items)...)
+	choreMsgs, approved := d.approveChores(ctx, items)
+	msgs = append(msgs, choreMsgs...)
 	heads := stackedOn(items)
 	for _, it := range items {
-		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), stacked(it, heads))
 		ref := it.Ref()
+		if approved[ref] {
+			// The bot approved it on this pass: the refresh's data predates
+			// that approval, so count it here rather than wait a refresh.
+			it.ReviewDecision = "APPROVED"
+		}
+		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), stacked(it, heads))
 		why := ""
 		if humanGated(it, d.o().HumanGate) {
 			why = "it has the " + d.o().HumanGate + " label"
@@ -255,7 +276,18 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 		if tried {
 			continue
 		}
-		if err := d.applyMerge(ctx, action, it, cfg); err != nil {
+		err := d.applyMerge(ctx, action, it, cfg)
+		if err != nil && action == mergeEnable && cleanRefusal(err) && mergeReadyButState(it) {
+			// GitHub won't arm a PR that is already mergeable (the data said
+			// BLOCKED, but the approval it lacked has since landed): land it
+			// now, as mergeNow would on the next refresh.
+			action = mergeNow
+			if it.MergeQueue {
+				action = mergeEnqueue
+			}
+			err = d.applyMerge(ctx, action, it, cfg)
+		}
+		if err != nil {
 			msgs = append(msgs, fmt.Sprintf("auto-merge %s failed: %v", ref, err))
 			continue
 		}
