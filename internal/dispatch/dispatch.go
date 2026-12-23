@@ -453,6 +453,9 @@ type Dispatcher struct {
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions (a hook for tests).
 	listSessions func(ctx context.Context, m Machine, dir string) ([]rawSession, error)
+	// usageBudget caps the usage walk's time inside the finish envelope
+	// (usage.go); 0 means maxUsageBudget.
+	usageBudget time.Duration
 
 	botWarned map[string]bool // refs already reported as missing the bot token
 	// Guarded by mu: auto dispatches that failed, per ref (autoBackoff).
