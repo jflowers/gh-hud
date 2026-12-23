@@ -1,14 +1,14 @@
-# Re-runs a master CI run once when GitHub abandoned its macOS test job
+# Re-runs a main CI run once when GitHub abandoned its macOS test job
 # without ever giving it a runner. Hosted macOS capacity runs short at
 # times: the job then sits queued until GitHub drops it at about 15
 # minutes ("The job was not acquired by Runner of type hosted even after
 # multiple attempts"), timeout-minutes plays no part (see 18fc3c6), and
 # CI OK goes red without a test having run.
 #
-# It only acts on a first attempt of a push run to master, only when the
+# It only acts on a first attempt of a push run to main, only when the
 # macOS test job was cancelled with no runner assigned (a job that ran
 # and failed, or was cancelled mid-test, is left alone), and only while
-# that run's commit is still master's head: a newer push tests anyway.
+# that run's commit is still main's head: a newer push tests anyway.
 # `gh run rerun --failed` re-runs the cancelled job and the jobs that
 # need it (CI OK), not the ones that passed.
 name: CI macOS rerun
@@ -17,7 +17,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [master]
+    branches: [main, master]
 
 permissions: {}
 
@@ -43,6 +43,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           unacquired=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs" --paginate \
@@ -51,9 +52,9 @@ jobs:
             echo "No unacquired macOS test job in run $RUN_ID; nothing to do."
             exit 0
           fi
-          head=$(gh api "repos/$REPO/commits/master" --jq .sha)
+          head=$(gh api "repos/$REPO/commits/$DEFAULT_BRANCH" --jq .sha)
           if [ "$head" != "$HEAD_SHA" ]; then
-            echo "master moved on ($HEAD_SHA -> $head); the newer run tests it. Not re-running $RUN_ID."
+            echo "$DEFAULT_BRANCH moved on ($HEAD_SHA -> $head); the newer run tests it. Not re-running $RUN_ID."
             exit 0
           fi
           echo "macOS test job $unacquired never got a runner; re-running run $RUN_ID's failed jobs."

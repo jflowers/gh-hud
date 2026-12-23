@@ -1,13 +1,13 @@
 name: Release
 
-# Run from master with the version tag (don't push tags yourself):
+# Run from main with the version tag (don't push tags yourself):
 #
 #   gh workflow run release.yml -f tag=v0.4.0
 #
 # The tag, the checks before it and the Mac app come from jflowers/ship's
 # shared workflows:
 #
-# - tag-release.yml: the run is on master; org-infra's preflight checks the
+# - tag-release.yml: the run is on main; org-infra's preflight checks the
 #   tag (semver, new, newer than the last), that CI passed on HEAD and that
 #   there are unreleased commits, then creates the tag; the GitHub release
 #   is created with generated notes.

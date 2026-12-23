@@ -568,7 +568,7 @@ brew install --cask jflowers/tools/gh-hud
 brew upgrade --cask gh-hud                 # after a new release
 ```
 
-To cut a release, run the Release workflow from master with the tag
+To cut a release, run the Release workflow from main with the tag
 (`gh workflow run release.yml -f tag=v0.4.0`); don't push tags yourself.
 It runs through [jflowers/ship](https://github.com/jflowers/ship)'s shared
 workflows, which check the tag and that CI passed before creating it, and
@@ -3407,19 +3407,19 @@ notify = true              # herdr push notifications (phone via Ovis)
 ## Development
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to
-`master`. It checks that `go mod tidy` leaves no diff, runs golangci-lint
+`main`. It checks that `go mod tidy` leaves no diff, runs golangci-lint
 (`.golangci.yml`), runs the tests with `-race`, and scans dependencies with
-govulncheck. Pull requests test on Linux; pushes to `master` test on macOS
+govulncheck. Pull requests test on Linux; pushes to `main` test on macOS
 too, since hosted macOS runners can queue long enough to time out a PR check.
 A `scope` job (jflowers/ship's `pr-scope.yml`) lets chore PRs skip those
 jobs: Dewey learnings, and gh-hud's own `chore/toolkit-*` rollouts that only
 touch `.opencode/`. `CI OK` always runs and fails unless every job scope
-chose passed, so it is the one check `master` should require. On code
+chose passed, so it is the one check `main` should require. On code
 pull requests and after merge, `Gaze AI Report` runs gaze's reusable
 workflow over the Linux coverage: CRAP load and contract coverage, in the
 job summary (it needs the `OPENCODE_CONFIG_CONTENT` secret, and skips with
 a notice without it). It fails when CRAPload goes over 250 or
-GazeCRAPload over 75, ceilings a little above master's baseline, but it
+GazeCRAPload over 75, ceilings a little above main's baseline, but it
 is advisory: not part of `CI OK`.
 
 One more workflow runs on pull requests, advisory for now: `vibe-check
@@ -3432,7 +3432,7 @@ make ci      # tidy, proto-check, lint, test, vuln
 make lint    # needs golangci-lint v2 on PATH
 make fmt     # gofmt + goimports
 make proto   # regenerate the Go and Swift API code from proto/
-make proto-breaking  # check proto/ still works with clients built from master
+make proto-breaking  # check proto/ still works with clients built from main
 make mac     # the Mac app (see "Mac app")
 ```
 

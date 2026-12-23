@@ -1,6 +1,6 @@
 # vibe-check structural gate
 # ==========================
-# vibe-check's structural-entropy gate on pull requests to master: it
+# vibe-check's structural-entropy gate on pull requests to main: it
 # analyzes the Go module at the base and the head and fails when package
 # instability, distance from the main sequence or LCOM cohesion get worse
 # past vibe-check's protected defaults. It needs no secrets.
@@ -14,7 +14,7 @@ name: vibe-check structural gate
 
 on:
   pull_request:
-    branches: [master]
+    branches: [main, master]
 
 concurrency:
   group: vibe-check-structural-gate-${{ github.ref }}
