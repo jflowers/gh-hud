@@ -2,10 +2,12 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // usageExport is an `opencode export` with one assistant message per
@@ -117,5 +119,80 @@ func TestReadOutcomeUsage(t *testing.T) {
 	o := d.readOutcome(context.Background(), d.localMachine(), "/w", "p")
 	if o.usage == nil || o.usage.Input != 7 || o.usage.Output != 3 || o.usage.RipwireCalls != 1 {
 		t.Fatalf("outcome usage = %+v", o.usage)
+	}
+}
+
+// TestFinishRecordCarriesUsage: a finished run's usage reaches the
+// persisted record — and survives the record's state JSON encoding, not
+// just the outcome it was read into.
+func TestFinishRecordCarriesUsage(t *testing.T) {
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	d.export = func(context.Context, Machine, string, string) (string, error) {
+		return usageExport([][5]int64{{100, 10, 5, 1000, 50}}, []string{"ripwire ."}), nil
+	}
+	rec := Record{Task: TaskFeedback, Ref: "acme/r#5", Dir: work, StartedAt: time.Now().UTC(), SessionID: "ses_1", Runner: "local"}
+	d.records = []Record{rec}
+	code := 0
+	d.finishRecord(rec, &code, false)
+
+	got := d.snapshot()[0]
+	want := RunUsage{Input: 100, Output: 10, Reasoning: 5, CacheRead: 1000, CacheWrite: 50,
+		Cost: 0.5, Steps: 2, ToolCalls: 2, RipwireCalls: 1, Sessions: 1}
+	if got.Usage == nil || *got.Usage != want {
+		t.Fatalf("record usage = %+v, want %+v", got.Usage, want)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var back RunUsage
+	if err := json.Unmarshal(raw["usage"], &back); err != nil {
+		t.Fatalf("state JSON usage field: %v", err)
+	}
+	if back != want {
+		t.Errorf("usage did not survive state JSON: %+v, want %+v", back, want)
+	}
+}
+
+// TestRereadRecordCarriesUsage: the reread path is the only delivery
+// channel for a run that finished while its machine was unreachable, so
+// its usage must reach the record too.
+func TestRereadRecordCarriesUsage(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.export = func(context.Context, Machine, string, string) (string, error) {
+		return usageExport([][5]int64{{30, 3, 1, 300, 0}}, []string{"go test ./..."}), nil
+	}
+	end := time.Now().UTC().Add(-10 * time.Minute)
+	rec := Record{Runner: "herdr", Machine: "lap1", PaneID: "wD:pD", Mode: modeTUI,
+		StartedAt: end.Add(-time.Hour), FinishedAt: &end, SessionID: "ses_1",
+		Dir: t.TempDir(), FinishError: "ssh lap1: signal: killed"}
+	d.records = []Record{rec}
+	d.rereadRecord(rec, "reread|"+runID(rec))
+
+	got := d.snapshot()[0]
+	if got.Unread || got.ExitCode == nil {
+		t.Fatalf("reread did not finish the record: %+v", got)
+	}
+	want := RunUsage{Input: 30, Output: 3, Reasoning: 1, CacheRead: 300, Cost: 0.5,
+		Steps: 2, ToolCalls: 2, Sessions: 1}
+	if got.Usage == nil || *got.Usage != want {
+		t.Fatalf("reread usage = %+v, want %+v", got.Usage, want)
+	}
+}
+
+// TestRunsCarryUsage: the run list the hub serves carries each run's
+// usage with it.
+func TestRunsCarryUsage(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	u := RunUsage{Input: 42, Output: 4, Cost: 0.5, Steps: 2, ToolCalls: 3, RipwireCalls: 1, Sessions: 1}
+	d.records = []Record{{Task: TaskFeedback, Ref: "acme/r#5", StartedAt: time.Now().UTC(), Usage: &u}}
+	runs := d.Runs(context.Background())
+	if len(runs) != 1 || runs[0].Usage == nil || *runs[0].Usage != u {
+		t.Fatalf("runs[0].Usage = %+v, want %+v", runs[0].Usage, u)
 	}
 }
