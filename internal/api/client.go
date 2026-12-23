@@ -729,7 +729,32 @@ func (c *Client) CutRelease(ctx context.Context, repo, tag, head string) (*relea
 	defer cancel()
 	resp, err := c.rpc.CutRelease(ctx, connect.NewRequest(&pb.CutReleaseRequest{Repo: repo, Tag: tag, Head: head}))
 	if err != nil {
-		return nil, fromConnect(err)
+		if hubSaidNo(err) {
+			return nil, fromConnect(err)
+		}
+		return nil, fmt.Errorf("%w: %w", ErrNoAnswer, fromConnect(err))
 	}
 	return CutResultFromPB(resp.Msg), nil
+}
+
+// ErrNoAnswer is what CutRelease wraps when no answer said what came of
+// the cut: a timeout, a lost connection, the hub failing midway. The hub
+// keeps a cut going when its caller goes away, so the release may be
+// running (#587).
+var ErrNoAnswer = errors.New("no answer from the hub")
+
+// hubSaidNo says err is the hub refusing, so nothing happened: only these
+// codes are an answer. The Mac's HubConnection.cutError reads them the
+// same way (#691).
+func hubSaidNo(err error) bool {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return false
+	}
+	switch ce.Code() {
+	case connect.CodeFailedPrecondition, connect.CodePermissionDenied, connect.CodeInvalidArgument, connect.CodeNotFound,
+		connect.CodeAlreadyExists, connect.CodeUnauthenticated, connect.CodeUnimplemented:
+		return true
+	}
+	return false
 }
