@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
@@ -128,6 +129,28 @@ func TestCutRelease_TimedOut(t *testing.T) {
 	// No deadline spans the question: the client bounds each call.
 	if len(s.deadlines) != 2 || s.deadlines[0] || s.deadlines[1] {
 		t.Errorf("calls with a deadline = %v, want none of 2", s.deadlines)
+	}
+}
+
+// TestCutRelease_NoAnswer: a cut that got no answer says it may still be
+// releasing; one the hub refused says so plainly (#587). Both say first
+// that the hub is releasing, since it can take a couple of minutes.
+func TestCutRelease_NoAnswer(t *testing.T) {
+	s := &slowReleaser{cutErr: fmt.Errorf("%w: hub unreachable: connection reset", api.ErrNoAnswer)}
+	var out, errb bytes.Buffer
+	code := runCut(s, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb})
+	want := "gh-hud release: no answer from the hub: hub unreachable: connection reset; acme/tool v1.3.0 may still be releasing. " +
+		"Look before you try again: https://github.com/acme/tool/actions/workflows/release.yml"
+	if code != 1 || !strings.Contains(errb.String(), want) ||
+		!strings.Contains(errb.String(), "releasing acme/tool v1.3.0: the hub runs release.yml and looks for its run") {
+		t.Errorf("code %d, stderr %q", code, errb.String())
+	}
+
+	s = &slowReleaser{cutErr: errors.New("release refused: the branch moved")}
+	errb.Reset()
+	if code := runCut(s, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 1 ||
+		!strings.Contains(errb.String(), "gh-hud release: release refused: the branch moved") || strings.Contains(errb.String(), "may still be releasing") {
+		t.Errorf("refused: code %d, stderr %q", code, errb.String())
 	}
 }
 

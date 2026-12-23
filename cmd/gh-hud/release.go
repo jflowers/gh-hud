@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
 
@@ -103,11 +104,15 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 			return 1
 		}
 	}
+	// The hub plans again, dispatches and looks for the run: up to a
+	// couple of minutes with nothing else to show.
+	fmt.Fprintf(p.Err, "gh-hud release: releasing %s %s: the hub runs %s and looks for its run…\n", plan.Repo, plan.Tag, plan.Workflow)
 	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head)
-	if errors.Is(err, context.DeadlineExceeded) {
-		// The hub finishes a cut its caller gave up on.
-		fmt.Fprintf(p.Err, "gh-hud release: timed out; %s %s may still be releasing. Look before you try again: https://github.com/%s/actions/workflows/%s\n",
-			plan.Repo, plan.Tag, plan.Repo, url.PathEscape(plan.Workflow))
+	if errors.Is(err, api.ErrNoAnswer) || errors.Is(err, context.DeadlineExceeded) {
+		// The hub finishes a cut its caller gave up on or lost touch
+		// with, so this isn't "not released" (#587).
+		fmt.Fprintf(p.Err, "gh-hud release: %v; %s %s may still be releasing. Look before you try again: https://github.com/%s/actions/workflows/%s\n",
+			err, plan.Repo, plan.Tag, plan.Repo, url.PathEscape(plan.Workflow))
 		return 1
 	}
 	if err != nil {

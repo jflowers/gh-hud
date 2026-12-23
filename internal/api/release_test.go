@@ -79,6 +79,45 @@ func TestCutRelease_OverTheSocket(t *testing.T) {
 	}
 }
 
+// TestCutRelease_NoAnswer: only the hub refusing is "not released". A
+// hub error, a lost hub or a timeout come back as ErrNoAnswer: the hub
+// keeps a cut going, so it may be running (#587).
+func TestCutRelease_NoAnswer(t *testing.T) {
+	fake := &hubtest.Fake{Err: fmt.Errorf("%w: ci failed", releases.ErrRefused)}
+	c, stop := serve(t, sockPath(t), fake, WithOwnerCaller())
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err == nil || errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "ci failed") {
+		t.Errorf("refused: %v; want the hub's no", err)
+	}
+	fake.Err = errors.New("HTTP 502")
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Errorf("hub failed midway: %v; want no answer", err)
+	}
+	stop()
+	if _, err := c.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("hub gone: %v; want no answer", err)
+	}
+
+	// An unvouched caller is refused: an answer.
+	c2, _ := serve(t, sockPath(t), &hubtest.Fake{})
+	if _, err := c2.CutRelease(t.Context(), "acme/tool", "v2.0.0", "abc"); err == nil || errors.Is(err, ErrNoAnswer) {
+		t.Errorf("unvouched: %v; want the hub's no", err)
+	}
+
+	for code, said := range map[connect.Code]bool{
+		connect.CodeFailedPrecondition: true, connect.CodePermissionDenied: true, connect.CodeInvalidArgument: true,
+		connect.CodeNotFound: true, connect.CodeAlreadyExists: true, connect.CodeUnauthenticated: true, connect.CodeUnimplemented: true,
+		connect.CodeDeadlineExceeded: false, connect.CodeUnavailable: false, connect.CodeCanceled: false,
+		connect.CodeUnknown: false, connect.CodeInternal: false, connect.CodeAborted: false,
+	} {
+		if got := hubSaidNo(connect.NewError(code, errors.New("x"))); got != said {
+			t.Errorf("%v: said no = %v, want %v", code, got, said)
+		}
+	}
+	if hubSaidNo(errors.New("dial: connection refused")) {
+		t.Error("a non-connect error isn't the hub saying no")
+	}
+}
+
 func TestReleaseErrorsMapToCodes(t *testing.T) {
 	for _, c := range []struct {
 		err  error
