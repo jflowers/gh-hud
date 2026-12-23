@@ -479,7 +479,23 @@ public final class HubConnection {
         req.repo = repo
         req.tag = tag
         req.head = head
-        return Self.result(await client.cutRelease(request: req, headers: hub.authHeaders))
+        let resp = await client.cutRelease(request: req, headers: hub.authHeaders)
+        if let err = resp.error { return .failure(Self.cutError(code: err.code, why: err.message ?? String(describing: err.code))) }
+        return Self.result(resp)
+    }
+
+    /// A failed cut, as the sheet must read it (#691). Only these codes are
+    /// the hub saying no: the release didn't happen. Any other is no answer
+    /// (a timeout, a lost connection, the hub failing midway), and the hub
+    /// keeps a cut going when its client goes away, so it may be running.
+    public static func cutError(code: Code, why: String) -> CommandError {
+        switch code {
+        case .failedPrecondition, .permissionDenied, .invalidArgument, .notFound, .alreadyExists,
+             .unauthenticated, .unimplemented:
+            return .hub(why)
+        default:
+            return .noAnswer(why)
+        }
     }
 
     /// Opens a run's opencode session in a terminal on its machine.
@@ -495,11 +511,14 @@ public final class HubConnection {
     public enum CommandError: Error, Equatable, CustomStringConvertible {
         case notConnected
         case hub(String)
+        /// The call went out and no answer said what came of it: what it
+        /// asked for may have happened.
+        case noAnswer(String)
 
         public var description: String {
             switch self {
             case .notConnected: return "not connected"
-            case .hub(let why): return why
+            case .hub(let why), .noAnswer(let why): return why
             }
         }
     }

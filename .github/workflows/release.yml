@@ -1,13 +1,13 @@
 name: Release
 
-# Run from master with the version tag (don't push tags yourself):
+# Run from main with the version tag (don't push tags yourself):
 #
 #   gh workflow run release.yml -f tag=v0.4.0
 #
 # The tag, the checks before it and the Mac app come from jflowers/ship's
 # shared workflows:
 #
-# - tag-release.yml: the run is on master; org-infra's preflight checks the
+# - tag-release.yml: the run is on main; org-infra's preflight checks the
 #   tag (semver, new, newer than the last), that CI passed on HEAD and that
 #   there are unreleased commits, then creates the tag; the GitHub release
 #   is created with generated notes.
@@ -50,7 +50,7 @@ concurrency:
 jobs:
   release:
     name: Release
-    uses: jflowers/ship/.github/workflows/tag-release.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
+    uses: jflowers/ship/.github/workflows/tag-release.yml@b75cdbd500b23b273160103997dee113492e6a96 # v0.14.0
     with:
       tag: ${{ inputs.tag }}
       # The required checks. Mac app, Android app and the macOS test run
@@ -64,7 +64,7 @@ jobs:
     name: Mac app
     needs: release
     if: needs.release.outputs.tag != ''
-    uses: jflowers/ship/.github/workflows/mac-app-release.yml@89679f740f9a24b84eeb70d28ccefec616313f01 # v0.13.0
+    uses: jflowers/ship/.github/workflows/mac-app-release.yml@b75cdbd500b23b273160103997dee113492e6a96 # v0.14.0
     with:
       tag: ${{ needs.release.outputs.tag }}
       checks: make mac-check

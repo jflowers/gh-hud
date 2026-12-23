@@ -26,6 +26,9 @@ final class CutReleaseModel: ObservableObject {
     @Published var run: URL?
     @Published var runError = ""
     @Published var dispatched = false
+    /// A cut got no answer (#691): it may be running, so Release… waits
+    /// for Check to plan again.
+    @Published var unsure = false
 }
 
 struct CutReleaseSheet: View {
@@ -63,6 +66,9 @@ struct CutReleaseSheet: View {
                 Text("Reading \(repo)…").foregroundStyle(.secondary)
             }
             if let error = model.error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            if model.unsure, let runs = model.plan?.runsURL {
+                Link("Open \(repo)'s release runs", destination: runs)
+            }
             if model.dispatched {
                 if let run = model.run {
                     Link("Releasing \(model.plan?.tag ?? model.tag): open the run", destination: run)
@@ -81,8 +87,9 @@ struct CutReleaseSheet: View {
                 if !model.dispatched {
                     Button("Release…") { model.confirming = true }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(model.busy || !(model.plan?.canCut(model.tag) ?? false))
-                        .help(model.plan?.canCut(model.tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
+                        .disabled(model.busy || model.unsure || !(model.plan?.canCut(model.tag) ?? false))
+                        .help(model.unsure ? "The last release may still be going: Check plans it again"
+                            : model.plan?.canCut(model.tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
                 }
             }
         }
@@ -149,6 +156,7 @@ struct CutReleaseSheet: View {
             let cp = CutPlan(p)
             model.plan = cp
             model.tag = cp.tag
+            model.unsure = false
         case .failure(let why):
             model.error = "Can't plan the release: \(why)"
         }
@@ -165,6 +173,9 @@ struct CutReleaseSheet: View {
                 model.dispatched = true
                 model.run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
                 model.runError = r.runError
+            case .failure(.noAnswer(let why)):
+                model.unsure = true
+                model.error = p.noAnswer(why)
             case .failure(let why):
                 model.error = "Not released: \(why)"
             }

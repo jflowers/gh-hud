@@ -119,13 +119,41 @@ func TestDotfilesClone(t *testing.T) {
 	}
 }
 
+// hubTempDir is t.TempDir for a test that runs a hub. Hub.Run doesn't wait
+// for the loops it starts, so one can still write its state just after the
+// test cancels it; t.TempDir fails the test when that write lands during
+// its RemoveAll. This retries the removal until the writes have stopped.
+// Call it before registering the hub's cancel, so that it cleans up last.
+func hubTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "gh-hud-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("removing the hub's temp dir: %v", err)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 // The coordinator buildHub wires up must report its notices through the hub
 // as AlertToolkit alerts, not straight to the OS notifier: reverting
 // buildToolkit's Notify wiring to notify.OSAScript, or notifying before
 // hub.New assigns the hub's named return, leaves this test failing instead
 // of the bug it pins.
 func TestBuildHubToolkitNotifyIsAnAlert(t *testing.T) {
-	dir := t.TempDir()
+	dir := hubTempDir(t)
 	state := filepath.Join(dir, "state")
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
