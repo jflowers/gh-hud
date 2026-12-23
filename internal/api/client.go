@@ -724,10 +724,10 @@ func (c *Client) WrapUpRelease(ctx context.Context, caseID string) (string, erro
 	return resp.Msg.GetEpic(), nil
 }
 
-func (c *Client) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
+func (c *Client) CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
 	ctx, cancel := withDeadline(ctx, 3*time.Minute) // the hub plans again, dispatches and looks for the run
 	defer cancel()
-	resp, err := c.rpc.CutRelease(ctx, connect.NewRequest(&pb.CutReleaseRequest{Repo: repo, Tag: tag, Head: head}))
+	resp, err := c.rpc.CutRelease(ctx, connect.NewRequest(&pb.CutReleaseRequest{Repo: repo, Tag: tag, Head: head, Sha: sha}))
 	if err != nil {
 		if hubSaidNo(err) {
 			return nil, fromConnect(err)

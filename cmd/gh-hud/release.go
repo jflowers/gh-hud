@@ -31,7 +31,7 @@ workflow. -y skips the question; without -y it needs a terminal.
 // releaser is the hub calls gh-hud release makes.
 type releaser interface {
 	ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error)
-	CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error)
+	CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error)
 }
 
 // releaseParams is one gh-hud release.
@@ -107,7 +107,7 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	// The hub plans again, dispatches and looks for the run: up to a
 	// couple of minutes with nothing else to show.
 	fmt.Fprintf(p.Err, "gh-hud release: releasing %s %s: the hub runs %s and looks for its run…\n", plan.Repo, plan.Tag, plan.Workflow)
-	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.SHA)
+	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head, plan.SHA)
 	if errors.Is(err, api.ErrNoAnswer) || errors.Is(err, context.DeadlineExceeded) {
 		// The hub finishes a cut its caller gave up on or lost touch
 		// with, so this isn't "not released" (#587).

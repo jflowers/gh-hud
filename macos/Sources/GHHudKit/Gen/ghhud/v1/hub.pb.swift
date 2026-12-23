@@ -5789,10 +5789,15 @@ public nonisolated struct Ghhud_V1_CutReleaseRequest: Sendable {
 
   public var tag: String = String()
 
-  /// head is the commit the plan you approved releases (ReleasePlanResponse
-  /// .sha); the cut refuses unless it's still on the default branch and
-  /// still passes every check.
+  /// head is the commit the plan you approved was for (ReleasePlanResponse
+  /// .head), the default branch's HEAD then: clients built before sha send
+  /// only it, and the cut refuses when the branch moved since.
   public var head: String = String()
+
+  /// sha is the commit the plan you approved releases (ReleasePlanResponse
+  /// .sha), the newest green one, which may be behind head. The hub prefers
+  /// sha, falling back to head for clients that don't send it.
+  public var sha: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -14781,7 +14786,7 @@ nonisolated extension Ghhud_V1_ReleaseCheck: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Ghhud_V1_CutReleaseRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CutReleaseRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}tag\0\u{1}head\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}tag\0\u{1}head\0\u{1}sha\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14792,6 +14797,7 @@ nonisolated extension Ghhud_V1_CutReleaseRequest: SwiftProtobuf.Message, SwiftPr
       case 1: try { try decoder.decodeSingularStringField(value: &self.repo) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.tag) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.head) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.sha) }()
       default: break
       }
     }
@@ -14807,6 +14813,9 @@ nonisolated extension Ghhud_V1_CutReleaseRequest: SwiftProtobuf.Message, SwiftPr
     if !self.head.isEmpty {
       try visitor.visitSingularStringField(value: self.head, fieldNumber: 3)
     }
+    if !self.sha.isEmpty {
+      try visitor.visitSingularStringField(value: self.sha, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14814,6 +14823,7 @@ nonisolated extension Ghhud_V1_CutReleaseRequest: SwiftProtobuf.Message, SwiftPr
     if lhs.repo != rhs.repo {return false}
     if lhs.tag != rhs.tag {return false}
     if lhs.head != rhs.head {return false}
+    if lhs.sha != rhs.sha {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

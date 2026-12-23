@@ -718,7 +718,7 @@ func (s *Server) CutRelease(ctx context.Context, req *connect.Request[pb.CutRele
 	default:
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may cut a release"))
 	}
-	res, err := s.b.CutRelease(ctx, req.Msg.GetRepo(), req.Msg.GetTag(), req.Msg.GetHead())
+	res, err := s.b.CutRelease(ctx, req.Msg.GetRepo(), req.Msg.GetTag(), req.Msg.GetHead(), req.Msg.GetSha())
 	if err != nil {
 		return nil, toConnect(err)
 	}

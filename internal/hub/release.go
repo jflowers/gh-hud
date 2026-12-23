@@ -94,11 +94,13 @@ func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) 
 	return ref, err
 }
 
-// CutRelease releases repo as tag, from the plan you approved for head
-// (the plan's SHA, the commit it releases): it plans that commit again and
-// refuses unless every check passes and it's still on the default branch. One cut runs at a time per repo; the agent token can't
-// cut one.
-func (h *Hub) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
+// CutRelease releases repo as tag, from the plan you approved for sha
+// (the commit it releases): it plans that commit again and refuses unless
+// every check passes and it's still on the default branch. A request that
+// sends no sha falls back to head, the plan's branch HEAD: the cut refuses
+// when the branch moved since, then releases the newest green commit. One
+// cut runs at a time per repo; the agent token can't cut one.
+func (h *Hub) CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
 	who := Caller(ctx)
 	if who == CallerAgent {
 		h.opts.Logf("release %s %s: refused the agent token", repo, tag)
@@ -127,11 +129,15 @@ func (h *Hub) CutRelease(ctx context.Context, repo, tag, head string) (*releases
 		h.cutMu.Unlock()
 	}()
 
-	h.opts.Logf("release %s %s at %.7s (%s): asked", repo, tag, head, who)
+	approved := sha
+	if approved == "" {
+		approved = head
+	}
+	h.opts.Logf("release %s %s at %.7s (%s): asked", repo, tag, approved, who)
 	// The cut outlives a client that goes away mid-dispatch.
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cutTimeout)
 	defer cancel()
-	res, err := releases.Cut(cctx, api, releases.CutOptions{Repo: repo, Tag: tag, Head: head})
+	res, err := releases.Cut(cctx, api, releases.CutOptions{Repo: repo, Tag: tag, Head: sha, PlanHead: head})
 	if err != nil {
 		h.opts.Logf("release %s %s (%s): refused: %v", repo, tag, who, err)
 		return nil, err

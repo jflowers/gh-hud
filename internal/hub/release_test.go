@@ -89,7 +89,7 @@ func TestCutRelease_Dispatches(t *testing.T) {
 	if err != nil || p.Tag != "v1.2.4" || !p.Ready() {
 		t.Fatalf("plan = %+v, %v", p, err)
 	}
-	res, err := h.CutRelease(ctx, "acme/tool", p.Tag, p.SHA)
+	res, err := h.CutRelease(ctx, "acme/tool", p.Tag, p.Head, p.SHA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,27 +105,46 @@ func TestCutRelease_Refuses(t *testing.T) {
 	gh := releasableGitHub()
 	h, _ := releaseHub(gh)
 	owner := WithCaller(t.Context(), CallerOwner)
-	if _, err := h.CutRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", "v1.2.4", relHead); !errors.Is(err, ErrAgentRelease) {
+	if _, err := h.CutRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", "v1.2.4", relHead, relHead); !errors.Is(err, ErrAgentRelease) {
 		t.Errorf("agent: %v", err)
 	}
-	if _, err := h.CutRelease(owner, "acme/other", "v1.0.0", relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "isn't on a ship workflow in repos.yaml") {
+	if _, err := h.CutRelease(owner, "acme/other", "v1.0.0", relHead, relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "isn't on a ship workflow in repos.yaml") {
 		t.Errorf("repo not in repos.yaml: %v", err)
 	}
 	if _, err := h.ReleasePlan(owner, "acme/other", ""); !errors.Is(err, releases.ErrRefused) {
 		t.Errorf("plan of a repo not in repos.yaml: %v", err)
 	}
-	if _, err := h.CutRelease(owner, "acme/tool", "v1.2.4", "2222222"); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "2222222 isn't a commit in acme/tool") {
+	if _, err := h.CutRelease(owner, "acme/tool", "v1.2.4", relHead, "2222222"); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "2222222 isn't a commit in acme/tool") {
 		t.Errorf("a commit not on the branch: %v", err)
 	}
 	off := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch})
 	if _, err := off.ReleasePlan(owner, "acme/tool", ""); !errors.Is(err, ErrNoReleases) {
 		t.Errorf("view off, plan: %v", err)
 	}
-	if _, err := off.CutRelease(owner, "acme/tool", "v1.2.4", relHead); !errors.Is(err, ErrNoReleases) {
+	if _, err := off.CutRelease(owner, "acme/tool", "v1.2.4", relHead, relHead); !errors.Is(err, ErrNoReleases) {
 		t.Errorf("view off, cut: %v", err)
 	}
 	if len(gh.posts) != 0 {
 		t.Errorf("dispatched %q despite refusing", gh.posts)
+	}
+}
+
+// TestCutRelease_LegacyHead: a client built before sha sends only head, the
+// plan's branch HEAD: the cut releases the newest green commit, refusing
+// when the branch moved since the plan — the way cuts worked before sha.
+func TestCutRelease_LegacyHead(t *testing.T) {
+	gh := releasableGitHub()
+	h, _ := releaseHub(gh)
+	ctx := WithCaller(t.Context(), CallerOwner)
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead, ""); err != nil || len(gh.posts) != 1 {
+		t.Fatalf("legacy cut = %v, posts %q", err, gh.posts)
+	}
+	moved := "3333333aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", moved, ""); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "moved from 3333333 to 1111111 since the plan") {
+		t.Errorf("a moved branch: %v", err)
+	}
+	if len(gh.posts) != 1 {
+		t.Errorf("dispatched %q despite the moved branch", gh.posts)
 	}
 }
 
@@ -138,11 +157,11 @@ func TestCutRelease_OneAtATime(t *testing.T) {
 	ctx := WithCaller(t.Context(), CallerOwner)
 	done := make(chan error, 1)
 	go func() {
-		_, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead)
+		_, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead, relHead)
 		done <- err
 	}()
 	<-gh.posting
-	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "is being cut") {
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead, relHead); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "is being cut") {
 		t.Errorf("second cut: %v", err)
 	}
 	close(gh.block)
@@ -150,7 +169,7 @@ func TestCutRelease_OneAtATime(t *testing.T) {
 		t.Fatalf("first cut: %v", err)
 	}
 	// Once it's done, the repo can be cut again (the plan's checks decide).
-	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead); err != nil {
+	if _, err := h.CutRelease(ctx, "acme/tool", "v1.2.4", relHead, relHead); err != nil {
 		t.Errorf("cut after the first finished: %v", err)
 	}
 }

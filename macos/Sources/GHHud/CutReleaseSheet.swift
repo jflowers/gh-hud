@@ -191,7 +191,7 @@ struct CutReleaseSheet: View {
         model.busy = true
         model.error = nil
         Task {
-            switch await conn.cutRelease(repo: p.repo, tag: p.tag, head: p.sha) {
+            switch await conn.cutRelease(repo: p.repo, tag: p.tag, head: p.head, sha: p.sha) {
             case .success(let r):
                 model.dispatched = true
                 model.cleanupError = r.cleanupError

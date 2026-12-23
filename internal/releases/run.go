@@ -64,10 +64,15 @@ func ReleaseBranch(tag string) string { return "ship/release/" + tag }
 // CutOptions says which release to cut. Head is the commit the go-ahead
 // was for (the plan's SHA): Cut releases that commit, and refuses unless
 // it's still on the default branch and still passes every check.
+// PlanHead is the default branch's HEAD the plan was approved for; only
+// requests that send no sha set it: Cut refuses when the branch moved
+// since the plan, then releases the newest green commit it walks back to.
 type CutOptions struct {
 	Repo string
 	Tag  string
 	Head string
+	// PlanHead is the plan's branch HEAD, set only when Head is empty.
+	PlanHead string
 	Now  func() time.Time // zero means time.Now
 	// Poll is how long Cut waits between looks for the run it started,
 	// Tries how many looks; zero means 3s and 10.
@@ -107,12 +112,17 @@ func NoRun(r *CutResult) string {
 // run it started. When o.Head is the default branch's HEAD the workflow
 // runs on that branch; when it's older, on a ReleaseBranch made at it,
 // which Cut deletes once the run shows up, or once it gives up looking or
-// the dispatch fails.
+// the dispatch fails. A request that sends no sha carries the plan's
+// branch HEAD in o.PlanHead instead: Cut refuses when the branch moved
+// since the plan, then releases the newest green commit it walks back to,
+// the way releases worked before sha existed.
 func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err error) {
 	if strings.TrimSpace(o.Tag) == "" {
 		return nil, fmt.Errorf("%w: cut %s: no tag", ErrRefused, o.Repo)
 	}
-	if strings.TrimSpace(o.Head) == "" {
+	sha := strings.TrimSpace(o.Head)
+	planHead := strings.TrimSpace(o.PlanHead)
+	if sha == "" && planHead == "" {
 		return nil, fmt.Errorf("%w: cut %s: no commit: plan the release first", ErrRefused, o.Repo)
 	}
 	if o.Now == nil {
@@ -124,9 +134,12 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 	if o.Tries <= 0 {
 		o.Tries = 10
 	}
-	p, err := NewPlan(ctx, api, PlanOptions{Repo: o.Repo, Tag: o.Tag, SHA: o.Head})
+	p, err := NewPlan(ctx, api, PlanOptions{Repo: o.Repo, Tag: o.Tag, SHA: sha})
 	if err != nil {
 		return nil, err
+	}
+	if sha == "" && p.Head != planHead {
+		return nil, fmt.Errorf("%w: cut %s %s: %s moved from %.7s to %.7s since the plan; plan it again", ErrRefused, o.Repo, o.Tag, p.Branch, planHead, p.Head)
 	}
 	if !p.Ready() {
 		return nil, fmt.Errorf("%w: cut %s %s: %s", ErrRefused, o.Repo, o.Tag, strings.Join(p.Failed(), "; "))

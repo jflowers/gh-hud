@@ -395,8 +395,8 @@ func (f *Fake) SnoozeRelease(_ context.Context, repo string, days int) (dispatch
 	return sn, nil
 }
 
-func (f *Fake) CutRelease(_ context.Context, repo, tag, head string) (*releases.CutResult, error) {
-	if err := f.call("CutRelease %s %s %s", repo, tag, head); err != nil {
+func (f *Fake) CutRelease(_ context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
+	if err := f.call("CutRelease %s %s %s %s", repo, tag, head, sha); err != nil {
 		return nil, err
 	}
 	return f.Release, nil
