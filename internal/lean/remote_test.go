@@ -150,6 +150,37 @@ func TestUnsetEnv_HostileToken(t *testing.T) {
 	}
 }
 
+func TestUnsetEnv_KeepsTheLogin(t *testing.T) {
+	// A worker logs in with a `claude setup-token` token in
+	// CLAUDE_CODE_OAUTH_TOKEN. The scrub drops every other CLAUDE* and
+	// ANTHROPIC_* variable, and even a drop token that matches the login's
+	// name must not take it: losing it leaves every run logged out.
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
+	t.Setenv("CLAUDE_CONFIG_DIR", "kept")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "x")
+	t.Setenv("ANTHROPIC_API_KEY", "x")
+	for _, drop := range [][]string{nil, {"*_TOKEN", "CLAUDE_*"}} {
+		script := unsetEnv(drop) +
+			`echo "login:${CLAUDE_CODE_OAUTH_TOKEN:-unset} dir:${CLAUDE_CONFIG_DIR:-unset} entry:${CLAUDE_CODE_ENTRYPOINT:-unset} key:${ANTHROPIC_API_KEY:-unset}"`
+		out, err := LocalShell(context.Background(), script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "login:login dir:kept entry:unset key:unset"; strings.TrimSpace(out) != want {
+			t.Errorf("drop %q: out = %q, want %q", drop, strings.TrimSpace(out), want)
+		}
+	}
+}
+
+func TestStatusScript_SeesTheLogin(t *testing.T) {
+	// The readiness check must ask claude with the login the run will use.
+	writeClaude(t, `echo "{\"loggedIn\": $( [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && echo true || echo false )}"`)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
+	if err := Ready(context.Background(), "fakew", LocalShell, "BOT_TOKEN"); err != nil {
+		t.Errorf("Ready with the token set = %v, want nil", err)
+	}
+}
+
 func TestWriteScript_PrivateAndExclusive(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	lean := filepath.Join(os.Getenv("HOME"), ".local/state/gh-hud/lean")
@@ -223,8 +254,9 @@ func TestLauncher_Finishes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")
 	}
-	writeClaude(t, `pwd; echo "args:$*"; echo "key:${ANTHROPIC_API_KEY-unset} dir:$CLAUDE_CONFIG_DIR bot:${BOT_TOKEN-unset}"; exit 3`)
+	writeClaude(t, `pwd; echo "args:$*"; echo "key:${ANTHROPIC_API_KEY-unset} dir:$CLAUDE_CONFIG_DIR bot:${BOT_TOKEN-unset} login:${CLAUDE_CODE_OAUTH_TOKEN-unset}"; exit 3`)
 	t.Setenv("BOT_TOKEN", "secret")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
 	log, cmd := launch(t, "-p", "it's a prompt")
 	if err := cmd.Wait(); err == nil {
 		t.Error("the launcher exited 0, want claude's 3")
@@ -236,7 +268,7 @@ func TestLauncher_Finishes(t *testing.T) {
 		t.Errorf("log: %v, %v; want mode 600", st, err)
 	}
 	b, _ := os.ReadFile(log)
-	for _, want := range []string{"args:-p it's a prompt", "key:unset dir:kept bot:unset"} {
+	for _, want := range []string{"args:-p it's a prompt", "key:unset dir:kept bot:unset login:login"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("log = %q, want %q in it", b, want)
 		}
