@@ -462,7 +462,7 @@ func TestApprovedChoreMergesOnSamePass(t *testing.T) {
 	clean := true
 	d.graphql = func(_ context.Context, query string, _ map[string]any) error {
 		calls = append(calls, query)
-		if query == enableAutoMergeMutation && clean {
+		if (query == enableAutoMergeMutation || query == enableQueueAutoMergeMutation) && clean {
 			return errors.New("gh graphql: gh: Pull request Pull request is in clean status: exit status 1")
 		}
 		return nil
@@ -496,6 +496,19 @@ func TestApprovedChoreMergesOnSamePass(t *testing.T) {
 	it.Num, it.HeadOID, it.CI, it.ChecksRunning = 360, "jkl", model.CIOK, 0
 	got = d.AutoMerge(ctx, []model.Item{it})
 	if !containsMsg(got, "auto-merge on for unbound-force/gaze#360") || !slices.Equal(calls, []string{enableAutoMergeMutation}) {
+		t.Fatalf("msgs = %v, calls = %v", got, calls)
+	}
+
+	// A merge-queue repo: the same clean refusal enqueues the PR instead
+	// of merging it directly.
+	calls, clean = nil, true
+	it = learningsPR()
+	it.Num, it.HeadOID = 361, "mno"
+	it.AutoMergeOn, it.AutoMergeAllowed, it.RequiredReviews = false, true, 1
+	it.ReviewDecision, it.MergeState, it.CI = "REVIEW_REQUIRED", "BLOCKED", model.CIOK
+	it.MergeQueue = true
+	got = d.AutoMerge(ctx, []model.Item{it})
+	if !containsMsg(got, "added unbound-force/gaze#361 to the merge queue") || !slices.Equal(calls, []string{enableQueueAutoMergeMutation, enqueueMutation}) {
 		t.Fatalf("msgs = %v, calls = %v", got, calls)
 	}
 }

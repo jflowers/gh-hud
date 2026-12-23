@@ -111,6 +111,62 @@ func TestAutoMergeAction(t *testing.T) {
 	}
 }
 
+// GitHub's clean-status refusal is the one arming error that means a PR is
+// ready now. cleanRefusal must match only that error, and mergeReadyButState
+// must re-check every gate mergeNow would have checked, minus the merge
+// state the refusal itself already proved. Each conjunct gets its own row,
+// so deleting one from a predicate fails the row that names it.
+func TestCleanRefusal(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil error", nil, false},
+		{"unrelated error", errors.New("gh graphql: gh: exit status 1"), false},
+		{"auth failure", errors.New("gh graphql: gh: Bad credentials: exit status 1"), false},
+		{"clean status refusal", errors.New("gh graphql: gh: Pull request Pull request is in clean status: exit status 1"), true},
+	}
+	for _, tc := range cases {
+		if got := cleanRefusal(tc.err); got != tc.want {
+			t.Errorf("%s: got %t want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMergeReadyButState(t *testing.T) {
+	// The refresh data predates the approval the bot just posted, so the
+	// recorded state is stale; the refusal proved the PR clean since.
+	ready := func(i *model.Item) {
+		i.ReviewDecision, i.MergeState, i.CI = "APPROVED", "BLOCKED", model.CIOK
+	}
+	cases := []struct {
+		name   string
+		change func(*model.Item)
+		want   bool
+	}{
+		{"approved, stale state", ready, true},
+		{"approved, no checks", func(i *model.Item) { ready(i); i.CI = model.CINone }, true},
+		{"approved, open thread the rules don't hold on", func(i *model.Item) { ready(i); i.Thread = 1 }, true},
+		{"changes requested", func(i *model.Item) { ready(i); i.ReviewDecision = "CHANGES_REQUESTED" }, false},
+		{"no review decision", func(i *model.Item) { ready(i); i.ReviewDecision = "" }, false},
+		{"open thread", func(i *model.Item) { ready(i); i.Thread, i.ThreadsRequired = 1, true }, false},
+		{"open bot thread", func(i *model.Item) { ready(i); i.BotThread, i.ThreadsRequired = 1, true }, false},
+		{"threads past what's read", func(i *model.Item) { ready(i); i.ThreadsMore, i.ThreadsRequired = true, true }, false},
+		{"checks pending", func(i *model.Item) { ready(i); i.CI = model.CIPending }, false},
+		{"checks failing", func(i *model.Item) { ready(i); i.CI = model.CIFail }, false},
+		{"a check still running", func(i *model.Item) { ready(i); i.ChecksRunning = 1 }, false},
+		{"a check cancelled", func(i *model.Item) { ready(i); i.CancelledChecks = []string{"Test"} }, false},
+	}
+	for _, tc := range cases {
+		it := mergeablePR()
+		tc.change(&it)
+		if got := mergeReadyButState(it); got != tc.want {
+			t.Errorf("%s: got %t want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
 // A PR stacked on another of mine has a base with no rules: gh-hud merges
 // it into the PR below once it's approved and every check has passed, and
 // otherwise leaves it alone (GitHub can't arm auto-merge there).
