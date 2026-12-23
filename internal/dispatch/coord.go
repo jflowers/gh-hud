@@ -176,12 +176,16 @@ func (d *Dispatcher) launching() []string {
 	return out
 }
 
-// Close releases the dispatch lock for good: this dispatcher never takes
-// it again. Drain first, so no launch loses its record.
+// Close stops the dispatcher's background work and releases the dispatch
+// lock for good: this dispatcher never takes it again. Drain first, so
+// no launch loses its record.
 func (d *Dispatcher) Close() {
 	d.ownMu.Lock()
 	defer d.ownMu.Unlock()
 	d.closing = true
+	if d.bgcancel != nil {
+		d.bgcancel()
+	}
 	if d.lock != nil {
 		d.lock.Close()
 		d.lock = nil

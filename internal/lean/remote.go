@@ -24,8 +24,8 @@ const RemoteDir = "$HOME/.local/state/gh-hud/lean"
 // PgidFile is where a remote lean run's process group is written.
 func PgidFile(log string) string { return log + ".pgid" }
 
-// quote quotes s so a POSIX shell reads it as exactly one word.
-func quote(s string) string {
+// Quote quotes s so a POSIX shell reads it as exactly one word.
+func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
@@ -127,7 +127,7 @@ func ParseStatus(out string, runErr error, where string) error {
 func Launcher(dir string, args []string, dropTokens ...string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
-		q[i] = quote(a)
+		q[i] = Quote(a)
 	}
 	return `#!/bin/sh
 # A gh-hud lean run. gh-hud reads the files beside this one.
@@ -137,7 +137,7 @@ log=${0%.sh}
 done_() { echo "$1" >"$log.exit.tmp" && mv "$log.exit.tmp" "$log.exit"; exit "$1"; }
 true >"$log" 2>/dev/null || done_ 1
 ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
-` + unsetEnv(dropTokens) + `cd -- ` + quote(dir) + ` || done_ 1
+` + unsetEnv(dropTokens) + `cd -- ` + Quote(dir) + ` || done_ 1
 bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127; }
 trap : TERM
 "$bin" ` + strings.Join(q, " ") + ` </dev/null >>"$log" 2>&1 &
@@ -153,8 +153,8 @@ done_ "$rc"
 // WriteScript writes body to RemoteDir/name on the machine that runs it,
 // readable only by its user, and prints the file's path.
 func WriteScript(name, body string) string {
-	path := `"` + RemoteDir + `/"` + quote(name)
-	return `umask 077 && mkdir -p "` + RemoteDir + `" && set -C && printf %s ` + quote(base64.StdEncoding.EncodeToString([]byte(body))) +
+	path := `"` + RemoteDir + `/"` + Quote(name)
+	return `umask 077 && mkdir -p "` + RemoteDir + `" && set -C && printf %s ` + Quote(base64.StdEncoding.EncodeToString([]byte(body))) +
 		` | base64 -d >` + path + ` && echo ` + path + "\n"
 }
 
@@ -168,13 +168,16 @@ const (
 // ProbeScript prints the run's state (ProbeLive, ProbeExited or
 // ProbeGone), after sending its group SIGTERM when stop is set. The
 // negative-pgid kills carry no "--" separator: dash's kill builtin
-// rejects it, and a worker's /bin/sh may be dash.
+// rejects it, and a worker's /bin/sh may be dash. The pgid guard keeps a
+// corrupt or planted pgid file from ever signalling: 1 and below is
+// init's group (or nobody's), never a launcher's, so it gets no signal
+// and reads as gone or exited.
 func ProbeScript(log string, pgid int, stop bool) string {
-	s := "pg=" + strconv.Itoa(pgid) + "; log=" + quote(log) + "\n"
+	s := "pg=" + strconv.Itoa(pgid) + "; log=" + Quote(log) + "\n"
 	if stop {
-		s += `kill -TERM -"$pg" 2>/dev/null` + "\n"
+		s += `[ "$pg" -gt 1 ] && kill -TERM -"$pg" 2>/dev/null` + "\n"
 	}
-	return s + `if kill -0 -"$pg" 2>/dev/null; then echo ` + ProbeLive + `
+	return s + `if [ "$pg" -gt 1 ] && kill -0 -"$pg" 2>/dev/null; then echo ` + ProbeLive + `
 elif [ -f "$log.exit" ]; then echo ` + ProbeExited + `
 else echo ` + ProbeGone + `; fi
 `

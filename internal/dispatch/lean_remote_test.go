@@ -60,10 +60,7 @@ esac
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	herdrBinary() // settle the once, then swap the path
-	old := herdrBinaryPath
-	herdrBinaryPath = bin
-	t.Cleanup(func() { herdrBinaryPath = old })
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return calls
 }
 
@@ -99,9 +96,7 @@ func remoteLean(t *testing.T, script string) (*Dispatcher, Machine, ghws.Checkou
 	// No opencode here: a listing hook keeps the busy check and Sessions
 	// from shelling out to a real opencode that isn't installed.
 	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) { return nil, nil }
-	old := leanProbeEvery
-	leanProbeEvery = 0
-	t.Cleanup(func() { leanProbeEvery = old })
+	d.leanProbeEvery = 0
 	return d, w, ghws.Checkout{Dir: dir, Workspace: "acme@a", Repo: "acme/r", Instance: true}, calls
 }
 
@@ -178,6 +173,11 @@ echo started; sleep 60
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Dirty the checkout the way an interrupted agent leaves it: a stray
+	// file and a tracked modification. The discard after the cancel must
+	// clean both.
+	writeFile(t, filepath.Join(co.Dir, "stray.txt"), "stray\n")
+	writeFile(t, filepath.Join(co.Dir, "a.txt"), "modified\n")
 	if err := d.CancelRun(context.Background(), runID(rec)); err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +190,15 @@ echo started; sleep 60
 	}
 	if !got.Cancelled || got.FinishedAt == nil {
 		t.Fatalf("after cancel: cancelled %v finished %v", got.Cancelled, got.FinishedAt)
+	}
+	if got.FailReason != cancelReason {
+		t.Errorf("reason = %q, want %q", got.FailReason, cancelReason)
+	}
+	if !got.Cleaned {
+		t.Error("the checkout wasn't cleaned after the cancel")
+	}
+	if out := gitRun(t, co.Dir, "status", "--porcelain"); strings.TrimSpace(out) != "" {
+		t.Errorf("the checkout is dirty after the cancel's discard:\n%s", out)
 	}
 	if st, err := leanState(context.Background(), w, got, false); err != nil || st == lean.ProbeLive {
 		t.Errorf("after cancel the run is %q (%v), want it gone", st, err)
@@ -221,9 +230,7 @@ func TestLeanRemote_LauncherNeverStarts(t *testing.T) {
 	}
 	d, w, co, calls := remoteLean(t, `echo '{"loggedIn":true}'`)
 	t.Setenv("LEAN_PANE_IGNORES", "1")
-	old := leanStartWait
-	leanStartWait = time.Second
-	t.Cleanup(func() { leanStartWait = old })
+	d.leanStartWait = time.Second
 	_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
 	if err == nil || !strings.Contains(err.Error(), "the launcher on fakew didn't start") {
 		t.Fatalf("Dispatch = %v, want the launcher refusal", err)
@@ -233,6 +240,9 @@ func TestLeanRemote_LauncherNeverStarts(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(calls); !strings.Contains(string(b), "pane close w1:p1") {
 		t.Errorf("the pane was left open:\n%s", b)
+	}
+	if files, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".local", "state", "gh-hud", "lean", "*")); len(files) != 0 {
+		t.Errorf("left %d files on the worker, want none: %v", len(files), files)
 	}
 }
 
@@ -274,6 +284,9 @@ printf '%s\n' '` + leanDone + `'
 			}
 			if !tc.closedPane && strings.Contains(string(b), "pane close") {
 				t.Errorf("a pane was closed before one existed:\n%s", b)
+			}
+			if files, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".local", "state", "gh-hud", "lean", "*")); len(files) != 0 {
+				t.Errorf("left %d files on the worker, want none: %v", len(files), files)
 			}
 		})
 	}
