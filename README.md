@@ -462,21 +462,41 @@ sheet shows:
 - the suggested tag, which you can edit;
 - the commits since the latest tag, grouped into breaking changes,
   features, fixes and the rest;
+- the commit it would release: the newest on the default branch whose CI
+  passed (see below), and the newer commits it passed over, each with why;
 - the checks `gh ship release` makes:
   - the tag is semver, new and newer than the latest;
   - there are commits since the latest tag;
-  - every check run on the default branch's HEAD has finished and none
-    failed, where a macOS job that never got a runner doesn't count. A
-    check still queued or running blocks the release, and so does a HEAD
-    no check ran on;
-  - the repo has a workflow that calls ship with a `tag` input;
+  - CI passed on the commit. When the release workflow passes ship a
+    `ci_checks` list, only those checks count, and each must have
+    concluded success, exactly as ship's preflight checks them; other
+    check runs, finished or not, don't count. Without `ci_checks`, every
+    check run on the commit must have finished and none failed, where a
+    macOS job that never got a runner doesn't count; a check still queued
+    or running fails it, and so does a commit no check ran on;
+  - the repo has a workflow that calls ship with a `tag` input. For a
+    commit older than HEAD, a `tag-release.yml`, `npm-release.yml` or
+    `cue-release.yml` caller must pin ship v0.14.0 or later, whose
+    settings job takes a release branch;
   - no release run is going.
+
+The commit comes from walking back from the default branch's HEAD, first
+parent only, as `gh ship release` does: at most 30 commits, never to the
+latest tag's commit. So a repo that gets commits faster than its CI
+finishes still releases, from the newest commit CI passed on rather than
+HEAD.
 
 **Release…** is enabled only when every check passes for the tag in the
 field. An edited tag needs **Check** first. Releasing asks once more, then
-the hub plans again and refuses if any check fails or the branch moved
-since you looked. Otherwise it runs the release workflow on the default
-branch and links to the run. ship's preflight checks once more inside it.
+the hub plans that commit again and refuses if any check fails or the
+commit is no longer on the default branch; new commits on the branch
+since you looked don't stop it. When the commit is HEAD, the hub runs the
+release workflow on the default branch. When it's older, the hub pushes a
+`ship/release/<tag>` branch at it, runs the workflow there (ship's
+settings job takes that branch only when its commit is on the default
+branch), and deletes the branch once the run shows up. If it can't delete
+it, the sheet and the hub's notices say so, to delete by hand. It links to
+the run, and ship's preflight checks once more inside it.
 
 Only one cut runs at a time per repo. The agent token can plan a release
 but never cut one, and MCP has no tool for it.
