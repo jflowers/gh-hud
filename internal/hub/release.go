@@ -98,8 +98,8 @@ func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) 
 // (the commit it releases): it plans that commit again and refuses unless
 // every check passes and it's still on the default branch. A request that
 // sends no sha falls back to head, the plan's branch HEAD: the cut refuses
-// when the branch moved since, then releases the newest green commit. One
-// cut runs at a time per repo; the agent token can't cut one.
+// when the branch moved since, then judges that HEAD's CI. One cut runs
+// at a time per repo; the agent token can't cut one.
 func (h *Hub) CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
 	who := Caller(ctx)
 	if who == CallerAgent {

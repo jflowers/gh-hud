@@ -271,8 +271,10 @@ under [Unreleased] until a release tags them.
     older than v0.14.0 can release only HEAD.
   - New commits on the branch after you plan no longer refuse the cut;
     the planned commit leaving the branch does.
-  - `CutReleaseRequest` gains `sha`; `head` keeps its meaning, so an older
-    CLI or Mac app still cuts against a newer hub.
+  - `CutReleaseRequest` gains `sha` (jflowers/ship#74); `head` keeps its
+    meaning, so an older CLI or Mac app still cuts against a newer hub:
+    it plans the branch HEAD it sends, and refuses when that HEAD's CI
+    hasn't passed, exactly as before.
 - No round limit on reviews in `fullsend-ai` (#357), where a maintainer who
   has reviewed a PR is bound to see it through. Auto-dispatch keeps reviewing
   such a PR past 2 rounds, even past an explicit `max_rounds`, and the rules

@@ -66,7 +66,8 @@ func ReleaseBranch(tag string) string { return "ship/release/" + tag }
 // it's still on the default branch and still passes every check.
 // PlanHead is the default branch's HEAD the plan was approved for; only
 // requests that send no sha set it: Cut refuses when the branch moved
-// since the plan, then releases the newest green commit it walks back to.
+// since the plan, then judges that HEAD's CI and releases it only when it
+// passed, as releases did before sha existed.
 type CutOptions struct {
 	Repo string
 	Tag  string
@@ -114,15 +115,22 @@ func NoRun(r *CutResult) string {
 // which Cut deletes once the run shows up, or once it gives up looking or
 // the dispatch fails. A request that sends no sha carries the plan's
 // branch HEAD in o.PlanHead instead: Cut refuses when the branch moved
-// since the plan, then releases the newest green commit it walks back to,
-// the way releases worked before sha existed.
+// since the plan, then judges that HEAD's CI and releases it only when it
+// passed, the way releases worked before sha existed.
 func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err error) {
 	if strings.TrimSpace(o.Tag) == "" {
 		return nil, fmt.Errorf("%w: cut %s: no tag", ErrRefused, o.Repo)
 	}
 	sha := strings.TrimSpace(o.Head)
 	planHead := strings.TrimSpace(o.PlanHead)
-	if sha == "" && planHead == "" {
+	// A client built before sha sends only the plan's branch HEAD: judge
+	// that HEAD, never a walk back, so a red HEAD refuses the cut as it
+	// always did.
+	legacy := sha == ""
+	if legacy {
+		sha = planHead
+	}
+	if sha == "" {
 		return nil, fmt.Errorf("%w: cut %s: no commit: plan the release first", ErrRefused, o.Repo)
 	}
 	if o.Now == nil {
@@ -138,7 +146,7 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 	if err != nil {
 		return nil, err
 	}
-	if sha == "" && p.Head != planHead {
+	if legacy && p.Head != planHead {
 		return nil, fmt.Errorf("%w: cut %s %s: %s moved from %.7s to %.7s since the plan; plan it again", ErrRefused, o.Repo, o.Tag, p.Branch, planHead, p.Head)
 	}
 	if !p.Ready() {

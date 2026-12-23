@@ -130,8 +130,8 @@ func TestCutRelease_Refuses(t *testing.T) {
 }
 
 // TestCutRelease_LegacyHead: a client built before sha sends only head, the
-// plan's branch HEAD: the cut releases the newest green commit, refusing
-// when the branch moved since the plan — the way cuts worked before sha.
+// plan's branch HEAD: the cut releases that HEAD, refusing when the branch
+// moved since the plan — the way cuts worked before sha.
 func TestCutRelease_LegacyHead(t *testing.T) {
 	gh := releasableGitHub()
 	h, _ := releaseHub(gh)
