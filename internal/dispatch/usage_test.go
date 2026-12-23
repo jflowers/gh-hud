@@ -122,6 +122,36 @@ func TestReadOutcomeUsage(t *testing.T) {
 	}
 }
 
+// TestReadOutcomeUsageBudget: the usage walk is enrichment, so it runs
+// inside its own slice of the finish envelope (usageContext). A walk that
+// outlasts its budget degrades to Partial — the root still summed — and
+// the parent envelope keeps its time for the phases after readOutcome:
+// pane close, the posted-review check, the gate read, the after-run
+// inspection. The root's own export must run on the parent (a must-run),
+// so it survives a sleep longer than the whole walk budget.
+func TestReadOutcomeUsageBudget(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.usageBudget = 20 * time.Millisecond
+	d.export = func(ctx context.Context, _ Machine, _, id string) (string, error) {
+		select {
+		case <-time.After(50 * time.Millisecond): // slower than the walk's whole budget
+			return usageExport([][5]int64{{1, 0, 0, 0, 0}}, nil, id+"a"), nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	parent, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	o := d.readOutcome(parent, d.localMachine(), "/w", "p")
+	want := RunUsage{Input: 1, Cost: 0.5, Steps: 2, ToolCalls: 2, Sessions: 1, Partial: true}
+	if o.usage == nil || *o.usage != want {
+		t.Fatalf("usage = %+v, want %+v", o.usage, want)
+	}
+	if err := parent.Err(); err != nil {
+		t.Fatalf("the usage walk spent the parent envelope: %v", err)
+	}
+}
+
 // TestFinishRecordCarriesUsage: a finished run's usage reaches the
 // persisted record — and survives the record's state JSON encoding, not
 // just the outcome it was read into.

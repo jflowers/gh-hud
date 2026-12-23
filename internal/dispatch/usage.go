@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // RunUsage is what a run's sessions spent, summed over the run's own
@@ -46,6 +47,27 @@ func (u RunUsage) Total() int64 {
 
 // maxUsageSessions bounds the sessions read for one run's usage.
 const maxUsageSessions = 50
+
+// maxUsageBudget caps the usage walk's time inside the finish envelope.
+// The walk's exports are sequential round-trips, and a subagent-heavy run
+// (the ripwire trial's councils, #626) can spend the whole envelope before
+// the phases after readOutcome — pane close, the posted-review check, the
+// gate read, the after-run inspection — get any. Usage degrades to Partial
+// when its budget fires; those phases degrade silently, so the walk gets
+// its own slice and the metric gives way first.
+const maxUsageBudget = 45 * time.Second
+
+// usageContext is the walk's slice of the finish envelope: at most
+// d.usageBudget (maxUsageBudget when unset), never past ctx's own deadline
+// — WithTimeout keeps the earlier one. A field rather than the const
+// alone so tests can shrink the budget instead of sleeping through it.
+func (d *Dispatcher) usageContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	budget := d.usageBudget
+	if budget <= 0 {
+		budget = maxUsageBudget
+	}
+	return context.WithTimeout(ctx, budget)
+}
 
 // usageSession is the slice of `opencode export` usage needs.
 type usageSession struct {

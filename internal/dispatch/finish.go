@@ -417,7 +417,13 @@ func (d *Dispatcher) readOutcome(ctx context.Context, m Machine, dir, id string)
 			var o outcome
 			if o, err = judgeSession(out); err == nil {
 				d.subagentQuestions(ctx, m, dir, &o)
-				o.usage = d.readUsage(ctx, m, dir, out)
+				// The usage walk is enrichment: it gets its own slice of
+				// the envelope (usageContext) so a subagent-heavy run
+				// can't spend what the phases after readOutcome still
+				// need.
+				uctx, ucancel := d.usageContext(ctx)
+				defer ucancel()
+				o.usage = d.readUsage(uctx, m, dir, out)
 				return o
 			}
 		}
