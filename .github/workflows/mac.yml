@@ -5,7 +5,7 @@ name: Mac app
 # block a merge. Runs when the app or the API it speaks changes.
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     paths: ["macos/**", "proto/**", "testdata/clients/**", "Makefile", ".github/workflows/mac.yml"]
   pull_request:
     paths: ["macos/**", "proto/**", "testdata/clients/**", "Makefile", ".github/workflows/mac.yml"]

@@ -14,7 +14,7 @@ name: vibe-check structural gate
 
 on:
   pull_request:
-    branches: [main, master]
+    branches: [main]
 
 concurrency:
   group: vibe-check-structural-gate-${{ github.ref }}
