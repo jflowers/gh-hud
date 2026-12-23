@@ -687,6 +687,9 @@ type runView struct {
 	Arm        string `json:"arm,omitempty"`
 	Ripwire    string `json:"ripwire,omitempty"`
 	LegendSeen bool   `json:"legend_seen,omitempty"`
+	// Usage is what the run and its subagents spent: tokens, model
+	// calls, tool calls and how many ran ripwire.
+	Usage *dispatch.RunUsage `json:"usage,omitempty"`
 }
 
 func runOf(r dispatch.Run) runView {
@@ -694,7 +697,7 @@ func runOf(r dispatch.Run) runView {
 		Status: string(r.Status), Auto: r.Auto, Started: r.StartedAt, Finished: r.FinishedAt, Reason: r.Reason,
 		Summary: r.Summary, Branch: r.Branch, Pushed: r.Pushed, Left: r.Left, Index: r.IndexHealth, Session: r.SessionID,
 		Agent: r.Agent, Opencode: r.Opencode, Finding: r.FindingText(),
-		Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen}
+		Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen, Usage: r.Usage}
 }
 
 func printRuns(w io.Writer, rs []runView) {

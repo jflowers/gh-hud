@@ -59,6 +59,8 @@ func (f *filler) fill(v reflect.Value, path string, t *testing.T) {
 		v.SetInt(int64(f.next()))
 	case reflect.Uint8, reflect.Uint32, reflect.Uint64:
 		v.SetUint(uint64(f.next() % 100))
+	case reflect.Float64:
+		v.SetFloat(float64(f.next()) + 0.25)
 	case reflect.Pointer:
 		v.Set(reflect.New(v.Type().Elem()))
 		f.fill(v.Elem(), path, t)

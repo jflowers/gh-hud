@@ -3156,11 +3156,63 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._legendSeen = newValue}
   }
 
+  /// usage: what the run and its subagents spent, read from their opencode
+  /// sessions when it finished; unset until read, and for lean runs.
+  public var usage: Ghhud_V1_RunUsage {
+    get {_storage._usage ?? Ghhud_V1_RunUsage()}
+    set {_uniqueStorage()._usage = newValue}
+  }
+  /// Returns true if `usage` has been explicitly set.
+  public var hasUsage: Bool {_storage._usage != nil}
+  /// Clears the value of `usage`. Subsequent reads from it will return its default value.
+  public mutating func clearUsage() {_uniqueStorage()._usage = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// RunUsage is what a run's opencode sessions spent, summed over the run's
+/// own session and its subagents'.
+public nonisolated struct Ghhud_V1_RunUsage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Tokens as the providers counted them; input leaves out cache reads.
+  public var input: Int64 = 0
+
+  public var output: Int64 = 0
+
+  public var reasoning: Int64 = 0
+
+  public var cacheRead: Int64 = 0
+
+  public var cacheWrite: Int64 = 0
+
+  /// cost: as opencode priced it; 0 for unpriced models.
+  public var cost: Double = 0
+
+  /// steps: assistant messages (model calls).
+  public var steps: Int64 = 0
+
+  public var toolCalls: Int64 = 0
+
+  /// ripwire_calls: the bash calls that ran ripwire.
+  public var ripwireCalls: Int64 = 0
+
+  /// sessions: how many sessions were read (1 + subagents).
+  public var sessions: Int64 = 0
+
+  /// partial: a subagent session couldn't be read, or there were too
+  /// many, so the sums are low.
+  public var partial: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// Finding is what a ci run found, with the PR state it holds for: it
@@ -10194,7 +10246,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10231,6 +10283,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _arm: String = String()
     var _ripwire: String = String()
     var _legendSeen: Bool = false
+    var _usage: Ghhud_V1_RunUsage? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10275,6 +10328,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _arm = source._arm
       _ripwire = source._ripwire
       _legendSeen = source._legendSeen
+      _usage = source._usage
     }
   }
 
@@ -10327,6 +10381,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 32: try { try decoder.decodeSingularStringField(value: &_storage._arm) }()
         case 33: try { try decoder.decodeSingularStringField(value: &_storage._ripwire) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._legendSeen) }()
+        case 35: try { try decoder.decodeSingularMessageField(value: &_storage._usage) }()
         default: break
         }
       }
@@ -10441,6 +10496,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       if _storage._legendSeen != false {
         try visitor.visitSingularBoolField(value: _storage._legendSeen, fieldNumber: 34)
       }
+      try { if let v = _storage._usage {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10484,10 +10542,91 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._arm != rhs_storage._arm {return false}
         if _storage._ripwire != rhs_storage._ripwire {return false}
         if _storage._legendSeen != rhs_storage._legendSeen {return false}
+        if _storage._usage != rhs_storage._usage {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_RunUsage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RunUsage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}input\0\u{1}output\0\u{1}reasoning\0\u{3}cache_read\0\u{3}cache_write\0\u{1}cost\0\u{1}steps\0\u{3}tool_calls\0\u{3}ripwire_calls\0\u{1}sessions\0\u{1}partial\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.input) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.output) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.reasoning) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.cacheRead) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.cacheWrite) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.cost) }()
+      case 7: try { try decoder.decodeSingularInt64Field(value: &self.steps) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self.toolCalls) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self.ripwireCalls) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self.sessions) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.partial) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.input != 0 {
+      try visitor.visitSingularInt64Field(value: self.input, fieldNumber: 1)
+    }
+    if self.output != 0 {
+      try visitor.visitSingularInt64Field(value: self.output, fieldNumber: 2)
+    }
+    if self.reasoning != 0 {
+      try visitor.visitSingularInt64Field(value: self.reasoning, fieldNumber: 3)
+    }
+    if self.cacheRead != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheRead, fieldNumber: 4)
+    }
+    if self.cacheWrite != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheWrite, fieldNumber: 5)
+    }
+    if self.cost.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.cost, fieldNumber: 6)
+    }
+    if self.steps != 0 {
+      try visitor.visitSingularInt64Field(value: self.steps, fieldNumber: 7)
+    }
+    if self.toolCalls != 0 {
+      try visitor.visitSingularInt64Field(value: self.toolCalls, fieldNumber: 8)
+    }
+    if self.ripwireCalls != 0 {
+      try visitor.visitSingularInt64Field(value: self.ripwireCalls, fieldNumber: 9)
+    }
+    if self.sessions != 0 {
+      try visitor.visitSingularInt64Field(value: self.sessions, fieldNumber: 10)
+    }
+    if self.partial != false {
+      try visitor.visitSingularBoolField(value: self.partial, fieldNumber: 11)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_RunUsage, rhs: Ghhud_V1_RunUsage) -> Bool {
+    if lhs.input != rhs.input {return false}
+    if lhs.output != rhs.output {return false}
+    if lhs.reasoning != rhs.reasoning {return false}
+    if lhs.cacheRead != rhs.cacheRead {return false}
+    if lhs.cacheWrite != rhs.cacheWrite {return false}
+    if lhs.cost != rhs.cost {return false}
+    if lhs.steps != rhs.steps {return false}
+    if lhs.toolCalls != rhs.toolCalls {return false}
+    if lhs.ripwireCalls != rhs.ripwireCalls {return false}
+    if lhs.sessions != rhs.sessions {return false}
+    if lhs.partial != rhs.partial {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
