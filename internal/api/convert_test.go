@@ -271,7 +271,7 @@ func TestDispatchRecordKeepsPlacement(t *testing.T) {
 func TestReleasePlanAndCutResultKeepPlacement(t *testing.T) {
 	p := releases.Plan{Repo: "acme/tool", Branch: "main", Head: "2222222bbbb", SHA: "1111111aaaa",
 		PassedOver: []string{"2222222: ci_checks not passed: Lint failure", "3333333: ci_checks not passed: Test failure"},
-		Latest: "v1.2.3", Tag: "v1.3.0", Suggested: "v1.3.0", Workflow: "release.yml", Ahead: 3,
+		Latest:     "v1.2.3", Tag: "v1.3.0", Suggested: "v1.3.0", Workflow: "release.yml", Ahead: 3,
 		Commits: []releases.Commit{{SHA: "1111111aaaa", Subject: "feat: x", Type: "feat"}, {SHA: "2222222bbbb", Subject: "fix: y", Type: "fix", Breaking: true}},
 		Checks:  []releases.Check{{Name: "tag", OK: true, Detail: "v1.3.0 after v1.2.3"}, {Name: "ci", OK: true, Detail: "nothing failed"}}}
 	if back := ReleasePlanFromPB(ReleasePlanToPB(&p)); !reflect.DeepEqual(back, &p) {
@@ -279,7 +279,7 @@ func TestReleasePlanAndCutResultKeepPlacement(t *testing.T) {
 	}
 	r := releases.CutResult{Plan: &p, Ref: releases.ReleaseBranch("v1.3.0"),
 		CleanupErr: "couldn't delete ship/release/v1.3.0 in acme/tool (HTTP 502); delete it by hand",
-		RunURL: "https://x/runs/1", WorkflowURL: "https://x/workflows/release.yml", RunErr: "HTTP 502"}
+		RunURL:     "https://x/runs/1", WorkflowURL: "https://x/workflows/release.yml", RunErr: "HTTP 502"}
 	if back := CutResultFromPB(CutResultToPB(&r)); !reflect.DeepEqual(back, &r) {
 		t.Errorf("cut = %+v, want %+v", back, &r)
 	}

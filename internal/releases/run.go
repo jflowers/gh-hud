@@ -73,7 +73,7 @@ type CutOptions struct {
 	Head string
 	// PlanHead is the plan's branch HEAD, set only when Head is empty.
 	PlanHead string
-	Now  func() time.Time // zero means time.Now
+	Now      func() time.Time // zero means time.Now
 	// Poll is how long Cut waits between looks for the run it started,
 	// Tries how many looks; zero means 3s and 10.
 	Poll  time.Duration
