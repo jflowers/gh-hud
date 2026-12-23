@@ -37,6 +37,8 @@ type persistedState struct {
 	Machines map[string]persistedMachine `json:"machines,omitempty"`
 	// Rolling is what the rollout to Target rolls out (summary.go).
 	Rolling *persistedRolling `json:"rolling,omitempty"`
+	// Done is the rollout's completion record (done.go).
+	Done *rolloutRecord `json:"done,omitempty"`
 }
 
 // persistedRolling is Rolling in fleet.json. A summary still running
@@ -69,6 +71,9 @@ func (c *Coordinator) loadPersisted() {
 	defer c.mu.Unlock()
 	c.target = p.Target
 	c.paused = p.Paused
+	if d := p.Done; d != nil && d.Target == p.Target {
+		c.done = *d
+	}
 	if r := p.Rolling; r != nil && r.Target == p.Target {
 		c.rolling = Rolling{Target: r.Target, Base: r.Base, Commits: r.Commits, More: r.More,
 			Files: r.Files, Summary: r.Summary, Error: r.Error}
@@ -105,6 +110,9 @@ func (c *Coordinator) persistLocked() {
 	if r := c.rolling; r.Target != "" && r.Target == c.target {
 		p.Rolling = &persistedRolling{Target: r.Target, Base: r.Base, Commits: r.Commits, More: r.More,
 			Files: r.Files, Summary: r.Summary, Error: r.Error}
+	}
+	if d := c.done; d.Target != "" && d.Target == c.target {
+		p.Done = &d
 	}
 	for _, ms := range c.machines {
 		var pm persistedMachine

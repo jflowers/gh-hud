@@ -52,8 +52,8 @@ func TestRolloutPrunesAfterVerify(t *testing.T) {
 			t.Errorf("%s Pruned = %q, want %q", name, ms.Pruned, want)
 		}
 	}
-	if n := h.notes.count(); n != 0 {
-		t.Errorf("notifications = %v, want none for a failed prune", h.notes.notes)
+	if n := h.notes.others(); len(n) != 0 {
+		t.Errorf("notifications = %v, want none for a failed prune", n)
 	}
 }
 
