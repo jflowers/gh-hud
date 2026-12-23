@@ -147,7 +147,7 @@ struct ItemDetail: View {
                 Label(ex.stageWords, systemImage: "info.circle").font(.callout)
             }
             ForEach(ex.tasks) { t in
-                TaskRulesSummary(task: t, oldHub: ex.fromOldHub)
+                TaskRulesSummary(task: t, verdict: ex.verdict(t), oldHub: ex.fromOldHub)
             }
         }
     }
@@ -157,6 +157,7 @@ struct ItemDetail: View {
 /// auto-dispatch would take it), or what it misses.
 struct TaskRulesSummary: View {
     let task: TaskExplain
+    let verdict: String
     let oldHub: Bool
 
     var body: some View {
@@ -169,18 +170,11 @@ struct TaskRulesSummary: View {
                 Text(verdict).font(.callout).foregroundStyle(.secondary)
             }
             if !task.meets && !oldHub {
-                RuleList(rules: task.unmet).padding(.leading, 22)
+                RuleList(rules: task.unmet, quiet: true).padding(.leading, 22)
             }
         }
     }
 
-    private var verdict: String {
-        if oldHub { return task.meets ? "its state calls for it" : "its state doesn't call for it" }
-        if !task.meets { return "is missing:" }
-        let blocked = task.auto.filter { !$0.met }
-        if blocked.isEmpty { return "meets its rules; auto-dispatch would take it" }
-        return "meets its rules; auto-dispatch won't: " + blocked.map(\.text).joined(separator: ", ")
-    }
 }
 
 /// The comment commands for the item: which its state calls for and why,
@@ -207,13 +201,16 @@ struct CommentRulesSummary: View {
 /// Rules with a check or a cross, and what the item has.
 struct RuleList: View {
     let rules: [RuleLine]
+    /// Unmet rules that aren't a fault (a task the state doesn't call
+    /// for: no conflict to rebase) get a gray cross, not a red one.
+    var quiet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(rules) { r in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: r.met ? "checkmark" : "xmark")
-                        .foregroundStyle(r.met ? .green : .red)
+                        .foregroundStyle(r.met ? .green : quiet ? .secondary : .red)
                         .imageScale(.small)
                         .frame(width: 12)
                     Text(r.text)
