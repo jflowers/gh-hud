@@ -77,7 +77,9 @@ func fakeHub() *hubtest.Fake {
 			},
 			Runs: []dispatch.Run{
 				{ID: "r2", Ref: "acme/app#7", Task: "issue", Machine: "lap2", Workspace: "app@oak", Status: dispatch.RunRunning, StartedAt: started},
-				{ID: "r1", Ref: "acme/app#5", Task: "review", Status: dispatch.RunFailed, Reason: "boom", StartedAt: started},
+				{ID: "r1", Ref: "acme/app#5", Task: "review", Status: dispatch.RunFailed, Reason: "boom", StartedAt: started,
+					Usage: &dispatch.RunUsage{Input: 175294, Output: 23498, Reasoning: 31322, CacheRead: 3872512, CacheWrite: 412,
+						Cost: 12.5, Steps: 39, ToolCalls: 55, RipwireCalls: 3, Sessions: 4, Partial: true}},
 			},
 			Plan: []dispatch.PlanRow{
 				{Item: model.Item{Repo: "acme/app", Num: 8, Title: "next one"}, Task: "issue", Stage: dispatch.Stage{Kind: dispatch.StageNext}, Epic: "acme/app#100"},
@@ -153,6 +155,14 @@ func TestRunsFilter(t *testing.T) {
 	var rs []runView
 	if err := json.Unmarshal([]byte(out), &rs); err != nil || len(rs) != 1 || rs[0].ID != "r1" || rs[0].Machine != "hub" || rs[0].Reason != "boom" {
 		t.Errorf("runs -ref = %s (%v)", out, err)
+	}
+	// The run's usage rides along into the JSON view.
+	if len(rs) == 1 {
+		want := dispatch.RunUsage{Input: 175294, Output: 23498, Reasoning: 31322, CacheRead: 3872512,
+			CacheWrite: 412, Cost: 12.5, Steps: 39, ToolCalls: 55, RipwireCalls: 3, Sessions: 4, Partial: true}
+		if rs[0].Usage == nil || *rs[0].Usage != want {
+			t.Errorf("runs -ref usage = %+v, want %+v", rs[0].Usage, want)
+		}
 	}
 	_, out, _ = ctl(t, "runs", append(flags, "-n", "1")...)
 	if !strings.Contains(out, "r2") || strings.Contains(out, "r1") {

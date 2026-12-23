@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	pb "github.com/jflowers/gh-hud/internal/api/gen/ghhud/v1"
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
@@ -214,6 +215,39 @@ func TestZeroValuesStayZero(t *testing.T) {
 	r := RunFromPB(RunToPB(dispatch.Run{}))
 	if r.FinishedAt != nil || !r.StartedAt.IsZero() {
 		t.Errorf("zero run came back as %+v", r)
+	}
+	// The run's usage has the same nil seam: an unmeasured run must not
+	// come back as a measured zero, in either direction.
+	if r.Usage != nil {
+		t.Errorf("nil usage came back as %+v", r.Usage)
+	}
+	if p := RunToPB(dispatch.Run{}); p.GetUsage() != nil {
+		t.Errorf("nil usage crossed to the wire as %+v", p.GetUsage())
+	}
+}
+
+// TestRunUsageRoundTrip pins the usage wire contract field by field — the
+// float64 cost, the int↔int64 carries, the omitempty counters, and the
+// partial flag — through a real marshal, not just the struct mapping.
+func TestRunUsageRoundTrip(t *testing.T) {
+	for _, in := range []dispatch.RunUsage{
+		{Input: 175294, Output: 23498, Reasoning: 31322, CacheRead: 3872512, CacheWrite: 412,
+			Cost: 12.5, Steps: 39, ToolCalls: 55, RipwireCalls: 3, Sessions: 4, Partial: true},
+		{Input: 7, Output: 3, Sessions: 1}, // one lean assistant turn, nothing else
+		{Cost: 0.25, Partial: true},        // an unpriced-model shape: cost only
+	} {
+		b, err := proto.Marshal(runUsageToPB(&in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &pb.RunUsage{}
+		if err := proto.Unmarshal(b, p); err != nil {
+			t.Fatal(err)
+		}
+		back := runUsageFromPB(p)
+		if back == nil || *back != in {
+			t.Errorf("RunUsage did not survive the wire: got %+v, want %+v", back, in)
+		}
 	}
 }
 
