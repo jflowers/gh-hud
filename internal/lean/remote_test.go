@@ -112,6 +112,7 @@ func TestProbe_Dash(t *testing.T) {
 	}
 	writeClaude(t, `echo started; sleep 30`)
 	log, cmd := launch(t, "-p", "x")
+	started(t, log)
 	if got := probeWith(t, dash, log, false); got != ProbeLive {
 		t.Fatalf("dash probe = %q, want %q", got, ProbeLive)
 	}
@@ -284,6 +285,7 @@ func TestLauncher_Stop(t *testing.T) {
 	}
 	writeClaude(t, `echo started; sleep 30`)
 	log, cmd := launch(t, "-p", "x")
+	started(t, log)
 	if got := probe(t, log, false); got != ProbeLive {
 		t.Fatalf("probe = %q, want %q", got, ProbeLive)
 	}
@@ -302,22 +304,26 @@ func TestLauncher_StopBeforeClaudeStarts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")
 	}
-	// The hub can stop a run as soon as the pgid file is there, which may
-	// be before claude is started. The launcher must keep that stop and
-	// pass it on, not die without an exit status or let claude run on. A
-	// ps that sends the stop right after reporting the group lands it
-	// at the earliest moment the hub could.
-	realPS, err := exec.LookPath("ps")
+	// The hub can stop a run as soon as the pgid file is there, which is
+	// before claude is started. That stop must end the run, not leave
+	// claude running after the hub gave it up. An mv that sends the stop
+	// the moment it puts the pgid file in place lands it at the earliest
+	// moment the hub could. claude is sleep: a native program, as the
+	// real one is.
+	realMV, err := exec.LookPath("mv")
 	if err != nil {
-		t.Skip("ps isn't installed")
+		t.Skip("mv isn't installed")
 	}
-	writeClaude(t, `echo started; sleep 30`)
+	nativeClaude(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\n"+Quote(realPS)+` "$@"; kill -TERM $PPID`+"\n"), 0o755); err != nil {
+	hook := "#!/bin/sh\n" + Quote(realMV) + ` "$@" || exit
+case "$2" in *.pgid) kill -TERM $PPID ;; esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "mv"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	log, cmd := launch(t, "-p", "x")
+	log, cmd := launch(t, "30")
 	waited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(waited) }()
 	select {
@@ -327,9 +333,57 @@ func TestLauncher_StopBeforeClaudeStarts(t *testing.T) {
 		<-waited
 		t.Fatal("the launcher outlived an early stop: claude ran on")
 	}
-	if b, err := os.ReadFile(ExitFile(log)); err != nil || strings.TrimSpace(string(b)) != "143" {
-		t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+	groupGone(t, cmd.Process.Pid)
+	// No exit status means the launcher stopped before claude was forked;
+	// otherwise it must be the stop's.
+	if b, err := os.ReadFile(ExitFile(log)); err == nil && strings.TrimSpace(string(b)) != "143" {
+		t.Errorf("exit file = %q, want 143 (SIGTERM) or none", b)
 	}
+	if got := probe(t, log, false); got == ProbeLive {
+		t.Errorf("probe = %q after an early stop, want it over", got)
+	}
+}
+
+// nativeClaude makes claude on PATH the sleep binary. A script standing in
+// for claude can drop a TERM that lands while its shell starts up; a
+// native program, like the real claude, can't.
+func nativeClaude(t *testing.T) {
+	t.Helper()
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep isn't installed")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(sleep, filepath.Join(dir, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// started waits until the run logging to log has printed "started": the
+// fake claude is running and past its shell's start-up, so a stop now
+// is one it gets.
+func started(t *testing.T, log string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if b, _ := os.ReadFile(log); strings.Contains(string(b), "started") {
+			return
+		}
+	}
+	t.Fatal("the fake claude never started")
+}
+
+// groupGone fails t unless process group pg is empty within two seconds:
+// a stopped run must leave nothing running.
+func groupGone(t *testing.T, pg int) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if syscall.Kill(-pg, 0) != nil {
+			return
+		}
+	}
+	_ = syscall.Kill(-pg, syscall.SIGKILL)
+	t.Errorf("process group %d still has members after the stop", pg)
 }
 
 func TestLauncher_Missing(t *testing.T) {
