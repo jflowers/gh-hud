@@ -119,7 +119,7 @@ func (u UpkeepResult) String() string {
 }
 
 // upkeepScript keeps the checkout in dir up (with report set, changes
-// nothing but the fetch), printing tab-separated lines:
+// nothing but what it fetched of the remote), printing tab-separated lines:
 //
 //	UK state <default> <behind> <ahead>   after the fetch
 //	UK work <branch> <dirty> <unpushed>   the checkout's own work
@@ -147,13 +147,12 @@ if ! out=$(git fetch -q "$r" 2>&1); then
   printf 'UK err fetch %s: %s\n' "$r" "$(printf '%s' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
   exit 0
 fi
-def=$(git symbolic-ref -q --short "refs/remotes/$r/HEAD" 2>/dev/null); def=${def#"$r"/}
-if [ -z "$def" ]; then
-  for c in main master; do
-    if git rev-parse -q --verify "refs/remotes/$r/$c" >/dev/null; then def=$c; break; fi
-  done
-fi
+` + followRenameFn + `
 [ -n "$def" ] || { printf 'UK err no default branch on %s\n' "$r"; exit 0; }
+if [ -n "$renamed" ]; then
+  printf 'UK did rename %s to %s\n' "$renamed" "$def"
+  [ "$dry" = 0 ] || exit 0
+fi
 if ! git rev-parse -q --verify "refs/heads/$def" >/dev/null; then printf 'UK left no local %s branch\n' "$def"; exit 0; fi
 behind=$(git rev-list --count "$def..$r/$def")
 ahead=$(git rev-list --count "$r/$def..$def")

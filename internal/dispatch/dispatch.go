@@ -2387,7 +2387,15 @@ func (d *Dispatcher) preflight(ctx context.Context, m Machine, dir string, task 
 		return "", fmt.Errorf("%s: %w", filepath.Base(dir), err)
 	}
 	if _, err := git("fetch", "upstream", short); err != nil {
-		return "", err
+		if !remoteRefGone(err) {
+			return "", err
+		}
+		// Upstream may have renamed its default branch since.
+		def, ferr := followRename(ctx, m, dir)
+		if ferr != nil || def == "" || def == short {
+			return "", err
+		}
+		short = def
 	}
 	before := headOf(ctx, m, dir)
 	cur := strings.TrimSpace(orEmpty(git("rev-parse", "--abbrev-ref", "HEAD")))
