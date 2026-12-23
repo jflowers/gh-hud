@@ -1,5 +1,5 @@
 # Dependabot PRs for our own orgs' packages merge themselves, by rebase,
-# once master's required checks pass: patch and minor only. That includes
+# once main's required checks pass: patch and minor only. That includes
 # the bumps to jflowers/ship's pins in release.yml, so gh-hud picks up each
 # ship release by itself. Third-party updates wait for a person. See
 # jflowers/ship's README, "deps-automerge.yml".

@@ -38,8 +38,8 @@ proto:
 
 # proto-breaking fails when proto/ breaks clients built from
 # BREAKING_AGAINST (a buf input: a directory, or .git#branch=NAME; by
-# default your local master).
-BREAKING_AGAINST ?= .git\#branch=master
+# default your local main).
+BREAKING_AGAINST ?= .git\#branch=main
 proto-breaking:
 	$(BUF) breaking --against '$(BREAKING_AGAINST)'
 

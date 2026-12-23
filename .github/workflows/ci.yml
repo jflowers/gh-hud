@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
@@ -73,7 +73,7 @@ jobs:
         # core portable for remote workers and a future headless hub.
         # Pull requests test on Linux only: hosted macOS runners can queue
         # past a job's time limit, which marks a PR red without running a
-        # test. macOS runs after merge to master (and on manual runs).
+        # test. macOS runs after merge to main (and on manual runs).
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["macos-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # The limit counts time spent waiting for a runner; macOS waits longer.
@@ -148,7 +148,7 @@ jobs:
   # OPENCODE_CONFIG_CONTENT; without that secret (Dependabot PRs) the
   # reusable workflow skips the report with a notice and only checks the
   # coverage handoff. The thresholds are ceilings a little above the
-  # baseline gaze v2.9.0 measured on master at d772b819 (CRAPload 239,
+  # baseline gaze v2.9.0 measured on main at d772b819 (CRAPload 239,
   # GazeCRAPload 65, 2134 functions), so the report fails when a change
   # adds functions over the CRAP threshold. Lower them as the numbers
   # come down. It isn't part of CI OK. Bump the SHA and gaze-version
@@ -169,7 +169,7 @@ jobs:
     secrets:
       opencode-config: ${{ secrets.OPENCODE_CONFIG_CONTENT }}
 
-  # The one check master should require: a skipped matrix job reports no
+  # The one check main should require: a skipped matrix job reports no
   # per-leg check, so this always runs and fails unless scope succeeded and
   # lint, test and vuln all passed (code PRs) or were all skipped (chore
   # PRs). See jflowers/ship's README, "pr-scope.yml".
