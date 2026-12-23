@@ -59,10 +59,16 @@ echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
 // forking (macOS doesn't restart fork for a pending signal) never reaches
 // the newborn child, and one that lands just after can be lost while the
 // child still has this trap. So once the agent's pid is known, a stop
-// starts a helper that sends it TERM every second until it's gone. The
-// launcher runs stopStarted right after the agent's fork, then waits.
+// starts a helper that re-sends TERM after a second and then after gaps
+// that grow. An agent that traps TERM to shut down defers a TERM that
+// lands mid-trap and starts the trap over; at a fixed one-second cadence
+// that resonates with a trap a second or longer, and the agent never
+// gets a quiet window to finish. The gaps stay small besides: the helper
+// is killed mid-sleep once the agent is gone, and that orphaned sleep
+// must not linger in the group a stop leaves behind. The launcher runs
+// stopStarted right after the agent's fork, then waits.
 const stopTrap = `stop= pid= nudge=
-nudge_() { [ -n "$nudge" ] || { ( while sleep 1; kill -TERM "$pid" 2>/dev/null; do :; done ) & nudge=$!; }; }
+nudge_() { [ -n "$nudge" ] || { ( for g in 1 1.5 3; do sleep "$g"; kill -TERM "$pid" 2>/dev/null || exit; done ) & nudge=$!; }; }
 trap 'stop=1; [ -z "$pid" ] || nudge_' TERM
 `
 
