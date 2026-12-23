@@ -29,6 +29,9 @@ struct CutReleaseSheet: View {
     @State private var run: URL?
     @State private var runError = ""
     @State private var dispatched = false
+    /// A cut got no answer (#691): it may be running, so Release… waits
+    /// for Check to plan again.
+    @State private var unsure = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -57,6 +60,9 @@ struct CutReleaseSheet: View {
                 Text("Reading \(repo)…").foregroundStyle(.secondary)
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            if unsure, let runs = plan?.runsURL {
+                Link("Open \(repo)'s release runs", destination: runs)
+            }
             if dispatched {
                 if let run {
                     Link("Releasing \(plan?.tag ?? tag): open the run", destination: run)
@@ -75,8 +81,9 @@ struct CutReleaseSheet: View {
                 if !dispatched {
                     Button("Release…") { confirming = true }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(busy || !(plan?.canCut(tag) ?? false))
-                        .help(plan?.canCut(tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
+                        .disabled(busy || unsure || !(plan?.canCut(tag) ?? false))
+                        .help(unsure ? "The last release may still be going: Check plans it again"
+                            : plan?.canCut(tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
                 }
             }
         }
@@ -143,6 +150,7 @@ struct CutReleaseSheet: View {
             let cp = CutPlan(p)
             plan = cp
             tag = cp.tag
+            unsure = false
         case .failure(let why):
             error = "Can't plan the release: \(why)"
         }
@@ -159,6 +167,9 @@ struct CutReleaseSheet: View {
                 dispatched = true
                 run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
                 runError = r.runError
+            case .failure(.noAnswer(let why)):
+                unsure = true
+                error = p.noAnswer(why)
             case .failure(let why):
                 error = "Not released: \(why)"
             }

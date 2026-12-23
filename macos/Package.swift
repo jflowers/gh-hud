@@ -28,6 +28,9 @@ let package = Package(
         .executableTarget(name: "GHHud", dependencies: ["GHHudKit"]),
         // GHHudKit's checks. XCTest and Swift Testing need Xcode, and the
         // app must build without it, so they run as `swift run GHHudChecks`.
-        .executableTarget(name: "GHHudChecks", dependencies: ["GHHudKit"]),
+        .executableTarget(
+            name: "GHHudChecks",
+            dependencies: ["GHHudKit", .product(name: "Connect", package: "connect-swift")]
+        ),
     ]
 )

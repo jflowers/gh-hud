@@ -1,5 +1,6 @@
 // GHHudKit's checks: `swift run GHHudChecks` (from macos/). XCTest and
 // Swift Testing need Xcode; this needs only the Command Line Tools.
+import Connect
 import Foundation
 import GHHudKit
 import SwiftProtobuf
@@ -1308,6 +1309,33 @@ do {
     let first = CutPlan(p)
     check(first.summary.hasPrefix("first release → v2.0.0 · 1 commit ·") && first.groups.map(\.title) == ["Other"] && first.more == 0,
           "cut: a first release \(first.summary)")
+}
+
+// MARK: a cut with no answer (#691)
+
+do {
+    // The hub saying no: not released.
+    for code in [Code.failedPrecondition, .permissionDenied, .invalidArgument, .notFound, .alreadyExists, .unauthenticated, .unimplemented] {
+        check(HubConnection.cutError(code: code, why: "x") == .hub("x"), "cut: \(code) is the hub refusing")
+    }
+    // No answer: the cut may be running.
+    for code in [Code.deadlineExceeded, .unavailable, .canceled, .unknown, .internalError, .aborted] {
+        check(HubConnection.cutError(code: code, why: "timed out") == .noAnswer("timed out"), "cut: \(code) is no answer")
+    }
+    check(HubConnection.CommandError.noAnswer("lost the hub").description == "lost the hub", "cut: no answer says why")
+
+    var p = Ghhud_V1_ReleasePlanResponse()
+    p.repo = "acme/tool"
+    p.tag = "v1.3.0"
+    p.workflow = "release.yml"
+    let c = CutPlan(p)
+    check(c.workflow == "release.yml", "cut: the plan keeps its workflow")
+    check(c.runsURL?.absoluteString == "https://github.com/acme/tool/actions/workflows/release.yml", "cut: runs link \(c.runsURL?.absoluteString ?? "nil")")
+    let text = c.noAnswer("timed out")
+    check(text.contains("acme/tool v1.3.0 may still be releasing") && text.contains("(timed out)") && !text.contains("Not released"),
+          "cut: no answer reads as maybe releasing: \(text)")
+    p.workflow = ""
+    check(CutPlan(p).runsURL?.absoluteString == "https://github.com/acme/tool/actions", "cut: no workflow links the repo's Actions")
 }
 
 // MARK: release due (#550)

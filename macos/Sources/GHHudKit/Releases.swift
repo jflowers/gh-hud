@@ -136,6 +136,8 @@ public struct CutPlan: Equatable, Sendable {
     public let tag: String
     public let suggested: String
     public let head: String
+    /// The release workflow's file ("release.yml"), or "" when there's none.
+    public let workflow: String
     /// "v1.2.3 → v1.3.0 · 12 commits · release.yml on main @ 1111111".
     public let summary: String
     public let groups: [Group]
@@ -149,6 +151,7 @@ public struct CutPlan: Equatable, Sendable {
         tag = p.tag
         suggested = p.suggested
         head = p.head
+        workflow = p.workflow
         let latest = p.latest.isEmpty ? "first release" : p.latest
         let wf = p.workflow.isEmpty ? "no release workflow" : p.workflow
         let commits = p.ahead == 1 ? "1 commit" : "\(max(p.ahead, 0)) commits"
@@ -157,6 +160,19 @@ public struct CutPlan: Equatable, Sendable {
         more = max(Int(p.ahead) - p.commits.count, 0)
         checks = p.checks.map { Check(name: $0.name, ok: $0.ok, detail: $0.detail) }
         ready = p.ready
+    }
+
+    /// Where the release's runs are: the release workflow's runs, or the
+    /// repo's Actions when it has none.
+    public var runsURL: URL? {
+        let base = "https://github.com/\(repo)/actions"
+        return URL(string: workflow.isEmpty ? base : "\(base)/workflows/\(workflow)")
+    }
+
+    /// What the sheet says when a cut got no answer (#691): it may be
+    /// going, so look before trying again.
+    public func noAnswer(_ why: String) -> String {
+        "No answer from the hub (\(why)), so \(repo) \(tag) may still be releasing. Look at its release runs before you try again; Check plans it afresh."
     }
 
     /// The commits by what they change, newest first in each: breaking
