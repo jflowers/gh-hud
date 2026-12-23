@@ -649,6 +649,10 @@ type FleetConfig struct {
 	// (the default) for a commit range that changes ansible/ or can't be
 	// read; "off" never.
 	Ansible string `toml:"ansible"`
+	// Alertmanager is the fleet machine whose Alertmanager listens on
+	// 127.0.0.1:9093; a rollout's completion notice is posted there as an
+	// info alert, which its routing sends on to Slack. "" posts nothing.
+	Alertmanager string `toml:"alertmanager"`
 }
 
 // FleetAnsibleAuto and FleetAnsibleOff are the [fleet] ansible values.

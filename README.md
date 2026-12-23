@@ -2836,6 +2836,14 @@ target. A target that every machine already had sends nothing. The notice
 state is kept in `fleet.json`, so the hub's restart after its own apply
 doesn't repeat it.
 
+With `[fleet] alertmanager` set to a fleet machine (`"mini1"`), each of
+those notices is also posted to the Alertmanager on that machine
+(`127.0.0.1:9093`, over the rollout's own ssh). It goes as an info alert,
+`FleetRolloutDone`, which lasts 10 minutes, so Slack gets it through the
+same webhook as the fleet's other alerts. The dotfiles routing sends info
+alerts once, with no resolved message. If a post fails, gh-hud says so
+through herdr.
+
 A commit range that only bumps tool pins skips the drain. mise installs
 each version in a directory of its own, and an agent that's running keeps
 the binaries it started with, so the machine applies with its agents
@@ -3411,6 +3419,7 @@ drain = "auto"             # "auto": a pin-only commit range applies undrained; 
 summary = "agent"          # "agent": an agent sums up what a rollout rolls out; "commits": list the commits only
 ansible = "auto"           # "auto": run ansible/fleet-ansible for a range that changes ansible/; "off": never
 notify = true              # herdr push notifications (phone via Ovis): failures, blocks, long drains, rollout done
+alertmanager = ""          # fleet machine whose Alertmanager (127.0.0.1:9093) gets the rollout-done notice for Slack; "" = none
 ```
 
 ## Development

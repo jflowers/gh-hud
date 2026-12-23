@@ -93,6 +93,18 @@ type fakeRunner struct {
 	// metricsErr is machine → the read failing.
 	metricsOut map[string]string
 	metricsErr map[string]error
+	// announce is each Alertmanager post as "machine payload" (done.go);
+	// announceErr fails them. announceMu guards both: posts run on their
+	// own goroutine.
+	announceMu  sync.Mutex
+	announce    []string
+	announceErr error
+}
+
+func (f *fakeRunner) announced() []string {
+	f.announceMu.Lock()
+	defer f.announceMu.Unlock()
+	return append([]string(nil), f.announce...)
 }
 
 func newFakeRunner(applied map[string]string) *fakeRunner {
@@ -135,6 +147,15 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 		// The default mirrors the real bootstrap's silent-skip verdict,
 		// so tests assert the production contract (ansible.go).
 		return ansibleOK + name + ": no ansible/fleet-ansible at this commit\n", "", nil
+	}
+	if len(argv) > 0 && argv[0] == "curl" && argv[len(argv)-1] == alertmanagerAPI {
+		f.announceMu.Lock()
+		defer f.announceMu.Unlock()
+		f.announce = append(f.announce, machine+" "+argv[len(argv)-2])
+		if f.announceErr != nil {
+			return "", "curl: (7) Failed to connect to 127.0.0.1 port 9093\n", f.announceErr
+		}
+		return "", "", nil
 	}
 	if len(argv) > 0 && argv[0] == "curl" && argv[len(argv)-1] == patchMetricsURL {
 		if err := f.metricsErr[machine]; err != nil {

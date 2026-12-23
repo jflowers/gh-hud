@@ -1,6 +1,8 @@
 package fleet
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -70,13 +72,78 @@ func (c *Coordinator) notifyRoundLocked() {
 		d.NotifiedDone = true
 		d.NotifiedPartial = true // nothing left to say partially
 		c.persistLocked()
-		c.notifyLocked("fleet rollout done: "+shortSHA(c.target), c.doneBodyLocked(current, nil))
+		title, body := "fleet rollout done: "+shortSHA(c.target), c.doneBodyLocked(current, nil)
+		c.notifyLocked(title, body)
+		c.announceLocked("done", title, body)
 	case len(skipped) > 0 && !d.NotifiedPartial:
 		d.NotifiedPartial = true
 		c.persistLocked()
-		c.notifyLocked(fmt.Sprintf("fleet rollout done: %s (%d skipped)", shortSHA(c.target), len(skipped)),
-			c.doneBodyLocked(current, skipped))
+		title := fmt.Sprintf("fleet rollout done: %s (%d skipped)", shortSHA(c.target), len(skipped))
+		body := c.doneBodyLocked(current, skipped)
+		c.notifyLocked(title, body)
+		c.announceLocked("partial", title, body)
 	}
+}
+
+// Alertmanager carries the notice to Slack ([fleet] alertmanager): the
+// fleet's alerts already reach Slack through it, so the notice needs no
+// webhook or secret of its own. It is an info alert that ends after
+// announceFor; the dotfiles routing sends info alerts once, with no
+// resolved message.
+const (
+	announceAlert   = "FleetRolloutDone"
+	announceFor     = 10 * time.Minute
+	announceTimeout = 30 * time.Second
+	alertmanagerAPI = "http://127.0.0.1:9093/api/v2/alerts"
+)
+
+// announceLocked posts the notice to Alertmanager on its own goroutine
+// (the post goes over ssh; c.mu stays free). A failed post notifies
+// through herdr, once per notice.
+func (c *Coordinator) announceLocked(kind, title, body string) {
+	machine := c.opts.Config.Alertmanager
+	if machine == "" {
+		return
+	}
+	now := c.opts.Clock.Now().UTC()
+	alert := []map[string]any{{
+		"labels": map[string]string{
+			"alertname": announceAlert,
+			"severity":  "info",
+			"target":    shortSHA(c.target),
+			"kind":      kind,
+		},
+		"annotations": map[string]string{"title": title, "summary": body},
+		"startsAt":    now.Format(time.RFC3339),
+		"endsAt":      now.Add(announceFor).Format(time.RFC3339),
+	}}
+	payload, err := json.Marshal(alert)
+	if err != nil {
+		return
+	}
+	c.announceWork.Add(1)
+	go func() {
+		defer c.announceWork.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), announceTimeout)
+		defer cancel()
+		_, errOut, err := c.opts.Runner.Run(ctx, machine, "curl", "-fsS", "--max-time", "20",
+			"-H", "Content-Type: application/json", "--data-binary", string(payload), alertmanagerAPI)
+		if err != nil {
+			c.mu.Lock()
+			c.notifyLocked("fleet: Slack notice failed", fmt.Sprintf("posting to Alertmanager on %s: %s", machine,
+				firstNonEmpty(strings.TrimSpace(errOut), err.Error())))
+			c.mu.Unlock()
+		}
+	}()
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // doneBodyLocked is the notice's body: what was rolled out, where, how
