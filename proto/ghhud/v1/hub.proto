@@ -1047,6 +1047,32 @@ message Run {
   string arm = 32;
   string ripwire = 33;
   bool legend_seen = 34;
+  // usage: what the run and its subagents spent, read from their opencode
+  // sessions when it finished; unset until read, and for lean runs.
+  RunUsage usage = 35;
+}
+
+// RunUsage is what a run's opencode sessions spent, summed over the run's
+// own session and its subagents'.
+message RunUsage {
+  // Tokens as the providers counted them; input leaves out cache reads.
+  int64 input = 1;
+  int64 output = 2;
+  int64 reasoning = 3;
+  int64 cache_read = 4;
+  int64 cache_write = 5;
+  // cost: as opencode priced it; 0 for unpriced models.
+  double cost = 6;
+  // steps: assistant messages (model calls).
+  int64 steps = 7;
+  int64 tool_calls = 8;
+  // ripwire_calls: the bash calls that ran ripwire.
+  int64 ripwire_calls = 9;
+  // sessions: how many sessions were read (1 + subagents).
+  int64 sessions = 10;
+  // partial: a subagent session couldn't be read, or there were too
+  // many, so the sums are low.
+  bool partial = 11;
 }
 
 // Finding is what a ci run found, with the PR state it holds for: it

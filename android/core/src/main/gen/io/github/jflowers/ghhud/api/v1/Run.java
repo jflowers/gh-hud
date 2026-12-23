@@ -1840,6 +1840,78 @@ public  final class Run extends
     legendSeen_ = false;
   }
 
+  public static final int USAGE_FIELD_NUMBER = 35;
+  private io.github.jflowers.ghhud.api.v1.RunUsage usage_;
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   */
+  @java.lang.Override
+  public boolean hasUsage() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.RunUsage getUsage() {
+    return usage_ == null ? io.github.jflowers.ghhud.api.v1.RunUsage.getDefaultInstance() : usage_;
+  }
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   */
+  private void setUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+    java.util.Objects.requireNonNull(value);
+    usage_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+    java.util.Objects.requireNonNull(value);
+    if (usage_ != null &&
+        usage_ != io.github.jflowers.ghhud.api.v1.RunUsage.getDefaultInstance()) {
+      usage_ =
+        io.github.jflowers.ghhud.api.v1.RunUsage.newBuilder(usage_).mergeFrom(value).buildPartial();
+    } else {
+      usage_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   */
+  private void clearUsage() {
+    usage_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Run parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -3802,6 +3874,83 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    @java.lang.Override
+    public boolean hasUsage() {
+      return instance.hasUsage();
+    }
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.RunUsage getUsage() {
+      return instance.getUsage();
+    }
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    public Builder setUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+      copyOnWrite();
+      instance.setUsage(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    public Builder setUsage(
+        io.github.jflowers.ghhud.api.v1.RunUsage.Builder builderForValue) {
+      copyOnWrite();
+      instance.setUsage(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    public Builder mergeUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+      copyOnWrite();
+      instance.mergeUsage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+     */
+    public Builder clearUsage() {  copyOnWrite();
+      instance.clearUsage();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -3853,14 +4002,15 @@ public  final class Run extends
             "arm_",
             "ripwire_",
             "legendSeen_",
+            "usage_",
           };
           java.lang.String info =
-              "\u0000\"\u0000\u0001\u0001\"\"\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000#\u0000\u0001\u0001##\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u1009" +
               "\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0007\u0019" +
               "\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208\u001f\u0208" +
-              " \u0208!\u0208\"\u0007";
+              " \u0208!\u0208\"\u0007#\u1009\u0003";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

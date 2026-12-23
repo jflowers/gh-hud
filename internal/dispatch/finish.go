@@ -91,6 +91,9 @@ type Run struct {
 	Arm        string
 	Ripwire    string
 	LegendSeen bool
+	// Usage is what the run and its subagents spent (Record.Usage); nil
+	// until it's read.
+	Usage *RunUsage
 	// Opencode is the machine's opencode version when the run started
 	// (Record.Opencode); "" when unknown.
 	Opencode string
@@ -164,7 +167,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			Reason: reason, Summary: r.Summary, Left: r.Left, Pushed: r.Pushed,
 			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
 			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode, Agent: r.Agent,
-			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen,
+			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen, Usage: r.Usage,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}
@@ -176,15 +179,16 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 
 // outcome is what a transcript says about a run.
 type outcome struct {
-	code        *int     // 0 ok / 1 failed; nil when unreadable
-	reason      string   // failure detail, or why the outcome is unknown
-	summary     string   // last assistant text
-	unreachable bool     // unread because the machine didn't answer
-	humanNeeded bool     // auto-question handed a decision to a person
-	humanReason string   // why, when humanNeeded
-	children    []string // subagent sessions the run started (task tool)
-	finding     *Finding // the agent's finding line, unchecked (findings.go)
-	findingErr  error    // why its finding line doesn't parse
+	code        *int      // 0 ok / 1 failed; nil when unreadable
+	reason      string    // failure detail, or why the outcome is unknown
+	summary     string    // last assistant text
+	unreachable bool      // unread because the machine didn't answer
+	humanNeeded bool      // auto-question handed a decision to a person
+	humanReason string    // why, when humanNeeded
+	children    []string  // subagent sessions the run started (task tool)
+	finding     *Finding  // the agent's finding line, unchecked (findings.go)
+	findingErr  error     // why its finding line doesn't parse
+	usage       *RunUsage // what the run and its subagents spent (usage.go)
 }
 
 // exportedSession is the slice of `opencode export` the outcome needs.
@@ -412,6 +416,7 @@ func (d *Dispatcher) readOutcome(ctx context.Context, m Machine, dir, id string)
 			var o outcome
 			if o, err = judgeSession(out); err == nil {
 				d.subagentQuestions(ctx, m, dir, &o)
+				o.usage = d.readUsage(ctx, m, dir, out)
 				return o
 			}
 		}
@@ -559,6 +564,9 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 		}
 		rec.Unread = o.unreachable
 		rec.HumanNeeded = o.humanNeeded
+		if o.usage != nil {
+			rec.Usage = o.usage
+		}
 		insp.apply(rec)
 		applyFinding(rec, o)
 	}

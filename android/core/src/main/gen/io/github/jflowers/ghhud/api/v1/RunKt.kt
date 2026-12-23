@@ -853,6 +853,48 @@ public object RunKt {
     public fun clearLegendSeen() {
       _builder.clearLegendSeen()
     }
+
+    /**
+     * ```
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
+     */
+    public var usage: io.github.jflowers.ghhud.api.v1.RunUsage
+      @kotlin.jvm.JvmName("getUsage")
+        get() = _builder.usage
+      @kotlin.jvm.JvmName("setUsage")
+        set(value) {
+        _builder.usage = value
+      }
+    /**
+     * ```
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
+     */
+    public fun clearUsage() {
+      _builder.clearUsage()
+    }
+    /**
+     * ```
+     * usage: what the run and its subagents spent, read from their opencode
+     * sessions when it finished; unset until read, and for lean runs.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
+     * @return Whether the usage field is set.
+     */
+    public fun hasUsage(): kotlin.Boolean {
+      return _builder.hasUsage()
+    }
+
+    public val RunKt.Dsl.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
+      get() = _builder.usageOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =
@@ -866,4 +908,7 @@ public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.finishedAtOrNull: com.go
 
 public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.findingOrNull: io.github.jflowers.ghhud.api.v1.Finding?
   get() = if (hasFinding()) getFinding() else null
+
+public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
+  get() = if (hasUsage()) getUsage() else null
 

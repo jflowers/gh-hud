@@ -500,6 +500,7 @@ func RunToPB(r dispatch.Run) *pb.Run {
 		Arm:            r.Arm,
 		Ripwire:        r.Ripwire,
 		LegendSeen:     r.LegendSeen,
+		Usage:          runUsageToPB(r.Usage),
 		Finding:        findingToPB(r.Finding),
 		FindingNote:    r.FindingNote,
 		FindingPending: r.FindingPending,
@@ -540,6 +541,7 @@ func RunFromPB(p *pb.Run) dispatch.Run {
 		Arm:            p.GetArm(),
 		Ripwire:        p.GetRipwire(),
 		LegendSeen:     p.GetLegendSeen(),
+		Usage:          runUsageFromPB(p.GetUsage()),
 		Finding:        findingFromPB(p.GetFinding()),
 		FindingNote:    p.GetFindingNote(),
 		FindingPending: p.GetFindingPending(),
@@ -1620,4 +1622,30 @@ func CutResultToPB(r *releases.CutResult) *pb.CutReleaseResponse {
 // CutResultFromPB is CutResultToPB's inverse.
 func CutResultFromPB(m *pb.CutReleaseResponse) *releases.CutResult {
 	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl(), RunErr: m.GetRunError()}
+}
+
+// runUsageToPB converts a run's usage; nil stays unset.
+func runUsageToPB(u *dispatch.RunUsage) *pb.RunUsage {
+	if u == nil {
+		return nil
+	}
+	return &pb.RunUsage{
+		Input: u.Input, Output: u.Output, Reasoning: u.Reasoning,
+		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: u.Cost,
+		Steps: int64(u.Steps), ToolCalls: int64(u.ToolCalls), RipwireCalls: int64(u.RipwireCalls),
+		Sessions: int64(u.Sessions), Partial: u.Partial,
+	}
+}
+
+// runUsageFromPB converts a wire usage back; unset is nil.
+func runUsageFromPB(p *pb.RunUsage) *dispatch.RunUsage {
+	if p == nil {
+		return nil
+	}
+	return &dispatch.RunUsage{
+		Input: p.GetInput(), Output: p.GetOutput(), Reasoning: p.GetReasoning(),
+		CacheRead: p.GetCacheRead(), CacheWrite: p.GetCacheWrite(), Cost: p.GetCost(),
+		Steps: int(p.GetSteps()), ToolCalls: int(p.GetToolCalls()), RipwireCalls: int(p.GetRipwireCalls()),
+		Sessions: int(p.GetSessions()), Partial: p.GetPartial(),
+	}
 }

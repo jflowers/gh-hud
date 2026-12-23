@@ -495,4 +495,25 @@ public interface RunOrBuilder extends
    * @return The legendSeen.
    */
   boolean getLegendSeen();
+
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   * @return Whether the usage field is set.
+   */
+  boolean hasUsage();
+  /**
+   * <pre>
+   * usage: what the run and its subagents spent, read from their opencode
+   * sessions when it finished; unset until read, and for lean runs.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
+   * @return The usage.
+   */
+  io.github.jflowers.ghhud.api.v1.RunUsage getUsage();
 }

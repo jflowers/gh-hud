@@ -113,6 +113,9 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 		rec.ExitCode, rec.Summary = o.code, o.summary
 		rec.FinishError, rec.FailReason = "", ""
 		rec.HumanNeeded = o.humanNeeded
+		if o.usage != nil {
+			rec.Usage = o.usage
+		}
 		if o.code == nil {
 			rec.FinishError = o.reason
 		} else if *o.code != 0 {

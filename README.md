@@ -2681,6 +2681,14 @@ exclude = ["acme/big-monorepo", "rebase"]   # repos, owners or task names kept o
   see the same machines.
 - **What each run records.** `arm`, the machine's `ripwire` version and
   `legend_seen` (whether the plugin was installed), shown by `hud_run`.
+- **Usage, on every opencode run.** When a run finishes, gh-hud sums what
+  its session and every subagent session under it spent: input, output,
+  reasoning and cache tokens, opencode's cost, model calls (`steps`), tool
+  calls, and the bash calls that ran ripwire (`ripwire_calls`). It's
+  `usage` in `hud_run`. `partial` means a subagent session couldn't be
+  read, or there were more than 50, so the sums are low. Review council
+  runs that uf's `dispatch_review_runs` starts aren't opencode sessions:
+  their tokens are in the run's `.uf/artifacts/dispatch/` file, not here.
 
 ## Auto-merge
 

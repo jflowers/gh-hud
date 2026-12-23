@@ -235,6 +235,10 @@ type Record struct {
 	Arm        string `json:"arm,omitempty"`
 	Ripwire    string `json:"ripwire,omitempty"`
 	LegendSeen bool   `json:"legend_seen,omitempty"`
+	// Usage is what the run and its subagents spent, read from their
+	// opencode sessions when it finished (usage.go); nil for lean runs
+	// and runs whose session couldn't be read.
+	Usage *RunUsage `json:"usage,omitempty"`
 	// Opencode is the machine's `opencode --version` when the run started
 	// (as last polled, see opencodeVersion); "" when unknown.
 	Opencode string `json:"opencode,omitempty"`
