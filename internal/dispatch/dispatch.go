@@ -2452,20 +2452,25 @@ func (d *Dispatcher) loadState() {
 	d.records = recs
 }
 
+// logger returns d.logf, or the standard logger when it is unset: tests
+// set logf to capture lines.
+func (d *Dispatcher) logger() func(format string, args ...any) {
+	if d.logf == nil {
+		return log.Printf
+	}
+	return d.logf
+}
+
 // keepBadState copies a state.json that doesn't parse to state.json.bad
 // and says so: the next save replaces the file, and with it every run on
 // record.
 func (d *Dispatcher) keepBadState(path string, data []byte, cause error) {
-	logf := d.logf
-	if logf == nil {
-		logf = log.Printf
-	}
 	bad := path + ".bad"
 	if !writeAtomic(bad, data) {
-		logf("dispatch: %s doesn't parse, and couldn't be copied to %s: %v", path, bad, cause)
+		d.logger()("dispatch: %s doesn't parse, and couldn't be copied to %s: %v", path, bad, cause)
 		return
 	}
-	logf("dispatch: %s doesn't parse, so its runs are lost to this gh-hud; kept a copy in %s: %v", path, bad, cause)
+	d.logger()("dispatch: %s doesn't parse, so its runs are lost to this gh-hud; kept a copy in %s: %v", path, bad, cause)
 }
 
 func (d *Dispatcher) saveStateLocked() {

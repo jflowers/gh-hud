@@ -188,6 +188,22 @@ func (d *Dispatcher) Close() {
 	}
 }
 
+// DrainAndClose composes the quit path: it waits for the launches in
+// progress, at most timeout, reports the ones still unfinished, and
+// releases the dispatch lock for good. The report is the operator's only
+// trace of an agent that may run unrecorded: the next gh-hud doesn't know
+// of it, so it can dispatch another. Cancel the hub's context first: with
+// the launches' own context cancelled they end by themselves, long before
+// a timeout this long.
+func (d *Dispatcher) DrainAndClose(timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if left := d.Drain(ctx); len(left) > 0 {
+		d.logger()("stopping with launches unfinished after %s, so their agents may run unrecorded: %s", timeout, strings.Join(left, ", "))
+	}
+	d.Close()
+}
+
 // refreshFollowerLocked reloads state.json in a follower when the owner
 // has written it since the last read. Caller holds d.mu.
 func (d *Dispatcher) refreshFollowerLocked() {
