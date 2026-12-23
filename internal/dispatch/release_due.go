@@ -27,7 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -177,11 +176,7 @@ func (d *Dispatcher) noteSnoozesBadLocked(err error) {
 		return
 	}
 	d.snoozesBad = err.Error()
-	logf := d.logf
-	if logf == nil {
-		logf = log.Printf
-	}
-	logf("release snoozes: can't read %s, so none hold: %v", d.releaseSnoozesPath(), err)
+	d.logger()("release snoozes: can't read %s, so none hold: %v", d.releaseSnoozesPath(), err)
 }
 
 // SnoozeRelease holds repo's release_due case for the duration, or until

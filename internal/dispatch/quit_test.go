@@ -155,3 +155,86 @@ func TestLoadState_KeepsAFileThatDoesNotParse(t *testing.T) {
 		t.Errorf("logged %q, want one line saying state.json doesn't parse", logged)
 	}
 }
+
+// Quitting with nothing launching hands the lock over without the wait.
+func TestDrainAndClose_NothingLaunchingHandsOverTheLock(t *testing.T) {
+	dir := t.TempDir()
+	d, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	d.logf = func(format string, args ...any) {
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
+	start := time.Now()
+	d.DrainAndClose(time.Minute)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("closing took %s with nothing launching", took)
+	}
+	if len(logged) != 0 {
+		t.Errorf("logged %q with nothing launching", logged)
+	}
+	if d.owns() {
+		t.Error("DrainAndClose kept the lock")
+	}
+	next, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if own, pid := next.Owner(); !own {
+		t.Errorf("the next gh-hud doesn't own dispatch (pid %s does)", pid)
+	}
+}
+
+// A quit that runs out of time with a launch in progress reports what
+// was launching, hands the lock to the next gh-hud, and the straggler's
+// late save is skipped: its agent runs unrecorded, which is what the
+// report warned.
+func TestDrainAndClose_OutOfTimeLeavesTheStragglerUnrecorded(t *testing.T) {
+	d, co := leanDispatcher(t, "exit 0\n")
+	entered, gate := make(chan struct{}), make(chan struct{})
+	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) {
+		close(entered)
+		<-gate
+		return nil, nil
+	}
+	var logged []string
+	d.logf = func(format string, args ...any) {
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
+	launched := make(chan error, 1)
+	go func() {
+		_, err := d.DispatchIn(context.Background(), leanTask, leanItem(), d.localMachine(), co, false)
+		launched <- err
+	}()
+	<-entered
+
+	// Out of time: the launch is named, and the lock handed over.
+	d.DrainAndClose(50 * time.Millisecond)
+	if len(logged) != 1 || !strings.Contains(logged[0], "unfinished") || !strings.Contains(logged[0], "acme/r#7") {
+		t.Fatalf("logged %q, want one line naming the unfinished launch of acme/r#7", logged)
+	}
+	if d.owns() {
+		t.Error("DrainAndClose kept the lock")
+	}
+	next, err := New(Options{StateDir: d.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if own, pid := next.Owner(); !own {
+		t.Errorf("the next gh-hud doesn't own dispatch (pid %s does)", pid)
+	}
+
+	// The straggler finishes after the handover: saveStateLocked's owner
+	// check skips its save, so the next gh-hud never learns of the agent.
+	close(gate)
+	if err := <-launched; err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	if recs := next.snapshot(); len(recs) != 0 {
+		t.Errorf("the next gh-hud's records = %+v, want none: the straggler saved after the handover", recs)
+	}
+}

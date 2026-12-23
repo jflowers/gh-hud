@@ -484,7 +484,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	if dispErr != nil {
 		disp = nil
 	} else {
-		cleanup = func() { closeDispatch(disp, launchDrainTimeout) }
+		cleanup = func() { disp.DrainAndClose(launchDrainTimeout) }
 	}
 
 	var fleetCoord *fleet.Coordinator
@@ -594,17 +594,6 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 // their context cancelled they end by themselves, and this leaves time to
 // close the pane and put the checkout back.
 const launchDrainTimeout = 45 * time.Second
-
-// closeDispatch waits for the launches in progress, at most timeout, and
-// releases the dispatch lock.
-func closeDispatch(d *dispatch.Dispatcher, timeout time.Duration) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	if left := d.Drain(ctx); len(left) > 0 {
-		log.Printf("stopping with launches unfinished after %s, so their agents may run unrecorded: %s", timeout, strings.Join(left, ", "))
-	}
-	d.Close()
-}
 
 // dispatchOptions are the dispatcher's options for cfg; the checkout dirs
 // and the ghws index come from startup (a change to them needs a restart).
