@@ -29,6 +29,8 @@ public  final class ReleasePlanResponse extends
     workflow_ = "";
     commits_ = emptyProtobufList();
     checks_ = emptyProtobufList();
+    sha_ = "";
+    passedOver_ = emptyProtobufList();
   }
   public static final int REPO_FIELD_NUMBER = 1;
   private java.lang.String repo_;
@@ -148,7 +150,7 @@ public  final class ReleasePlanResponse extends
   private java.lang.String head_;
   /**
    * <pre>
-   * its HEAD commit: CutRelease's head
+   * its HEAD commit
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -160,7 +162,7 @@ public  final class ReleasePlanResponse extends
   }
   /**
    * <pre>
-   * its HEAD commit: CutRelease's head
+   * its HEAD commit
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -173,7 +175,7 @@ public  final class ReleasePlanResponse extends
   }
   /**
    * <pre>
-   * its HEAD commit: CutRelease's head
+   * its HEAD commit
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -187,7 +189,7 @@ public  final class ReleasePlanResponse extends
   }
   /**
    * <pre>
-   * its HEAD commit: CutRelease's head
+   * its HEAD commit
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -198,7 +200,7 @@ public  final class ReleasePlanResponse extends
   }
   /**
    * <pre>
-   * its HEAD commit: CutRelease's head
+   * its HEAD commit
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -758,6 +760,221 @@ public  final class ReleasePlanResponse extends
     ready_ = false;
   }
 
+  public static final int SHA_FIELD_NUMBER = 12;
+  private java.lang.String sha_;
+  /**
+   * <pre>
+   * sha is the commit the release is of, CutRelease's head: the newest on
+   * branch, walking back first-parent from head, whose CI passed. "" when
+   * none did. ahead and commits count up to it.
+   * </pre>
+   *
+   * <code>string sha = 12 [json_name = "sha"];</code>
+   * @return The sha.
+   */
+  @java.lang.Override
+  public java.lang.String getSha() {
+    return sha_;
+  }
+  /**
+   * <pre>
+   * sha is the commit the release is of, CutRelease's head: the newest on
+   * branch, walking back first-parent from head, whose CI passed. "" when
+   * none did. ahead and commits count up to it.
+   * </pre>
+   *
+   * <code>string sha = 12 [json_name = "sha"];</code>
+   * @return The bytes for sha.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getShaBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(sha_);
+  }
+  /**
+   * <pre>
+   * sha is the commit the release is of, CutRelease's head: the newest on
+   * branch, walking back first-parent from head, whose CI passed. "" when
+   * none did. ahead and commits count up to it.
+   * </pre>
+   *
+   * <code>string sha = 12 [json_name = "sha"];</code>
+   * @param value The sha to set.
+   */
+  private void setSha(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    sha_ = value;
+  }
+  /**
+   * <pre>
+   * sha is the commit the release is of, CutRelease's head: the newest on
+   * branch, walking back first-parent from head, whose CI passed. "" when
+   * none did. ahead and commits count up to it.
+   * </pre>
+   *
+   * <code>string sha = 12 [json_name = "sha"];</code>
+   */
+  private void clearSha() {
+
+    sha_ = getDefaultInstance().getSha();
+  }
+  /**
+   * <pre>
+   * sha is the commit the release is of, CutRelease's head: the newest on
+   * branch, walking back first-parent from head, whose CI passed. "" when
+   * none did. ahead and commits count up to it.
+   * </pre>
+   *
+   * <code>string sha = 12 [json_name = "sha"];</code>
+   * @param value The bytes for sha to set.
+   */
+  private void setShaBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    sha_ = value.toStringUtf8();
+
+  }
+
+  public static final int PASSED_OVER_FIELD_NUMBER = 13;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> passedOver_;
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @return A list containing the passedOver.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getPassedOverList() {
+    return passedOver_;
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @return The count of passedOver.
+   */
+  @java.lang.Override
+  public int getPassedOverCount() {
+    return passedOver_.size();
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param index The index of the element to return.
+   * @return The passedOver at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getPassedOver(int index) {
+    return passedOver_.get(index);
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the passedOver at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPassedOverBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        passedOver_.get(index));
+  }
+  private void ensurePassedOverIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        passedOver_;  if (!tmp.isModifiable()) {
+      passedOver_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param index The index to set the value at.
+   * @param value The passedOver to set.
+   */
+  private void setPassedOver(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensurePassedOverIsMutable();
+    passedOver_.set(index, value);
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param value The passedOver to add.
+   */
+  private void addPassedOver(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensurePassedOverIsMutable();
+    passedOver_.add(value);
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param values The passedOver to add.
+   */
+  private void addAllPassedOver(
+      java.lang.Iterable<java.lang.String> values) {
+    ensurePassedOverIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, passedOver_);
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   */
+  private void clearPassedOver() {
+    passedOver_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * passed_over is the newer commits the walk passed over, newest first,
+   * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+   * </pre>
+   *
+   * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+   * @param value The bytes of the passedOver to add.
+   */
+  private void addPassedOverBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensurePassedOverIsMutable();
+    passedOver_.add(value.toStringUtf8());
+  }
+
   public static io.github.jflowers.ghhud.api.v1.ReleasePlanResponse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -980,7 +1197,7 @@ public  final class ReleasePlanResponse extends
 
     /**
      * <pre>
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -992,7 +1209,7 @@ public  final class ReleasePlanResponse extends
     }
     /**
      * <pre>
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -1005,7 +1222,7 @@ public  final class ReleasePlanResponse extends
     }
     /**
      * <pre>
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -1020,7 +1237,7 @@ public  final class ReleasePlanResponse extends
     }
     /**
      * <pre>
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -1033,7 +1250,7 @@ public  final class ReleasePlanResponse extends
     }
     /**
      * <pre>
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -1626,6 +1843,222 @@ public  final class ReleasePlanResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * </pre>
+     *
+     * <code>string sha = 12 [json_name = "sha"];</code>
+     * @return The sha.
+     */
+    @java.lang.Override
+    public java.lang.String getSha() {
+      return instance.getSha();
+    }
+    /**
+     * <pre>
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * </pre>
+     *
+     * <code>string sha = 12 [json_name = "sha"];</code>
+     * @return The bytes for sha.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getShaBytes() {
+      return instance.getShaBytes();
+    }
+    /**
+     * <pre>
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * </pre>
+     *
+     * <code>string sha = 12 [json_name = "sha"];</code>
+     * @param value The sha to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSha(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSha(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * </pre>
+     *
+     * <code>string sha = 12 [json_name = "sha"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSha() {
+      copyOnWrite();
+      instance.clearSha();
+      return this;
+    }
+    /**
+     * <pre>
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * </pre>
+     *
+     * <code>string sha = 12 [json_name = "sha"];</code>
+     * @param value The bytes for sha to set.
+     * @return This builder for chaining.
+     */
+    public Builder setShaBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setShaBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @return A list containing the passedOver.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getPassedOverList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getPassedOverList());
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @return The count of passedOver.
+     */
+    @java.lang.Override
+    public int getPassedOverCount() {
+      return instance.getPassedOverCount();
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param index The index of the element to return.
+     * @return The passedOver at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getPassedOver(int index) {
+      return instance.getPassedOver(index);
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the passedOver at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPassedOverBytes(int index) {
+      return instance.getPassedOverBytes(index);
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param index The index to set the value at.
+     * @param value The passedOver to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPassedOver(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setPassedOver(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param value The passedOver to add.
+     * @return This builder for chaining.
+     */
+    public Builder addPassedOver(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addPassedOver(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param values The passedOver to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllPassedOver(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllPassedOver(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPassedOver() {
+      copyOnWrite();
+      instance.clearPassedOver();
+      return this;
+    }
+    /**
+     * <pre>
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "&lt;short sha&gt;: &lt;why its CI didn't pass&gt;".
+     * </pre>
+     *
+     * <code>repeated string passed_over = 13 [json_name = "passedOver"];</code>
+     * @param value The bytes of the passedOver to add.
+     * @return This builder for chaining.
+     */
+    public Builder addPassedOverBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addPassedOverBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ReleasePlanResponse)
   }
   @java.lang.Override
@@ -1655,11 +2088,13 @@ public  final class ReleasePlanResponse extends
             "checks_",
             io.github.jflowers.ghhud.api.v1.ReleaseCheck.class,
             "ready_",
+            "sha_",
+            "passedOver_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0004\t\u001b\n\u001b" +
-              "\u000b\u0007";
+              "\u0000\r\u0000\u0000\u0001\r\r\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0004\t\u001b\n\u001b\u000b\u0007" +
+              "\f\u0208\r\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

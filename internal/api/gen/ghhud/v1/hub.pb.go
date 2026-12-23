@@ -12354,17 +12354,24 @@ type ReleasePlanResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Repo      string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Branch    string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"` // the default branch
-	Head      string                 `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`     // its HEAD commit: CutRelease's head
+	Head      string                 `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`     // its HEAD commit
 	Latest    string                 `protobuf:"bytes,4,opt,name=latest,proto3" json:"latest,omitempty"` // the newest semver tag, "" for none
 	Tag       string                 `protobuf:"bytes,5,opt,name=tag,proto3" json:"tag,omitempty"`       // the tag asked for, else suggested
 	Suggested string                 `protobuf:"bytes,6,opt,name=suggested,proto3" json:"suggested,omitempty"`
 	Workflow  string                 `protobuf:"bytes,7,opt,name=workflow,proto3" json:"workflow,omitempty"` // the release workflow's file, "" for none
 	// ahead is the commits since latest; commits lists the newest of them,
 	// newest first.
-	Ahead         int32            `protobuf:"varint,8,opt,name=ahead,proto3" json:"ahead,omitempty"`
-	Commits       []*ReleaseCommit `protobuf:"bytes,9,rep,name=commits,proto3" json:"commits,omitempty"`
-	Checks        []*ReleaseCheck  `protobuf:"bytes,10,rep,name=checks,proto3" json:"checks,omitempty"` // in order: tag, unreleased, ci, workflow, running
-	Ready         bool             `protobuf:"varint,11,opt,name=ready,proto3" json:"ready,omitempty"`
+	Ahead   int32            `protobuf:"varint,8,opt,name=ahead,proto3" json:"ahead,omitempty"`
+	Commits []*ReleaseCommit `protobuf:"bytes,9,rep,name=commits,proto3" json:"commits,omitempty"`
+	Checks  []*ReleaseCheck  `protobuf:"bytes,10,rep,name=checks,proto3" json:"checks,omitempty"` // in order: tag, unreleased, ci, workflow, running
+	Ready   bool             `protobuf:"varint,11,opt,name=ready,proto3" json:"ready,omitempty"`
+	// sha is the commit the release is of, CutRelease's head: the newest on
+	// branch, walking back first-parent from head, whose CI passed. "" when
+	// none did. ahead and commits count up to it.
+	Sha string `protobuf:"bytes,12,opt,name=sha,proto3" json:"sha,omitempty"`
+	// passed_over is the newer commits the walk passed over, newest first,
+	// each "<short sha>: <why its CI didn't pass>".
+	PassedOver    []string `protobuf:"bytes,13,rep,name=passed_over,json=passedOver,proto3" json:"passed_over,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12474,6 +12481,20 @@ func (x *ReleasePlanResponse) GetReady() bool {
 		return x.Ready
 	}
 	return false
+}
+
+func (x *ReleasePlanResponse) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
+func (x *ReleasePlanResponse) GetPassedOver() []string {
+	if x != nil {
+		return x.PassedOver
+	}
+	return nil
 }
 
 // ReleaseCommit is one unreleased commit.
@@ -12610,8 +12631,9 @@ type CutReleaseRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Repo  string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
 	Tag   string                 `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
-	// head is the commit the plan you approved was for (ReleasePlanResponse
-	// .head); the cut refuses when the branch moved since.
+	// head is the commit the plan you approved releases (ReleasePlanResponse
+	// .sha); the cut refuses unless it's still on the default branch and
+	// still passes every check.
 	Head          string `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -12887,7 +12909,13 @@ type CutReleaseResponse struct {
 	WorkflowUrl string `protobuf:"bytes,3,opt,name=workflow_url,json=workflowUrl,proto3" json:"workflow_url,omitempty"`
 	// run_error is why the last look for the run failed, "" when the runs
 	// could be read. The release is dispatched either way.
-	RunError      string `protobuf:"bytes,4,opt,name=run_error,json=runError,proto3" json:"run_error,omitempty"`
+	RunError string `protobuf:"bytes,4,opt,name=run_error,json=runError,proto3" json:"run_error,omitempty"`
+	// ref is the branch the release workflow ran on: the default branch, or
+	// ship/release/<tag> for an older commit than its HEAD.
+	Ref string `protobuf:"bytes,5,opt,name=ref,proto3" json:"ref,omitempty"`
+	// cleanup_error says the ship/release/<tag> branch couldn't be deleted
+	// after the dispatch: delete it by hand. "" when it was, or wasn't made.
+	CleanupError  string `protobuf:"bytes,6,opt,name=cleanup_error,json=cleanupError,proto3" json:"cleanup_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12946,6 +12974,20 @@ func (x *CutReleaseResponse) GetWorkflowUrl() string {
 func (x *CutReleaseResponse) GetRunError() string {
 	if x != nil {
 		return x.RunError
+	}
+	return ""
+}
+
+func (x *CutReleaseResponse) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *CutReleaseResponse) GetCleanupError() string {
+	if x != nil {
+		return x.CleanupError
 	}
 	return ""
 }
@@ -13967,7 +14009,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x06routes\x18\x05 \x03(\tR\x06routes\":\n" +
 	"\x12ReleasePlanRequest\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
-	"\x03tag\x18\x02 \x01(\tR\x03tag\"\xc8\x02\n" +
+	"\x03tag\x18\x02 \x01(\tR\x03tag\"\xfb\x02\n" +
 	"\x13ReleasePlanResponse\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
@@ -13980,7 +14022,10 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\acommits\x18\t \x03(\v2\x17.ghhud.v1.ReleaseCommitR\acommits\x12.\n" +
 	"\x06checks\x18\n" +
 	" \x03(\v2\x16.ghhud.v1.ReleaseCheckR\x06checks\x12\x14\n" +
-	"\x05ready\x18\v \x01(\bR\x05ready\"k\n" +
+	"\x05ready\x18\v \x01(\bR\x05ready\x12\x10\n" +
+	"\x03sha\x18\f \x01(\tR\x03sha\x12\x1f\n" +
+	"\vpassed_over\x18\r \x03(\tR\n" +
+	"passedOver\"k\n" +
 	"\rReleaseCommit\x12\x10\n" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x12\n" +
@@ -14005,12 +14050,14 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x15SnoozeReleaseResponse\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x16\n" +
-	"\x06latest\x18\x03 \x01(\tR\x06latest\"\xa0\x01\n" +
+	"\x06latest\x18\x03 \x01(\tR\x06latest\"\xd7\x01\n" +
 	"\x12CutReleaseResponse\x121\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1d.ghhud.v1.ReleasePlanResponseR\x04plan\x12\x17\n" +
 	"\arun_url\x18\x02 \x01(\tR\x06runUrl\x12!\n" +
 	"\fworkflow_url\x18\x03 \x01(\tR\vworkflowUrl\x12\x1b\n" +
-	"\trun_error\x18\x04 \x01(\tR\brunError*\x84\x01\n" +
+	"\trun_error\x18\x04 \x01(\tR\brunError\x12\x10\n" +
+	"\x03ref\x18\x05 \x01(\tR\x03ref\x12#\n" +
+	"\rcleanup_error\x18\x06 \x01(\tR\fcleanupError*\x84\x01\n" +
 	"\rRefreshTarget\x12\x1e\n" +
 	"\x1aREFRESH_TARGET_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15REFRESH_TARGET_GITHUB\x10\x01\x12\x19\n" +

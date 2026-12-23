@@ -18,6 +18,8 @@ public  final class CutReleaseResponse extends
     runUrl_ = "";
     workflowUrl_ = "";
     runError_ = "";
+    ref_ = "";
+    cleanupError_ = "";
   }
   private int bitField0_;
   public static final int PLAN_FIELD_NUMBER = 1;
@@ -275,6 +277,150 @@ public  final class CutReleaseResponse extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     runError_ = value.toStringUtf8();
+
+  }
+
+  public static final int REF_FIELD_NUMBER = 5;
+  private java.lang.String ref_;
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @return The ref.
+   */
+  @java.lang.Override
+  public java.lang.String getRef() {
+    return ref_;
+  }
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @return The bytes for ref.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRefBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(ref_);
+  }
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @param value The ref to set.
+   */
+  private void setRef(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    ref_ = value;
+  }
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   */
+  private void clearRef() {
+
+    ref_ = getDefaultInstance().getRef();
+  }
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @param value The bytes for ref to set.
+   */
+  private void setRefBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ref_ = value.toStringUtf8();
+
+  }
+
+  public static final int CLEANUP_ERROR_FIELD_NUMBER = 6;
+  private java.lang.String cleanupError_;
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @return The cleanupError.
+   */
+  @java.lang.Override
+  public java.lang.String getCleanupError() {
+    return cleanupError_;
+  }
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @return The bytes for cleanupError.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCleanupErrorBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(cleanupError_);
+  }
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @param value The cleanupError to set.
+   */
+  private void setCleanupError(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    cleanupError_ = value;
+  }
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   */
+  private void clearCleanupError() {
+
+    cleanupError_ = getDefaultInstance().getCleanupError();
+  }
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @param value The bytes for cleanupError to set.
+   */
+  private void setCleanupErrorBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    cleanupError_ = value.toStringUtf8();
 
   }
 
@@ -643,6 +789,154 @@ public  final class CutReleaseResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+     * </pre>
+     *
+     * <code>string ref = 5 [json_name = "ref"];</code>
+     * @return The ref.
+     */
+    @java.lang.Override
+    public java.lang.String getRef() {
+      return instance.getRef();
+    }
+    /**
+     * <pre>
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+     * </pre>
+     *
+     * <code>string ref = 5 [json_name = "ref"];</code>
+     * @return The bytes for ref.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRefBytes() {
+      return instance.getRefBytes();
+    }
+    /**
+     * <pre>
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+     * </pre>
+     *
+     * <code>string ref = 5 [json_name = "ref"];</code>
+     * @param value The ref to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRef(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRef(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+     * </pre>
+     *
+     * <code>string ref = 5 [json_name = "ref"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRef() {
+      copyOnWrite();
+      instance.clearRef();
+      return this;
+    }
+    /**
+     * <pre>
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+     * </pre>
+     *
+     * <code>string ref = 5 [json_name = "ref"];</code>
+     * @param value The bytes for ref to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRefBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRefBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * </pre>
+     *
+     * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+     * @return The cleanupError.
+     */
+    @java.lang.Override
+    public java.lang.String getCleanupError() {
+      return instance.getCleanupError();
+    }
+    /**
+     * <pre>
+     * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * </pre>
+     *
+     * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+     * @return The bytes for cleanupError.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCleanupErrorBytes() {
+      return instance.getCleanupErrorBytes();
+    }
+    /**
+     * <pre>
+     * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * </pre>
+     *
+     * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+     * @param value The cleanupError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCleanupError(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCleanupError(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * </pre>
+     *
+     * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCleanupError() {
+      copyOnWrite();
+      instance.clearCleanupError();
+      return this;
+    }
+    /**
+     * <pre>
+     * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * </pre>
+     *
+     * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+     * @param value The bytes for cleanupError to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCleanupErrorBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCleanupErrorBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.CutReleaseResponse)
   }
   @java.lang.Override
@@ -664,10 +958,12 @@ public  final class CutReleaseResponse extends
             "runUrl_",
             "workflowUrl_",
             "runError_",
+            "ref_",
+            "cleanupError_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
-              "\u0208\u0003\u0208\u0004\u0208";
+              "\u0000\u0006\u0000\u0001\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u0208\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

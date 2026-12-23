@@ -1587,7 +1587,8 @@ func ReleasePlanToPB(p *releases.Plan) *pb.ReleasePlanResponse {
 		return &pb.ReleasePlanResponse{}
 	}
 	out := &pb.ReleasePlanResponse{Repo: p.Repo, Branch: p.Branch, Head: p.Head, Latest: p.Latest, Tag: p.Tag,
-		Suggested: p.Suggested, Workflow: p.Workflow, Ahead: clamp32(p.Ahead), Ready: p.Ready()}
+		Suggested: p.Suggested, Workflow: p.Workflow, Ahead: clamp32(p.Ahead), Ready: p.Ready(),
+		Sha: p.SHA, PassedOver: p.PassedOver}
 	for _, c := range p.Commits {
 		out.Commits = append(out.Commits, &pb.ReleaseCommit{Sha: c.SHA, Subject: c.Subject, Type: c.Type, Breaking: c.Breaking})
 	}
@@ -1601,7 +1602,8 @@ func ReleasePlanToPB(p *releases.Plan) *pb.ReleasePlanResponse {
 // checks.
 func ReleasePlanFromPB(m *pb.ReleasePlanResponse) *releases.Plan {
 	p := &releases.Plan{Repo: m.GetRepo(), Branch: m.GetBranch(), Head: m.GetHead(), Latest: m.GetLatest(), Tag: m.GetTag(),
-		Suggested: m.GetSuggested(), Workflow: m.GetWorkflow(), Ahead: int(m.GetAhead())}
+		Suggested: m.GetSuggested(), Workflow: m.GetWorkflow(), Ahead: int(m.GetAhead()),
+		SHA: m.GetSha(), PassedOver: m.GetPassedOver()}
 	for _, c := range m.GetCommits() {
 		p.Commits = append(p.Commits, releases.Commit{SHA: c.GetSha(), Subject: c.GetSubject(), Type: c.GetType(), Breaking: c.GetBreaking()})
 	}
@@ -1616,12 +1618,14 @@ func CutResultToPB(r *releases.CutResult) *pb.CutReleaseResponse {
 	if r == nil {
 		return &pb.CutReleaseResponse{}
 	}
-	return &pb.CutReleaseResponse{Plan: ReleasePlanToPB(r.Plan), RunUrl: r.RunURL, WorkflowUrl: r.WorkflowURL, RunError: r.RunErr}
+	return &pb.CutReleaseResponse{Plan: ReleasePlanToPB(r.Plan), RunUrl: r.RunURL, WorkflowUrl: r.WorkflowURL, RunError: r.RunErr,
+		Ref: r.Ref, CleanupError: r.CleanupErr}
 }
 
 // CutResultFromPB is CutResultToPB's inverse.
 func CutResultFromPB(m *pb.CutReleaseResponse) *releases.CutResult {
-	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl(), RunErr: m.GetRunError()}
+	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl(), RunErr: m.GetRunError(),
+		Ref: m.GetRef(), CleanupErr: m.GetCleanupError()}
 }
 
 // runUsageToPB converts a run's usage; nil stays unset.

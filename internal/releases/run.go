@@ -49,10 +49,21 @@ func runningCheck(ctx context.Context, api API, repo, wf string) (Check, error) 
 type Dispatcher interface {
 	API
 	PostFields(ctx context.Context, path string, fields map[string]string, out any) error
+	// ForceRef moves branch to sha, even when that isn't a fast-forward.
+	ForceRef(ctx context.Context, repo, branch, sha string) error
+	// Delete calls a REST endpoint with DELETE.
+	Delete(ctx context.Context, path string) error
 }
 
+// ReleaseBranch is the branch a release of an older commit than the
+// default branch's HEAD is dispatched from: workflow_dispatch takes a
+// branch, not a commit, and ship's settings job takes this one only when
+// its commit is on the default branch.
+func ReleaseBranch(tag string) string { return "ship/release/" + tag }
+
 // CutOptions says which release to cut. Head is the commit the go-ahead
-// was for: Cut refuses when the branch moved since.
+// was for (the plan's SHA): Cut releases that commit, and refuses unless
+// it's still on the default branch and still passes every check.
 type CutOptions struct {
 	Repo string
 	Tag  string
@@ -67,6 +78,12 @@ type CutOptions struct {
 // CutResult is a dispatched release.
 type CutResult struct {
 	Plan *Plan
+	// Ref is the branch the workflow ran on: the default branch, or
+	// ReleaseBranch(tag) for an older commit than its HEAD.
+	Ref string
+	// CleanupErr says the ReleaseBranch couldn't be deleted after the
+	// dispatch, "" when it was (or there was none): delete it by hand.
+	CleanupErr string
 	// RunURL is the run the dispatch started, "" when none showed up in
 	// time (WorkflowURL lists the runs).
 	RunURL      string
@@ -85,15 +102,18 @@ func NoRun(r *CutResult) string {
 	return "no run showed up yet"
 }
 
-// Cut plans the release again, refuses unless every check passes and the
-// branch is still at o.Head, then runs the release workflow with the tag
-// on the default branch and looks for the run it started.
-func Cut(ctx context.Context, api Dispatcher, o CutOptions) (*CutResult, error) {
+// Cut plans the release of o.Head again, refuses unless every check
+// passes, then runs the release workflow with the tag and looks for the
+// run it started. When o.Head is the default branch's HEAD the workflow
+// runs on that branch; when it's older, on a ReleaseBranch made at it,
+// which Cut deletes once the run shows up, or once it gives up looking or
+// the dispatch fails.
+func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err error) {
 	if strings.TrimSpace(o.Tag) == "" {
 		return nil, fmt.Errorf("%w: cut %s: no tag", ErrRefused, o.Repo)
 	}
 	if strings.TrimSpace(o.Head) == "" {
-		return nil, fmt.Errorf("%w: cut %s: no head commit: plan the release first", ErrRefused, o.Repo)
+		return nil, fmt.Errorf("%w: cut %s: no commit: plan the release first", ErrRefused, o.Repo)
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -104,30 +124,59 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (*CutResult, error) 
 	if o.Tries <= 0 {
 		o.Tries = 10
 	}
-	p, err := NewPlan(ctx, api, PlanOptions{Repo: o.Repo, Tag: o.Tag})
+	p, err := NewPlan(ctx, api, PlanOptions{Repo: o.Repo, Tag: o.Tag, SHA: o.Head})
 	if err != nil {
 		return nil, err
-	}
-	if p.Head != o.Head {
-		return nil, fmt.Errorf("%w: cut %s %s: %s moved from %.7s to %.7s since the plan; plan it again", ErrRefused, o.Repo, o.Tag, p.Branch, o.Head, p.Head)
 	}
 	if !p.Ready() {
 		return nil, fmt.Errorf("%w: cut %s %s: %s", ErrRefused, o.Repo, o.Tag, strings.Join(p.Failed(), "; "))
 	}
+	res := &CutResult{Plan: p, Ref: p.Branch, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
+	if p.SHA != p.Head {
+		res.Ref = ReleaseBranch(p.Tag)
+		if perr := pushBranch(ctx, api, o.Repo, res.Ref, p.SHA); perr != nil {
+			return nil, perr
+		}
+		defer func() {
+			// The run pinned its commit when it was created; the branch
+			// has done its work, whatever happened since.
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if derr := api.Delete(cctx, "repos/"+o.Repo+"/git/refs/heads/"+res.Ref); derr != nil {
+				res.CleanupErr = fmt.Sprintf("couldn't delete %s in %s (%v); delete it by hand", res.Ref, o.Repo, derr)
+				if err != nil {
+					err = fmt.Errorf("%w; %s", err, res.CleanupErr)
+				}
+			}
+		}()
+	}
 	since := o.Now().Add(-10 * time.Second) // GitHub's clock and ours
 	path := "repos/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/dispatches"
-	if err := api.PostFields(ctx, path, map[string]string{"ref": p.Branch, "inputs[tag]": p.Tag}, nil); err != nil {
-		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, err)
+	if perr := api.PostFields(ctx, path, map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}, nil); perr != nil {
+		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, perr)
 	}
-	res := &CutResult{Plan: p, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
-	res.RunURL, err = findRun(ctx, api, p, since, o.Poll, o.Tries)
-	if err != nil {
-		res.RunErr = err.Error() // the release is dispatched: not Cut's error
+	var runErr error
+	res.RunURL, runErr = findRun(ctx, api, p, since, o.Poll, o.Tries)
+	if runErr != nil {
+		res.RunErr = runErr.Error() // the release is dispatched: not Cut's error
 	}
 	return res, nil
 }
 
-// findRun looks for the workflow_dispatch run of p's workflow on p.Head
+// pushBranch makes branch at sha, or moves it there when it's left over
+// from an earlier cut.
+func pushBranch(ctx context.Context, api Dispatcher, repo, branch, sha string) error {
+	err := api.PostFields(ctx, "repos/"+repo+"/git/refs", map[string]string{"ref": "refs/heads/" + branch, "sha": sha}, nil)
+	if err == nil {
+		return nil
+	}
+	if ferr := api.ForceRef(ctx, repo, branch, sha); ferr != nil {
+		return fmt.Errorf("push %s at %s in %s: %w (moving it: %w)", branch, shortSHA(sha), repo, err, ferr)
+	}
+	return nil
+}
+
+// findRun looks for the workflow_dispatch run of p's workflow on p.SHA
 // created since since, tries times, poll apart. "" when none shows up or
 // ctx ends, with the last look's error if it couldn't read the runs; an
 // earlier look's error doesn't matter once a later one reads them.
@@ -145,7 +194,7 @@ func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.D
 		lastErr = api.REST(ctx, path, &runs)
 		if lastErr == nil {
 			for _, r := range runs.WorkflowRuns {
-				if r.HeadSHA == p.Head && !r.CreatedAt.Before(since) {
+				if r.HeadSHA == p.SHA && !r.CreatedAt.Before(since) {
 					return r.HTMLURL, nil
 				}
 			}

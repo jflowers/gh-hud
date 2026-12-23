@@ -21,7 +21,7 @@ import (
 const (
 	CheckTag        = "tag"        // semver, new, newer than the latest
 	CheckUnreleased = "unreleased" // commits since the latest tag
-	CheckCI         = "ci"         // every check run on HEAD finished and none failed
+	CheckCI         = "ci"         // CI passed on the commit to release
 	CheckWorkflow   = "workflow"   // a workflow that calls ship with a tag input
 	CheckRunning    = "running"    // no release run queued or in progress
 )
@@ -30,11 +30,23 @@ const (
 // them all.
 const maxCommits = 250
 
+// maxWalk is how many commits, HEAD first, a Plan tries for the newest
+// whose CI passed (ship's GH_SHIP_DEPTH default).
+const maxWalk = 30
+
 // Plan is what releasing a repo would do, and whether it may.
 type Plan struct {
 	Repo   string
 	Branch string // the default branch
 	Head   string // its HEAD commit
+	// SHA is the commit the release is of: the newest on Branch, walking
+	// back first-parent from Head, whose CI passed (or the one asked for).
+	// "" when none did. Older than Head, it's dispatched from a
+	// ship/release/<tag> branch.
+	SHA string
+	// PassedOver is the newer commits the walk passed over, newest first,
+	// each "<short sha>: <why its CI didn't pass>".
+	PassedOver []string
 	// Latest is the newest semver tag, "" for none.
 	Latest string
 	// Tag is the tag asked for, or Suggested when none was.
@@ -43,8 +55,8 @@ type Plan struct {
 	// Workflow is the release workflow's file, "" when none calls ship
 	// with a tag input.
 	Workflow string
-	// Ahead is the commits on Branch since Latest; Commits lists the
-	// newest maxCommits of them, newest first.
+	// Ahead is the commits since Latest up to SHA (Head when there's no
+	// SHA); Commits lists the newest maxCommits of them, newest first.
 	Ahead   int
 	Commits []Commit
 	Checks  []Check
@@ -92,6 +104,9 @@ func (p *Plan) Failed() []string {
 type PlanOptions struct {
 	Repo string // owner/repo
 	Tag  string // "" plans the suggested tag
+	// SHA is the commit to release, which must be on the default branch;
+	// "" walks back from HEAD to the newest whose CI passed.
+	SHA string
 }
 
 var (
@@ -117,10 +132,8 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 		return nil, fmt.Errorf("read %s: %w", o.Repo, err)
 	}
 	p.Branch = info.DefaultBranch
-	var head struct {
-		SHA string `json:"sha"`
-	}
-	if err := api.REST(ctx, "repos/"+o.Repo+"/commits/"+url.PathEscape(p.Branch), &head); err != nil {
+	head, err := readCommit(ctx, api, o.Repo, p.Branch)
+	if err != nil {
 		return nil, fmt.Errorf("read %s's %s: %w", o.Repo, p.Branch, err)
 	}
 	p.Head = head.SHA
@@ -132,8 +145,23 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 	if len(tags) > 0 {
 		p.Latest = tags[len(tags)-1]
 	}
-	if err := p.readCommits(ctx, api); err != nil {
+	if err := p.readCommits(ctx, api, p.Head); err != nil {
 		return nil, err
+	}
+	wf, err := shipWorkflow(ctx, api, o.Repo)
+	if err != nil {
+		return nil, err
+	}
+	p.Workflow = wf.File
+	ci, err := p.chooseCommit(ctx, api, wf, head, strings.TrimSpace(o.SHA))
+	if err != nil {
+		return nil, err
+	}
+	if p.SHA != "" && p.SHA != p.Head {
+		// What's released is what's up to SHA: its commits, its tag.
+		if err := p.readCommits(ctx, api, p.SHA); err != nil {
+			return nil, err
+		}
 	}
 	p.Suggested = NextTag(p.Latest, p.Commits)
 	p.Tag = strings.TrimSpace(o.Tag)
@@ -141,26 +169,135 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 		p.Tag = p.Suggested
 	}
 
-	p.Checks = append(p.Checks, tagCheck(p.Tag, p.Latest, tags), p.unreleasedCheck())
-	ci, err := ciCheck(ctx, api, o.Repo, p.Head)
-	if err != nil {
-		return nil, err
-	}
-	p.Checks = append(p.Checks, ci)
-	if p.Workflow, err = shipWorkflow(ctx, api, o.Repo); err != nil {
-		return nil, err
-	}
+	p.Checks = append(p.Checks, tagCheck(p.Tag, p.Latest, tags), p.unreleasedCheck(), ci)
 	if p.Workflow == "" {
 		p.Checks = append(p.Checks, Check{Name: CheckWorkflow, Detail: "no workflow calls jflowers/ship with a tag input"})
 		return p, nil
 	}
-	p.Checks = append(p.Checks, Check{Name: CheckWorkflow, OK: true, Detail: p.Workflow})
+	p.Checks = append(p.Checks, p.workflowCheck(wf))
 	running, err := runningCheck(ctx, api, o.Repo, p.Workflow)
 	if err != nil {
 		return nil, err
 	}
 	p.Checks = append(p.Checks, running)
 	return p, nil
+}
+
+// workflowCheck passes the release workflow, unless the release is of an
+// older commit than HEAD and the workflow pins a ship whose settings job
+// takes only the default branch.
+func (p *Plan) workflowCheck(wf releaseWorkflow) Check {
+	if pin := wf.OldPin(); pin != "" && p.SHA != "" && p.SHA != p.Head {
+		return Check{Name: CheckWorkflow, Detail: fmt.Sprintf(
+			"%s pins ship %s, which releases only %s's HEAD (%s), not %s; ship %s and later release an older commit",
+			wf.File, pin, p.Branch, shortSHA(p.Head), shortSHA(p.SHA), releaseBranchSince)}
+	}
+	return Check{Name: CheckWorkflow, OK: true, Detail: wf.File}
+}
+
+// ghCommit is a commit as GitHub's commits API gives it.
+type ghCommit struct {
+	SHA     string `json:"sha"`
+	Parents []struct {
+		SHA string `json:"sha"`
+	} `json:"parents"`
+}
+
+// parent is the commit's first parent, "" for a root commit.
+func (c ghCommit) parent() string {
+	if len(c.Parents) == 0 {
+		return ""
+	}
+	return c.Parents[0].SHA
+}
+
+// readCommit reads a commit, by sha, branch or tag.
+func readCommit(ctx context.Context, api API, repo, ref string) (ghCommit, error) {
+	var c ghCommit
+	if err := api.REST(ctx, "repos/"+repo+"/commits/"+url.PathEscape(ref), &c); err != nil {
+		return ghCommit{}, err
+	}
+	return c, nil
+}
+
+// chooseCommit sets SHA, the commit to release, and says how its CI went.
+// With want, it's that commit, which must be on Branch. Without, it walks
+// first-parent back from HEAD to the newest commit whose CI passed, as
+// `gh ship release` does: never to the latest tag's commit or past it, and
+// at most maxWalk commits; the ones it passes over go in PassedOver.
+// SHA stays "" when no commit's CI passed.
+func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, head ghCommit, want string) (Check, error) {
+	if wf.CIChecksErr != "" {
+		return Check{Name: CheckCI, Detail: wf.File + ": " + wf.CIChecksErr}, nil
+	}
+	if want != "" && want != p.Head {
+		var cmp struct {
+			Status string `json:"status"`
+		}
+		if err := api.REST(ctx, "repos/"+p.Repo+"/compare/"+url.PathEscape(p.Branch)+"..."+url.PathEscape(want), &cmp); err != nil {
+			if notFound(err) {
+				return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't a commit in %s", shortSHA(want), p.Repo)}, nil
+			}
+			return Check{}, fmt.Errorf("compare %s with %s: %w", shortSHA(want), p.Branch, err)
+		}
+		if cmp.Status != "behind" && cmp.Status != "identical" {
+			return Check{Name: CheckCI, Detail: fmt.Sprintf("%s isn't on %s", shortSHA(want), p.Branch)}, nil
+		}
+		c, err := ciCheck(ctx, api, p.Repo, want, wf.CIChecks)
+		if err == nil && c.OK {
+			p.SHA = want
+		}
+		return c, err
+	}
+	if want != "" || (p.Latest != "" && p.Ahead <= 0) {
+		// HEAD was asked for, or there's nothing since the latest tag to
+		// walk (the unreleased check says so).
+		c, err := ciCheck(ctx, api, p.Repo, p.Head, wf.CIChecks)
+		if err == nil && c.OK {
+			p.SHA = p.Head
+		}
+		return c, err
+	}
+	cur := head
+	latestSHA, latestRead := "", false
+	for {
+		c, err := ciCheck(ctx, api, p.Repo, cur.SHA, wf.CIChecks)
+		if err != nil {
+			return Check{}, err
+		}
+		if c.OK {
+			p.SHA = cur.SHA
+			if n := len(p.PassedOver); n > 0 {
+				c.Detail += fmt.Sprintf(" (%d newer passed over)", n)
+			}
+			return c, nil
+		}
+		p.PassedOver = append(p.PassedOver, c.Detail)
+		stop := ""
+		switch parent := cur.parent(); {
+		case len(p.PassedOver) >= maxWalk:
+			stop = fmt.Sprintf("none of the newest %d commits on %s passed CI", maxWalk, p.Branch)
+		case parent == "":
+			stop = "no commit on " + p.Branch + " passed CI"
+		default:
+			if p.Latest != "" && !latestRead {
+				t, err := readCommit(ctx, api, p.Repo, p.Latest)
+				if err != nil {
+					return Check{}, fmt.Errorf("read %s's %s: %w", p.Repo, p.Latest, err)
+				}
+				latestSHA, latestRead = t.SHA, true
+			}
+			if parent == latestSHA {
+				stop = "no commit on " + p.Branch + " since " + p.Latest + " passed CI"
+			}
+		}
+		if stop != "" {
+			return Check{Name: CheckCI, Detail: p.PassedOver[0] + "; " + stop}, nil
+		}
+		if cur, err = readCommit(ctx, api, p.Repo, cur.parent()); err != nil {
+			return Check{}, fmt.Errorf("read %s's %s history: %w", p.Repo, p.Branch, err)
+		}
+	}
 }
 
 // semverTags is the repo's vX.Y.Z[-pre] tags, oldest first.
@@ -182,29 +319,37 @@ func semverTags(ctx context.Context, api API, repo string) ([]string, error) {
 	return tags, nil
 }
 
-// readCommits lists the commits since Latest (all of Branch's newest
-// when there's no tag yet), newest first.
-func (p *Plan) readCommits(ctx context.Context, api API) error {
-	type ghCommit struct {
+// readCommits lists the commits since Latest up to tip (all of tip's
+// newest when there's no tag yet), newest first.
+func (p *Plan) readCommits(ctx context.Context, api API, tip string) error {
+	type listCommit struct {
 		SHA    string `json:"sha"`
 		Commit struct {
 			Message string `json:"message"`
 		} `json:"commit"`
 	}
-	var list []ghCommit
+	var list []listCommit
 	if p.Latest == "" {
-		if err := api.REST(ctx, fmt.Sprintf("repos/%s/commits?sha=%s&per_page=100", p.Repo, url.QueryEscape(p.Branch)), &list); err != nil {
+		ref := p.Branch
+		if tip != p.Head {
+			ref = tip
+		}
+		if err := api.REST(ctx, fmt.Sprintf("repos/%s/commits?sha=%s&per_page=100", p.Repo, url.QueryEscape(ref)), &list); err != nil {
 			return fmt.Errorf("read %s's commits: %w", p.Repo, err)
 		}
 		p.Ahead = len(list)
 	} else {
 		var cmp struct {
-			AheadBy int        `json:"ahead_by"`
-			Commits []ghCommit `json:"commits"` // oldest first
+			AheadBy int          `json:"ahead_by"`
+			Commits []listCommit `json:"commits"` // oldest first
 		}
-		spec := url.PathEscape(p.Latest) + "..." + p.Head
+		spec := url.PathEscape(p.Latest) + "..." + tip
 		if err := api.REST(ctx, "repos/"+p.Repo+"/compare/"+spec, &cmp); err != nil {
-			return fmt.Errorf("compare %s with %s: %w", p.Latest, p.Branch, err)
+			name := p.Branch
+			if tip != p.Head {
+				name = shortSHA(tip)
+			}
+			return fmt.Errorf("compare %s with %s: %w", p.Latest, name, err)
 		}
 		p.Ahead = cmp.AheadBy
 		for i, j := 0, len(cmp.Commits)-1; i < j; i, j = i+1, j-1 {

@@ -138,6 +138,60 @@ public object CutReleaseResponseKt {
     public fun clearRunError() {
       _builder.clearRunError()
     }
+
+    /**
+     * ```
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/<tag> for an older commit than its HEAD.
+     * ```
+     *
+     * `string ref = 5 [json_name = "ref"];`
+     */
+    public var ref: kotlin.String
+      @kotlin.jvm.JvmName("getRef")
+        get() = _builder.ref
+      @kotlin.jvm.JvmName("setRef")
+        set(value) {
+        _builder.ref = value
+      }
+    /**
+     * ```
+     * ref is the branch the release workflow ran on: the default branch, or
+     * ship/release/<tag> for an older commit than its HEAD.
+     * ```
+     *
+     * `string ref = 5 [json_name = "ref"];`
+     */
+    public fun clearRef() {
+      _builder.clearRef()
+    }
+
+    /**
+     * ```
+     * cleanup_error says the ship/release/<tag> branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * ```
+     *
+     * `string cleanup_error = 6 [json_name = "cleanupError"];`
+     */
+    public var cleanupError: kotlin.String
+      @kotlin.jvm.JvmName("getCleanupError")
+        get() = _builder.cleanupError
+      @kotlin.jvm.JvmName("setCleanupError")
+        set(value) {
+        _builder.cleanupError = value
+      }
+    /**
+     * ```
+     * cleanup_error says the ship/release/<tag> branch couldn't be deleted
+     * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+     * ```
+     *
+     * `string cleanup_error = 6 [json_name = "cleanupError"];`
+     */
+    public fun clearCleanupError() {
+      _builder.clearCleanupError()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.CutReleaseResponse.copy(block: `io.github.jflowers.ghhud.api.v1`.CutReleaseResponseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.CutReleaseResponse =

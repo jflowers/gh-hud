@@ -78,7 +78,7 @@ public object ReleasePlanResponseKt {
 
     /**
      * ```
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * ```
      *
      * `string head = 3 [json_name = "head"];`
@@ -92,7 +92,7 @@ public object ReleasePlanResponseKt {
       }
     /**
      * ```
-     * its HEAD commit: CutRelease's head
+     * its HEAD commit
      * ```
      *
      * `string head = 3 [json_name = "head"];`
@@ -406,7 +406,141 @@ public object ReleasePlanResponseKt {
     public fun clearReady() {
       _builder.clearReady()
     }
-  }
+
+    /**
+     * ```
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * ```
+     *
+     * `string sha = 12 [json_name = "sha"];`
+     */
+    public var sha: kotlin.String
+      @kotlin.jvm.JvmName("getSha")
+        get() = _builder.sha
+      @kotlin.jvm.JvmName("setSha")
+        set(value) {
+        _builder.sha = value
+      }
+    /**
+     * ```
+     * sha is the commit the release is of, CutRelease's head: the newest on
+     * branch, walking back first-parent from head, whose CI passed. "" when
+     * none did. ahead and commits count up to it.
+     * ```
+     *
+     * `string sha = 12 [json_name = "sha"];`
+     */
+    public fun clearSha() {
+      _builder.clearSha()
+    }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class PassedOverProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @return A list containing the passedOver.
+     */
+    public val passedOver: com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.passedOverList
+      )
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @param value The passedOver to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addPassedOver")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.add(value: kotlin.String) {
+      _builder.addPassedOver(value)
+    }
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @param value The passedOver to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignPassedOver")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @param values The passedOver to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllPassedOver")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllPassedOver(values)
+    }
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @param values The passedOver to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllPassedOver")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     * @param index The index to set the value at.
+     * @param value The passedOver to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setPassedOver")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setPassedOver(index, value)
+    }/**
+     * ```
+     * passed_over is the newer commits the walk passed over, newest first,
+     * each "<short sha>: <why its CI didn't pass>".
+     * ```
+     *
+     * `repeated string passed_over = 13 [json_name = "passedOver"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setPassedOver")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, PassedOverProxy>.clear() {
+      _builder.clearPassedOver()
+    }}
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ReleasePlanResponse.copy(block: `io.github.jflowers.ghhud.api.v1`.ReleasePlanResponseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ReleasePlanResponse =
   `io.github.jflowers.ghhud.api.v1`.ReleasePlanResponseKt.Dsl._create(this.toBuilder()).apply { block() }._build()

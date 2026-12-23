@@ -65,8 +65,9 @@ public object CutReleaseRequestKt {
 
     /**
      * ```
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * ```
      *
      * `string head = 3 [json_name = "head"];`
@@ -80,8 +81,9 @@ public object CutReleaseRequestKt {
       }
     /**
      * ```
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * ```
      *
      * `string head = 3 [json_name = "head"];`

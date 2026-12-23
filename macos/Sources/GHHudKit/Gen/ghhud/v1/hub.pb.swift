@@ -5703,7 +5703,7 @@ public nonisolated struct Ghhud_V1_ReleasePlanResponse: Sendable {
   /// the default branch
   public var branch: String = String()
 
-  /// its HEAD commit: CutRelease's head
+  /// its HEAD commit
   public var head: String = String()
 
   /// the newest semver tag, "" for none
@@ -5727,6 +5727,15 @@ public nonisolated struct Ghhud_V1_ReleasePlanResponse: Sendable {
   public var checks: [Ghhud_V1_ReleaseCheck] = []
 
   public var ready: Bool = false
+
+  /// sha is the commit the release is of, CutRelease's head: the newest on
+  /// branch, walking back first-parent from head, whose CI passed. "" when
+  /// none did. ahead and commits count up to it.
+  public var sha: String = String()
+
+  /// passed_over is the newer commits the walk passed over, newest first,
+  /// each "<short sha>: <why its CI didn't pass>".
+  public var passedOver: [String] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5780,8 +5789,9 @@ public nonisolated struct Ghhud_V1_CutReleaseRequest: Sendable {
 
   public var tag: String = String()
 
-  /// head is the commit the plan you approved was for (ReleasePlanResponse
-  /// .head); the cut refuses when the branch moved since.
+  /// head is the commit the plan you approved releases (ReleasePlanResponse
+  /// .sha); the cut refuses unless it's still on the default branch and
+  /// still passes every check.
   public var head: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5860,36 +5870,59 @@ public nonisolated struct Ghhud_V1_SnoozeReleaseResponse: Sendable {
   fileprivate var _until: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
-public nonisolated struct Ghhud_V1_CutReleaseResponse: Sendable {
+public nonisolated struct Ghhud_V1_CutReleaseResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// the plan it released by
   public var plan: Ghhud_V1_ReleasePlanResponse {
-    get {_plan ?? Ghhud_V1_ReleasePlanResponse()}
-    set {_plan = newValue}
+    get {_storage._plan ?? Ghhud_V1_ReleasePlanResponse()}
+    set {_uniqueStorage()._plan = newValue}
   }
   /// Returns true if `plan` has been explicitly set.
-  public var hasPlan: Bool {self._plan != nil}
+  public var hasPlan: Bool {_storage._plan != nil}
   /// Clears the value of `plan`. Subsequent reads from it will return its default value.
-  public mutating func clearPlan() {self._plan = nil}
+  public mutating func clearPlan() {_uniqueStorage()._plan = nil}
 
   /// run_url is the release run it started, "" when none showed up in
   /// time; workflow_url lists the workflow's runs.
-  public var runURL: String = String()
+  public var runURL: String {
+    get {_storage._runURL}
+    set {_uniqueStorage()._runURL = newValue}
+  }
 
-  public var workflowURL: String = String()
+  public var workflowURL: String {
+    get {_storage._workflowURL}
+    set {_uniqueStorage()._workflowURL = newValue}
+  }
 
   /// run_error is why the last look for the run failed, "" when the runs
   /// could be read. The release is dispatched either way.
-  public var runError: String = String()
+  public var runError: String {
+    get {_storage._runError}
+    set {_uniqueStorage()._runError = newValue}
+  }
+
+  /// ref is the branch the release workflow ran on: the default branch, or
+  /// ship/release/<tag> for an older commit than its HEAD.
+  public var ref: String {
+    get {_storage._ref}
+    set {_uniqueStorage()._ref = newValue}
+  }
+
+  /// cleanup_error says the ship/release/<tag> branch couldn't be deleted
+  /// after the dispatch: delete it by hand. "" when it was, or wasn't made.
+  public var cleanupError: String {
+    get {_storage._cleanupError}
+    set {_uniqueStorage()._cleanupError = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _plan: Ghhud_V1_ReleasePlanResponse? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
@@ -14573,7 +14606,7 @@ nonisolated extension Ghhud_V1_ReleasePlanRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Ghhud_V1_ReleasePlanResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ReleasePlanResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}branch\0\u{1}head\0\u{1}latest\0\u{1}tag\0\u{1}suggested\0\u{1}workflow\0\u{1}ahead\0\u{1}commits\0\u{1}checks\0\u{1}ready\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{1}branch\0\u{1}head\0\u{1}latest\0\u{1}tag\0\u{1}suggested\0\u{1}workflow\0\u{1}ahead\0\u{1}commits\0\u{1}checks\0\u{1}ready\0\u{1}sha\0\u{3}passed_over\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14592,6 +14625,8 @@ nonisolated extension Ghhud_V1_ReleasePlanResponse: SwiftProtobuf.Message, Swift
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.commits) }()
       case 10: try { try decoder.decodeRepeatedMessageField(value: &self.checks) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self.ready) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.sha) }()
+      case 13: try { try decoder.decodeRepeatedStringField(value: &self.passedOver) }()
       default: break
       }
     }
@@ -14631,6 +14666,12 @@ nonisolated extension Ghhud_V1_ReleasePlanResponse: SwiftProtobuf.Message, Swift
     if self.ready != false {
       try visitor.visitSingularBoolField(value: self.ready, fieldNumber: 11)
     }
+    if !self.sha.isEmpty {
+      try visitor.visitSingularStringField(value: self.sha, fieldNumber: 12)
+    }
+    if !self.passedOver.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.passedOver, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14646,6 +14687,8 @@ nonisolated extension Ghhud_V1_ReleasePlanResponse: SwiftProtobuf.Message, Swift
     if lhs.commits != rhs.commits {return false}
     if lhs.checks != rhs.checks {return false}
     if lhs.ready != rhs.ready {return false}
+    if lhs.sha != rhs.sha {return false}
+    if lhs.passedOver != rhs.passedOver {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14922,48 +14965,104 @@ nonisolated extension Ghhud_V1_SnoozeReleaseResponse: SwiftProtobuf.Message, Swi
 
 nonisolated extension Ghhud_V1_CutReleaseResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CutReleaseResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}plan\0\u{3}run_url\0\u{3}workflow_url\0\u{3}run_error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}plan\0\u{3}run_url\0\u{3}workflow_url\0\u{3}run_error\0\u{1}ref\0\u{3}cleanup_error\0")
+
+  fileprivate class _StorageClass {
+    var _plan: Ghhud_V1_ReleasePlanResponse? = nil
+    var _runURL: String = String()
+    var _workflowURL: String = String()
+    var _runError: String = String()
+    var _ref: String = String()
+    var _cleanupError: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _plan = source._plan
+      _runURL = source._runURL
+      _workflowURL = source._workflowURL
+      _runError = source._runError
+      _ref = source._ref
+      _cleanupError = source._cleanupError
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._plan) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.runURL) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.workflowURL) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.runError) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._plan) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._runURL) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._workflowURL) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._runError) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._ref) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._cleanupError) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._plan {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    if !self.runURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.runURL, fieldNumber: 2)
-    }
-    if !self.workflowURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.workflowURL, fieldNumber: 3)
-    }
-    if !self.runError.isEmpty {
-      try visitor.visitSingularStringField(value: self.runError, fieldNumber: 4)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._plan {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      if !_storage._runURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._runURL, fieldNumber: 2)
+      }
+      if !_storage._workflowURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._workflowURL, fieldNumber: 3)
+      }
+      if !_storage._runError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._runError, fieldNumber: 4)
+      }
+      if !_storage._ref.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._ref, fieldNumber: 5)
+      }
+      if !_storage._cleanupError.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cleanupError, fieldNumber: 6)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ghhud_V1_CutReleaseResponse, rhs: Ghhud_V1_CutReleaseResponse) -> Bool {
-    if lhs._plan != rhs._plan {return false}
-    if lhs.runURL != rhs.runURL {return false}
-    if lhs.workflowURL != rhs.workflowURL {return false}
-    if lhs.runError != rhs.runError {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._plan != rhs_storage._plan {return false}
+        if _storage._runURL != rhs_storage._runURL {return false}
+        if _storage._workflowURL != rhs_storage._workflowURL {return false}
+        if _storage._runError != rhs_storage._runError {return false}
+        if _storage._ref != rhs_storage._ref {return false}
+        if _storage._cleanupError != rhs_storage._cleanupError {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
