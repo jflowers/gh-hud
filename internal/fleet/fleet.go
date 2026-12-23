@@ -122,6 +122,9 @@ type Coordinator struct {
 	// counts its read.
 	rolling     Rolling
 	rollingWork sync.WaitGroup
+	// announceWork counts the completion notices being posted to
+	// Alertmanager (done.go).
+	announceWork sync.WaitGroup
 }
 
 // machineState is one machine's rollout progress.

@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -102,5 +103,76 @@ func TestDoneNoticeRespectsNotifyOff(t *testing.T) {
 	h.coord.poll(context.Background())
 	if n := h.notes.count(); n != 0 {
 		t.Errorf("notifications = %v, want none with notify off", h.notes.notes)
+	}
+}
+
+// With [fleet] alertmanager set, each notice is also posted there as an
+// info alert, which the dotfiles routing sends to Slack.
+func TestDoneNoticeAlertmanager(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
+		func(_ *harness, opts *Options) { opts.Config.Alertmanager = "lap2" })
+	h.run.statusErr["lap1"] = errors.New("ssh lap1: connect timed out")
+	h.coord.poll(context.Background())
+	delete(h.run.statusErr, "lap1")
+	h.coord.poll(context.Background())
+	h.coord.announceWork.Wait()
+
+	posts := h.run.announced()
+	if len(posts) != 2 {
+		t.Fatalf("posts = %q, want a partial and a full one", posts)
+	}
+	for i, kind := range []string{"partial", "done"} {
+		machine, payload, _ := strings.Cut(posts[i], " ")
+		if machine != "lap2" {
+			t.Errorf("post %d went to %q, want lap2", i, machine)
+		}
+		var alerts []struct {
+			Labels      map[string]string `json:"labels"`
+			Annotations map[string]string `json:"annotations"`
+			StartsAt    time.Time         `json:"startsAt"`
+			EndsAt      time.Time         `json:"endsAt"`
+		}
+		if err := json.Unmarshal([]byte(payload), &alerts); err != nil || len(alerts) != 1 {
+			t.Fatalf("post %d payload %q: %v", i, payload, err)
+		}
+		a := alerts[0]
+		if a.Labels["alertname"] != "FleetRolloutDone" || a.Labels["severity"] != "info" ||
+			a.Labels["kind"] != kind || a.Labels["target"] != shortSHA(targetSHA) {
+			t.Errorf("post %d labels = %v", i, a.Labels)
+		}
+		if !strings.HasPrefix(a.Annotations["title"], "fleet rollout done: ") || a.Annotations["summary"] == "" {
+			t.Errorf("post %d annotations = %v", i, a.Annotations)
+		}
+		if got := a.EndsAt.Sub(a.StartsAt); got != announceFor {
+			t.Errorf("post %d lasts %s, want %s", i, got, announceFor)
+		}
+	}
+	if n := h.notes.others(); len(n) != 0 {
+		t.Errorf("notes = %v, want no failure", n)
+	}
+}
+
+// A post that fails says so through herdr.
+func TestDoneNoticeAlertmanagerFails(t *testing.T) {
+	h := newHarnessWith(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA},
+		func(h *harness, opts *Options) {
+			opts.Config.Alertmanager = "lap2"
+			h.run.announceErr = errors.New("exit status 7")
+		})
+	h.coord.poll(context.Background())
+	h.coord.announceWork.Wait()
+	n := h.notes.others()
+	if len(n) != 1 || !strings.Contains(n[0], "fleet: Slack notice failed | posting to Alertmanager on lap2: curl: (7)") {
+		t.Errorf("notes = %q, want one failure note", n)
+	}
+}
+
+// Unset, nothing is posted.
+func TestDoneNoticeAlertmanagerOff(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	h.coord.poll(context.Background())
+	h.coord.announceWork.Wait()
+	if p := h.run.announced(); len(p) != 0 {
+		t.Errorf("posts = %q, want none", p)
 	}
 }
