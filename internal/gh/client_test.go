@@ -410,3 +410,23 @@ func TestPathRepo(t *testing.T) {
 		}
 	}
 }
+
+// TestForceRefAndDelete pins the release branch's two wire calls (a cut
+// of an older commit than HEAD): the PATCH sends force as a boolean (-F)
+// and the sha as a string (-f), and DELETE carries nothing but the path.
+func TestForceRefAndDelete(t *testing.T) {
+	canned := &cannedGh{t: t, calls: []cannedCall{
+		{argv: []string{"api", "-X", "PATCH", "repos/acme/r/git/refs/heads/ship/release/v1.2.0", "-f", "sha=0123456789", "-F", "force=true"}},
+		{argv: []string{"api", "-X", "DELETE", "repos/acme/r/git/refs/heads/ship/release/v1.2.0"}, err: errors.New("HTTP 422")},
+	}}
+	c := NewWithRunner(canned.run)
+	if err := c.ForceRef(context.Background(), "acme/r", "ship/release/v1.2.0", "0123456789"); err != nil {
+		t.Errorf("ForceRef = %v", err)
+	}
+	if err := c.Delete(context.Background(), "repos/acme/r/git/refs/heads/ship/release/v1.2.0"); err == nil || err.Error() != "HTTP 422" {
+		t.Errorf("Delete = %v, want gh's error as it came", err)
+	}
+	if canned.pos != 2 {
+		t.Errorf("%d calls, want 2", canned.pos)
+	}
+}

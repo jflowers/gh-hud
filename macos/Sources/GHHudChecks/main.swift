@@ -1346,6 +1346,7 @@ do {
     p.repo = "acme/tool"
     p.branch = "main"
     p.head = "1111111aaaa"
+    p.sha = "1111111aaaa"
     p.latest = "v1.2.3"
     p.tag = "v2.0.0"
     p.suggested = "v2.0.0"
@@ -1375,6 +1376,18 @@ do {
     let first = CutPlan(p)
     check(first.summary.hasPrefix("first release → v2.0.0 · 1 commit ·") && first.groups.map(\.title) == ["Other"] && first.more == 0,
           "cut: a first release \(first.summary)")
+
+    // An older commit than HEAD: which one, and why the newer were passed over.
+    p.ready = true
+    p.sha = "3333333cccc"
+    p.passedOver = ["1111111: ci_checks not passed: Lint in_progress", "2222222: ci_checks not passed: Lint failure"]
+    let older = CutPlan(p)
+    check(older.summary.hasSuffix("release.yml on main @ 3333333, 2 behind HEAD 1111111"), "cut: an older commit \(older.summary)")
+    check(older.sha == "3333333cccc" && older.passedOver.count == 2 && older.canCut("v2.0.0"), "cut: cuts the older commit")
+    // No commit's CI passed: nothing to cut, and the summary shows HEAD.
+    p.sha = ""
+    let none = CutPlan(p)
+    check(!none.canCut("v2.0.0") && none.summary.hasSuffix("@ 1111111"), "cut: no commit to release \(none.summary)")
 }
 
 // MARK: a cut with no answer (#691)

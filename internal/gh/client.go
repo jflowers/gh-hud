@@ -182,6 +182,21 @@ func (c *Client) PostFields(ctx context.Context, path string, fields map[string]
 	return nil
 }
 
+// ForceRef moves repo's branch to sha even when that isn't a fast-forward
+// (a release cut's ship/release/<tag> branch left from an earlier cut).
+// force rides -F, so GitHub gets a boolean, and the sha -f, a string.
+func (c *Client) ForceRef(ctx context.Context, repo, branch, sha string) error {
+	_, err := c.runFn(ctx, "api", "-X", "PATCH", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
+		"-f", "sha="+sha, "-F", "force=true")
+	return err
+}
+
+// Delete calls a REST endpoint with DELETE, ignoring the response.
+func (c *Client) Delete(ctx context.Context, path string) error {
+	_, err := c.runFn(ctx, "api", "-X", "DELETE", path)
+	return err
+}
+
 // RerunWorkflow re-runs one Actions run (the case actions'
 // rerun_workflow, #322) over its existing dispatch path.
 func (c *Client) RerunWorkflow(ctx context.Context, repo string, runID int64) error {

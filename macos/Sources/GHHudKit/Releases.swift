@@ -135,10 +135,17 @@ public struct CutPlan: Equatable, Sendable {
     public let repo: String
     public let tag: String
     public let suggested: String
+    /// The default branch's HEAD.
     public let head: String
+    /// The commit the release is of, what Release… cuts: the newest on the
+    /// branch, walking back from HEAD, whose CI passed; "" when none did.
+    public let sha: String
+    /// The newer commits passed over, newest first: "<short sha>: <why>".
+    public let passedOver: [String]
     /// The release workflow's file ("release.yml"), or "" when there's none.
     public let workflow: String
-    /// "v1.2.3 → v1.3.0 · 12 commits · release.yml on main @ 1111111".
+    /// "v1.2.3 → v1.3.0 · 12 commits · release.yml on main @ 1111111", with
+    /// ", 2 behind HEAD 2222222" when the release is of an older commit.
     public let summary: String
     public let groups: [Group]
     /// How many commits the plan didn't list.
@@ -151,11 +158,18 @@ public struct CutPlan: Equatable, Sendable {
         tag = p.tag
         suggested = p.suggested
         head = p.head
+        sha = p.sha
+        passedOver = p.passedOver
         workflow = p.workflow
         let latest = p.latest.isEmpty ? "first release" : p.latest
         let wf = p.workflow.isEmpty ? "no release workflow" : p.workflow
         let commits = p.ahead == 1 ? "1 commit" : "\(max(p.ahead, 0)) commits"
-        summary = "\(latest) → \(p.tag) · \(commits) · \(wf) on \(p.branch) @ \(String(p.head.prefix(7)))"
+        let at = p.sha.isEmpty ? p.head : p.sha
+        var line = "\(latest) → \(p.tag) · \(commits) · \(wf) on \(p.branch) @ \(String(at.prefix(7)))"
+        if !p.sha.isEmpty, p.sha != p.head {
+            line += ", \(p.passedOver.count) behind HEAD \(String(p.head.prefix(7)))"
+        }
+        summary = line
         groups = Self.groups(p.commits)
         more = max(Int(p.ahead) - p.commits.count, 0)
         checks = p.checks.map { Check(name: $0.name, ok: $0.ok, detail: $0.detail) }
@@ -199,6 +213,6 @@ public struct CutPlan: Equatable, Sendable {
     /// Whether the sheet may release tag: the plan is for exactly that tag
     /// and every check passed. An edited tag needs checking again first.
     public func canCut(_ typed: String) -> Bool {
-        ready && typed.trimmingCharacters(in: .whitespaces) == tag
+        ready && !sha.isEmpty && typed.trimmingCharacters(in: .whitespaces) == tag
     }
 }

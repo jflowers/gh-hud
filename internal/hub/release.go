@@ -94,9 +94,9 @@ func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) 
 	return ref, err
 }
 
-// CutRelease releases repo as tag, from the plan you approved for head:
-// it plans again and refuses unless every check passes and the branch is
-// still at head. One cut runs at a time per repo; the agent token can't
+// CutRelease releases repo as tag, from the plan you approved for head
+// (the plan's SHA, the commit it releases): it plans that commit again and
+// refuses unless every check passes and it's still on the default branch. One cut runs at a time per repo; the agent token can't
 // cut one.
 func (h *Hub) CutRelease(ctx context.Context, repo, tag, head string) (*releases.CutResult, error) {
 	who := Caller(ctx)
@@ -140,8 +140,12 @@ func (h *Hub) CutRelease(ctx context.Context, repo, tag, head string) (*releases
 	if run == "" {
 		run = releases.NoRun(res) + ": " + res.WorkflowURL
 	}
-	h.opts.Logf("release %s %s (%s): dispatched %s: %s", repo, tag, who, res.Plan.Workflow, run)
+	h.opts.Logf("release %s %s (%s): dispatched %s on %s at %.7s: %s", repo, tag, who, res.Plan.Workflow, res.Ref, res.Plan.SHA, run)
 	h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("releasing %s %s: %s", repo, tag, run)})
+	if res.CleanupErr != "" {
+		h.opts.Logf("release %s %s: %s", repo, tag, res.CleanupErr)
+		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("releasing %s %s: %s", repo, tag, res.CleanupErr)})
+	}
 	h.opts.Releases.Check() // the Releases view picks up the run
 	return res, nil
 }

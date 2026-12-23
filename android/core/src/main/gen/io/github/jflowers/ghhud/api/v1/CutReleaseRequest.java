@@ -117,8 +117,9 @@ public  final class CutReleaseRequest extends
   private java.lang.String head_;
   /**
    * <pre>
-   * head is the commit the plan you approved was for (ReleasePlanResponse
-   * .head); the cut refuses when the branch moved since.
+   * head is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha); the cut refuses unless it's still on the default branch and
+   * still passes every check.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -130,8 +131,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved was for (ReleasePlanResponse
-   * .head); the cut refuses when the branch moved since.
+   * head is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha); the cut refuses unless it's still on the default branch and
+   * still passes every check.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -144,8 +146,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved was for (ReleasePlanResponse
-   * .head); the cut refuses when the branch moved since.
+   * head is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha); the cut refuses unless it's still on the default branch and
+   * still passes every check.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -159,8 +162,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved was for (ReleasePlanResponse
-   * .head); the cut refuses when the branch moved since.
+   * head is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha); the cut refuses unless it's still on the default branch and
+   * still passes every check.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -171,8 +175,9 @@ public  final class CutReleaseRequest extends
   }
   /**
    * <pre>
-   * head is the commit the plan you approved was for (ReleasePlanResponse
-   * .head); the cut refuses when the branch moved since.
+   * head is the commit the plan you approved releases (ReleasePlanResponse
+   * .sha); the cut refuses unless it's still on the default branch and
+   * still passes every check.
    * </pre>
    *
    * <code>string head = 3 [json_name = "head"];</code>
@@ -382,8 +387,9 @@ public  final class CutReleaseRequest extends
 
     /**
      * <pre>
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -395,8 +401,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -409,8 +416,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -425,8 +433,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>
@@ -439,8 +448,9 @@ public  final class CutReleaseRequest extends
     }
     /**
      * <pre>
-     * head is the commit the plan you approved was for (ReleasePlanResponse
-     * .head); the cut refuses when the branch moved since.
+     * head is the commit the plan you approved releases (ReleasePlanResponse
+     * .sha); the cut refuses unless it's still on the default branch and
+     * still passes every check.
      * </pre>
      *
      * <code>string head = 3 [json_name = "head"];</code>

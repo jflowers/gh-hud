@@ -11,17 +11,30 @@ import (
 	"time"
 )
 
-// fakeGitHub is fakeAPI plus the POSTs Cut makes; a POST may add
-// responses (the run a dispatch starts).
+// fakeGitHub is fakeAPI plus the writes Cut makes; a POST may add
+// responses (the run a dispatch starts). posts lists the POSTs; writes
+// lists every write, POST, PATCH and DELETE, in order.
 type fakeGitHub struct {
 	*fakeAPI
-	mu      sync.Mutex
-	posts   []string
-	postErr error
-	onPost  func()
+	mu       sync.Mutex
+	posts    []string
+	writes   []string
+	postErr  error
+	writeErr map[string]error // by "METHOD path"
+	onPost   func()
+}
+
+func (f *fakeGitHub) write(method, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes = append(f.writes, method+" "+path)
+	return f.writeErr[method+" "+path]
 }
 
 func (f *fakeGitHub) PostFields(_ context.Context, path string, fields map[string]string, _ any) error {
+	if err := f.write("POST", path); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	b, _ := json.Marshal(fields)
 	f.posts = append(f.posts, path+" "+string(b))
@@ -33,6 +46,14 @@ func (f *fakeGitHub) PostFields(_ context.Context, path string, fields map[strin
 		f.onPost()
 	}
 	return nil
+}
+
+func (f *fakeGitHub) ForceRef(_ context.Context, repo, branch, sha string) error {
+	return f.write("PATCH", "repos/"+repo+"/git/refs/heads/"+branch+" sha="+sha)
+}
+
+func (f *fakeGitHub) Delete(_ context.Context, path string) error {
+	return f.write("DELETE", path)
 }
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
@@ -135,18 +156,18 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [
 				{"id": 1, "name": "test", "conclusion": "failure"},
 				{"id": 3, "name": "lint", "conclusion": "timed_out"}]}`
-		}, CheckCI, "failed on 1111111: test, lint"},
+		}, CheckCI, "1111111: check runs failed: test, lint"},
 		{"cancelled while running", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "GitHub Actions 3", "steps": [{}], "labels": ["macos-14"]}`
-		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		}, CheckCI, "1111111: check runs failed: build (macos-14)"},
 		// Either sign of a runner means the job started: a cancel then is
 		// a failure, not GitHub running short of macOS runners (#590).
 		{"cancelled after a runner took it, before a step", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "GitHub Actions 3", "steps": [], "labels": ["macos-14"]}`
-		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		}, CheckCI, "1111111: check runs failed: build (macos-14)"},
 		{"cancelled with steps and no runner name", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [{}], "labels": ["macos-14"]}`
-		}, CheckCI, "failed on 1111111: build (macos-14)"},
+		}, CheckCI, "1111111: check runs failed: build (macos-14)"},
 		{"cancelled linux job", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/jobs/2"] = `{"runner_name": "", "steps": [], "labels": ["ubuntu-latest"]}`
 		}, CheckCI, "build (macos-14)"},
@@ -155,15 +176,15 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 				{"id": 1, "name": "test", "status": "queued", "conclusion": null},
 				{"id": 3, "name": "lint", "status": "in_progress", "conclusion": null},
 				{"id": 4, "name": "vet", "status": "completed", "conclusion": "success"}]}`
-		}, CheckCI, "still running on 1111111: test, lint"},
+		}, CheckCI, "1111111: check runs not finished: test, lint"},
 		{"ci failed and running", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [
 				{"id": 1, "name": "test", "status": "completed", "conclusion": "failure"},
 				{"id": 3, "name": "lint", "status": "waiting", "conclusion": null}]}`
-		}, CheckCI, "failed on 1111111: test; still running on 1111111: lint"},
+		}, CheckCI, "1111111: check runs failed: test; check runs not finished: lint"},
 		{"no check runs", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
-		}, CheckCI, "no checks ran on 1111111"},
+		}, CheckCI, "1111111: no check runs"},
 		{"no ship workflow", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/contents/.github/workflows"] = `[{"name": "ci.yml", "type": "file"}]`
 		}, CheckWorkflow, "no workflow calls jflowers/ship"},
@@ -279,7 +300,7 @@ func TestNewPlan_Errors(t *testing.T) {
 		}, "", "no workflow calls jflowers/ship"},
 		{"cancelled check that isn't an Actions job", "", func(f *fakeGitHub) {
 			delete(f.resp, "repos/acme/tool/actions/jobs/2")
-		}, "", "failed on 1111111: build (macos-14)"},
+		}, "", "1111111: check runs failed: build (macos-14)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -483,17 +504,17 @@ func TestCICheck_ReadsEveryPage(t *testing.T) {
 		return f
 	}
 
-	c, err := ciCheck(t.Context(), page(`{"check_runs": [{"name": "late", "conclusion": "failure"}]}`), "acme/tool", head)
+	c, err := ciCheck(t.Context(), page(`{"check_runs": [{"name": "late", "conclusion": "failure"}]}`), "acme/tool", head, nil)
 	if err != nil || c.OK || !strings.Contains(c.Detail, "late") {
 		t.Errorf("failure on page 3: %+v, %v", c, err)
 	}
 	// Exactly full pages end at an empty one.
-	if c, err = ciCheck(t.Context(), page(`{"check_runs": []}`), "acme/tool", head); err != nil || !c.OK {
+	if c, err = ciCheck(t.Context(), page(`{"check_runs": []}`), "acme/tool", head, nil); err != nil || !c.OK {
 		t.Errorf("200 passing checks: %+v, %v", c, err)
 	}
 	f := page("")
 	f.errs = map[string]error{path + "&page=3": errors.New("HTTP 502")}
-	if c, err = ciCheck(t.Context(), f, "acme/tool", head); err == nil || c.OK {
+	if c, err = ciCheck(t.Context(), f, "acme/tool", head, nil); err == nil || c.OK {
 		t.Errorf("unreadable page 3: %+v, %v; want an error", c, err)
 	}
 }
@@ -505,13 +526,16 @@ func TestCut_Refuses(t *testing.T) {
 		edit func(f *fakeGitHub)
 		want string
 	}{
-		{"head moved", CutOptions{Tag: "v1.10.0", Head: "2222222bbbb"}, nil, "main moved from 2222222 to 1111111"},
+		{"commit not in the repo", CutOptions{Tag: "v1.10.0", Head: "2222222bbbb"}, nil, "ci: 2222222 isn't a commit in acme/tool"},
+		{"commit not on the branch", CutOptions{Tag: "v1.10.0", Head: "2222222bbbb"}, func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/compare/main...2222222bbbb"] = `{"status": "diverged"}`
+		}, "ci: 2222222 isn't on main"},
 		{"no head", CutOptions{Tag: "v1.10.0"}, nil, "plan the release first"},
 		{"no tag", CutOptions{Head: head}, nil, "no tag"},
 		{"tag exists", CutOptions{Tag: "v1.2.10", Head: head}, nil, "tag: v1.2.10 already exists"},
 		{"ci failed", CutOptions{Tag: "v1.10.0", Head: head}, func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": [{"id": 1, "name": "test", "conclusion": "failure"}]}`
-		}, "ci: failed on 1111111: test"},
+		}, "ci: 1111111: check runs failed: test"},
 		{"run going", CutOptions{Tag: "v1.10.0", Head: head}, func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/actions/workflows/release.yml/runs?per_page=10"] = `{"workflow_runs": [{"display_title": "Release v1.10.0", "status": "queued"}]}`
 		}, "running: Release v1.10.0 is queued"},

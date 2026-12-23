@@ -1829,7 +1829,7 @@ message ReleasePlanRequest {
 message ReleasePlanResponse {
   string repo = 1;
   string branch = 2; // the default branch
-  string head = 3; // its HEAD commit: CutRelease's head
+  string head = 3; // its HEAD commit
   string latest = 4; // the newest semver tag, "" for none
   string tag = 5; // the tag asked for, else suggested
   string suggested = 6;
@@ -1840,6 +1840,13 @@ message ReleasePlanResponse {
   repeated ReleaseCommit commits = 9;
   repeated ReleaseCheck checks = 10; // in order: tag, unreleased, ci, workflow, running
   bool ready = 11;
+  // sha is the commit the release is of, CutRelease's head: the newest on
+  // branch, walking back first-parent from head, whose CI passed. "" when
+  // none did. ahead and commits count up to it.
+  string sha = 12;
+  // passed_over is the newer commits the walk passed over, newest first,
+  // each "<short sha>: <why its CI didn't pass>".
+  repeated string passed_over = 13;
 }
 
 // ReleaseCommit is one unreleased commit.
@@ -1860,8 +1867,9 @@ message ReleaseCheck {
 message CutReleaseRequest {
   string repo = 1;
   string tag = 2;
-  // head is the commit the plan you approved was for (ReleasePlanResponse
-  // .head); the cut refuses when the branch moved since.
+  // head is the commit the plan you approved releases (ReleasePlanResponse
+  // .sha); the cut refuses unless it's still on the default branch and
+  // still passes every check.
   string head = 3;
 }
 
@@ -1896,4 +1904,10 @@ message CutReleaseResponse {
   // run_error is why the last look for the run failed, "" when the runs
   // could be read. The release is dispatched either way.
   string run_error = 4;
+  // ref is the branch the release workflow ran on: the default branch, or
+  // ship/release/<tag> for an older commit than its HEAD.
+  string ref = 5;
+  // cleanup_error says the ship/release/<tag> branch couldn't be deleted
+  // after the dispatch: delete it by hand. "" when it was, or wasn't made.
+  string cleanup_error = 6;
 }

@@ -79,8 +79,8 @@ func runCut(b releaser, p releaseParams) int {
 	return cutRelease(context.Background(), b, p)
 }
 
-// cutRelease plans the release, prints it, asks, then cuts it from the
-// plan's head.
+// cutRelease plans the release, prints it, asks, then cuts the commit
+// the plan releases.
 func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	plan, err := b.ReleasePlan(ctx, p.Repo, p.Tag)
 	if err != nil {
@@ -107,7 +107,7 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	// The hub plans again, dispatches and looks for the run: up to a
 	// couple of minutes with nothing else to show.
 	fmt.Fprintf(p.Err, "gh-hud release: releasing %s %s: the hub runs %s and looks for its run…\n", plan.Repo, plan.Tag, plan.Workflow)
-	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head)
+	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.SHA)
 	if errors.Is(err, api.ErrNoAnswer) || errors.Is(err, context.DeadlineExceeded) {
 		// The hub finishes a cut its caller gave up on or lost touch
 		// with, so this isn't "not released" (#587).
@@ -118,6 +118,9 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	if err != nil {
 		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
 		return 1
+	}
+	if res.CleanupErr != "" {
+		fmt.Fprintf(p.Err, "gh-hud release: %s\n", res.CleanupErr)
 	}
 	if res.RunURL == "" {
 		fmt.Fprintf(p.Out, "dispatched %s; %s: %s\n", plan.Tag, releases.NoRun(res), res.WorkflowURL)
@@ -140,8 +143,19 @@ func printPlan(w io.Writer, p *releases.Plan) {
 	if wf == "" {
 		wf = "no release workflow"
 	}
-	fmt.Fprintf(w, "%s: %s (latest %s, %d commits since; suggested %s), %s on %s @ %.7s\n",
-		p.Repo, p.Tag, latest, p.Ahead, p.Suggested, wf, p.Branch, p.Head)
+	at := p.SHA
+	if at == "" {
+		at = p.Head
+	}
+	fmt.Fprintf(w, "%s: %s (latest %s, %d commits since; suggested %s), %s on %s @ %.7s",
+		p.Repo, p.Tag, latest, p.Ahead, p.Suggested, wf, p.Branch, at)
+	if p.SHA != "" && p.SHA != p.Head {
+		fmt.Fprintf(w, ", %d behind HEAD %.7s", len(p.PassedOver), p.Head)
+	}
+	fmt.Fprintln(w)
+	for _, why := range p.PassedOver {
+		fmt.Fprintf(w, "  passed over %s\n", why)
+	}
 	for i, c := range p.Commits {
 		if i == planCommits {
 			fmt.Fprintf(w, "  … and %d more\n", p.Ahead-planCommits)

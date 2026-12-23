@@ -47,6 +47,16 @@ func (f *fakeGitHub) PostFields(_ context.Context, path string, _ map[string]str
 	return nil
 }
 
+// ForceRef and Delete are a release branch's calls, for a cut of an older
+// commit than HEAD (internal/releases pins them); these cuts are of HEAD.
+func (f *fakeGitHub) ForceRef(context.Context, string, string, string) error {
+	return errors.New("no release branch here")
+}
+
+func (f *fakeGitHub) Delete(context.Context, string) error {
+	return errors.New("no release branch here")
+}
+
 const relHead = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func releasableGitHub() *fakeGitHub {
@@ -79,7 +89,7 @@ func TestCutRelease_Dispatches(t *testing.T) {
 	if err != nil || p.Tag != "v1.2.4" || !p.Ready() {
 		t.Fatalf("plan = %+v, %v", p, err)
 	}
-	res, err := h.CutRelease(ctx, "acme/tool", p.Tag, p.Head)
+	res, err := h.CutRelease(ctx, "acme/tool", p.Tag, p.SHA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +114,8 @@ func TestCutRelease_Refuses(t *testing.T) {
 	if _, err := h.ReleasePlan(owner, "acme/other", ""); !errors.Is(err, releases.ErrRefused) {
 		t.Errorf("plan of a repo not in repos.yaml: %v", err)
 	}
-	if _, err := h.CutRelease(owner, "acme/tool", "v1.2.4", "2222222"); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "moved") {
-		t.Errorf("moved head: %v", err)
+	if _, err := h.CutRelease(owner, "acme/tool", "v1.2.4", "2222222"); !errors.Is(err, releases.ErrRefused) || !strings.Contains(err.Error(), "2222222 isn't a commit in acme/tool") {
+		t.Errorf("a commit not on the branch: %v", err)
 	}
 	off := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch})
 	if _, err := off.ReleasePlan(owner, "acme/tool", ""); !errors.Is(err, ErrNoReleases) {

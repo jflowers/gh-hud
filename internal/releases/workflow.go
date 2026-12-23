@@ -6,27 +6,80 @@ package releases
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
+	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
 
+// releaseWorkflow is a repo's release workflow and what its call to ship
+// says about the release.
+type releaseWorkflow struct {
+	File string // "" when no workflow calls ship with a tag input
+	// CIChecks is the caller's ci_checks: the check runs ship's preflight
+	// requires. Empty when it passes none, or when they don't parse
+	// (CIChecksErr says why).
+	CIChecks    []string
+	CIChecksErr string
+	// Pin is the lowest ship version (from the "# vX.Y.Z" pin comment, or
+	// a version ref) the caller pins tag-release.yml, npm-release.yml or
+	// cue-release.yml to; "" for none read.
+	Pin string
+}
+
+// releaseBranchSince is the ship release whose tag-release.yml,
+// npm-release.yml and cue-release.yml first take a ship/release/<tag>
+// branch: an older pin releases only the default branch's HEAD.
+// go-release.yml takes any branch.
+const releaseBranchSince = "v0.14.0"
+
+// OldPin is the pin when it's older than releaseBranchSince, "" when it
+// isn't (or isn't known).
+func (w releaseWorkflow) OldPin() string {
+	if w.Pin != "" && semver.Compare(w.Pin, releaseBranchSince) < 0 {
+		return w.Pin
+	}
+	return ""
+}
+
+// shipPin is a call to a ship workflow whose settings job decides the
+// branch, with its ref and an optional "# vX.Y.Z" comment.
+var (
+	shipPin     = regexp.MustCompile(`jflowers/ship/\.github/workflows/(?:tag|npm|cue)-release\.yml@\S+(?:[ \t]+#[ \t]*v[0-9][0-9.]*)?`)
+	trailingVer = regexp.MustCompile(`v[0-9]+\.[0-9]+\.[0-9]+$`)
+)
+
+// pinOf is the lowest ship version raw pins those workflows to, as ship's
+// old_pin reads it.
+func pinOf(raw []byte) string {
+	low := ""
+	for _, m := range shipPin.FindAll(raw, -1) {
+		v := string(trailingVer.Find(m))
+		if v != "" && (low == "" || semver.Compare(v, low) < 0) {
+			low = v
+		}
+	}
+	return low
+}
+
 // shipWorkflow is the repo's release workflow the way `gh ship` finds it:
 // the first .github/workflows file, by name, with a workflow_dispatch tag
-// input and a job that uses jflowers/ship. "" when there's none.
-func shipWorkflow(ctx context.Context, api API, repo string) (string, error) {
+// input and a job that uses jflowers/ship. File is "" when there's none.
+func shipWorkflow(ctx context.Context, api API, repo string) (releaseWorkflow, error) {
 	var files []struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
 	}
 	if err := api.REST(ctx, "repos/"+repo+"/contents/.github/workflows", &files); err != nil {
 		if notFound(err) {
-			return "", nil
+			return releaseWorkflow{}, nil
 		}
-		return "", fmt.Errorf("list %s's workflows: %w", repo, err)
+		return releaseWorkflow{}, fmt.Errorf("list %s's workflows: %w", repo, err)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 	for _, f := range files {
@@ -37,17 +90,46 @@ func shipWorkflow(ctx context.Context, api API, repo string) (string, error) {
 			Content string `json:"content"`
 		}
 		if err := api.REST(ctx, "repos/"+repo+"/contents/.github/workflows/"+url.PathEscape(f.Name), &file); err != nil {
-			return "", fmt.Errorf("read %s's %s: %w", repo, f.Name, err)
+			return releaseWorkflow{}, fmt.Errorf("read %s's %s: %w", repo, f.Name, err)
 		}
 		raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
 		if err != nil {
-			return "", fmt.Errorf("decode %s's %s: %w", repo, f.Name, err)
+			return releaseWorkflow{}, fmt.Errorf("decode %s's %s: %w", repo, f.Name, err)
 		}
 		if callsShipWithTag(raw) {
-			return f.Name, nil
+			w := releaseWorkflow{File: f.Name, Pin: pinOf(raw)}
+			w.CIChecks, w.CIChecksErr = ciChecksOf(raw)
+			return w, nil
 		}
 	}
-	return "", nil
+	return releaseWorkflow{}, nil
+}
+
+// ciChecksOf is the first ci_checks a job of the workflow passes ship,
+// in the file's job order: a JSON array of check-run names.
+func ciChecksOf(raw []byte) ([]string, string) {
+	var wf struct {
+		Jobs yaml.Node `yaml:"jobs"`
+	}
+	if yaml.Unmarshal(raw, &wf) != nil || wf.Jobs.Kind != yaml.MappingNode {
+		return nil, ""
+	}
+	for i := 1; i < len(wf.Jobs.Content); i += 2 {
+		var job struct {
+			With struct {
+				CIChecks string `yaml:"ci_checks"`
+			} `yaml:"with"`
+		}
+		if wf.Jobs.Content[i].Decode(&job) != nil || strings.TrimSpace(job.With.CIChecks) == "" {
+			continue
+		}
+		var names []string
+		if err := json.Unmarshal([]byte(job.With.CIChecks), &names); err != nil {
+			return nil, "ci_checks isn't a JSON array of check names: " + err.Error()
+		}
+		return names, ""
+	}
+	return nil, ""
 }
 
 // callsShipWithTag says a workflow has a workflow_dispatch tag input and

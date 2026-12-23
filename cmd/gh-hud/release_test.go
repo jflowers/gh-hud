@@ -14,7 +14,7 @@ import (
 )
 
 func readyPlan() *releases.Plan {
-	return &releases.Plan{Repo: "acme/tool", Branch: "main", Head: "1111111aaaa", Latest: "v1.2.3", Tag: "v1.3.0",
+	return &releases.Plan{Repo: "acme/tool", Branch: "main", Head: "1111111aaaa", SHA: "1111111aaaa", Latest: "v1.2.3", Tag: "v1.3.0",
 		Suggested: "v1.3.0", Workflow: "release.yml", Ahead: 2,
 		Commits: []releases.Commit{{SHA: "a2aaaaaaa", Subject: "feat!: --json", Type: "feat", Breaking: true}, {SHA: "a1aaaaaaa", Subject: "fix: x", Type: "fix"}},
 		Checks:  []releases.Check{{Name: "tag", OK: true, Detail: "v1.3.0 after v1.2.3"}, {Name: "ci", OK: true, Detail: "nothing failed"}}}
@@ -35,7 +35,7 @@ func TestCutRelease_AsksThenCuts(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
 		}
 	}
-	// It cuts the plan's tag at the plan's head, not a fresh read's.
+	// It cuts the plan's tag at the plan's commit, not a fresh read's.
 	if f.Called("ReleasePlan acme/tool") != 1 || f.Called("CutRelease acme/tool v1.3.0 1111111aaaa") != 1 {
 		t.Errorf("calls = %q", f.Calls)
 	}
@@ -85,6 +85,36 @@ func TestCutRelease_YesAndErrors(t *testing.T) {
 	errb.Reset()
 	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 1 || !strings.Contains(errb.String(), "the Releases view is off") {
 		t.Errorf("code %d err %q", code, errb.String())
+	}
+}
+
+// TestCutRelease_OlderCommit: a plan that walked back from HEAD prints
+// which commit and why the newer ones were passed over, and cuts that
+// commit; a release branch left behind is reported.
+func TestCutRelease_OlderCommit(t *testing.T) {
+	plan := readyPlan()
+	plan.SHA = "3333333cccc"
+	plan.PassedOver = []string{"1111111: ci_checks not passed: Lint in_progress", "2222222: ci_checks not passed: Lint failure"}
+	f := &hubtest.Fake{Release: &releases.CutResult{Plan: plan, RunURL: "https://x/runs/1",
+		CleanupErr: "couldn't delete ship/release/v1.3.0 in acme/tool (HTTP 502); delete it by hand"}}
+	var out, errb bytes.Buffer
+	if code := cutRelease(t.Context(), f, releaseParams{Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	for _, want := range []string{
+		"release.yml on main @ 3333333, 2 behind HEAD 1111111\n",
+		"  passed over 1111111: ci_checks not passed: Lint in_progress\n",
+		"  passed over 2222222: ci_checks not passed: Lint failure\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	if !strings.Contains(errb.String(), "delete it by hand") {
+		t.Errorf("err %q, want the branch left behind", errb.String())
+	}
+	if f.Called("CutRelease acme/tool v1.3.0 3333333cccc") != 1 {
+		t.Errorf("calls = %q", f.Calls)
 	}
 }
 

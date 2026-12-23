@@ -9,23 +9,32 @@ import (
 	"strings"
 )
 
-// ciCheck passes only when every check run on sha has finished and none
-// failed, timed out or was cancelled, except a macOS job GitHub cancelled
-// before any runner took it (hosted macOS capacity ran short; it never
-// ran). A run still queued or going fails it, and so does a commit with no
-// check runs at all: a release can't be undone, so CI that hasn't spoken
-// yet is never read as green.
-func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
+// ciCheck says whether the release workflow's preflight would take sha's
+// CI, the way ship's `gh ship release` judges it (not_releasable).
+//
+// With required (the caller's ci_checks), it judges only those check
+// runs: each must have concluded success, which is exactly what ship's
+// preflight checks; other check runs, finished or not, don't count.
+//
+// Without, every check run on sha must have finished and none failed,
+// timed out or been cancelled, except a macOS job GitHub cancelled before
+// any runner took it (hosted macOS capacity ran short; it never ran). A
+// run still queued or going fails it, and so does a commit with no check
+// runs at all: a release can't be undone, so CI that hasn't spoken yet is
+// never read as green.
+//
+// A failed check's Detail is "<short sha>: <why>".
+func ciCheck(ctx context.Context, api API, repo, sha string, required []string) (Check, error) {
 	runs, err := checkRuns(ctx, api, repo, sha)
 	if err != nil {
 		return Check{}, err
 	}
-	short := sha
-	if len(short) > 7 {
-		short = short[:7]
+	short := shortSHA(sha)
+	if len(required) > 0 {
+		return requiredCheck(runs, short, required), nil
 	}
 	if len(runs) == 0 {
-		return Check{Name: CheckCI, Detail: "no checks ran on " + short}, nil
+		return Check{Name: CheckCI, Detail: short + ": no check runs"}, nil
 	}
 	var failed, running, skipped []string
 	for _, r := range runs {
@@ -50,19 +59,57 @@ func ciCheck(ctx context.Context, api API, repo, sha string) (Check, error) {
 	}
 	var bad []string
 	if len(failed) > 0 {
-		bad = append(bad, "failed on "+short+": "+strings.Join(failed, ", "))
+		bad = append(bad, "check runs failed: "+strings.Join(failed, ", "))
 	}
 	if len(running) > 0 {
-		bad = append(bad, "still running on "+short+": "+strings.Join(running, ", "))
+		bad = append(bad, "check runs not finished: "+strings.Join(running, ", "))
 	}
 	if len(bad) > 0 {
-		return Check{Name: CheckCI, Detail: strings.Join(bad, "; ")}, nil
+		return Check{Name: CheckCI, Detail: short + ": " + strings.Join(bad, "; ")}, nil
 	}
 	detail := "every check passed on " + short
 	if len(skipped) > 0 {
 		detail += " (never got a macOS runner: " + strings.Join(skipped, ", ") + ")"
 	}
 	return Check{Name: CheckCI, OK: true, Detail: detail}, nil
+}
+
+// requiredCheck judges runs by the ci_checks names alone: each one's
+// first run (GitHub lists the newest first) must have concluded success.
+// A name with no run is "not run"; one still going names its status.
+func requiredCheck(runs []checkRun, short string, required []string) Check {
+	var bad []string
+	for _, name := range required {
+		state := "not run"
+		for _, r := range runs {
+			if r.Name != name {
+				continue
+			}
+			state = r.Conclusion
+			if state == "" {
+				state = r.Status
+			}
+			if state == "" {
+				state = "not finished"
+			}
+			break
+		}
+		if state != "success" {
+			bad = append(bad, name+" "+state)
+		}
+	}
+	if len(bad) > 0 {
+		return Check{Name: CheckCI, Detail: short + ": ci_checks not passed: " + strings.Join(bad, ", ")}
+	}
+	return Check{Name: CheckCI, OK: true, Detail: "ci_checks passed on " + short + ": " + strings.Join(required, ", ")}
+}
+
+// shortSHA is a commit's first seven characters.
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }
 
 // checkRun is one check run on a commit.

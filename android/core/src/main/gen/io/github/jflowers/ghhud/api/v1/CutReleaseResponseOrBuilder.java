@@ -84,4 +84,48 @@ public interface CutReleaseResponseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getRunErrorBytes();
+
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @return The ref.
+   */
+  java.lang.String getRef();
+  /**
+   * <pre>
+   * ref is the branch the release workflow ran on: the default branch, or
+   * ship/release/&lt;tag&gt; for an older commit than its HEAD.
+   * </pre>
+   *
+   * <code>string ref = 5 [json_name = "ref"];</code>
+   * @return The bytes for ref.
+   */
+  com.google.protobuf.ByteString
+      getRefBytes();
+
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @return The cleanupError.
+   */
+  java.lang.String getCleanupError();
+  /**
+   * <pre>
+   * cleanup_error says the ship/release/&lt;tag&gt; branch couldn't be deleted
+   * after the dispatch: delete it by hand. "" when it was, or wasn't made.
+   * </pre>
+   *
+   * <code>string cleanup_error = 6 [json_name = "cleanupError"];</code>
+   * @return The bytes for cleanupError.
+   */
+  com.google.protobuf.ByteString
+      getCleanupErrorBytes();
 }

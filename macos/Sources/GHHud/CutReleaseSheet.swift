@@ -25,6 +25,8 @@ final class CutReleaseModel: ObservableObject {
     @Published var confirming = false
     @Published var run: URL?
     @Published var runError = ""
+    /// The ship/release/<tag> branch the cut couldn't delete, if any.
+    @Published var cleanupError = ""
     @Published var dispatched = false
     /// A cut got no answer (#691): it may be running, so Release… waits
     /// for Check to plan again.
@@ -60,6 +62,7 @@ struct CutReleaseSheet: View {
             }
             if let p = model.plan {
                 Text(p.summary).foregroundStyle(.secondary).textSelection(.enabled)
+                passedOver(p)
                 commits(p)
                 checks(p)
             } else if model.busy {
@@ -77,6 +80,9 @@ struct CutReleaseSheet: View {
                         ? "Dispatched; no run showed up yet. The Releases pane shows it when it does."
                         : "Dispatched; couldn't read its runs (\(model.runError)). The Releases pane shows the run when it can.")
                         .foregroundStyle(.secondary)
+                }
+                if !model.cleanupError.isEmpty {
+                    Text(model.cleanupError).foregroundStyle(.orange).font(.caption).textSelection(.enabled)
                 }
             }
             HStack {
@@ -100,6 +106,23 @@ struct CutReleaseSheet: View {
             Button("Release") { cut() }
         } message: {
             Text("Runs \(repo)'s release workflow with \(model.plan?.tag ?? ""). A release can't be undone: the tag and what it publishes stay.")
+        }
+    }
+
+    /// Why the newer commits weren't picked: their CI hadn't passed.
+    @ViewBuilder
+    private func passedOver(_ p: CutPlan) -> some View {
+        if !p.passedOver.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.sha.isEmpty ? "No commit's CI passed:" : "Newer commits passed over:").font(.callout)
+                ForEach(p.passedOver.prefix(5), id: \.self) { why in
+                    Text(why).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).help(why)
+                }
+                if p.passedOver.count > 5 {
+                    Text("… and \(p.passedOver.count - 5) more").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .textSelection(.enabled)
         }
     }
 
@@ -168,9 +191,10 @@ struct CutReleaseSheet: View {
         model.busy = true
         model.error = nil
         Task {
-            switch await conn.cutRelease(repo: p.repo, tag: p.tag, head: p.head) {
+            switch await conn.cutRelease(repo: p.repo, tag: p.tag, head: p.sha) {
             case .success(let r):
                 model.dispatched = true
+                model.cleanupError = r.cleanupError
                 model.run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
                 model.runError = r.runError
             case .failure(.noAnswer(let why)):
