@@ -164,6 +164,26 @@ func TestNewPlan_FailedChecks(t *testing.T) {
 		{"no check runs", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
 		}, CheckCI, "no checks ran on 1111111"},
+		{"ci run held by concurrency", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
+			f.resp["repos/acme/tool/actions/runs?head_sha="+head+"&per_page=100"] = `{"workflow_runs": [
+				{"name": "CI", "status": "pending"},
+				{"name": "Docs", "status": "completed"}]}`
+		}, CheckCI, "not started on 1111111, waiting on an earlier run to finish: CI"},
+		{"ci run queued and held", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
+			f.resp["repos/acme/tool/actions/runs?head_sha="+head+"&per_page=100"] = `{"workflow_runs": [
+				{"name": "CI", "status": "pending"},
+				{"name": "Mac", "status": "queued"}]}`
+		}, CheckCI, "not started on 1111111, waiting on an earlier run to finish: CI; queued: Mac"},
+		{"only finished workflow runs", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
+			f.resp["repos/acme/tool/actions/runs?head_sha="+head+"&per_page=100"] = `{"workflow_runs": [{"name": "CI", "status": "completed"}]}`
+		}, CheckCI, "no checks ran on 1111111"},
+		{"workflow runs unreadable", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/"+head+"/check-runs?per_page=100"] = `{"check_runs": []}`
+			f.errs = map[string]error{"repos/acme/tool/actions/runs?head_sha=" + head + "&per_page=100": errors.New("HTTP 502")}
+		}, CheckCI, "no checks ran on 1111111"},
 		{"no ship workflow", "", func(f *fakeGitHub) {
 			f.resp["repos/acme/tool/contents/.github/workflows"] = `[{"name": "ci.yml", "type": "file"}]`
 		}, CheckWorkflow, "no workflow calls jflowers/ship"},
