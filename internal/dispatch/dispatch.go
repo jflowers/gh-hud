@@ -1836,7 +1836,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		index:           map[string]*ghws.Index{"": d.localIndex()},
 		first:           d.o().First,
 		overlays:        d.o().Overlays,
-		agents:          d.o().Agents,
+		runsOn:          func(agent, machine string) bool { return d.o().Agents[agent].RunsOn(machine) },
 		overlayWork:     d.overlayWorkSnapshot(),
 	}
 	if d.o().Runner != "herdr" {
