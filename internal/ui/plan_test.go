@@ -373,3 +373,15 @@ func TestPlanCaseCardNamesActionPRNumbers(t *testing.T) {
 		t.Errorf("plan view's actions-less card changed its line:\n%s", view)
 	}
 }
+
+// A case left to you says how the supervisor's last answer ended.
+func TestCaseStatusSaysWhyItNeedsYou(t *testing.T) {
+	c := dispatch.Case{Kind: dispatch.CaseReviewReply, Repo: "acme/r", PR: 7}
+	if got, _ := caseStatus(c); got != "needs you" {
+		t.Errorf("no note: %q", got)
+	}
+	c.Note = "no replies drafted:\nneeds a code change"
+	if got, _ := caseStatus(c); got != "needs you: no replies drafted: needs a code change" {
+		t.Errorf("with a note: %q", got)
+	}
+}

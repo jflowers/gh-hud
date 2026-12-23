@@ -143,4 +143,28 @@ public interface CaseOrBuilder extends
    * @return The pr.
    */
   long getPr();
+
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @return The note.
+   */
+  java.lang.String getNote();
+  /**
+   * <pre>
+   * note: how the supervisor's last answer ended when the case is left to
+   * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+   * waiting proposal or a run.
+   * </pre>
+   *
+   * <code>string note = 10 [json_name = "note"];</code>
+   * @return The bytes for note.
+   */
+  com.google.protobuf.ByteString
+      getNoteBytes();
 }

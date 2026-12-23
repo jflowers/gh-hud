@@ -10,7 +10,7 @@ import (
 
 // threadFields are the ReviewThread fields an Item reads, shared by the PR
 // query's newest threads and the older ones olderThreads pages back to.
-const threadFields = `id isResolved isOutdated comments(first: 1) { nodes { author { login } } } last: comments(last: 1) { nodes { author { login } body } }`
+const threadFields = `id isResolved isOutdated comments(first: 1) { nodes { author { login __typename } } } last: comments(last: 1) { nodes { author { login __typename } body } }`
 
 // threadPage is a page of a PR's review threads, newest last.
 type threadPage struct {
@@ -21,19 +21,34 @@ type threadPage struct {
 	Nodes []threadNode `json:"nodes"`
 }
 
+// threadAuthor is who wrote a thread's comment, with GitHub's own word on
+// whether that's an app.
+type threadAuthor struct {
+	Login    string `json:"login"`
+	Typename string `json:"__typename"`
+}
+
+// isBot reports whether a GitHub app or a known bot account wrote the
+// comment. An app counts whether or not known_bots names it: the reply
+// drafter (dispatch's readThreads) leaves every app's threads out, so one
+// counted here as a person's would open a case nobody can draft for.
+func (a threadAuthor) isBot(bots *BotFilter) bool {
+	return a.Typename == "Bot" || bots.IsBot(a.Login)
+}
+
 type threadNode struct {
 	ID         string `json:"id"`
 	IsResolved bool   `json:"isResolved"`
 	IsOutdated bool   `json:"isOutdated"`
 	Comments   struct {
 		Nodes []struct {
-			Author author `json:"author"`
+			Author threadAuthor `json:"author"`
 		} `json:"nodes"`
 	} `json:"comments"`
 	Last struct {
 		Nodes []struct {
-			Author author `json:"author"`
-			Body   string `json:"body"`
+			Author threadAuthor `json:"author"`
+			Body   string       `json:"body"`
 		} `json:"nodes"`
 	} `json:"last"`
 }

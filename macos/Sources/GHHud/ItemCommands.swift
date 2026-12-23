@@ -34,17 +34,20 @@ struct AgentRequest: Identifiable {
 struct Notice: Equatable {
     let text: String
     let bad: Bool
+    /// A case action still in its undo window: the notice offers Undo.
+    var undo: CaseRow.Action?
 }
 
 extension DashboardState {
     /// Shows a result. Good news clears itself; a failure stays until
     /// dismissed or replaced.
-    func say(_ text: String, bad: Bool = false) {
-        let n = Notice(text: text, bad: bad)
+    func say(_ text: String, bad: Bool = false, undo: CaseRow.Action? = nil) {
+        let n = Notice(text: text, bad: bad, undo: undo)
         notice = n
         guard !bad else { return }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            // The hub's undo window is about 5 seconds.
+            try? await Task.sleep(for: .seconds(undo == nil ? 8 : 5))
             if self?.notice == n { self?.notice = nil }
         }
     }
@@ -176,6 +179,13 @@ struct ItemCommands {
             Button("Nudge Maintainers…") { askNudge(url: r.id) }
                 .disabled(nudgeOff(url: r.id) != nil)
         }
+        runMenu(r)
+    }
+
+    /// The commands on the item's run, for the context menu.
+    @ViewBuilder
+    func runMenu(_ r: ItemRow) -> some View {
+        let off = off
         if let run = r.latestRun {
             Divider()
             Button("Watch \(run.task) Run") { watch(r) }
@@ -634,6 +644,7 @@ struct ExecuteStyle: ButtonStyle {
 /// The last result, along the bottom of the window.
 struct NoticeBar: View {
     let notice: Notice
+    let undo: (CaseRow.Action) -> Void
     let dismiss: () -> Void
 
     var body: some View {
@@ -642,6 +653,10 @@ struct NoticeBar: View {
                 .foregroundStyle(notice.bad ? .red : .green)
             Text(notice.text).lineLimit(2).textSelection(.enabled)
             Spacer()
+            if let a = notice.undo {
+                Button("Undo") { undo(a) }
+                    .controlSize(.small)
+            }
             Button(action: dismiss) {
                 Image(systemName: "xmark")
             }

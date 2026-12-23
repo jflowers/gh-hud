@@ -616,7 +616,7 @@ func planRowFromPB(p *pb.PlanRow) dispatch.PlanRow {
 
 func caseToPB(c dispatch.Case) *pb.Case {
 	out := &pb.Case{Id: c.ID, Kind: string(c.Kind), Repo: c.Repo, Check: c.Check, Pr: int64(c.PR),
-		Facts: factsToPB(c.CaseFacts), Supervising: c.Supervising}
+		Facts: factsToPB(c.CaseFacts), Supervising: c.Supervising, Note: c.Note}
 	if c.Decision != nil {
 		out.Decision = decisionToPB(*c.Decision)
 	}
@@ -628,7 +628,7 @@ func caseToPB(c dispatch.Case) *pb.Case {
 
 func caseFromPB(p *pb.Case) dispatch.Case {
 	c := dispatch.Case{ID: p.GetId(), Kind: dispatch.CaseKind(p.GetKind()), Repo: p.GetRepo(), Check: p.GetCheck(), PR: int(p.GetPr()),
-		CaseFacts: factsFromPB(p.GetFacts()), Supervising: p.GetSupervising()}
+		CaseFacts: factsFromPB(p.GetFacts()), Supervising: p.GetSupervising(), Note: p.GetNote()}
 	if p.GetDecision() != nil {
 		d := decisionFromPB(p.GetDecision())
 		c.Decision = &d

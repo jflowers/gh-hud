@@ -217,7 +217,7 @@ func TestDraftedRepliesWaitForYouThenPost(t *testing.T) {
 		t.Fatalf("stage: %+v", st)
 	}
 	cs := reviewCases(d)
-	if len(cs) != 1 || cs[0].Proposal == nil || cs[0].Proposal.ID != p.ID {
+	if len(cs) != 1 || cs[0].Proposal == nil || cs[0].Proposal.ID != p.ID || cs[0].Note != "" {
 		t.Fatalf("case: %+v", cs)
 	}
 
@@ -231,6 +231,9 @@ func TestDraftedRepliesWaitForYouThenPost(t *testing.T) {
 	got := pendingDraft(t, d, "review_reply|acme/r|#1")
 	if got.Status != ProposalApproved || got.Note != "posted 1 reply on acme/r#1" {
 		t.Fatalf("after approve: %+v", got)
+	}
+	if cs := reviewCases(d); len(cs) != 1 || cs[0].Note != got.Note {
+		t.Fatalf("the case doesn't say what was posted: %+v", cs)
 	}
 	// Held off: no new draft for the same PR state.
 	d.superviseRuns()
@@ -286,6 +289,9 @@ func TestRejectAndNothingDrafted(t *testing.T) {
 	if st := d.Stage(pr, recordRuns(d.records)); st.Kind != StageNeedsYou || st.Reason != "ran, nothing changed" {
 		t.Fatalf("stage: %+v", st)
 	}
+	if cs := reviewCases(d); len(cs) != 1 || cs[0].Proposal != nil || cs[0].Note != p.Decision.Summary {
+		t.Fatalf("the case doesn't say why nothing was drafted: %+v", cs)
+	}
 	if err := d.Reject(p.ID); err == nil {
 		t.Fatal("rejected a note")
 	}
@@ -303,6 +309,9 @@ func TestRejectAndNothingDrafted(t *testing.T) {
 	}
 	if len(gh.replies()) != 0 {
 		t.Fatalf("posted after reject: %v", gh.replies())
+	}
+	if cs := reviewCases(d2); len(cs) != 1 || cs[0].Proposal != nil || cs[0].Note != "you rejected the supervisor's answer" {
+		t.Fatalf("the case doesn't say you rejected it: %+v", cs)
 	}
 }
 

@@ -273,6 +273,35 @@ public object CaseKt {
     public fun clearPr() {
       _builder.clearPr()
     }
+
+    /**
+     * ```
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * ```
+     *
+     * `string note = 10 [json_name = "note"];`
+     */
+    public var note: kotlin.String
+      @kotlin.jvm.JvmName("getNote")
+        get() = _builder.note
+      @kotlin.jvm.JvmName("setNote")
+        set(value) {
+        _builder.note = value
+      }
+    /**
+     * ```
+     * note: how the supervisor's last answer ended when the case is left to
+     * you, e.g. "no replies drafted: …"; empty while it has a decision, a
+     * waiting proposal or a run.
+     * ```
+     *
+     * `string note = 10 [json_name = "note"];`
+     */
+    public fun clearNote() {
+      _builder.clearNote()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Case.copy(block: `io.github.jflowers.ghhud.api.v1`.CaseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Case =

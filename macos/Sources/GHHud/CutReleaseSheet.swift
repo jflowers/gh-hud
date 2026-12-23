@@ -15,78 +15,84 @@ struct CutTarget: Identifiable {
     var tag = ""
 }
 
+/// The sheet's state. Not @State (a macro only Xcode ships): see GHHudApp.
+@MainActor
+final class CutReleaseModel: ObservableObject {
+    @Published var plan: CutPlan?
+    @Published var tag = ""
+    @Published var busy = false
+    @Published var error: String?
+    @Published var confirming = false
+    @Published var run: URL?
+    @Published var runError = ""
+    @Published var dispatched = false
+}
+
 struct CutReleaseSheet: View {
     let conn: HubConnection
     let repo: String
     var initialTag = ""
     @Environment(\.dismiss) private var dismiss
 
-    @State private var plan: CutPlan?
-    @State private var tag = ""
-    @State private var busy = false
-    @State private var error: String?
-    @State private var confirming = false
-    @State private var run: URL?
-    @State private var runError = ""
-    @State private var dispatched = false
+    @StateObject private var model = CutReleaseModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Release \(repo)").font(.title2.weight(.semibold))
             HStack {
                 Text("Tag")
-                TextField("vX.Y.Z", text: $tag)
+                TextField("vX.Y.Z", text: $model.tag)
                     .font(.body.monospaced())
                     .frame(width: 140)
                     .onSubmit { check() }
-                    .disabled(busy || dispatched)
+                    .disabled(model.busy || model.dispatched)
                 Button("Check") { check() }
-                    .disabled(busy || dispatched || tag.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(model.busy || model.dispatched || model.tag.trimmingCharacters(in: .whitespaces).isEmpty)
                     .help("Plan the release for this tag and run the checks")
-                if let p = plan, !p.suggested.isEmpty, tag != p.suggested, !dispatched {
-                    Button("Use \(p.suggested)") { tag = p.suggested; check() }
+                if let p = model.plan, !p.suggested.isEmpty, model.tag != p.suggested, !model.dispatched {
+                    Button("Use \(p.suggested)") { model.tag = p.suggested; check() }
                         .buttonStyle(.link)
                         .help("The tag the commits call for")
                 }
             }
-            if let p = plan {
+            if let p = model.plan {
                 Text(p.summary).foregroundStyle(.secondary).textSelection(.enabled)
                 commits(p)
                 checks(p)
-            } else if busy {
+            } else if model.busy {
                 Text("Reading \(repo)…").foregroundStyle(.secondary)
             }
-            if let error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
-            if dispatched {
-                if let run {
-                    Link("Releasing \(plan?.tag ?? tag): open the run", destination: run)
+            if let error = model.error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            if model.dispatched {
+                if let run = model.run {
+                    Link("Releasing \(model.plan?.tag ?? model.tag): open the run", destination: run)
                 } else {
-                    Text(runError.isEmpty
+                    Text(model.runError.isEmpty
                         ? "Dispatched; no run showed up yet. The Releases pane shows it when it does."
-                        : "Dispatched; couldn't read its runs (\(runError)). The Releases pane shows the run when it can.")
+                        : "Dispatched; couldn't read its runs (\(model.runError)). The Releases pane shows the run when it can.")
                         .foregroundStyle(.secondary)
                 }
             }
             HStack {
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                Button(dispatched ? "Done" : "Cancel") { dismiss() }
+                if model.busy { ProgressView().controlSize(.small) }
+                Button(model.dispatched ? "Done" : "Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                if !dispatched {
-                    Button("Release…") { confirming = true }
+                if !model.dispatched {
+                    Button("Release…") { model.confirming = true }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(busy || !(plan?.canCut(tag) ?? false))
-                        .help(plan?.canCut(tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
+                        .disabled(model.busy || !(model.plan?.canCut(model.tag) ?? false))
+                        .help(model.plan?.canCut(model.tag) == true ? "Run the release workflow" : "Every check must pass for this tag (Check runs them)")
                 }
             }
         }
         .padding(20)
         .frame(width: 560)
         .task { await load(tag: initialTag) }
-        .confirmationDialog("Release \(repo) \(plan?.tag ?? "")?", isPresented: $confirming) {
+        .confirmationDialog("Release \(repo) \(model.plan?.tag ?? "")?", isPresented: $model.confirming) {
             Button("Release") { cut() }
         } message: {
-            Text("Runs \(repo)'s release workflow with \(plan?.tag ?? ""). A release can't be undone: the tag and what it publishes stay.")
+            Text("Runs \(repo)'s release workflow with \(model.plan?.tag ?? ""). A release can't be undone: the tag and what it publishes stay.")
         }
     }
 
@@ -132,37 +138,37 @@ struct CutReleaseSheet: View {
     }
 
     private func check() {
-        Task { await load(tag: tag.trimmingCharacters(in: .whitespaces)) }
+        Task { await load(tag: model.tag.trimmingCharacters(in: .whitespaces)) }
     }
 
     private func load(tag want: String) async {
-        busy = true
-        error = nil
+        model.busy = true
+        model.error = nil
         switch await conn.releasePlan(repo: repo, tag: want) {
         case .success(let p):
             let cp = CutPlan(p)
-            plan = cp
-            tag = cp.tag
+            model.plan = cp
+            model.tag = cp.tag
         case .failure(let why):
-            error = "Can't plan the release: \(why)"
+            model.error = "Can't plan the release: \(why)"
         }
-        busy = false
+        model.busy = false
     }
 
     private func cut() {
-        guard let p = plan, p.canCut(tag) else { return }
-        busy = true
-        error = nil
+        guard let p = model.plan, p.canCut(model.tag) else { return }
+        model.busy = true
+        model.error = nil
         Task {
             switch await conn.cutRelease(repo: p.repo, tag: p.tag, head: p.head) {
             case .success(let r):
-                dispatched = true
-                run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
-                runError = r.runError
+                model.dispatched = true
+                model.run = URL(string: r.runURL).flatMap { $0.scheme == nil ? nil : $0 }
+                model.runError = r.runError
             case .failure(let why):
-                error = "Not released: \(why)"
+                model.error = "Not released: \(why)"
             }
-            busy = false
+            model.busy = false
         }
     }
 }

@@ -589,6 +589,9 @@ func caseStatus(c dispatch.Case) (string, lipgloss.Color) {
 	case c.Supervising:
 		return "supervisor looking…", cTeal
 	}
+	if c.Note != "" {
+		return "needs you: " + strings.Join(strings.Fields(c.Note), " "), cOrange
+	}
 	return "needs you", cOrange
 }
 

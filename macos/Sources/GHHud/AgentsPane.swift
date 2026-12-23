@@ -275,8 +275,6 @@ struct AgentDetail: View {
 struct WorkspacesPane: View {
     let conn: HubConnection
     @ObservedObject var ui: DashboardState
-    /// An action that pushes or opens a PR, waiting for its confirmation.
-    @State private var confirming: (row: WorkspaceRow, action: WorkspaceActions.Action)?
 
     var body: some View {
         let rows = TableFilter.rows(WorkspaceList.rows(conn.snapshot), query: ui.workspaceQuery,
@@ -319,7 +317,7 @@ struct WorkspacesPane: View {
                     let actions = WorkspaceActions.actions(r.health)
                     ForEach(actions, id: \.kind) { a in
                         Button(a.title) {
-                            if a.confirm { confirming = (r, a) } else { start(a.kind, on: r) }
+                            if a.confirm { ui.confirmCheckout = (r, a) } else { start(a.kind, on: r) }
                         }
                         .disabled(!a.enabled)
                     }
@@ -334,9 +332,9 @@ struct WorkspacesPane: View {
                 }
                 HubOrderButton(sort: $ui.workspaceSort)
             }
-            .confirmationDialog(confirming.map { "\($0.action.title.replacingOccurrences(of: "…", with: "")) in \($0.row.place)?" } ?? "",
-                                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                                titleVisibility: .visible, presenting: confirming) { c in
+            .confirmationDialog(ui.confirmCheckout.map { "\($0.action.title.replacingOccurrences(of: "…", with: "")) in \($0.row.place)?" } ?? "",
+                                isPresented: Binding(get: { ui.confirmCheckout != nil }, set: { if !$0 { ui.confirmCheckout = nil } }),
+                                titleVisibility: .visible, presenting: ui.confirmCheckout) { c in
                 Button(c.action.title.replacingOccurrences(of: "…", with: ""),
                        role: c.action.destructive ? .destructive : nil) { start(c.action.kind, on: c.row) }
                 Button("Cancel", role: .cancel) {}

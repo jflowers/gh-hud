@@ -89,6 +89,10 @@ type Case struct {
 	// is its answer waiting for you (supervisor_run.go).
 	Supervising bool      `json:"supervising,omitempty"`
 	Proposal    *Proposal `json:"proposal,omitempty"`
+	// Note says how the supervisor's last answer ended when the case is
+	// left to you: why it drafted nothing, that you rejected it, or what
+	// approving it did.
+	Note string `json:"note,omitempty"`
 }
 
 // Decision is a supervisor's answer to a case.
@@ -337,6 +341,13 @@ func (tp *trainPlan) openCases() []Case {
 			c.Supervising, c.Proposal = st.running, st.pending
 		}
 		out = append(out, c)
+	}
+	for i := range out {
+		if c := &out[i]; c.Decision == nil && c.Proposal == nil && !c.Supervising {
+			if st := tp.sup[c.ID]; st.settled != nil {
+				c.Note = st.settled.outcome()
+			}
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
