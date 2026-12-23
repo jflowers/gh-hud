@@ -167,6 +167,35 @@ public struct ItemExplain: Equatable, Sendable {
 
     public func task(_ name: String) -> TaskExplain? { tasks.first { $0.task == name } }
 
+    /// A task's verdict beside its name in the detail pane. A task the
+    /// state doesn't call for isn't missing anything the PR needs, so it
+    /// doesn't say "missing". One that meets its rules goes by the stage
+    /// too: the auto rules can all hold while the pipeline has stopped the
+    /// task (ran, nothing changed; its round limit) or waits on another
+    /// step, and "auto-dispatch would take it" beside "auto-dispatch
+    /// stopped it" can't both be true.
+    public func verdict(_ t: TaskExplain) -> String {
+        if fromOldHub { return t.meets ? "its state calls for it" : "its state doesn't call for it" }
+        if !t.meets { return "isn't called for:" }
+        let blocked = t.auto.filter { !$0.met }
+        if !blocked.isEmpty { return "meets its rules; auto-dispatch won't: " + blocked.map(\.text).joined(separator: ", ") }
+        let why = stage.reason.isEmpty ? "" : ": \(stage.reason)"
+        if stage.task == t.task {
+            switch stage.kind {
+            case "running": return "meets its rules; an agent is running it"
+            case "next": return "meets its rules; auto-dispatch starts it when a checkout is free"
+            case "wait": return "meets its rules; auto-dispatch waits\(why)"
+            case "you": return "meets its rules; auto-dispatch stopped it, it waits on you\(why)"
+            default: break
+            }
+        } else if !stage.task.isEmpty, ["running", "next", "wait", "you"].contains(stage.kind) {
+            return "meets its rules; auto-dispatch is on \(stage.task) first"
+        } else if stage.kind == "you" {
+            return "meets its rules; auto-dispatch won't: it waits on you\(why)"
+        }
+        return "meets its rules; auto-dispatch would take it"
+    }
+
     /// Where the item stands in the auto pipeline, in words; "" when
     /// nothing automated applies.
     public var stageWords: String { Self.stageWords(stage) }
