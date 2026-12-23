@@ -84,13 +84,14 @@ func probeUntil(t *testing.T, shell, log string, stop bool, want string) string 
 
 func TestProbeScript_KillForms(t *testing.T) {
 	// dash rejects `kill -- -PGID`, so the script must keep the forms
-	// without "--". Lock them so nobody reintroduces it.
+	// without "--". Lock them so nobody reintroduces it — and lock the
+	// pgid guard so a corrupt pgid file can never signal init's group.
 	for _, stop := range []bool{false, true} {
 		script := ProbeScript("/tmp/run.jsonl", 999999, stop)
 		if strings.Contains(script, "--") {
 			t.Errorf("stop=%v: ProbeScript contains \"--\":\n%s", stop, script)
 		}
-		for _, want := range []string{`kill -0 -"$pg" 2>/dev/null`, `[ -f "$log.exit" ]`} {
+		for _, want := range []string{`[ "$pg" -gt 1 ]`, `kill -0 -"$pg" 2>/dev/null`, `[ -f "$log.exit" ]`} {
 			if !strings.Contains(script, want) {
 				t.Errorf("stop=%v: ProbeScript lacks %q:\n%s", stop, want, script)
 			}
@@ -283,5 +284,71 @@ func TestProbe_Gone(t *testing.T) {
 	out, err := LocalShell(context.Background(), ProbeScript(log, 999999, false))
 	if err != nil || strings.TrimSpace(out) != ProbeGone {
 		t.Errorf("probe = %q, %v; want %q", out, err, ProbeGone)
+	}
+}
+
+func TestProbe_GuardRejectsInitGroup(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "run.jsonl")
+	// A corrupt or planted pgid file can read as 1 — init's group. The
+	// probe must not signal it (a kill of group 1 hits every process the
+	// user owns) and must answer gone while no exit file exists. Without
+	// the guard, kill -0 -1 sees live processes and answers live.
+	out, err := LocalShell(context.Background(), ProbeScript(log, 1, true))
+	if err != nil || strings.TrimSpace(out) != ProbeGone {
+		t.Errorf("probe = %q, %v; want %q", out, err, ProbeGone)
+	}
+}
+
+func TestQuote(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"plain", `'plain'`},
+		{"a b", `'a b'`},
+		{"a'b", `'a'\''b'`},
+		{"EVIL') ;; *) echo pwned", `'EVIL'\'') ;; *) echo pwned'`},
+	} {
+		if got := Quote(tc.in); got != tc.want {
+			t.Errorf("Quote(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestCaseTokenSafe(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		safe bool
+	}{
+		{"plain", true}, {"a*b", true}, {"a?b", true}, {"a-b", true}, {"a9", true},
+		{"", false}, {"1a", false}, {"-a", false}, {"a b", false},
+		{"a'b", false}, {"a;b", false}, {")x", false},
+	} {
+		if got := caseTokenSafe(tc.in); got != tc.safe {
+			t.Errorf("caseTokenSafe(%q) = %v, want %v", tc.in, got, tc.safe)
+		}
+	}
+}
+
+func TestCasePattern(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"plain", "plain"},
+		{"a*b", "a*b"},
+		{"a?b", "a?b"},
+		{"a-b", "a-b"},
+		{"", ""},
+		{"1a", "'1''a'"},
+		{"-a", "'-''a'"},
+		{"a b", "'a'' ''b'"},
+		{"a'b", `'a'"'"'b'`},
+	} {
+		if got := casePattern(tc.in); got != tc.want {
+			t.Errorf("casePattern(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	// The hostile token must stay inert in a case arm: its ')' must not
+	// splice a new arm, and its bare '*' must match nothing benign.
+	hostile := "EVIL') ;; *) echo pwned"
+	script := `for v in X EVIL; do case $v in ` + casePattern(hostile) + `) echo matched ;; X) echo ok ;; esac; done`
+	out, err := LocalShell(context.Background(), script)
+	if err != nil || strings.TrimSpace(out) != "ok" {
+		t.Errorf("case with hostile pattern = %q, %v; want only ok", out, err)
 	}
 }

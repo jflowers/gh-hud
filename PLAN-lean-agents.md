@@ -33,7 +33,12 @@ tests spawn real child processes; they skip under `-short`.
 | Worker: the launcher logs, writes its process group and exit status, scrubs the env, survives a group `TERM` to record 143, and reports a missing `claude` | integration, real `sh`, fake `claude` | `internal/lean`: `TestLauncher_Finishes`, `TestLauncher_Stop`, `TestLauncher_Missing`, `TestProbe_Gone` |
 | Worker: launch in a herdr pane, probe-driven finish, pane closed, transcript read over ssh | integration, fake `ssh` and `herdr` that run here | `internal/dispatch`: `TestLeanRemote_RunsInAPaneAndFinishes` |
 | Worker: login refusal names the machine; a launcher that never starts closes its pane and leaves no record | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_NotLoggedIn`, `TestLeanRemote_LauncherNeverStarts` |
-| Worker: cancel stops the process group; four-hour stop | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_Cancel`, `TestLeanRemote_StopsRunsPastFourHours` |
+| Worker: cancel stops the process group, records the cancel reason, and discards the checkout; four-hour stop | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_Cancel`, `TestLeanRemote_StopsRunsPastFourHours` |
+| Worker: every launch-refusal leg (ssh write, herdr server/workspace/tab, pane ready, pane run) refuses, leaves no record, removes the launcher files it wrote, and closes only the pane that existed | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_LaunchFailures` |
+| Worker: a probe that can't reach the machine leaves the live run untouched; a stop that fails rolls the cancel back | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_ProbeFailsRunStays`, `TestLeanRemote_CancelStopFails` |
+| Worker: placement through the candidate loop lands on the configured machine; Sessions lists a running agent with no pane | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_PlacedByDispatch`, `TestLeanRemote_SessionsShowsRunning` |
+| Worker: launcher hardening — refuses a stolen log, private exclusive script writes, hostile env tokens scrubbed, probe kill forms locked (init's group never signalled), dash compatibility | integration, real `sh`, fake `claude` | `internal/lean`: `TestLauncher_RefusesAStolenLog`, `TestWriteScript_PrivateAndExclusive`, `TestUnsetEnv_HostileToken`, `TestProbeScript_KillForms`, `TestProbe_Gone`, `TestProbe_GuardRejectsInitGroup`, `TestProbe_Dash` |
+| Worker: shell quoting — a hostile token can't splice a quoted word or a case arm | unit | `internal/lean`: `TestQuote`, `TestCaseTokenSafe`, `TestCasePattern` |
 
 ## Declared deferrals
 

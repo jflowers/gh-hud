@@ -72,6 +72,11 @@ func TestAgents_Machines(t *testing.T) {
 			t.Errorf("RunsOn(%q) = %v, want %v", name, got, want)
 		}
 	}
+	// The stored slice is canonicalized in place too, not just the
+	// predicate: "local" became HubMachine in cfg.Agents["claude"].Machines.
+	if len(a.Machines) != 2 || a.Machines[0] != "mini2" || a.Machines[1] != HubMachine {
+		t.Errorf("Machines = %q, want [%q %q]", a.Machines, "mini2", HubMachine)
+	}
 }
 
 func TestAgentConfig_RunsOnHubByDefault(t *testing.T) {

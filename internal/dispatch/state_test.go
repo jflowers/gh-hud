@@ -39,10 +39,7 @@ exit 1
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	herdrBinary() // settle the once, then swap the path
-	old := herdrBinaryPath
-	herdrBinaryPath = bin
-	t.Cleanup(func() { herdrBinaryPath = old })
+	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	d, err := New(Options{Root: "/tmp/ghws", StateDir: t.TempDir(), Machines: []Machine{
 		{Name: "lap1", Max: 2, Enabled: true}, {Name: "lap2", Max: 4, Enabled: true}, {Name: "mini1", Max: 1},

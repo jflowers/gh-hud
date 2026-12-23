@@ -228,23 +228,28 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 	logPath := strings.TrimSuffix(script, ".sh")
 	wsID, err := herdrWorkspaceFor(ctx, m, co.Workspace, filepath.Dir(co.Dir))
 	if err != nil {
+		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr workspace: %w", err)
 	}
 	paneID, err := herdrNewTab(ctx, m, wsID, co.Dir, fmt.Sprintf("%s %s#%d", task, shortRepo(it.Repo), it.Num))
 	if err != nil {
+		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr tab: %w", err)
 	}
 	if err := herdrPaneReady(ctx, m, paneID, false, agentSetup{}); err != nil {
 		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
 	}
 	if _, err := herdrRun(ctx, m, "pane", "run", paneID, "sh "+shellQuote(script)); err != nil {
 		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("start %s in herdr pane %s: %w", taskAgent(task), paneID, err)
 	}
-	pgid, err := leanPgid(ctx, m, logPath)
+	pgid, err := leanPgid(ctx, m, logPath, d.leanStartWait)
 	if err != nil {
 		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
 		return Record{}, err
 	}
 	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
@@ -258,17 +263,14 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 	return rec, nil
 }
 
-// leanStartWait is how long a remote launcher has to write its process
-// group. A var for tests.
-var leanStartWait = 20 * time.Second
-
 // leanPgid waits for the launcher of the run logging to log on m to write
-// its process group.
-func leanPgid(ctx context.Context, m Machine, log string) (int, error) {
-	deadline := time.Now().Add(leanStartWait)
+// its process group. A group of 1 or less is init's, never a launcher's,
+// so it keeps waiting until wait runs out.
+func leanPgid(ctx context.Context, m Machine, log string, wait time.Duration) (int, error) {
+	deadline := time.Now().Add(wait)
 	for {
 		out, err := m.Run(ctx, "", "cat", lean.PgidFile(log))
-		if n, perr := strconv.Atoi(strings.TrimSpace(out)); err == nil && perr == nil && n > 0 {
+		if n, perr := strconv.Atoi(strings.TrimSpace(out)); err == nil && perr == nil && n > 1 {
 			return n, nil
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
@@ -284,9 +286,16 @@ func leanPgid(ctx context.Context, m Machine, log string) (int, error) {
 	}
 }
 
-// leanProbeEvery is how often a remote lean run is asked whether it's
-// still going. A var for tests.
-var leanProbeEvery = 30 * time.Second
+// leanRemove best-effort removes a run's remote files: the launcher
+// script and the log with its process-group and exit-status siblings. A
+// dispatch that fails after writing the launcher leaves nothing behind.
+func leanRemove(ctx context.Context, m Machine, log string) {
+	paths := []string{log, log + ".sh", lean.PgidFile(log), lean.PgidFile(log) + ".tmp", lean.ExitFile(log), lean.ExitFile(log) + ".tmp"}
+	for i, p := range paths {
+		paths[i] = shellQuote(p)
+	}
+	_, _ = m.Run(ctx, "", "sh", "-c", "rm -f "+strings.Join(paths, " "))
+}
 
 // reapLeanLocked stops lean runs past lean.MaxRun, and finishes the ones
 // whose process ended with nobody waiting for it: on the hub, because the
@@ -299,7 +308,7 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 		}
 		id := runID(r)
 		if r.Machine != "" {
-			if d.leanOwned[id] || d.leanProbing[id] || now.Sub(d.leanProbed[id]) < leanProbeEvery {
+			if d.leanOwned[id] || d.leanProbing[id] || now.Sub(d.leanProbed[id]) < d.leanProbeEvery {
 				continue
 			}
 			if d.leanProbing == nil {
@@ -309,7 +318,9 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 			go d.probeLean(r, now.Sub(r.StartedAt) > lean.MaxRun)
 			continue
 		}
-		if now.Sub(r.StartedAt) > lean.MaxRun && r.PID > 0 {
+		// A pid of 1 or less is state corruption, not a child: never
+		// signal it.
+		if now.Sub(r.StartedAt) > lean.MaxRun && r.PID > 1 {
 			_ = syscall.Kill(-r.PID, syscall.SIGTERM)
 		}
 		if d.leanOwned[id] {
@@ -342,11 +353,21 @@ func (d *Dispatcher) ownLeanLocked(id string) bool {
 	return true
 }
 
+// bgCtx is the parent for work that outlives a request (a remote lean
+// probe, the cancel watcher): the dispatcher's own background context
+// when New built it, the ambient background for a zero-value one.
+func (d *Dispatcher) bgCtx() context.Context {
+	if d.bgctx != nil {
+		return d.bgctx
+	}
+	return context.Background()
+}
+
 // probeLean asks a remote lean run's machine whether it's still going,
 // stopping it first with stop set, and finishes it once it isn't. An
 // unreachable machine leaves it for the next probe.
 func (d *Dispatcher) probeLean(r Record, stop bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(d.bgCtx(), 30*time.Second)
 	defer cancel()
 	state, err := leanState(ctx, d.machineFor(r.Machine), r, stop)
 	id := runID(r)
@@ -376,7 +397,7 @@ func (d *Dispatcher) cancelLeanRemote(ctx context.Context, rec Record) error {
 		return fmt.Errorf("stop %s on %s: %w", rec.Agent, m.Name, err)
 	}
 	go func() { //nolint:gosec // G118: finishes after the request, on its own timeout
-		bg, cancel := context.WithTimeout(context.Background(), cancelGone+5*time.Second)
+		bg, cancel := context.WithTimeout(d.bgCtx(), cancelGone+5*time.Second)
 		defer cancel()
 		deadline := time.Now().Add(cancelGone)
 		for time.Now().Before(deadline) {

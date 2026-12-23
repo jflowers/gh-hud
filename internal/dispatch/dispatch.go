@@ -417,6 +417,18 @@ type Dispatcher struct {
 	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
 	leanProbed   map[string]time.Time // run ID → when its last probe went out
 
+	// leanStartWait is how long a remote launcher has to write its process
+	// group; leanProbeEvery is how often a remote lean run is asked
+	// whether it's still going (lean.go). Fields, not package vars, so a
+	// test tunes its own dispatcher without racing the reaper.
+	leanStartWait  time.Duration
+	leanProbeEvery time.Duration
+	// bgctx is the parent of the contexts that outlive a request (a remote
+	// lean probe, the cancel watcher); bgcancel stops it when Close runs.
+	// A zero-value Dispatcher falls back to context.Background (bgCtx).
+	bgctx    context.Context
+	bgcancel context.CancelFunc
+
 	// graphql runs auto-merge's mutations (a hook for tests).
 	graphql func(ctx context.Context, query string, vars map[string]any) error
 	// choreFiles checks a chore PR's (learnings, toolkit) files, and
@@ -783,6 +795,8 @@ func New(opts Options) (*Dispatcher, error) {
 		caseGitHub: gh.New(),
 		mergeTried: map[string]string{},
 	}
+	d.leanStartWait, d.leanProbeEvery = 20*time.Second, 30*time.Second
+	d.bgctx, d.bgcancel = context.WithCancel(context.Background())
 	d.loadState()
 	d.loadQueueLocked()
 	d.loadSkipsLocked()
