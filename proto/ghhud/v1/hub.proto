@@ -193,6 +193,13 @@ service HubService {
   // proposes (#558): a human-gated release piece, the tracking issue with
   // both as sub-issues, and enrolls it for plan approval. Owner only.
   rpc WrapUpRelease(WrapUpReleaseRequest) returns (WrapUpReleaseResponse);
+  // ApproveReleaseRun and RejectReleaseRun give the deployment review a
+  // release run waits on, one gh-hud didn't give itself (#829): a run a
+  // ReleaseRepo lists in waiting. Owner only: the agent token is refused
+  // at its partition and by the handler. FAILED_PRECONDITION when the
+  // run waits on no review the hub's token can give.
+  rpc ApproveReleaseRun(ApproveReleaseRunRequest) returns (ApproveReleaseRunResponse);
+  rpc RejectReleaseRun(RejectReleaseRunRequest) returns (RejectReleaseRunResponse);
 }
 
 message GetSnapshotRequest {}
@@ -1640,6 +1647,7 @@ enum AlertType {
   ALERT_TYPE_UPKEEP_FAILED = 7; // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
   ALERT_TYPE_RELEASE_DUE = 8; // the supervisor answered a release_due case (ref is owner/repo)
   ALERT_TYPE_TOOLKIT = 9; // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
+  ALERT_TYPE_RELEASE_WAITING = 10; // a release run waits on your deployment review (ref is owner/repo)
 }
 
 message Alert {
@@ -1766,6 +1774,54 @@ message ReleaseRepo {
   string error = 11;
   ReleaseRules rules = 12; // when its release is due (#550)
   ReleasePending pending = 13; // what the unreleased commits hold
+  // environments are repos.yaml's environments for the repo: the ones
+  // whose review gh-hud gives a run it cut (#829).
+  repeated string environments = 14;
+  // waiting is the runs waiting on a deployment review that gh-hud
+  // didn't give, each with why: they wait on you (#829).
+  repeated ReleaseWaiting waiting = 15;
+}
+
+// ReleaseWaiting is a run waiting on a deployment review.
+message ReleaseWaiting {
+  string repo = 1;
+  int64 run_id = 2;
+  int32 attempt = 3;
+  string workflow = 4; // its file, e.g. release.yml
+  string title = 5; // the run name
+  string tag = 6; // the cut's tag, or the first vX.Y.Z in the run name
+  string head_sha = 7;
+  string actor = 8; // dispatched it
+  string triggered_by = 9; // started this attempt
+  string url = 10;
+  google.protobuf.Timestamp created_at = 11;
+  repeated ReleaseEnvironment environments = 12;
+  string reason = 13; // why gh-hud didn't approve it
+}
+
+// ReleaseEnvironment is an environment a run's deployment waits on.
+message ReleaseEnvironment {
+  int64 id = 1;
+  string name = 2;
+  bool can_approve = 3; // the hub's token can give its review
+}
+
+message ApproveReleaseRunRequest {
+  string repo = 1;
+  int64 run_id = 2;
+}
+
+message ApproveReleaseRunResponse {
+  ReleaseWaiting run = 1; // the run as it waited
+}
+
+message RejectReleaseRunRequest {
+  string repo = 1;
+  int64 run_id = 2;
+}
+
+message RejectReleaseRunResponse {
+  ReleaseWaiting run = 1; // the run as it waited
 }
 
 // ReleaseRules are repos.yaml's rules for when a repo's release is due.

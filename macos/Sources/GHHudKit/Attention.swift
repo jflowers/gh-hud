@@ -34,12 +34,16 @@ public enum Approval: Equatable, Sendable {
     /// "proposed"): approving rolls it out, declining keeps it from being
     /// proposed again.
     case release(id: String, tool: String, version: String)
+    /// A release run waiting on your deployment review, which the hub
+    /// didn't give itself (#829): approved or rejected by repo and run.
+    case deployment(repo: String, runID: Int64)
 
-    /// Whether it can be turned down: a proposal or a release (an epic
-    /// plan is approved or left, a gate cleared or left).
+    /// Whether it can be turned down: a proposal, a release or a release
+    /// run's review (an epic plan is approved or left, a gate cleared or
+    /// left).
     public var rejectable: Bool {
         switch self {
-        case .proposal, .release: return true
+        case .proposal, .release, .deployment: return true
         default: return false
         }
     }
@@ -93,8 +97,9 @@ public struct Attention: Equatable, Sendable {
 
     public static let empty = Attention(sections: [], count: 0)
 
-    /// What needs you in a snapshot: agents waiting on you, supervisor
-    /// proposals and epic plans to approve, epic gates to clear, tool releases to roll out,
+    /// What needs you in a snapshot: agents waiting on you, release runs
+    /// waiting on your review, supervisor proposals and epic plans to
+    /// approve, epic gates to clear, tool releases to roll out,
     /// repos in tool rollouts held, refused or failing, reviews requested of you, and
     /// your PRs ready for a maintainer. Newest first.
     public init(_ s: Ghhud_V1_Snapshot) {
@@ -123,6 +128,7 @@ public struct Attention: Equatable, Sendable {
             }
         let all = [
             AttentionSection(id: "blocked", title: "Agents waiting on you", rows: blocked),
+            AttentionSection(id: "deployments", title: "Release runs waiting on your review", rows: Self.deployments(s)),
             AttentionSection(id: "proposals", title: "Proposals awaiting approval", rows: Self.proposals(s)),
             AttentionSection(id: "epics", title: "Epic plans awaiting approval", rows: Self.epics(s)),
             AttentionSection(id: "gates", title: "Epic gates only you can clear", rows: Self.gates(s)),
@@ -133,6 +139,24 @@ public struct Attention: Equatable, Sendable {
         ]
         self.init(sections: all.filter { !$0.rows.isEmpty },
                   count: all.reduce(0) { $0 + $1.rows.count })
+    }
+
+    /// Release runs waiting on your deployment review that the hub didn't
+    /// give (#829), oldest first, with who started each and why the hub
+    /// left it to you.
+    static func deployments(_ s: Ghhud_V1_Snapshot) -> [AttentionRow] {
+        guard s.hasReleases else { return [] }
+        return s.releases.repos.flatMap(\.waiting)
+            .sorted { $0.createdAt.date < $1.createdAt.date }
+            .map { w in
+                AttentionRow(
+                    id: "deployment:\(w.repo) \(w.runID)",
+                    title: ReleaseList.waitingTitle(w),
+                    detail: ReleaseList.waitingDetail(w),
+                    url: URL(string: w.url).flatMap { $0.scheme == nil ? nil : $0 },
+                    updated: w.hasCreatedAt ? w.createdAt.date : nil,
+                    approval: .deployment(repo: w.repo, runID: w.runID))
+            }
     }
 
     /// Cases whose supervisor proposal waits for you, oldest first.

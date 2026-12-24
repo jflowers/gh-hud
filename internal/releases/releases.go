@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,13 @@ type Repo struct {
 	// is what the unreleased commits hold.
 	Rules   Rules
 	Pending Pending
+
+	// Environments are repos.yaml's environments for the repo: the ones
+	// whose review gh-hud may give a run it cut (#829).
+	Environments []string
+	// Waiting is the runs waiting on a deployment review that gh-hud
+	// didn't approve, each with why: they wait on you.
+	Waiting []Waiting
 }
 
 // Run is a workflow run.
@@ -82,7 +90,17 @@ type Options struct {
 	Every    time.Duration // zero means DefaultEvery
 	API      API
 	Now      func() time.Time
+	// Gate, when set, approves the reviews of the runs gh-hud cut and
+	// says why it left the rest (#829); nil only lists nothing waiting.
+	Gate *Gate
+	// GateEvery is how often the repos with an open cut are looked at;
+	// zero means DefaultGateEvery.
+	GateEvery time.Duration
 }
+
+// DefaultGateEvery is how often the watcher looks at the repos whose cut
+// may soon wait on a review.
+const DefaultGateEvery = 20 * time.Second
 
 // Watcher reads releases on a cadence and on Check.
 type Watcher struct {
@@ -101,6 +119,9 @@ func New(o Options) *Watcher {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.GateEvery <= 0 {
+		o.GateEvery = DefaultGateEvery
 	}
 	owner, path := splitManifest(o.Manifest)
 	return &Watcher{
@@ -128,8 +149,12 @@ func (w *Watcher) Check() {
 	}
 }
 
-// Run reads now, then on the cadence and on Check, until ctx ends.
+// Run reads now, then on the cadence and on Check, until ctx ends. With
+// a Gate it also looks at the repos with an open cut every GateEvery.
 func (w *Watcher) Run(ctx context.Context) {
+	if w.opts.Gate != nil {
+		go w.watchCuts(ctx)
+	}
 	for {
 		w.Read(ctx)
 		t := time.NewTimer(w.opts.Every)
@@ -179,6 +204,52 @@ func (w *Watcher) Read(ctx context.Context) {
 	w.mu.Unlock()
 }
 
+// watchCuts runs PassOpen every GateEvery until ctx ends.
+func (w *Watcher) watchCuts(ctx context.Context) {
+	t := time.NewTicker(w.opts.GateEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			w.PassOpen(ctx)
+		}
+	}
+}
+
+// PassOpen runs the gate over each repo with an open cut, as the last
+// read listed it, and keeps what still waits.
+func (w *Watcher) PassOpen(ctx context.Context) {
+	if w.opts.Gate == nil {
+		return
+	}
+	for _, repo := range w.opts.Gate.OpenRepos() {
+		w.mu.Lock()
+		i := slices.IndexFunc(w.snap.Repos, func(r Repo) bool { return r.Repo == repo })
+		var envs []string
+		if i >= 0 {
+			envs = w.snap.Repos[i].Environments
+		}
+		w.mu.Unlock()
+		if i < 0 {
+			continue
+		}
+		ws, err := w.opts.Gate.Pass(ctx, repo, envs)
+		if err != nil {
+			continue // the next full read says why
+		}
+		w.mu.Lock()
+		if i < len(w.snap.Repos) && w.snap.Repos[i].Repo == repo {
+			// A copy: Snapshot hands out the old slice.
+			repos := slices.Clone(w.snap.Repos)
+			repos[i].Waiting = ws
+			w.snap.Repos = repos
+		}
+		w.mu.Unlock()
+	}
+}
+
 // entry is one repos.yaml repo on a ship workflow.
 type entry struct {
 	repo     string
@@ -186,6 +257,8 @@ type entry struct {
 	workflow string
 	rules    Rules
 	rulesErr string // a release block that doesn't parse
+	// environments are the entry's environments (#829).
+	environments []string
 }
 
 var shipVersion = regexp.MustCompile(`@(v\d+\.\d+\.\d+)`)
@@ -226,9 +299,10 @@ func parseManifest(raw []byte) ([]entry, error) {
 	var out []entry
 	for i := 0; i+1 < len(doc.Repos.Content); i += 2 {
 		var v struct {
-			Kinds    []string  `yaml:"kinds"`
-			Workflow string    `yaml:"workflow"`
-			Release  yaml.Node `yaml:"release"`
+			Kinds        []string  `yaml:"kinds"`
+			Workflow     string    `yaml:"workflow"`
+			Release      yaml.Node `yaml:"release"`
+			Environments []string  `yaml:"environments"`
 		}
 		if err := doc.Repos.Content[i+1].Decode(&v); err != nil {
 			return nil, fmt.Errorf("parse repos.yaml %s: %w", doc.Repos.Content[i].Value, err)
@@ -237,7 +311,7 @@ func parseManifest(raw []byte) ([]entry, error) {
 		if wf == "" || strings.HasPrefix(wf, "own") || strings.HasPrefix(wf, "none") {
 			continue
 		}
-		e := entry{repo: doc.Repos.Content[i].Value, kinds: v.Kinds, workflow: wf}
+		e := entry{repo: doc.Repos.Content[i].Value, kinds: v.Kinds, workflow: wf, environments: v.Environments}
 		if e.rules, err = rulesBlock(&v.Release, defaults); err != nil {
 			e.rules, e.rulesErr = defaults, err.Error()
 		}
@@ -260,7 +334,7 @@ func splitManifest(m string) (repo, path string) {
 }
 
 func (w *Watcher) repo(ctx context.Context, e entry) Repo {
-	r := Repo{Repo: e.repo, Kinds: e.kinds, Workflow: e.workflow, Ahead: -1, Rules: e.rules}
+	r := Repo{Repo: e.repo, Kinds: e.kinds, Workflow: e.workflow, Ahead: -1, Rules: e.rules, Environments: e.environments}
 	if m := shipVersion.FindStringSubmatch(e.workflow); m != nil {
 		r.Ship = m[1]
 	}
@@ -336,6 +410,13 @@ func (w *Watcher) repo(ctx context.Context, e entry) Repo {
 			x := runs.WorkflowRuns[0]
 			r.LastRun = &Run{Workflow: wf, Title: x.DisplayTitle, Status: x.Status, Conclusion: x.Conclusion, URL: x.HTMLURL, At: x.CreatedAt}
 		}
+	}
+	if w.opts.Gate != nil {
+		ws, err := w.opts.Gate.Pass(ctx, e.repo, e.environments)
+		if err != nil {
+			errs = append(errs, "waiting runs: "+err.Error())
+		}
+		r.Waiting = ws
 	}
 	r.Err = strings.Join(errs, "; ")
 	return r

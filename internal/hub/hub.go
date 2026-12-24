@@ -312,6 +312,11 @@ type Backend interface {
 	// case's answer proposes (#558), returning its ref; an error with a
 	// ref says what to fix by hand. The agent token can't (ErrAgentRelease).
 	WrapUpRelease(ctx context.Context, caseID string) (string, error)
+	// ReviewRelease approves (or, with approve false, rejects) repo's run
+	// runID waiting on a deployment review that gh-hud didn't approve
+	// (#829). The owner's alone: the agent token can't
+	// (ErrAgentRelease).
+	ReviewRelease(ctx context.Context, repo string, runID int64, approve bool) (releases.Waiting, error)
 }
 
 // Options configures a Hub.
@@ -340,6 +345,10 @@ type Options struct {
 	// ReleaseAPI is the GitHub client that cuts releases (#549); nil
 	// leaves ReleasePlan and CutRelease off.
 	ReleaseAPI releases.Dispatcher
+	// ReleaseGate records the owner's cuts and approves their runs'
+	// reviews (#829); nil leaves every review to you on GitHub and turns
+	// ReviewRelease off.
+	ReleaseGate *releases.Gate
 	// Toolkit is nil when the toolkit is off. LateToolkit, when set, is
 	// asked on each config check while it is: it returns the toolkit once
 	// its manifest appears (nil until then), and the hub starts it.
@@ -936,6 +945,12 @@ func (h *Hub) publish() {
 		alerts := h.alerter.Toolkit(*ts)
 		h.alertMu.Unlock()
 		defer h.post(alerts) // after the snapshot that shows them
+	}
+	if rs != nil && h.ownsDispatch() {
+		h.alertMu.Lock()
+		alerts := h.alerter.ReleasesWaiting(*rs)
+		h.alertMu.Unlock()
+		defer h.post(alerts)
 	}
 	if h.opts.Dispatcher != nil && h.ownsDispatch() {
 		h.alertMu.Lock()

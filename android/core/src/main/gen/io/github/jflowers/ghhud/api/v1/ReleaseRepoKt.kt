@@ -446,6 +446,217 @@ public object ReleaseRepoKt {
 
     public val ReleaseRepoKt.Dsl.pendingOrNull: io.github.jflowers.ghhud.api.v1.ReleasePending?
       get() = _builder.pendingOrNull
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class EnvironmentsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @return A list containing the environments.
+     */
+    public val environments: com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.environmentsList
+      )
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @param value The environments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addEnvironments")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.add(value: kotlin.String) {
+      _builder.addEnvironments(value)
+    }
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @param value The environments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignEnvironments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @param values The environments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllEnvironments")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllEnvironments(values)
+    }
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @param values The environments to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllEnvironments")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     * @param index The index to set the value at.
+     * @param value The environments to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setEnvironments")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setEnvironments(index, value)
+    }/**
+     * ```
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * ```
+     *
+     * `repeated string environments = 14 [json_name = "environments"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setEnvironments")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, EnvironmentsProxy>.clear() {
+      _builder.clearEnvironments()
+    }
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class WaitingProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     */
+     public val waiting: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.waitingList
+      )
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     * @param value The waiting to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addWaiting")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.add(value: io.github.jflowers.ghhud.api.v1.ReleaseWaiting) {
+      _builder.addWaiting(value)
+    }
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     * @param value The waiting to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignWaiting")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.ReleaseWaiting) {
+      add(value)
+    }
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     * @param values The waiting to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllWaiting")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ReleaseWaiting>) {
+      _builder.addAllWaiting(values)
+    }
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     * @param values The waiting to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllWaiting")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ReleaseWaiting>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     * @param index The index to set the value at.
+     * @param value The waiting to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setWaiting")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.ReleaseWaiting) {
+      _builder.setWaiting(index, value)
+    }
+    /**
+     * ```
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * ```
+     *
+     * `repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearWaiting")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting, WaitingProxy>.clear() {
+      _builder.clearWaiting()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ReleaseRepo.copy(block: `io.github.jflowers.ghhud.api.v1`.ReleaseRepoKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ReleaseRepo =

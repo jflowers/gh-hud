@@ -18,8 +18,9 @@ import (
 // Release errors a client can test for.
 var (
 	ErrNoReleases = errors.New("the Releases view is off ([releases] names no manifest)")
-	// ErrAgentRelease refuses the agent token, whatever let the call in.
-	ErrAgentRelease = errors.New("the agent token can't cut a release: a release is yours")
+	// ErrAgentRelease refuses the agent token, whatever let the call in:
+	// it can't cut a release, or approve or reject one.
+	ErrAgentRelease = errors.New("the agent token can't cut, approve or reject a release: a release is yours")
 )
 
 // cutTimeout bounds a cut: plan again, dispatch, look for the run.
@@ -152,6 +153,63 @@ func (h *Hub) CutRelease(ctx context.Context, repo, tag, head, sha string) (*rel
 		h.opts.Logf("release %s %s: %s", repo, tag, res.CleanupErr)
 		h.emit(Event{Kind: EventNotice, Text: fmt.Sprintf("releasing %s %s: %s", repo, tag, res.CleanupErr)})
 	}
+	h.recordCut(res, who)
 	h.opts.Releases.Check() // the Releases view picks up the run
 	return res, nil
+}
+
+// recordCut saves the owner's cut for the release gate (#829), so its run
+// gets past its environment's review without a trip to GitHub. Only a cut
+// the boundary vouched for as the owner is recorded: the hub's own
+// process (the TUI) and any other caller leave the review to you.
+func (h *Hub) recordCut(res *releases.CutResult, who string) {
+	if h.opts.ReleaseGate == nil {
+		return
+	}
+	repo, tag := res.Plan.Repo, res.Plan.Tag
+	switch {
+	case who != CallerOwner:
+		h.opts.Logf("release %s %s: cut by %s, not recorded for approval: its review waits on you", repo, tag, who)
+		return
+	case res.Nonce == "":
+		h.opts.Logf("release %s %s: %s declares no nonce input, so its review waits on you", repo, tag, res.Plan.Workflow)
+	}
+	if err := h.opts.ReleaseGate.Record(res, who); err != nil {
+		h.opts.Logf("release %s %s: couldn't record the cut, so its review waits on you: %v", repo, tag, err)
+	}
+}
+
+// ReviewRelease approves or rejects, for you, repo's run runID waiting on
+// a deployment review: one gh-hud didn't approve, shown to you with why
+// (#829). Only a repo in repos.yaml, and never by the agent token.
+func (h *Hub) ReviewRelease(ctx context.Context, repo string, runID int64, approve bool) (releases.Waiting, error) {
+	who := Caller(ctx)
+	verb := "reject"
+	if approve {
+		verb = "approve"
+	}
+	if who == CallerAgent {
+		h.opts.Logf("release %s run %d: refused the agent token's %s", repo, runID, verb)
+		return releases.Waiting{}, ErrAgentRelease
+	}
+	if who == "" {
+		who = CallerLocal
+	}
+	if h.opts.ReleaseGate == nil {
+		return releases.Waiting{}, ErrNoReleases
+	}
+	if _, err := h.releaseAPI(repo); err != nil {
+		return releases.Waiting{}, err
+	}
+	if runID <= 0 {
+		return releases.Waiting{}, fmt.Errorf("%w: no run to %s", releases.ErrRefused, verb)
+	}
+	w, err := h.opts.ReleaseGate.Review(ctx, repo, runID, approve)
+	if err != nil {
+		h.opts.Logf("release %s run %d (%s): %s failed: %v", repo, runID, who, verb, err)
+		return w, err
+	}
+	h.opts.Logf("release %s %s run %d (%s): %sd by hand", repo, w.Tag, runID, who, verb)
+	h.opts.Releases.Check() // it no longer waits
+	return w, nil
 }

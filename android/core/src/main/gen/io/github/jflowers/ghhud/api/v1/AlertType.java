@@ -83,6 +83,14 @@ public enum AlertType
    * <code>ALERT_TYPE_TOOLKIT = 9;</code>
    */
   ALERT_TYPE_TOOLKIT(9),
+  /**
+   * <pre>
+   * a release run waits on your deployment review (ref is owner/repo)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RELEASE_WAITING = 10;</code>
+   */
+  ALERT_TYPE_RELEASE_WAITING(10),
   UNRECOGNIZED(-1),
   ;
 
@@ -158,6 +166,14 @@ public enum AlertType
    * <code>ALERT_TYPE_TOOLKIT = 9;</code>
    */
   public static final int ALERT_TYPE_TOOLKIT_VALUE = 9;
+  /**
+   * <pre>
+   * a release run waits on your deployment review (ref is owner/repo)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RELEASE_WAITING = 10;</code>
+   */
+  public static final int ALERT_TYPE_RELEASE_WAITING_VALUE = 10;
 
 
   @java.lang.Override
@@ -190,6 +206,7 @@ public enum AlertType
       case 7: return ALERT_TYPE_UPKEEP_FAILED;
       case 8: return ALERT_TYPE_RELEASE_DUE;
       case 9: return ALERT_TYPE_TOOLKIT;
+      case 10: return ALERT_TYPE_RELEASE_WAITING;
       default: return null;
     }
   }

@@ -89,6 +89,28 @@ public enum ReleaseList {
         return s.releases.repos.map { ReleaseRow($0, now: now) }
     }
 
+    /// The release runs waiting on your review (#829), oldest first.
+    public static func waiting(_ s: Ghhud_V1_Snapshot) -> [Ghhud_V1_ReleaseWaiting] {
+        guard s.hasReleases else { return [] }
+        return s.releases.repos.flatMap(\.waiting).sorted { $0.createdAt.date < $1.createdAt.date }
+    }
+
+    /// "acme/tool v1.3.0 waits on release".
+    public static func waitingTitle(_ w: Ghhud_V1_ReleaseWaiting) -> String {
+        let envs = w.environments.map(\.name).joined(separator: ", ")
+        return [w.repo, w.tag].filter { !$0.isEmpty }.joined(separator: " ")
+            + (envs.isEmpty ? " waits on your review" : " waits on \(envs)")
+    }
+
+    /// "started by mallory · not cut by gh-hud"; a re-run names who re-ran it.
+    public static func waitingDetail(_ w: Ghhud_V1_ReleaseWaiting) -> String {
+        var by = "started by \(w.actor.isEmpty ? "?" : w.actor)"
+        if !w.triggeredBy.isEmpty && w.triggeredBy != w.actor {
+            by += ", re-run by \(w.triggeredBy)"
+        }
+        return [by, w.reason].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// The sidebar's badge: repos whose last release run failed.
     public static func failing(_ s: Ghhud_V1_Snapshot) -> Int {
         s.releases.repos.filter { $0.hasLastRun && $0.lastRun.status == "completed" && $0.lastRun.conclusion == "failure" }.count

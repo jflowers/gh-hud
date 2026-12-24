@@ -55,6 +55,9 @@ type Plan struct {
 	// Workflow is the release workflow's file, "" when none calls ship
 	// with a tag input.
 	Workflow string
+	// NonceInput says Workflow declares a nonce input (#829): Cut sends
+	// one, which the run name carries, so the run is found exactly.
+	NonceInput bool
 	// Ahead is the commits since Latest up to SHA (Head when there's no
 	// SHA); Commits lists the newest maxCommits of them, newest first.
 	Ahead   int
@@ -146,7 +149,7 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.Workflow = wf.File
+	p.Workflow, p.NonceInput = wf.File, wf.Nonce
 	ci, err := p.chooseCommit(ctx, api, wf, head, strings.TrimSpace(o.SHA))
 	if err != nil {
 		return nil, err

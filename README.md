@@ -210,6 +210,7 @@ gh-hud rollout [-all]             # how far the fleet and toolkit rollouts have 
 gh-hud rollout pause|resume|apply-now|skip-wait|retry   # steer the fleet rollout (the F pane)
 gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
 gh-hud release acme/app [tag] [-y]   # plan a release, ask, then cut it (see "Cut Release…")
+gh-hud release approve|reject acme/app [run] [-y]   # give the review a release run waits on (see "The release gate")
 gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
 gh-hud dewey reindex [-force] <machine>|-all   # reindex the Dewey vaults there that need it now (see "Reindex the vaults now")
 gh-hud workspaces [-machine M] [-problems]     # every fleet checkout: problem, uncommitted, local-only commits, last upkeep and reindex
@@ -509,6 +510,55 @@ but never cut one, and MCP has no tool for it.
 
 `gh-hud release <owner/repo> [tag] [-y]` does the same from a terminal: it
 prints the plan, asks, then cuts. Without `-y` it needs a terminal.
+
+**The release gate** (#829). When a release workflow's job runs in a
+protected environment with a required reviewer, a release you cut through
+gh-hud (the sheet or `gh-hud release`) gets past the review without a trip
+to GitHub: the hub approves it, with a comment naming the tag and commit.
+It does so only when all of these hold, and otherwise approves nothing and
+never rejects:
+
+1. The hub recorded the cut, made by you (the agent token can't cut).
+2. The run's `actor` and `triggering_actor` are both you.
+3. The run name carries the cut's nonce and tag, and the run is of the
+   cut's workflow and commit.
+4. Each environment it waits on is one `repos.yaml` names for the repo,
+   and the hub's token can approve it.
+5. The tag points at the plan's commit, and no finished job failed.
+6. The cut is under 24 hours old.
+7. The hub hasn't already approved that environment on that attempt.
+
+For that, the release workflow declares a `nonce` input and puts it in its
+run name, and `repos.yaml` names the environments:
+
+```yaml
+# .github/workflows/release.yml
+run-name: release ${{ inputs.tag }} ${{ inputs.nonce }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true, type: string }
+      nonce: { required: false, type: string }
+```
+
+```yaml
+# ship's repos.yaml
+repos:
+  acme/tool:
+    workflow: tag-release.yml@v0.14.0
+    environments: [release]
+```
+
+Any other run waiting on a review in a `repos.yaml` repo — one `gh ship
+release`, the Actions tab or someone else started — waits on you. The
+Releases pane and the menu bar list it with who started it and why the hub
+left it to you, a notification says when one starts waiting, and
+**Approve…** and **Reject…** give the review as you.
+`gh-hud release approve|reject <owner/repo> [run] [-y]` does the same from
+a terminal. `hud_attention` lists them under `releases`; the agent token
+and MCP can't approve or reject one. The cuts are kept in
+`release-cuts.json` in the state dir for 7 days, so an approval still
+comes after a hub restart.
 
 **When a release is due** (#550), the Plan pane's Cases show it. A repo is
 due when it has at least `min_changes` user-facing commits (`feat`, `fix`,

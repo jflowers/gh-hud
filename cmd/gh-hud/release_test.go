@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/api"
+	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
@@ -187,6 +188,88 @@ func TestCutRelease_NoAnswer(t *testing.T) {
 func TestRunReleaseUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runRelease(nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "usage: gh-hud release <owner/repo> [tag] [-y]") {
+		t.Errorf("code %d: %s", code, errb.String())
+	}
+}
+
+// waitingHub is a fake hub with runs of acme/tool waiting on you.
+func waitingHub(ws ...releases.Waiting) *hubtest.Fake {
+	f := &hubtest.Fake{}
+	f.SetSnap(hub.Snapshot{Releases: &releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool", Waiting: ws}}}})
+	return f
+}
+
+var waitingRun = releases.Waiting{Repo: "acme/tool", RunID: 42, Tag: "v1.3.0", Head: "5c2bad0aaaa", Actor: "jflowers", TriggeredBy: "jflowers",
+	URL: "https://github.com/acme/tool/actions/runs/42", Reason: "not cut by gh-hud",
+	Environments: []releases.PendingEnv{{ID: 7, Name: "release", CanApprove: true}}}
+
+func TestReviewRelease_AsksThenApproves(t *testing.T) {
+	f := waitingHub(waitingRun)
+	var out, errb bytes.Buffer
+	code := reviewRelease(t.Context(), f, reviewParams{Approve: true, Repo: "acme/tool", Terminal: true, In: strings.NewReader("y\n"), Out: &out, Err: &errb})
+	if code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	for _, want := range []string{
+		"acme/tool run 42 (v1.3.0) waits on release, started by jflowers at 5c2bad0: not cut by gh-hud",
+		"Approve run 42 of acme/tool? [y/N]", "approved https://github.com/acme/tool/actions/runs/42",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	if f.Called("ReviewRelease acme/tool 42 true") != 1 {
+		t.Errorf("calls = %q", f.Calls)
+	}
+}
+
+func TestReviewRelease_RejectsByID(t *testing.T) {
+	other := waitingRun
+	other.RunID, other.Actor, other.TriggeredBy = 43, "jflowers", "mallory"
+	f := waitingHub(waitingRun, other)
+	var out, errb bytes.Buffer
+	code := reviewRelease(t.Context(), f, reviewParams{Repo: "acme/tool", RunID: 43, Yes: true, Out: &out, Err: &errb})
+	if code != 0 || f.Called("ReviewRelease acme/tool 43 false") != 1 || !strings.Contains(out.String(), "started by jflowers, re-run by mallory") {
+		t.Errorf("code %d, calls %q, out %s %s", code, f.Calls, out.String(), errb.String())
+	}
+}
+
+func TestReviewRelease_DoesntReview(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		f    *hubtest.Fake
+		p    reviewParams
+		want string
+	}{
+		{"nothing waits", waitingHub(), reviewParams{Approve: true, Yes: true}, "no release run of acme/tool waits on your review"},
+		{"two wait", waitingHub(waitingRun, releases.Waiting{Repo: "acme/tool", RunID: 43, Actor: "x"}), reviewParams{Approve: true, Yes: true},
+			"2 runs of acme/tool wait on your review: name one by its ID"},
+		{"answered no", waitingHub(waitingRun), reviewParams{Approve: true, Terminal: true, In: strings.NewReader("n\n")}, "left waiting"},
+		{"no terminal", waitingHub(waitingRun), reviewParams{Approve: true, In: strings.NewReader("y\n")}, "pass -y to approve"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			c.p.Repo, c.p.Out, c.p.Err = "acme/tool", &out, &errb
+			if code := reviewRelease(t.Context(), c.f, c.p); code != 1 || !strings.Contains(errb.String(), c.want) || c.f.Called("ReviewRelease") != 0 {
+				t.Errorf("code %d, err %q (want %q), calls %q", code, errb.String(), c.want, c.f.Calls)
+			}
+		})
+	}
+	f := waitingHub(waitingRun)
+	f.Err = errors.New("the agent token can't cut, approve or reject a release")
+	var out, errb bytes.Buffer
+	if code := reviewRelease(t.Context(), f, reviewParams{Approve: true, Repo: "acme/tool", Yes: true, Out: &out, Err: &errb}); code != 1 || !strings.Contains(errb.String(), "can't cut, approve or reject") {
+		t.Errorf("hub refused: code %d, %s", code, errb.String())
+	}
+}
+
+func TestRunReleaseReviewUsage(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := runRelease([]string{"approve"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud release approve|reject <owner/repo> [run] [-y]") {
+		t.Errorf("code %d: %s", code, errb.String())
+	}
+	errb.Reset()
+	if code := runRelease([]string{"reject", "acme/tool", "abc"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), `"abc" isn't a run ID`) {
 		t.Errorf("code %d: %s", code, errb.String())
 	}
 }

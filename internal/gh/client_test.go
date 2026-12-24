@@ -430,3 +430,33 @@ func TestForceRefAndDelete(t *testing.T) {
 		t.Errorf("%d calls, want 2", canned.pos)
 	}
 }
+
+// TestReviewDeployments pins the review's wire call (#829): environment
+// IDs as integers (-F), state and comment as strings (-f); a comment
+// naming the tool in a guarded org never reaches gh.
+func TestReviewDeployments(t *testing.T) {
+	canned := &cannedGh{t: t, calls: []cannedCall{
+		{argv: []string{"api", "-X", "POST", "repos/acme/r/actions/runs/42/pending_deployments",
+			"-F", "environment_ids[]=7", "-F", "environment_ids[]=9", "-f", "state=approved", "-f", "comment=ok v1.2.0"}, stdout: `[]`},
+		{argv: []string{"api", "-X", "POST", "repos/acme/r/actions/runs/43/pending_deployments",
+			"-F", "environment_ids[]=7", "-f", "state=rejected", "-f", "comment=no"}, stdout: `[]`},
+	}}
+	c := NewWithRunner(canned.run)
+	if err := c.ReviewDeployments(context.Background(), "acme/r", 42, []int64{7, 9}, true, "ok v1.2.0"); err != nil {
+		t.Fatalf("approve = %v", err)
+	}
+	if err := c.ReviewDeployments(context.Background(), "acme/r", 43, []int64{7}, false, "no"); err != nil {
+		t.Fatalf("reject = %v", err)
+	}
+	if canned.pos != 2 {
+		t.Errorf("gh ran %d times, want 2", canned.pos)
+	}
+	guarded := &cannedGh{t: t}
+	err := NewWithRunner(guarded.run).ReviewDeployments(context.Background(), "zero-dot-force/snake-eyes", 1, []int64{7}, true, "approved by gh-hud")
+	if !errors.Is(err, nameguard.ErrNamed) || guarded.pos != 0 {
+		t.Errorf("guarded = %v after %d gh runs, want nameguard.ErrNamed and none", err, guarded.pos)
+	}
+	if err := NewWithRunner(guarded.run).ReviewDeployments(context.Background(), "acme/r", 1, nil, true, "x"); err == nil || guarded.pos != 0 {
+		t.Errorf("no environments = %v, want an error before gh runs", err)
+	}
+}

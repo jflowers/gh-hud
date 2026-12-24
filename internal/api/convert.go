@@ -1235,6 +1235,8 @@ func releasesToPB(r releases.Snapshot) *pb.ReleasesSnapshot {
 					MinChanges: clamp32(x.Rules.MinChanges)},
 				Pending: &pb.ReleasePending{Feats: clamp32(x.Pending.Feats), Fixes: clamp32(x.Pending.Fixes),
 					Breaking: clamp32(x.Pending.Breaking), Oldest: ts(x.Pending.Oldest)},
+				Environments: x.Environments,
+				Waiting:      mapSlice(x.Waiting, WaitingToPB),
 			}
 			if run := x.LastRun; run != nil {
 				out.LastRun = &pb.ReleaseRun{
@@ -1262,6 +1264,8 @@ func releasesFromPB(p *pb.ReleasesSnapshot) releases.Snapshot {
 					MaxAge: fromDur(x.GetRules().GetMaxAge()), MinChanges: int(x.GetRules().GetMinChanges())},
 				Pending: releases.Pending{Feats: int(x.GetPending().GetFeats()), Fixes: int(x.GetPending().GetFixes()),
 					Breaking: int(x.GetPending().GetBreaking()), Oldest: fromTS(x.GetPending().GetOldest())},
+				Environments: x.GetEnvironments(),
+				Waiting:      mapSlice(x.GetWaiting(), WaitingFromPB),
 			}
 			if run := x.GetLastRun(); run != nil {
 				out.LastRun = &releases.Run{
@@ -1270,6 +1274,29 @@ func releasesFromPB(p *pb.ReleasesSnapshot) releases.Snapshot {
 				}
 			}
 			return out
+		}),
+	}
+}
+
+// WaitingToPB converts a run waiting on a deployment review for the wire.
+func WaitingToPB(w releases.Waiting) *pb.ReleaseWaiting {
+	return &pb.ReleaseWaiting{
+		Repo: w.Repo, RunId: w.RunID, Attempt: clamp32(w.Attempt), Workflow: w.Workflow, Title: w.Title, Tag: w.Tag,
+		HeadSha: w.Head, Actor: w.Actor, TriggeredBy: w.TriggeredBy, Url: w.URL, CreatedAt: ts(w.CreatedAt), Reason: w.Reason,
+		Environments: mapSlice(w.Environments, func(e releases.PendingEnv) *pb.ReleaseEnvironment {
+			return &pb.ReleaseEnvironment{Id: e.ID, Name: e.Name, CanApprove: e.CanApprove}
+		}),
+	}
+}
+
+// WaitingFromPB is WaitingToPB's inverse.
+func WaitingFromPB(w *pb.ReleaseWaiting) releases.Waiting {
+	return releases.Waiting{
+		Repo: w.GetRepo(), RunID: w.GetRunId(), Attempt: int(w.GetAttempt()), Workflow: w.GetWorkflow(), Title: w.GetTitle(),
+		Tag: w.GetTag(), Head: w.GetHeadSha(), Actor: w.GetActor(), TriggeredBy: w.GetTriggeredBy(), URL: w.GetUrl(),
+		CreatedAt: fromTS(w.GetCreatedAt()), Reason: w.GetReason(),
+		Environments: mapSlice(w.GetEnvironments(), func(e *pb.ReleaseEnvironment) releases.PendingEnv {
+			return releases.PendingEnv{ID: e.GetId(), Name: e.GetName(), CanApprove: e.GetCanApprove()}
 		}),
 	}
 }

@@ -49,6 +49,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 case "toolkit": DashboardOpener.shared.open(.toolkit)
                 case "workspaces": DashboardOpener.shared.open(.workspaces)
                 case "plan": DashboardOpener.shared.open(.plan)
+                case "releases": DashboardOpener.shared.open(.releases)
                 default: break
                 }
             }

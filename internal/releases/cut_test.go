@@ -588,7 +588,7 @@ func TestCallsShipWithTag(t *testing.T) {
 		"not: [yaml": false,
 	}
 	for src, want := range cases {
-		if got := callsShipWithTag([]byte(src)); got != want {
+		if got, _ := callsShipWithTag([]byte(src)); got != want {
 			t.Errorf("callsShipWithTag(%q) = %v, want %v", src, got, want)
 		}
 	}
@@ -692,5 +692,92 @@ func TestCut_PlanReadFails(t *testing.T) {
 	}
 	if len(f.posts) != 0 {
 		t.Errorf("dispatched anyway: %q", f.posts)
+	}
+}
+
+const gatedReleaseYML = `name: Release
+run-name: release ${{ inputs.tag }} ${{ inputs.nonce }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true, type: string }
+      nonce: { required: false, type: string }
+jobs:
+  release:
+    uses: jflowers/ship/.github/workflows/tag-release.yml@abc # v0.14.0
+`
+
+// TestCut_SendsANonceAndFindsItsRun: a workflow that declares the nonce
+// input gets one, and of two runs dispatched on the commit at the same
+// moment, the cut takes the one whose name carries it (#829).
+func TestCut_SendsANonceAndFindsItsRun(t *testing.T) {
+	f := releasable()
+	f.resp["repos/acme/tool/contents/.github/workflows/release.yml"] = `{"content": "` + b64(gatedReleaseYML) + `"}`
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f.resp[runs] = `{"workflow_runs": [
+		{"id": 2, "head_sha": "` + head + `", "html_url": "https://x/runs/2", "display_title": "release v1.10.0", "created_at": "2026-12-20T12:00:01Z"},
+		{"id": 3, "head_sha": "` + head + `", "html_url": "https://x/runs/3", "display_title": "release v1.10.0 abcdef0123456789", "created_at": "2026-12-20T12:00:01Z"}]}`
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Nonce: "abcdef0123456789",
+		Now: func() time.Time { return now }, Poll: time.Millisecond, Tries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `repos/acme/tool/actions/workflows/release.yml/dispatches {"inputs[nonce]":"abcdef0123456789","inputs[tag]":"v1.10.0","ref":"main"}`
+	if len(f.posts) != 1 || f.posts[0] != want {
+		t.Errorf("posts = %q, want %q", f.posts, want)
+	}
+	if res.RunID != 3 || res.RunURL != "https://x/runs/3" || res.Nonce != "abcdef0123456789" {
+		t.Errorf("result = run %d %q nonce %q", res.RunID, res.RunURL, res.Nonce)
+	}
+}
+
+// TestCut_MakesANonce: with none given, a random one: 16 hex digits, new
+// each cut.
+func TestCut_MakesANonce(t *testing.T) {
+	seen := map[string]bool{}
+	for range 2 {
+		f := releasable()
+		f.resp["repos/acme/tool/contents/.github/workflows/release.yml"] = `{"content": "` + b64(gatedReleaseYML) + `"}`
+		res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Poll: time.Millisecond, Tries: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Nonce) != 16 || strings.Trim(res.Nonce, "0123456789abcdef") != "" || seen[res.Nonce] {
+			t.Errorf("nonce = %q", res.Nonce)
+		}
+		seen[res.Nonce] = true
+		if !strings.Contains(f.posts[0], `"inputs[nonce]":"`+res.Nonce+`"`) {
+			t.Errorf("post = %q", f.posts[0])
+		}
+	}
+}
+
+// TestCut_NoNonceInputSendsNone: a workflow without the input dispatches
+// as before, and the result carries no nonce.
+func TestCut_NoNonceInputSendsNone(t *testing.T) {
+	f := releasable()
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: "v1.10.0", Head: head, Nonce: "abcdef0123456789", Poll: time.Millisecond, Tries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Nonce != "" || strings.Contains(f.posts[0], "nonce") {
+		t.Errorf("nonce %q, post %q", res.Nonce, f.posts[0])
+	}
+}
+
+func TestTitleHasNonce(t *testing.T) {
+	for _, c := range []struct {
+		title, nonce string
+		want         bool
+	}{
+		{"release v1.2.0 abc123", "abc123", true},
+		{"release v1.2.0 abc1234", "abc123", false},
+		{"release v1.2.0", "", false},
+		{"", "abc", false},
+	} {
+		if got := TitleHasNonce(c.title, c.nonce); got != c.want {
+			t.Errorf("TitleHasNonce(%q, %q) = %v", c.title, c.nonce, got)
+		}
 	}
 }

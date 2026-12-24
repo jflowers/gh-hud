@@ -12,18 +12,28 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/jflowers/gh-hud/internal/api"
+	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 const releaseUsage = `usage: gh-hud release <owner/repo> [tag] [-y]
+       gh-hud release approve|reject <owner/repo> [run] [-y]
 
 Shows what releasing the repo would be: the tag (the suggested one when
 you give none), the commits since the latest tag and the checks
 gh ship release makes. Then it asks, and the hub runs the repo's release
-workflow. -y skips the question; without -y it needs a terminal.
+workflow. -y skips the question; without -y it needs a terminal. When
+the workflow's job waits on an environment's review, the hub approves it
+for the release it cut for you.
+
+approve and reject give the review a release run waits on that the hub
+didn't approve itself (one started by gh ship release, the Actions tab
+or someone else): the run by its ID, or the only one waiting in the repo.
+It shows the run and why the hub left it to you, then asks (-y skips).
 
 -hub/-token-file reach a hub on another machine (see gh-hud status -h).
 `
@@ -53,6 +63,9 @@ func runRelease(args []string, stdout, stderr io.Writer) int {
 	args, err := parseInterleaved(fs, args)
 	if err != nil {
 		return 2
+	}
+	if len(args) > 0 && (args[0] == "approve" || args[0] == "reject") {
+		return runReviewCmd(args, *yes, hf, fs, stdout, stderr)
 	}
 	if len(args) < 1 || len(args) > 2 {
 		fs.Usage()
@@ -174,4 +187,136 @@ func printPlan(w io.Writer, p *releases.Plan) {
 		}
 		fmt.Fprintf(w, "%s %s: %s\n", mark, c.Name, c.Detail)
 	}
+}
+
+// reviewer is the hub calls gh-hud release approve|reject makes.
+type reviewer interface {
+	Snapshot() hub.Snapshot
+	ReviewRelease(ctx context.Context, repo string, runID int64, approve bool) (releases.Waiting, error)
+}
+
+// reviewParams is one gh-hud release approve|reject.
+type reviewParams struct {
+	Approve bool
+	Repo    string
+	RunID   int64 // 0: the only run waiting in Repo
+	Yes     bool
+	// Terminal says In is one a person answers at.
+	Terminal bool
+	In       io.Reader
+	Out, Err io.Writer
+}
+
+// runReviewCmd parses gh-hud release approve|reject's arguments and runs
+// it on the hub.
+func runReviewCmd(args []string, yes bool, hf hubFlags, fs *flag.FlagSet, stdout, stderr io.Writer) int {
+	if len(args) < 2 || len(args) > 3 {
+		fs.Usage()
+		return 2
+	}
+	p := reviewParams{Approve: args[0] == "approve", Repo: args[1], Yes: yes, In: os.Stdin, Out: stdout, Err: stderr}
+	if len(args) == 3 {
+		id, err := strconv.ParseInt(strings.TrimPrefix(args[2], "#"), 10, 64)
+		if err != nil || id <= 0 {
+			fmt.Fprintf(stderr, "gh-hud release %s: %q isn't a run ID\n", args[0], args[2])
+			return 2
+		}
+		p.RunID = id
+	}
+	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+		p.Terminal = true
+	}
+	c, err := dialHub(hf)
+	if err != nil {
+		fmt.Fprintf(stderr, "gh-hud release %s: %v\n", args[0], err)
+		return 1
+	}
+	return reviewRelease(context.Background(), c, p)
+}
+
+// reviewRelease finds the run, shows it, asks, then approves or rejects
+// its review.
+func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
+	verb := "reject"
+	if p.Approve {
+		verb = "approve"
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(p.Err, "gh-hud release %s: %s\n", verb, fmt.Sprintf(format, a...))
+		return 1
+	}
+	var waiting []releases.Waiting
+	if rs := b.Snapshot().Releases; rs != nil {
+		for _, r := range rs.Repos {
+			if r.Repo == p.Repo {
+				waiting = r.Waiting
+			}
+		}
+	}
+	var w releases.Waiting
+	switch {
+	case p.RunID > 0:
+		w = releases.Waiting{Repo: p.Repo, RunID: p.RunID}
+		for _, x := range waiting {
+			if x.RunID == p.RunID {
+				w = x
+			}
+		}
+	case len(waiting) == 1:
+		w = waiting[0]
+	case len(waiting) == 0:
+		return fail("no release run of %s waits on your review (as the hub last read it)", p.Repo)
+	default:
+		for _, x := range waiting {
+			printWaiting(p.Err, x)
+		}
+		return fail("%d runs of %s wait on your review: name one by its ID", len(waiting), p.Repo)
+	}
+	printWaiting(p.Out, w)
+	if !p.Yes {
+		if !p.Terminal {
+			return fail("not a terminal: pass -y to %s", verb)
+		}
+		fmt.Fprintf(p.Out, "%s run %d of %s? [y/N] ", strings.ToUpper(verb[:1])+verb[1:], w.RunID, p.Repo)
+		answer, _ := bufio.NewReader(p.In).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			return fail("left waiting")
+		}
+	}
+	got, err := b.ReviewRelease(ctx, p.Repo, w.RunID, p.Approve)
+	if err != nil {
+		return fail("%v", err)
+	}
+	fmt.Fprintf(p.Out, "%sd %s\n", verb, firstNonEmpty(got.URL, w.URL, fmt.Sprintf("run %d", w.RunID)))
+	return 0
+}
+
+// printWaiting prints a run waiting on a review: what, who, why.
+func printWaiting(out io.Writer, w releases.Waiting) {
+	what := fmt.Sprintf("%s run %d", w.Repo, w.RunID)
+	if w.Tag != "" {
+		what += " (" + w.Tag + ")"
+	}
+	if w.Actor == "" { // not in the hub's last read
+		fmt.Fprintf(out, "%s: not in the hub's last read of the waiting runs\n", what)
+		return
+	}
+	by := w.Actor
+	if w.TriggeredBy != "" && w.TriggeredBy != w.Actor {
+		by += ", re-run by " + w.TriggeredBy
+	}
+	fmt.Fprintf(out, "%s waits on %s, started by %s at %.7s: %s\n", what, strings.Join(w.EnvNames(), ", "), by, w.Head, w.Reason)
+	if w.URL != "" {
+		fmt.Fprintf(out, "  %s\n", w.URL)
+	}
+}
+
+// firstNonEmpty is the first of ss that isn't "".
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }

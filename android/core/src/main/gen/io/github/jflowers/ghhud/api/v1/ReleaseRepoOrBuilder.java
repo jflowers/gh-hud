@@ -239,4 +239,78 @@ public interface ReleaseRepoOrBuilder extends
    * @return The pending.
    */
   io.github.jflowers.ghhud.api.v1.ReleasePending getPending();
+
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @return A list containing the environments.
+   */
+  java.util.List<java.lang.String>
+      getEnvironmentsList();
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @return The count of environments.
+   */
+  int getEnvironmentsCount();
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param index The index of the element to return.
+   * @return The environments at the given index.
+   */
+  java.lang.String getEnvironments(int index);
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param index The index of the element to return.
+   * @return The environments at the given index.
+   */
+  com.google.protobuf.ByteString
+      getEnvironmentsBytes(int index);
+
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  java.util.List<io.github.jflowers.ghhud.api.v1.ReleaseWaiting> 
+      getWaitingList();
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  io.github.jflowers.ghhud.api.v1.ReleaseWaiting getWaiting(int index);
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  int getWaitingCount();
 }
