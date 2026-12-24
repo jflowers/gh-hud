@@ -125,19 +125,10 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 		return nil, fmt.Errorf("%q isn't owner/repo", o.Repo)
 	}
 	p := &Plan{Repo: o.Repo, Ahead: -1}
-	var info struct {
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := api.REST(ctx, "repos/"+o.Repo, &info); err != nil {
-		return nil, fmt.Errorf("read %s: %w", o.Repo, err)
-	}
-	p.Branch = info.DefaultBranch
-	head, err := readCommit(ctx, api, o.Repo, p.Branch)
+	head, err := p.readHead(ctx, api)
 	if err != nil {
-		return nil, fmt.Errorf("read %s's %s: %w", o.Repo, p.Branch, err)
+		return nil, err
 	}
-	p.Head = head.SHA
-
 	tags, err := semverTags(ctx, api, o.Repo)
 	if err != nil {
 		return nil, err
@@ -181,6 +172,24 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 	}
 	p.Checks = append(p.Checks, running)
 	return p, nil
+}
+
+// readHead reads the repo's default branch and its HEAD commit into Branch
+// and Head, and returns that commit.
+func (p *Plan) readHead(ctx context.Context, api API) (ghCommit, error) {
+	var info struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := api.REST(ctx, "repos/"+p.Repo, &info); err != nil {
+		return ghCommit{}, fmt.Errorf("read %s: %w", p.Repo, err)
+	}
+	p.Branch = info.DefaultBranch
+	head, err := readCommit(ctx, api, p.Repo, p.Branch)
+	if err != nil {
+		return ghCommit{}, fmt.Errorf("read %s's %s: %w", p.Repo, p.Branch, err)
+	}
+	p.Head = head.SHA
+	return head, nil
 }
 
 // workflowCheck passes the release workflow, unless the release is of an
