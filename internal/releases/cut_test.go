@@ -267,6 +267,20 @@ func TestNewPlan_Errors(t *testing.T) {
 		{"head read", "", func(f *fakeGitHub) {
 			f.errs = map[string]error{"repos/acme/tool/commits/main": boom2}
 		}, "read acme/tool's main: HTTP 502", ""},
+		// The head goes into the compare and check-runs paths unescaped, so
+		// anything but a full SHA stops the plan before it reaches either.
+		{"head isn't a SHA: a path", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/main"] = `{"sha": "../../x"}`
+		}, `read acme/tool's main: "../../x" isn't a commit SHA`, ""},
+		{"head isn't a SHA: short", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/main"] = `{"sha": "1111111"}`
+		}, `"1111111" isn't a commit SHA`, ""},
+		{"head isn't a SHA: upper case", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/main"] = `{"sha": "` + strings.ToUpper(head) + `"}`
+		}, "isn't a commit SHA", ""},
+		{"head isn't a SHA: none", "", func(f *fakeGitHub) {
+			f.resp["repos/acme/tool/commits/main"] = `{}`
+		}, `"" isn't a commit SHA`, ""},
 		{"tag read", "", func(f *fakeGitHub) {
 			f.errs = map[string]error{"repos/acme/tool/git/matching-refs/tags/v": boom2}
 		}, "read acme/tool's tags: HTTP 502", ""},
