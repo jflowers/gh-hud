@@ -111,6 +111,9 @@ type PlanOptions struct {
 
 var (
 	repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	// commitSHA is a full commit SHA, the only head a plan goes on with:
+	// it is put into the compare and check-runs paths as it is.
+	commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// semverTag is the tags ship releases: vX.Y.Z[-pre].
 	semverTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 	// conventional is "type(scope)!: subject".
@@ -187,6 +190,9 @@ func (p *Plan) readHead(ctx context.Context, api API) (ghCommit, error) {
 	head, err := readCommit(ctx, api, p.Repo, p.Branch)
 	if err != nil {
 		return ghCommit{}, fmt.Errorf("read %s's %s: %w", p.Repo, p.Branch, err)
+	}
+	if !commitSHA.MatchString(head.SHA) {
+		return ghCommit{}, fmt.Errorf("read %s's %s: %q isn't a commit SHA", p.Repo, p.Branch, head.SHA)
 	}
 	p.Head = head.SHA
 	return head, nil
