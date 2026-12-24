@@ -102,8 +102,8 @@ func TestExplainSaysWhyReviewIsNotCalledFor(t *testing.T) {
 			limit = r
 		}
 	}
-	if !limit.Met || limit.Detail != "1 of 2 rounds" {
-		t.Errorf("round limit rule = %+v, want met, 1 of 2 rounds", limit)
+	if !limit.Met || limit.Detail != "1 of 3 rounds" {
+		t.Errorf("round limit rule = %+v, want met, 1 of 3 rounds", limit)
 	}
 }
 

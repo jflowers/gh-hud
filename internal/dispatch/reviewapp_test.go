@@ -69,11 +69,11 @@ func TestReviewAppOrgNoRoundLimit(t *testing.T) {
 		want Stage
 	}{
 		{"fullsend-ai/fullsend", Stage{Kind: StageNext, Task: TaskFeedback}},
-		{"acme/r", Stage{Kind: StageNeedsYou, Task: TaskFeedback, Reason: "3/2 rounds"}},
+		{"acme/r", Stage{Kind: StageNeedsYou, Task: TaskFeedback, Reason: "4/3 rounds"}},
 	} {
 		it := model.Item{Kind: model.KindPR, Cats: model.CatMy, Repo: c.repo, Num: 1, UpdatedAt: now.Add(-time.Minute), Merge: " ", BotThreadOpen: 1}
 		var runs []Run
-		for h := 2; h <= 4; h++ {
+		for h := 2; h <= 5; h++ {
 			runs = append(runs, Run{Task: TaskFeedback, Ref: it.Ref(), Status: RunOK, StartedAt: now.Add(-time.Duration(h) * time.Hour), Fingerprint: "older"})
 		}
 		if got := stageOf(it, runs, tasks, am, nil, now); got != c.want {
@@ -95,11 +95,11 @@ func TestReviewerBoundOrgNoRoundLimit(t *testing.T) {
 		hasLimit bool
 	}{
 		{"Fullsend-AI/fullsend", Stage{Kind: StageNext, Task: TaskReview}, false},
-		{"acme/r", Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "3/2 rounds"}, true},
+		{"acme/r", Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "4/3 rounds"}, true},
 	} {
 		it := model.Item{Kind: model.KindPR, Cats: model.CatQueue, Repo: c.repo, Num: 1, UpdatedAt: now.Add(-time.Minute), Merge: " "}
 		var runs []Run
-		for h := 2; h <= 4; h++ {
+		for h := 2; h <= 5; h++ {
 			runs = append(runs, Run{Task: TaskReview, Ref: it.Ref(), Status: RunOK, StartedAt: now.Add(-time.Duration(h) * time.Hour), Fingerprint: "older"})
 		}
 		if got := stageOf(it, runs, tasks, am, nil, now); got != c.want {

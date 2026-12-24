@@ -14,8 +14,8 @@ func TestRoundLimitDefaults(t *testing.T) {
 		tc   config.TaskConfig
 		want int
 	}{
-		{"review", config.TaskConfig{}, 2},
-		{"feedback", config.TaskConfig{}, 2},
+		{"review", config.TaskConfig{}, 3},
+		{"feedback", config.TaskConfig{}, 3},
 		{"rebase", config.TaskConfig{}, 0},
 		{"ci", config.TaskConfig{}, 0},
 		{"review", config.TaskConfig{MaxRounds: 5}, 5},

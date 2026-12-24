@@ -1049,7 +1049,7 @@ bot_review_repos = ["jflowers/get-out"]  # owner/name; the hub applies a change 
 
 Your bot-org PRs enter the Queue until `uf-divisor` has reviewed the
 head commit, so each new push gets one review. Review and feedback feed each other, so each stops auto-dispatching on a PR
-after 2 rounds, counting runs you started by hand. A review run that posted
+after 3 rounds, counting runs you started by hand. A review run that posted
 nothing on the PR isn't a round. gh-hud shows a notice
 once, and `a` still starts another round. Set `max_rounds` in the task's
 table to change it, or a negative value for no limit. Two cases have no
@@ -1347,7 +1347,7 @@ Each row shows its stage after the run tag:
 | `▸ci` | the next step, starting when a slot frees |
 | `▸ci wait` | the step ran in the last 30 minutes; it waits before another round |
 | `▸rebase after #12` | the step waits for #12, which changes the same files, to merge |
-| `▸you: review 2/2 rounds` | the pipeline stopped (orange `◆`); the reason follows the task |
+| `▸you: review 3/3 rounds` | the pipeline stopped (orange `◆`); the reason follows the task |
 | `▸you: ci shared: Lint (3 PRs)` | the failing check is shared; one fix is needed, not one per PR |
 | `▸ci fix in #1031` | a supervisor linked the shared failure to the PR that fixes it |
 | `▸ci update: main fixed Lint` | main fixed the failing check; gh-hud updates the PR so its checks rerun |
@@ -1440,7 +1440,7 @@ slots free (the header shows the slots).
   ── waiting ─────────────────────────────────────────────────────────────────
       rebase    uf/gaze#330             fix(cli): …                   after #326
   ── needs you ───────────────────────────────────────────────────────────────
-      review    uf/dewey#163            feat: resolve bare compiled…  2/2 rounds
+      review    uf/dewey#163            feat: resolve bare compiled…  3/3 rounds
 ```
 
 Your queue goes first. `+` on any dashboard row, or on a Plan row, queues an
@@ -3401,12 +3401,12 @@ auto = false
 [dispatch.feedback]        # your PRs: changes requested or unresolved threads
 command = "/uf.address-feedback {num}"
 auto = false
-max_rounds = 2             # auto runs per PR (negative = no limit)
+max_rounds = 3             # auto runs per PR (negative = no limit)
 
 [dispatch.review]          # Queue (8): PRs ready for review; also offered on
 command = "/uf.review-pr {num}"  # your own PRs, auto there only in the bot orgs
 auto = false
-max_rounds = 2             # auto runs per PR (negative = no limit)
+max_rounds = 3             # auto runs per PR (negative = no limit)
 
 [dispatch.issue]           # issues assigned to you or mentioning you; auto
 command = "/uf.run-pipeline-plan #{num}"  # here implements every listed issue

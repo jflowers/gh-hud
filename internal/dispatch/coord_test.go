@@ -189,16 +189,16 @@ func TestStageOf(t *testing.T) {
 			[]Run{run(TaskRebase, conflictFailingQueued, RunOK, time.Minute, false)},
 			Stage{Kind: StageWait, Task: TaskRebase, Reason: "cooldown"}},
 		{"rounds used up", answered,
-			[]Run{run(TaskReview, answered, RunOK, 2*time.Hour, false), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
-			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "2/2 rounds"}},
+			[]Run{run(TaskReview, answered, RunOK, 2*time.Hour, false), run(TaskReview, answered, RunOK, 3*time.Hour, false), run(TaskReview, answered, RunOK, 4*time.Hour, false)},
+			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "3/3 rounds"}},
 		// #335: a re-review missed its PR number and posted nothing. It
-		// isn't a round, so one real review leaves room for another.
+		// isn't a round, so two real reviews leave room for another.
 		{"a review that posted nothing isn't a round", answered,
 			[]Run{func() Run {
 				r := run(TaskReview, answered, RunFailed, 2*time.Hour, false)
 				r.Reason = noReviewReason
 				return r
-			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
+			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false), run(TaskReview, answered, RunOK, 4*time.Hour, false)},
 			Stage{Kind: StageNext, Task: TaskReview}},
 		{"a review that posted nothing on this state still stops it", answered,
 			[]Run{func() Run {
@@ -208,7 +208,7 @@ func TestStageOf(t *testing.T) {
 			}(), run(TaskReview, answered, RunOK, 3*time.Hour, false)},
 			Stage{Kind: StageNeedsYou, Task: TaskReview, Reason: "last run failed"}},
 		{"a review someone asked for has no round limit", askedPR,
-			[]Run{run(TaskReview, askedPR, RunOK, 2*time.Hour, false), run(TaskReview, askedPR, RunOK, 3*time.Hour, false)},
+			[]Run{run(TaskReview, askedPR, RunOK, 2*time.Hour, false), run(TaskReview, askedPR, RunOK, 3*time.Hour, false), run(TaskReview, askedPR, RunOK, 4*time.Hour, false)},
 			Stage{Kind: StageNext, Task: TaskReview}},
 		{"answered changes-requested goes to review, not feedback", answered, nil,
 			Stage{Kind: StageNext, Task: TaskReview}},

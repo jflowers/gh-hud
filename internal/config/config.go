@@ -497,7 +497,7 @@ func checkByLabel(tasks map[string]TaskConfig) error {
 
 // defaultRounds caps review and feedback, which feed each other: every
 // review finds something and every fix earns another review.
-var defaultRounds = map[string]int{"review": 2, "feedback": 2}
+var defaultRounds = map[string]int{"review": 3, "feedback": 3}
 
 // RoundLimit is the task's per-PR auto round cap; 0 means unlimited.
 func (tc TaskConfig) RoundLimit(task string) int {
