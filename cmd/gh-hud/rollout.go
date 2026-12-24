@@ -37,43 +37,21 @@ type rolloutCaller interface {
 // hud_rollout_control name them.
 var rolloutActions = []string{"pause", "resume", "apply-now", "skip-wait", "retry", "retry-held", "cancel"}
 
+// fleetActions are the controls that steer the fleet rollout alone and
+// take no rollout ID: rolloutActions minus retry and cancel, which name
+// a toolkit rollout.
+var fleetActions = []string{"pause", "resume", "apply-now", "skip-wait", "retry-held"}
+
 // rolloutControl runs action. id names a toolkit rollout (tool@version):
 // retry and cancel take one; the others are the fleet's and take none.
 func rolloutControl(ctx context.Context, c rolloutCaller, action, id string) (string, error) {
-	fleetOnly := func() error {
+	if slices.Contains(fleetActions, action) {
 		if id != "" {
-			return fmt.Errorf("%s is the fleet rollout's: it takes no rollout ID", action)
+			return "", fmt.Errorf("%s is the fleet rollout's: it takes no rollout ID", action)
 		}
-		return nil
+		return fleetRolloutAction(ctx, c, action)
 	}
 	switch action {
-	case "pause", "resume":
-		if err := fleetOnly(); err != nil {
-			return "", err
-		}
-		if err := c.FleetPause(ctx, action == "pause"); err != nil {
-			return "", err
-		}
-		if action == "pause" {
-			return "fleet rollout paused: no machine starts its next step until resumed", nil
-		}
-		return "fleet rollout resumed", nil
-	case "apply-now":
-		if err := fleetOnly(); err != nil {
-			return "", err
-		}
-		if err := c.FleetApplyNow(ctx); err != nil {
-			return "", err
-		}
-		return "fleet rollout checking for its next step now", nil
-	case "skip-wait":
-		if err := fleetOnly(); err != nil {
-			return "", err
-		}
-		if err := c.FleetSkipWait(ctx); err != nil {
-			return "", err
-		}
-		return "the draining machine stops waiting for its agents and applies", nil
 	case "retry":
 		if id == "" {
 			if err := c.FleetRetry(ctx); err != nil {
@@ -85,18 +63,6 @@ func rolloutControl(ctx context.Context, c rolloutCaller, action, id string) (st
 			return "", err
 		}
 		return "toolkit rollout " + id + " retrying", nil
-	case "retry-held":
-		if err := fleetOnly(); err != nil {
-			return "", err
-		}
-		// The person moved the held machines by hand; this call is the
-		// confirmation that lets their change through, as the fleet
-		// view's second r press is. It is its own command, so a retry
-		// of the failed machines can't release a hold unconfirmed.
-		if err := c.FleetRetryHeld(ctx); err != nil {
-			return "", err
-		}
-		return "held machines set back to pending; their changes apply on the next poll", nil
 	case "cancel":
 		if id == "" {
 			return "", errors.New("cancel needs a toolkit rollout ID (tool@version); the fleet rollout pauses instead")
@@ -106,6 +72,42 @@ func rolloutControl(ctx context.Context, c rolloutCaller, action, id string) (st
 		}
 		return "toolkit rollout " + id + " cancelled", nil
 	}
+	return "", fmt.Errorf("unknown action %q: want one of %s", action, strings.Join(rolloutActions, ", "))
+}
+
+// fleetRolloutAction runs one of the fleet's own controls
+// (fleetActions): one hub call and the message that says what it did.
+func fleetRolloutAction(ctx context.Context, c rolloutCaller, action string) (string, error) {
+	switch action {
+	case "pause", "resume":
+		if err := c.FleetPause(ctx, action == "pause"); err != nil {
+			return "", err
+		}
+		if action == "pause" {
+			return "fleet rollout paused: no machine starts its next step until resumed", nil
+		}
+		return "fleet rollout resumed", nil
+	case "apply-now":
+		if err := c.FleetApplyNow(ctx); err != nil {
+			return "", err
+		}
+		return "fleet rollout checking for its next step now", nil
+	case "skip-wait":
+		if err := c.FleetSkipWait(ctx); err != nil {
+			return "", err
+		}
+		return "the draining machine stops waiting for its agents and applies", nil
+	case "retry-held":
+		// The person moved the held machines by hand; this call is the
+		// confirmation that lets their change through, as the fleet
+		// view's second r press is. It is its own command, so a retry
+		// of the failed machines can't release a hold unconfirmed.
+		if err := c.FleetRetryHeld(ctx); err != nil {
+			return "", err
+		}
+		return "held machines set back to pending; their changes apply on the next poll", nil
+	}
+	// Not reached: rolloutControl only calls this for fleetActions.
 	return "", fmt.Errorf("unknown action %q: want one of %s", action, strings.Join(rolloutActions, ", "))
 }
 

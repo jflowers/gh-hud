@@ -11,9 +11,9 @@ import (
 
 // fleet.json persists the minimum needed to resume sanely after a gh-hud
 // restart: the last target, the pause flag, and every machine held in a
-// drain-ish state (draining or failed) with its last error. Machines not
-// listed start pending; the first poll marks machines already at target
-// current.
+// drain-ish state (draining, failed or held) with its last error. Machines
+// not listed start pending; the first poll marks machines already at
+// target current.
 
 // persistedMachine is one held machine, or one whose Dewey binary from
 // before its apply must outlive a restart (dewey.go).
@@ -90,26 +90,41 @@ func (c *Coordinator) loadPersisted() {
 		if !ok {
 			continue
 		}
-		ms.DeweyBefore = pm.DeweyBefore
-		if len(pm.PatchSince) > 0 {
-			ms.PatchSince = pm.PatchSince
-		}
-		switch pm.State {
-		case StateDraining, StatePatching, StateApplying, StateVerifying:
-			ms.State = StateDraining
-			ms.DrainStart = c.opts.Clock.Now()
-			ms.LastErr = pm.Error
-			ms.NoDrain = pm.NoDrain
-			ms.AnsibleWhy = pm.AnsibleWhy
-		case StateFailed:
-			ms.State = StateFailed
-			ms.LastErr = pm.Error
-		case StateHeld:
-			ms.State = StateHeld
-			ms.LastErr = pm.Error
-		}
-		ms.Held, ms.HoldOK, ms.HoldNotified = pm.Held, pm.HoldOK, pm.HoldNotified
+		c.restoreMachineLocked(ms, pm)
 	}
+}
+
+// restoreMachineLocked moves a machine's persisted row back into its
+// in-memory state after a restart (call with c.mu held): a machine
+// caught mid-drain resumes draining, failed stays failed, held keeps
+// its hold.
+func (c *Coordinator) restoreMachineLocked(ms *machineState, pm persistedMachine) {
+	ms.DeweyBefore = pm.DeweyBefore
+	if len(pm.PatchSince) > 0 {
+		ms.PatchSince = pm.PatchSince
+	}
+	switch pm.State {
+	case StateDraining, StatePatching, StateApplying, StateVerifying:
+		ms.State = StateDraining
+		ms.DrainStart = c.opts.Clock.Now()
+		ms.LastErr = pm.Error
+		ms.NoDrain = pm.NoDrain
+		ms.AnsibleWhy = pm.AnsibleWhy
+	case StateFailed:
+		ms.State = StateFailed
+		ms.LastErr = pm.Error
+	case StateHeld:
+		ms.State = StateHeld
+		ms.LastErr = pm.Error
+	}
+	ms.Held, ms.HoldOK, ms.HoldNotified = pm.Held, pm.HoldOK, pm.HoldNotified
+}
+
+// persistMachineKept says whether the machine earns a row in fleet.json:
+// it's held in a drain-ish state, keeps a Dewey binary alive past its
+// apply, or carries patch thresholds or a hold's record.
+func persistMachineKept(pm persistedMachine) bool {
+	return pm.State != "" || pm.DeweyBefore != "" || pm.PatchSince != nil || pm.HoldOK != "" || pm.HoldNotified != ""
 }
 
 // persistLocked writes fleet.json (call with c.mu held).
@@ -137,7 +152,7 @@ func (c *Coordinator) persistLocked() {
 			pm.PatchSince = ms.PatchSince
 		}
 		pm.Held, pm.HoldOK, pm.HoldNotified = ms.Held, ms.HoldOK, ms.HoldNotified
-		if pm.State != "" || pm.DeweyBefore != "" || pm.PatchSince != nil || pm.HoldOK != "" || pm.HoldNotified != "" {
+		if persistMachineKept(pm) {
 			p.Machines[ms.Name] = pm
 		}
 	}
