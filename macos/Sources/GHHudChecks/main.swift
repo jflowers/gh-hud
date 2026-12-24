@@ -1384,8 +1384,14 @@ do {
     let older = CutPlan(p)
     check(older.summary.hasSuffix("release.yml on main @ 3333333, 2 behind HEAD 1111111"), "cut: an older commit \(older.summary)")
     check(older.sha == "3333333cccc" && older.passedOver.count == 2 && older.canCut("v2.0.0"), "cut: cuts the older commit")
-    // No commit's CI passed: nothing to cut, and the summary shows HEAD.
+    // A hub built before sha: a ready plan is of HEAD, which the cut sends.
     p.sha = ""
+    p.passedOver = []
+    let oldHub = CutPlan(p)
+    check(oldHub.canCut("v2.0.0") && oldHub.sha.isEmpty && oldHub.head.hasPrefix("1111111") && oldHub.summary.hasSuffix("@ 1111111"),
+          "cut: an older hub's ready plan can be cut \(oldHub.summary)")
+    // No commit's CI passed: the plan isn't ready, and the summary shows HEAD.
+    p.ready = false
     let none = CutPlan(p)
     check(!none.canCut("v2.0.0") && none.summary.hasSuffix("@ 1111111"), "cut: no commit to release \(none.summary)")
 }

@@ -275,9 +275,10 @@ under [Unreleased] until a release tags them.
   - The plan walks back first-parent from HEAD, at most 30 commits and
     never to the latest tag, and lists the commits it passed over and why.
   - A commit older than HEAD is released from a `ship/release/<tag>`
-    branch, deleted once the run starts; a branch it can't delete is
-    reported. A `tag-`, `npm-` or `cue-release.yml` caller pinning ship
-    older than v0.14.0 can release only HEAD.
+    branch, deleted once the run shows up, or when none does or the
+    dispatch fails; a branch it can't delete is reported. A `tag-`,
+    `npm-` or `cue-release.yml` caller pinning ship older than v0.14.0 can
+    release only HEAD.
   - New commits on the branch after you plan no longer refuse the cut;
     the planned commit leaving the branch does.
   - `CutReleaseRequest` gains `sha` (jflowers/ship#74); `head` keeps its

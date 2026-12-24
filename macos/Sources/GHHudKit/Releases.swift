@@ -138,7 +138,8 @@ public struct CutPlan: Equatable, Sendable {
     /// The default branch's HEAD.
     public let head: String
     /// The commit the release is of, what Release… cuts: the newest on the
-    /// branch, walking back from HEAD, whose CI passed; "" when none did.
+    /// branch, walking back from HEAD, whose CI passed; "" when none did,
+    /// or from a hub built before sha, which cuts head.
     public let sha: String
     /// The newer commits passed over, newest first: "<short sha>: <why>".
     public let passedOver: [String]
@@ -212,7 +213,9 @@ public struct CutPlan: Equatable, Sendable {
 
     /// Whether the sheet may release tag: the plan is for exactly that tag
     /// and every check passed. An edited tag needs checking again first.
+    /// A ready plan with no sha is from a hub built before it, which
+    /// releases head, so sha doesn't count here.
     public func canCut(_ typed: String) -> Bool {
-        ready && !sha.isEmpty && typed.trimmingCharacters(in: .whitespaces) == tag
+        ready && typed.trimmingCharacters(in: .whitespaces) == tag
     }
 }
