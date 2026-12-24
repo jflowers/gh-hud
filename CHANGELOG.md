@@ -8,6 +8,14 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The release gate (#829): a release you cut through gh-hud gets past its
+  environment's required review without a trip to GitHub, when every rule
+  holds (see "The release gate" in the README). Cuts send a `nonce` input
+  when the release workflow declares one and find their run by it. Any
+  other release run waiting on a review shows in the Releases pane and the
+  menu bar with why, notifies you, and is approved or rejected there or
+  with `gh-hud release approve|reject`; MCP lists it under `releases`.
+
 - Every row of the Mac app's Plan pane has actions, as in the other panes.
   - Cases, epics and their pieces open on GitHub with a double-click and
     have a right-click menu; ⌘D starts an agent on the selected row.

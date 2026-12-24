@@ -27,6 +27,8 @@ public  final class ReleaseRepo extends
     releaseUrl_ = "";
     compareUrl_ = "";
     error_ = "";
+    environments_ = emptyProtobufList();
+    waiting_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int REPO_FIELD_NUMBER = 1;
@@ -839,6 +841,293 @@ public  final class ReleaseRepo extends
   private void clearPending() {
     pending_ = null;
     bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
+  public static final int ENVIRONMENTS_FIELD_NUMBER = 14;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> environments_;
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @return A list containing the environments.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getEnvironmentsList() {
+    return environments_;
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @return The count of environments.
+   */
+  @java.lang.Override
+  public int getEnvironmentsCount() {
+    return environments_.size();
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param index The index of the element to return.
+   * @return The environments at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getEnvironments(int index) {
+    return environments_.get(index);
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the environments at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getEnvironmentsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        environments_.get(index));
+  }
+  private void ensureEnvironmentsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        environments_;  if (!tmp.isModifiable()) {
+      environments_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param index The index to set the value at.
+   * @param value The environments to set.
+   */
+  private void setEnvironments(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureEnvironmentsIsMutable();
+    environments_.set(index, value);
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param value The environments to add.
+   */
+  private void addEnvironments(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureEnvironmentsIsMutable();
+    environments_.add(value);
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param values The environments to add.
+   */
+  private void addAllEnvironments(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureEnvironmentsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, environments_);
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   */
+  private void clearEnvironments() {
+    environments_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * environments are repos.yaml's environments for the repo: the ones
+   * whose review gh-hud gives a run it cut (#829).
+   * </pre>
+   *
+   * <code>repeated string environments = 14 [json_name = "environments"];</code>
+   * @param value The bytes of the environments to add.
+   */
+  private void addEnvironmentsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureEnvironmentsIsMutable();
+    environments_.add(value.toStringUtf8());
+  }
+
+  public static final int WAITING_FIELD_NUMBER = 15;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting> waiting_;
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.ReleaseWaiting> getWaitingList() {
+    return waiting_;
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.ReleaseWaitingOrBuilder> 
+      getWaitingOrBuilderList() {
+    return waiting_;
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  @java.lang.Override
+  public int getWaitingCount() {
+    return waiting_.size();
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ReleaseWaiting getWaiting(int index) {
+    return waiting_.get(index);
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.ReleaseWaitingOrBuilder getWaitingOrBuilder(
+      int index) {
+    return waiting_.get(index);
+  }
+  private void ensureWaitingIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ReleaseWaiting> tmp = waiting_;
+    if (!tmp.isModifiable()) {
+      waiting_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void setWaiting(
+      int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+    java.util.Objects.requireNonNull(value);
+    ensureWaitingIsMutable();
+    waiting_.set(index, value);
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void addWaiting(io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+    java.util.Objects.requireNonNull(value);
+    ensureWaitingIsMutable();
+    waiting_.add(value);
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void addWaiting(
+      int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+    java.util.Objects.requireNonNull(value);
+    ensureWaitingIsMutable();
+    waiting_.add(index, value);
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void addAllWaiting(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ReleaseWaiting> values) {
+    ensureWaitingIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, waiting_);
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void clearWaiting() {
+    waiting_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * waiting is the runs waiting on a deployment review that gh-hud
+   * didn't give, each with why: they wait on you (#829).
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+   */
+  private void removeWaiting(int index) {
+    ensureWaitingIsMutable();
+    waiting_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.ReleaseRepo parseFrom(
@@ -1781,6 +2070,305 @@ public  final class ReleaseRepo extends
       return this;
     }
 
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @return A list containing the environments.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getEnvironmentsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getEnvironmentsList());
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @return The count of environments.
+     */
+    @java.lang.Override
+    public int getEnvironmentsCount() {
+      return instance.getEnvironmentsCount();
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param index The index of the element to return.
+     * @return The environments at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getEnvironments(int index) {
+      return instance.getEnvironments(index);
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the environments at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getEnvironmentsBytes(int index) {
+      return instance.getEnvironmentsBytes(index);
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param index The index to set the value at.
+     * @param value The environments to set.
+     * @return This builder for chaining.
+     */
+    public Builder setEnvironments(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setEnvironments(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param value The environments to add.
+     * @return This builder for chaining.
+     */
+    public Builder addEnvironments(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addEnvironments(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param values The environments to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllEnvironments(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllEnvironments(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearEnvironments() {
+      copyOnWrite();
+      instance.clearEnvironments();
+      return this;
+    }
+    /**
+     * <pre>
+     * environments are repos.yaml's environments for the repo: the ones
+     * whose review gh-hud gives a run it cut (#829).
+     * </pre>
+     *
+     * <code>repeated string environments = 14 [json_name = "environments"];</code>
+     * @param value The bytes of the environments to add.
+     * @return This builder for chaining.
+     */
+    public Builder addEnvironmentsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addEnvironmentsBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.ReleaseWaiting> getWaitingList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getWaitingList());
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    @java.lang.Override
+    public int getWaitingCount() {
+      return instance.getWaitingCount();
+    }/**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ReleaseWaiting getWaiting(int index) {
+      return instance.getWaiting(index);
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder setWaiting(
+        int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+      copyOnWrite();
+      instance.setWaiting(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder setWaiting(
+        int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting.Builder builderForValue) {
+      copyOnWrite();
+      instance.setWaiting(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder addWaiting(io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+      copyOnWrite();
+      instance.addWaiting(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder addWaiting(
+        int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting value) {
+      copyOnWrite();
+      instance.addWaiting(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder addWaiting(
+        io.github.jflowers.ghhud.api.v1.ReleaseWaiting.Builder builderForValue) {
+      copyOnWrite();
+      instance.addWaiting(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder addWaiting(
+        int index, io.github.jflowers.ghhud.api.v1.ReleaseWaiting.Builder builderForValue) {
+      copyOnWrite();
+      instance.addWaiting(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder addAllWaiting(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ReleaseWaiting> values) {
+      copyOnWrite();
+      instance.addAllWaiting(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder clearWaiting() {
+      copyOnWrite();
+      instance.clearWaiting();
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting is the runs waiting on a deployment review that gh-hud
+     * didn't give, each with why: they wait on you (#829).
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ReleaseWaiting waiting = 15 [json_name = "waiting"];</code>
+     */
+    public Builder removeWaiting(int index) {
+      copyOnWrite();
+      instance.removeWaiting(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ReleaseRepo)
   }
   @java.lang.Override
@@ -1811,11 +2399,14 @@ public  final class ReleaseRepo extends
             "error_",
             "rules_",
             "pending_",
+            "environments_",
+            "waiting_",
+            io.github.jflowers.ghhud.api.v1.ReleaseWaiting.class,
           };
           java.lang.String info =
-              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0001\u0000\u0001\u0208\u0002\u021a\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0208\n\u1009\u0001" +
-              "\u000b\u0208\f\u1009\u0002\r\u1009\u0003";
+              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0003\u0000\u0001\u0208\u0002\u021a" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u1009\u0000\u0007\u0208\b\u0004\t\u0208" +
+              "\n\u1009\u0001\u000b\u0208\f\u1009\u0002\r\u1009\u0003\u000e\u021a\u000f\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

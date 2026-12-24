@@ -31,6 +31,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 const mcpUsage = `usage: gh-hud mcp [-read-only] [-hub ADDR -token-file F]
@@ -49,7 +50,7 @@ const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatch
 
 Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
 
-The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates or merge. When something needs one, say so and leave it to him.
+The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates, approve or reject a release's deployment review, or merge. When something needs one, say so and leave it to him.
 
 Refs are owner/repo#N or an issue or PR URL.`
 
@@ -166,7 +167,7 @@ type refArg struct {
 }
 
 type attentionArgs struct {
-	Section string `json:"section,omitempty" jsonschema:"only this section: review, mine, issues, ci, inbox, ready, queue or fleet (default: all)"`
+	Section string `json:"section,omitempty" jsonschema:"only this section: review, mine, issues, ci, inbox, ready, queue, fleet or releases (default: all)"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many items, highest attention first (default 30)"`
 }
 
@@ -209,6 +210,43 @@ type attentionOut struct {
 	// Fleet is the machines past a patch threshold and a stopped fleet
 	// rollout (gh-hud#259): the "fleet" section.
 	Fleet []fleetAttention `json:"fleet,omitempty"`
+	// Releases is the release runs waiting on Jay's deployment review,
+	// which gh-hud didn't give (gh-hud#829): the "releases" section. Only
+	// Jay approves or rejects them; there's no tool for it.
+	Releases []releaseAttention `json:"releases,omitempty"`
+}
+
+// releaseAttention is a release run waiting on Jay's review, and why
+// gh-hud didn't approve it.
+type releaseAttention struct {
+	Repo         string    `json:"repo"`
+	Run          int64     `json:"run"`
+	Tag          string    `json:"tag,omitempty"`
+	Environments []string  `json:"environments"`
+	Actor        string    `json:"actor"`
+	TriggeredBy  string    `json:"triggered_by,omitempty"`
+	URL          string    `json:"url"`
+	Waiting      time.Time `json:"waiting_since"`
+	Why          string    `json:"why"`
+}
+
+// releasesAttentionOf is the release runs waiting on a review.
+func releasesAttentionOf(rs *releases.Snapshot) []releaseAttention {
+	if rs == nil {
+		return nil
+	}
+	var out []releaseAttention
+	for _, r := range rs.Repos {
+		for _, w := range r.Waiting {
+			a := releaseAttention{Repo: w.Repo, Run: w.RunID, Tag: w.Tag, Environments: w.EnvNames(), Actor: w.Actor,
+				URL: w.URL, Waiting: w.CreatedAt, Why: w.Reason}
+			if w.TriggeredBy != w.Actor {
+				a.TriggeredBy = w.TriggeredBy
+			}
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // fleetAttention is a machine that needs a look: past patch thresholds
@@ -353,11 +391,12 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_attention", Annotations: ro,
-		Description: "The dashboard: PRs, issues, CI failures and notifications that need attention, highest first, with each item's pipeline stage and latest agent run. Sections: review (PRs awaiting my review), mine (my PRs), issues, ci, inbox (unread notifications), ready (my PRs waiting only on a maintainer), queue (PRs ready for an agent review), fleet (machines past a patch threshold, and a stopped fleet rollout)."},
+		Description: "The dashboard: PRs, issues, CI failures and notifications that need attention, highest first, with each item's pipeline stage and latest agent run. Sections: review (PRs awaiting my review), mine (my PRs), issues, ci, inbox (unread notifications), ready (my PRs waiting only on a maintainer), queue (PRs ready for an agent review), fleet (machines past a patch threshold, and a stopped fleet rollout), releases (release runs waiting on Jay's deployment review that gh-hud didn't approve, with why; only Jay approves or rejects them)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in attentionArgs) (*mcp.CallToolResult, attentionOut, error) {
 			fleetOnly := strings.EqualFold(strings.TrimSpace(in.Section), "fleet")
+			releasesOnly := strings.EqualFold(strings.TrimSpace(in.Section), "releases")
 			var cat model.Cats
-			if !fleetOnly {
+			if !fleetOnly && !releasesOnly {
 				c, err := sectionCat(in.Section)
 				if err != nil {
 					return nil, attentionOut{}, err
@@ -371,9 +410,13 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 			if fleetOnly {
 				return nil, attentionOut{FetchedAt: snap.FetchedAt, Items: []attentionItem{}, Fleet: fleetAttentionOf(snap.Fleet)}, nil
 			}
+			if releasesOnly {
+				return nil, attentionOut{FetchedAt: snap.FetchedAt, Items: []attentionItem{}, Releases: releasesAttentionOf(snap.Releases)}, nil
+			}
 			out := attentionOf(snap, cat, in.Limit)
 			if cat == 0 {
 				out.Fleet = fleetAttentionOf(snap.Fleet)
+				out.Releases = releasesAttentionOf(snap.Releases)
 			}
 			return nil, out, nil
 		})

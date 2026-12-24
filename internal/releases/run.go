@@ -5,6 +5,8 @@ package releases
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -79,6 +81,26 @@ type CutOptions struct {
 	// Tries how many looks; zero means 3s and 10.
 	Poll  time.Duration
 	Tries int
+	// Nonce is the nonce input sent when the workflow declares one; ""
+	// makes a random one (#829). Tests set it.
+	Nonce string
+}
+
+// NonceInput is the workflow_dispatch input a cut sends its nonce in
+// (#829). A gated release workflow declares it and puts it in its run
+// name (run-name: release ${{ inputs.tag }} ${{ inputs.nonce }}), so the
+// run the cut started is found by its display_title, not by its commit
+// and time alone.
+const NonceInput = "nonce"
+
+// NewNonce is a random nonce for a cut: 16 hex digits. It isn't a
+// secret, only a name for one run.
+func NewNonce() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("make a nonce: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 // withDefaults is o with its zero Now, Poll and Tries filled in.
@@ -111,6 +133,12 @@ type CutResult struct {
 	// RunErr is why the last look for the run failed, "" when it could be
 	// read. The release is dispatched either way.
 	RunErr string
+	// RunID is the run's ID, 0 when RunURL is "".
+	RunID int64
+	// Nonce is the nonce input the dispatch sent, "" when the workflow
+	// declares none: its run can't be told apart from another dispatch
+	// of the same commit, so it is never approved automatically (#829).
+	Nonce string
 }
 
 // NoRun says why r has no RunURL: the runs couldn't be read, or none
@@ -150,13 +178,23 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 			}
 		}()
 	}
+	fields := map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}
+	if p.NonceInput {
+		res.Nonce = o.Nonce
+		if res.Nonce == "" {
+			if res.Nonce, err = NewNonce(); err != nil {
+				return nil, err
+			}
+		}
+		fields["inputs["+NonceInput+"]"] = res.Nonce
+	}
 	since := o.Now().Add(-10 * time.Second) // GitHub's clock and ours
 	path := "repos/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/dispatches"
-	if perr := api.PostFields(ctx, path, map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}, nil); perr != nil {
+	if perr := api.PostFields(ctx, path, fields, nil); perr != nil {
 		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, perr)
 	}
-	var runErr error
-	res.RunURL, runErr = findRun(ctx, api, p, since, o.Poll, o.Tries)
+	run, runErr := findRun(ctx, api, p, res.Nonce, since, o.Poll, o.Tries)
+	res.RunURL, res.RunID = run.URL, run.ID
 	if runErr != nil {
 		res.RunErr = runErr.Error() // the release is dispatched: not Cut's error
 	}
@@ -219,27 +257,42 @@ func pushBranch(ctx context.Context, api Dispatcher, repo, branch, sha string) e
 	return nil
 }
 
+// foundRun is the run a dispatch started.
+type foundRun struct {
+	ID  int64
+	URL string
+}
+
 // findRun looks for the workflow_dispatch run of p's workflow on p.SHA
-// created since since, tries times, poll apart. "" when none shows up or
-// ctx ends, with the last look's error if it couldn't read the runs; an
-// earlier look's error doesn't matter once a later one reads them.
-func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.Duration, tries int) (string, error) {
+// created since since, tries times, poll apart. With a nonce it takes only
+// a run whose display_title carries it: another dispatch of the same
+// commit at the same moment (gh ship release, say) isn't the cut's run
+// (#829). The zero foundRun when none shows up or ctx ends, with the last
+// look's error if it couldn't read the runs; an earlier look's error
+// doesn't matter once a later one reads them.
+func findRun(ctx context.Context, api API, p *Plan, nonce string, since time.Time, poll time.Duration, tries int) (foundRun, error) {
 	var lastErr error
 	path := "repos/" + p.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/runs?event=workflow_dispatch&per_page=5"
 	for i := 0; i < tries; i++ {
 		var runs struct {
 			WorkflowRuns []struct {
-				HeadSHA   string    `json:"head_sha"`
-				HTMLURL   string    `json:"html_url"`
-				CreatedAt time.Time `json:"created_at"`
+				ID           int64     `json:"id"`
+				HeadSHA      string    `json:"head_sha"`
+				HTMLURL      string    `json:"html_url"`
+				DisplayTitle string    `json:"display_title"`
+				CreatedAt    time.Time `json:"created_at"`
 			} `json:"workflow_runs"`
 		}
 		lastErr = api.REST(ctx, path, &runs)
 		if lastErr == nil {
 			for _, r := range runs.WorkflowRuns {
-				if r.HeadSHA == p.SHA && !r.CreatedAt.Before(since) {
-					return r.HTMLURL, nil
+				if r.HeadSHA != p.SHA || r.CreatedAt.Before(since) {
+					continue
 				}
+				if nonce != "" && !TitleHasNonce(r.DisplayTitle, nonce) {
+					continue
+				}
+				return foundRun{ID: r.ID, URL: r.HTMLURL}, nil
 			}
 		}
 		if i == tries-1 {
@@ -249,9 +302,23 @@ func findRun(ctx context.Context, api API, p *Plan, since time.Time, poll time.D
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			return "", lastErr
+			return foundRun{}, lastErr
 		case <-t.C:
 		}
 	}
-	return "", lastErr
+	return foundRun{}, lastErr
+}
+
+// TitleHasNonce says a run's display_title carries nonce as a word of its
+// own: the run name a gated workflow sets, "release <tag> <nonce>".
+func TitleHasNonce(title, nonce string) bool {
+	if nonce == "" {
+		return false
+	}
+	for _, w := range strings.Fields(title) {
+		if w == nonce {
+			return true
+		}
+	}
+	return false
 }

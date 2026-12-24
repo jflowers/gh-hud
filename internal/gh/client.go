@@ -191,6 +191,31 @@ func (c *Client) ForceRef(ctx context.Context, repo, branch, sha string) error {
 	return err
 }
 
+// ReviewDeployments approves or rejects a run's deployments waiting on
+// the environments envIDs, with comment (#829): POST
+// repos/{repo}/actions/runs/{id}/pending_deployments. The IDs ride -F, so
+// GitHub gets integers; state and comment -f, strings. A comment naming
+// this tool in a guarded repo is refused, as PostFields refuses one.
+func (c *Client) ReviewDeployments(ctx context.Context, repo string, runID int64, envIDs []int64, approve bool, comment string) error {
+	if err := nameguard.Check(repo, comment); err != nil {
+		return fmt.Errorf("review %s's run %d: %w", repo, runID, err)
+	}
+	if len(envIDs) == 0 {
+		return fmt.Errorf("review %s's run %d: no environments", repo, runID)
+	}
+	state := "rejected"
+	if approve {
+		state = "approved"
+	}
+	args := []string{"api", "-X", "POST", fmt.Sprintf("repos/%s/actions/runs/%d/pending_deployments", repo, runID)}
+	for _, id := range envIDs {
+		args = append(args, "-F", fmt.Sprintf("environment_ids[]=%d", id))
+	}
+	args = append(args, "-f", "state="+state, "-f", "comment="+comment)
+	_, err := c.runFn(ctx, args...)
+	return err
+}
+
 // Delete calls a REST endpoint with DELETE, ignoring the response.
 func (c *Client) Delete(ctx context.Context, path string) error {
 	_, err := c.runFn(ctx, "api", "-X", "DELETE", path)

@@ -737,6 +737,25 @@ func (c *Client) CutRelease(ctx context.Context, repo, tag, head, sha string) (*
 	return CutResultFromPB(resp.Msg), nil
 }
 
+// ReviewRelease approves or rejects the deployment review a release run
+// waits on (#829).
+func (c *Client) ReviewRelease(ctx context.Context, repo string, runID int64, approve bool) (releases.Waiting, error) {
+	ctx, cancel := withDeadline(ctx, time.Minute)
+	defer cancel()
+	if approve {
+		resp, err := c.rpc.ApproveReleaseRun(ctx, connect.NewRequest(&pb.ApproveReleaseRunRequest{Repo: repo, RunId: runID}))
+		if err != nil {
+			return releases.Waiting{}, fromConnect(err)
+		}
+		return WaitingFromPB(resp.Msg.GetRun()), nil
+	}
+	resp, err := c.rpc.RejectReleaseRun(ctx, connect.NewRequest(&pb.RejectReleaseRunRequest{Repo: repo, RunId: runID}))
+	if err != nil {
+		return releases.Waiting{}, fromConnect(err)
+	}
+	return WaitingFromPB(resp.Msg.GetRun()), nil
+}
+
 // ErrNoAnswer is what CutRelease wraps when no answer said what came of
 // the cut: a timeout, a lost connection, the hub failing midway. The hub
 // keeps a cut going when its caller goes away, so the release may be

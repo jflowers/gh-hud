@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -213,5 +214,63 @@ func TestWrapUpRelease_NoteOverTheSocket(t *testing.T) {
 	ref, err := c.WrapUpRelease(t.Context(), "release_due|acme/tool|v1.2.0")
 	if ref != "acme/tool#202" || err == nil || !strings.Contains(err.Error(), "add it by hand") {
 		t.Errorf("= %s, %v", ref, err)
+	}
+}
+
+// TestReviewReleaseRun_OnlyAsTheVouchedOwner: approving or rejecting a
+// release run's review is the owner's alone (#829): the agent token and
+// an unvouched caller are refused before the hub.
+func TestReviewReleaseRun_OnlyAsTheVouchedOwner(t *testing.T) {
+	for _, who := range []string{hub.CallerOwner, hub.CallerAgent, ""} {
+		fake := &hubtest.Fake{}
+		s := &Server{b: fake}
+		ctx := callAs(t.Context(), who)
+		a, aerr := s.ApproveReleaseRun(ctx, connect.NewRequest(&pb.ApproveReleaseRunRequest{Repo: "acme/tool", RunId: 42}))
+		r, rerr := s.RejectReleaseRun(ctx, connect.NewRequest(&pb.RejectReleaseRunRequest{Repo: "acme/tool", RunId: 43}))
+		if who == hub.CallerOwner {
+			if aerr != nil || rerr != nil || a.Msg.GetRun().GetRunId() != 42 || r.Msg.GetRun().GetRunId() != 43 ||
+				fake.Called("ReviewRelease acme/tool 42 true") != 1 || fake.Called("ReviewRelease acme/tool 43 false") != 1 {
+				t.Errorf("owner: %v, %v; calls %q", aerr, rerr, fake.Calls)
+			}
+			continue
+		}
+		if connect.CodeOf(aerr) != connect.CodePermissionDenied || connect.CodeOf(rerr) != connect.CodePermissionDenied || fake.Called("ReviewRelease") != 0 {
+			t.Errorf("caller %q: %v, %v, calls %q; want denied before the hub", who, aerr, rerr, fake.Calls)
+		}
+	}
+}
+
+func TestReviewReleaseRun_OverTheSocket(t *testing.T) {
+	fake := &hubtest.Fake{}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	w, err := c.ReviewRelease(t.Context(), "acme/tool", 42, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := releases.Waiting{Repo: "acme/tool", RunID: 42, Tag: "v1.2.4", URL: "https://github.com/acme/tool/actions/runs/42",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release", CanApprove: true}}}
+	if !reflect.DeepEqual(w, want) {
+		t.Errorf("run over the wire = %+v, want %+v", w, want)
+	}
+	fake.Err = fmt.Errorf("%w: waits on no review", releases.ErrRefused)
+	if _, err := c.ReviewRelease(t.Context(), "acme/tool", 42, false); err == nil || !strings.Contains(err.Error(), "waits on no review") {
+		t.Errorf("refused: %v", err)
+	}
+	c2, _ := serve(t, sockPath(t), &hubtest.Fake{})
+	if _, err := c2.ReviewRelease(t.Context(), "acme/tool", 42, true); err == nil || !strings.Contains(err.Error(), "only the owner may approve or reject a release") {
+		t.Errorf("unvouched: %v", err)
+	}
+}
+
+// TestWaitingRoundTrips: a run waiting on a review survives the wire.
+func TestWaitingRoundTrips(t *testing.T) {
+	w := releases.Waiting{Repo: "acme/tool", RunID: 51654104401, Attempt: 2, Workflow: "release.yml", Title: "release v0.2.1",
+		Tag: "v0.2.1", Head: "5c2bad0", Actor: "jflowers", TriggeredBy: "mallory", URL: "https://x/runs/1",
+		CreatedAt: time.Date(2026, 12, 24, 19, 36, 20, 0, time.UTC), Reason: "re-run by mallory, not jflowers",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release", CanApprove: true}}}
+	snap := releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool", Ahead: -1, Environments: []string{"release"}, Waiting: []releases.Waiting{w}}}}
+	got := releasesFromPB(releasesToPB(snap))
+	if !reflect.DeepEqual(got.Repos[0].Waiting, snap.Repos[0].Waiting) || !reflect.DeepEqual(got.Repos[0].Environments, []string{"release"}) {
+		t.Errorf("round trip = %+v", got.Repos[0])
 	}
 }

@@ -271,4 +271,15 @@ public interface HubServiceClientInterface {
    *  both as sub-issues, and enrolls it for plan approval. Owner only.
    */
   public suspend fun wrapUpRelease(request: WrapUpReleaseRequest, headers: Headers = emptyMap()): ResponseMessage<WrapUpReleaseResponse>
+
+  /**
+   *  ApproveReleaseRun and RejectReleaseRun give the deployment review a
+   *  release run waits on, one gh-hud didn't give itself (#829): a run a
+   *  ReleaseRepo lists in waiting. Owner only: the agent token is refused
+   *  at its partition and by the handler. FAILED_PRECONDITION when the
+   *  run waits on no review the hub's token can give.
+   */
+  public suspend fun approveReleaseRun(request: ApproveReleaseRunRequest, headers: Headers = emptyMap()): ResponseMessage<ApproveReleaseRunResponse>
+
+  public suspend fun rejectReleaseRun(request: RejectReleaseRunRequest, headers: Headers = emptyMap()): ResponseMessage<RejectReleaseRunResponse>
 }

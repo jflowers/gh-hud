@@ -735,4 +735,35 @@ public class HubServiceClient(
     ),
   )
 
+
+  /**
+   *  ApproveReleaseRun and RejectReleaseRun give the deployment review a
+   *  release run waits on, one gh-hud didn't give itself (#829): a run a
+   *  ReleaseRepo lists in waiting. Owner only: the agent token is refused
+   *  at its partition and by the handler. FAILED_PRECONDITION when the
+   *  run waits on no review the hub's token can give.
+   */
+  override suspend fun approveReleaseRun(request: ApproveReleaseRunRequest, headers: Headers): ResponseMessage<ApproveReleaseRunResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ApproveReleaseRun",
+      io.github.jflowers.ghhud.api.v1.ApproveReleaseRunRequest::class,
+      io.github.jflowers.ghhud.api.v1.ApproveReleaseRunResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun rejectReleaseRun(request: RejectReleaseRunRequest, headers: Headers): ResponseMessage<RejectReleaseRunResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/RejectReleaseRun",
+      io.github.jflowers.ghhud.api.v1.RejectReleaseRunRequest::class,
+      io.github.jflowers.ghhud.api.v1.RejectReleaseRunResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

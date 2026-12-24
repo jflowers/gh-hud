@@ -184,6 +184,42 @@ do {
           && Approval.proposal(id: "x").rejectVerb == "Reject", "a release is approved or declined")
 }
 
+// MARK: release runs waiting on your review (#829)
+
+do {
+    var w = Ghhud_V1_ReleaseWaiting()
+    w.repo = "acme/tool"
+    w.runID = 42
+    w.tag = "v1.3.0"
+    w.actor = "jflowers"
+    w.triggeredBy = "mallory"
+    w.url = "https://github.com/acme/tool/actions/runs/42"
+    w.reason = "re-run by mallory, not jflowers"
+    var env = Ghhud_V1_ReleaseEnvironment()
+    env.id = 7
+    env.name = "release"
+    env.canApprove = true
+    w.environments = [env]
+    var repo = Ghhud_V1_ReleaseRepo()
+    repo.repo = "acme/tool"
+    repo.waiting = [w]
+    var s = Ghhud_V1_Snapshot()
+    s.releases.repos = [repo]
+
+    let a = Attention(s)
+    check(a.sections.map(\.id) == ["deployments"], "deployment sections \(a.sections.map(\.id))")
+    let r = a.sections.first?.rows.first
+    check(r?.approval == .deployment(repo: "acme/tool", runID: 42), "deployment approval \(String(describing: r?.approval))")
+    check(r?.title == "acme/tool v1.3.0 waits on release", "deployment title \(r?.title ?? "")")
+    check(r?.detail == "started by jflowers, re-run by mallory · re-run by mallory, not jflowers", "deployment detail \(r?.detail ?? "")")
+    check(r?.url?.absoluteString == "https://github.com/acme/tool/actions/runs/42", "deployment links its run")
+    let d = Approval.deployment(repo: "acme/tool", runID: 42)
+    check(d.rejectable && d.verb == "Approve" && d.rejectVerb == "Reject", "a release run's review is approved or rejected")
+    check(ReleaseList.waiting(s).map(\.runID) == [42], "the Releases pane lists it")
+    check(Links.paneForAlert(.releaseWaiting) == "releases" && Links.alertTitle(.releaseWaiting) == "A release waits on your review",
+          "its notification opens the Releases pane")
+}
+
 // MARK: item list
 
 do {

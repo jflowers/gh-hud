@@ -127,11 +127,16 @@ public final class HubConnection {
             req.tool = tool
             req.version = version
             return Self.why(await client.toolkitRollout(request: req, headers: hub.authHeaders))
+        case .deployment(let repo, let runID):
+            var req = Ghhud_V1_ApproveReleaseRunRequest()
+            req.repo = repo
+            req.runID = runID
+            return Self.why(await client.approveReleaseRun(request: req, headers: hub.authHeaders))
         }
     }
 
-    /// Rejects a supervisor proposal, or declines a tool release. Returns
-    /// why it failed, if it did.
+    /// Rejects a supervisor proposal or a release run's review, or declines
+    /// a tool release. Returns why it failed, if it did.
     public func reject(_ a: Approval) async -> String? {
         guard let hub, let client = commands else { return "not connected" }
         switch a {
@@ -144,8 +149,13 @@ public final class HubConnection {
             req.action = .dismiss
             req.id = id
             return Self.why(await client.toolkitControl(request: req, headers: hub.authHeaders))
+        case .deployment(let repo, let runID):
+            var req = Ghhud_V1_RejectReleaseRunRequest()
+            req.repo = repo
+            req.runID = runID
+            return Self.why(await client.rejectReleaseRun(request: req, headers: hub.authHeaders))
         default:
-            return "only a proposal or a release can be turned down"
+            return "only a proposal, a release or a release run's review can be turned down"
         }
     }
 

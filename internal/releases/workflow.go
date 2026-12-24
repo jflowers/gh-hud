@@ -30,6 +30,9 @@ type releaseWorkflow struct {
 	// a version ref) the caller pins tag-release.yml, npm-release.yml or
 	// cue-release.yml to; "" for none read.
 	Pin string
+	// Nonce says the workflow declares a nonce workflow_dispatch input
+	// (#829): a cut sends one, and the run name carries it.
+	Nonce bool
 }
 
 // releaseBranchSince is the ship release whose tag-release.yml,
@@ -96,8 +99,8 @@ func shipWorkflow(ctx context.Context, api API, repo string) (releaseWorkflow, e
 		if err != nil {
 			return releaseWorkflow{}, fmt.Errorf("decode %s's %s: %w", repo, f.Name, err)
 		}
-		if callsShipWithTag(raw) {
-			w := releaseWorkflow{File: f.Name, Pin: pinOf(raw)}
+		if ok, nonce := callsShipWithTag(raw); ok {
+			w := releaseWorkflow{File: f.Name, Pin: pinOf(raw), Nonce: nonce}
 			w.CIChecks, w.CIChecksErr = ciChecksOf(raw)
 			return w, nil
 		}
@@ -133,8 +136,9 @@ func ciChecksOf(raw []byte) ([]string, string) {
 }
 
 // callsShipWithTag says a workflow has a workflow_dispatch tag input and
-// a job that uses a jflowers/ship reusable workflow.
-func callsShipWithTag(raw []byte) bool {
+// a job that uses a jflowers/ship reusable workflow, and whether it also
+// declares a nonce input.
+func callsShipWithTag(raw []byte) (ok, nonce bool) {
 	var wf struct {
 		On struct {
 			WorkflowDispatch struct {
@@ -146,15 +150,16 @@ func callsShipWithTag(raw []byte) bool {
 		} `yaml:"jobs"`
 	}
 	if yaml.Unmarshal(raw, &wf) != nil {
-		return false // `on: push` and the like don't decode into the struct
+		return false, false // `on: push` and the like don't decode into the struct
 	}
 	if _, ok := wf.On.WorkflowDispatch.Inputs["tag"]; !ok {
-		return false
+		return false, false
 	}
+	_, nonce = wf.On.WorkflowDispatch.Inputs[NonceInput]
 	for _, j := range wf.Jobs {
 		if strings.HasPrefix(j.Uses, "jflowers/ship/") {
-			return true
+			return true, nonce
 		}
 	}
-	return false
+	return false, false
 }

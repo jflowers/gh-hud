@@ -28,6 +28,7 @@ public enum Links {
         case .toolkitTarget, .toolRelease, .toolkit: return "toolkit"
         case .reindexFailed, .upkeepFailed: return "workspaces"
         case .releaseDue: return "plan"
+        case .releaseWaiting: return "releases"
         default: return nil
         }
     }
@@ -44,6 +45,7 @@ public enum Links {
         case .upkeepFailed: return "A checkout's upkeep failed"
         case .releaseDue: return "A release is due"
         case .toolkit: return "Tool rollout"
+        case .releaseWaiting: return "A release waits on your review"
         default: return "gh-hud"
         }
     }

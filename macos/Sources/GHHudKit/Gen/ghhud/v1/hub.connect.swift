@@ -259,6 +259,17 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     /// both as sub-issues, and enrolls it for plan approval. Owner only.
     @available(iOS 13, *)
     func `wrapUpRelease`(request: Ghhud_V1_WrapUpReleaseRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_WrapUpReleaseResponse>
+
+    /// ApproveReleaseRun and RejectReleaseRun give the deployment review a
+    /// release run waits on, one gh-hud didn't give itself (#829): a run a
+    /// ReleaseRepo lists in waiting. Owner only: the agent token is refused
+    /// at its partition and by the handler. FAILED_PRECONDITION when the
+    /// run waits on no review the hub's token can give.
+    @available(iOS 13, *)
+    func `approveReleaseRun`(request: Ghhud_V1_ApproveReleaseRunRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ApproveReleaseRunResponse>
+
+    @available(iOS 13, *)
+    func `rejectReleaseRun`(request: Ghhud_V1_RejectReleaseRunRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_RejectReleaseRunResponse>
 }
 
 /// Concrete implementation of `Ghhud_V1_HubServiceClientInterface`.
@@ -499,6 +510,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
         return await self.client.unary(path: "/ghhud.v1.HubService/WrapUpRelease", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `approveReleaseRun`(request: Ghhud_V1_ApproveReleaseRunRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ApproveReleaseRunResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ApproveReleaseRun", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `rejectReleaseRun`(request: Ghhud_V1_RejectReleaseRunRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_RejectReleaseRunResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/RejectReleaseRun", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getSnapshot = Connect.MethodSpec(name: "GetSnapshot", service: "ghhud.v1.HubService", type: .unary)
@@ -547,6 +568,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let cutRelease = Connect.MethodSpec(name: "CutRelease", service: "ghhud.v1.HubService", type: .unary)
             public static let snoozeRelease = Connect.MethodSpec(name: "SnoozeRelease", service: "ghhud.v1.HubService", type: .unary)
             public static let wrapUpRelease = Connect.MethodSpec(name: "WrapUpRelease", service: "ghhud.v1.HubService", type: .unary)
+            public static let approveReleaseRun = Connect.MethodSpec(name: "ApproveReleaseRun", service: "ghhud.v1.HubService", type: .unary)
+            public static let rejectReleaseRun = Connect.MethodSpec(name: "RejectReleaseRun", service: "ghhud.v1.HubService", type: .unary)
         }
     }
 }

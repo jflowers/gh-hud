@@ -706,6 +706,43 @@ func (s *Server) WrapUpRelease(ctx context.Context, req *connect.Request[pb.Wrap
 	return connect.NewResponse(out), nil
 }
 
+// ApproveReleaseRun gives the deployment review a release run waits on
+// (#829). Owner only, as CutRelease: the agent token is refused here as
+// well as at its partition, and an unvouched caller fails closed.
+func (s *Server) ApproveReleaseRun(ctx context.Context, req *connect.Request[pb.ApproveReleaseRunRequest]) (*connect.Response[pb.ApproveReleaseRunResponse], error) {
+	w, err := s.reviewRelease(ctx, req.Msg.GetRepo(), req.Msg.GetRunId(), true)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.ApproveReleaseRunResponse{Run: WaitingToPB(w)}), nil
+}
+
+// RejectReleaseRun rejects the deployment review a release run waits on
+// (#829). Owner only, as ApproveReleaseRun.
+func (s *Server) RejectReleaseRun(ctx context.Context, req *connect.Request[pb.RejectReleaseRunRequest]) (*connect.Response[pb.RejectReleaseRunResponse], error) {
+	w, err := s.reviewRelease(ctx, req.Msg.GetRepo(), req.Msg.GetRunId(), false)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.RejectReleaseRunResponse{Run: WaitingToPB(w)}), nil
+}
+
+// reviewRelease lets only the vouched owner review a release run.
+func (s *Server) reviewRelease(ctx context.Context, repo string, runID int64, approve bool) (releases.Waiting, error) {
+	switch hub.Caller(ctx) {
+	case hub.CallerOwner:
+	case hub.CallerAgent:
+		return releases.Waiting{}, connect.NewError(connect.CodePermissionDenied, hub.ErrAgentRelease)
+	default:
+		return releases.Waiting{}, connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may approve or reject a release"))
+	}
+	w, err := s.b.ReviewRelease(ctx, repo, runID, approve)
+	if err != nil {
+		return w, toConnect(err)
+	}
+	return w, nil
+}
+
 // CutRelease runs a repo's release workflow (#549). Like the case
 // actions, only a caller the listener vouched for as the owner gets
 // through: the agent token is refused here as well as at its partition,

@@ -19,6 +19,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 // mcpClient serves the MCP server over an in-memory transport, reaching
@@ -118,7 +119,9 @@ func TestMCPToolsLeaveApprovalsOut(t *testing.T) {
 		}
 	}
 	for _, n := range all {
-		for _, banned := range []string{"approve", "reject", "gate", "merge", "finish"} {
+		// A release's deployment review is Jay's too (gh-hud#829): no
+		// tool cuts, approves or rejects one.
+		for _, banned := range []string{"approve", "reject", "gate", "merge", "finish", "release"} {
 			if strings.Contains(n, banned) {
 				t.Errorf("tool %s offers what stays with you", n)
 			}
@@ -635,5 +638,34 @@ func TestPatchStateInStatusAndAttention(t *testing.T) {
 	}
 	if fleetAttentionOf(nil) != nil {
 		t.Error("no fleet: want nil")
+	}
+}
+
+// TestReleasesAttention: the release runs waiting on Jay's review are
+// listed with why, under "releases" and with everything (gh-hud#829).
+func TestReleasesAttention(t *testing.T) {
+	at := time.Date(2026, 12, 24, 19, 36, 0, 0, time.UTC)
+	rs := &releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool", Waiting: []releases.Waiting{{
+		Repo: "acme/tool", RunID: 42, Tag: "v1.3.0", Actor: "jflowers", TriggeredBy: "mallory", URL: "https://x/runs/42", CreatedAt: at,
+		Reason: "re-run by mallory, not jflowers", Environments: []releases.PendingEnv{{ID: 7, Name: "release"}}}}}}}
+	want := []releaseAttention{{Repo: "acme/tool", Run: 42, Tag: "v1.3.0", Environments: []string{"release"}, Actor: "jflowers",
+		TriggeredBy: "mallory", URL: "https://x/runs/42", Waiting: at, Why: "re-run by mallory, not jflowers"}}
+	if got := releasesAttentionOf(rs); !reflect.DeepEqual(got, want) {
+		t.Errorf("releasesAttentionOf = %+v", got)
+	}
+	if releasesAttentionOf(nil) != nil {
+		t.Error("no Releases view: want nil")
+	}
+	f := fakeHub()
+	snap := f.Snapshot()
+	snap.Releases = rs
+	f.SetSnap(snap)
+	cs := mcpOverLAN(t, f, true)
+	var out attentionOut
+	if msg := callTool(t, cs, "hud_attention", map[string]any{"section": "releases"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Releases) != 1 || out.Releases[0].Run != 42 || len(out.Items) != 0 {
+		t.Errorf("releases section = %+v", out)
 	}
 }

@@ -151,6 +151,12 @@ const (
 	// HubServiceWrapUpReleaseProcedure is the fully-qualified name of the HubService's WrapUpRelease
 	// RPC.
 	HubServiceWrapUpReleaseProcedure = "/ghhud.v1.HubService/WrapUpRelease"
+	// HubServiceApproveReleaseRunProcedure is the fully-qualified name of the HubService's
+	// ApproveReleaseRun RPC.
+	HubServiceApproveReleaseRunProcedure = "/ghhud.v1.HubService/ApproveReleaseRun"
+	// HubServiceRejectReleaseRunProcedure is the fully-qualified name of the HubService's
+	// RejectReleaseRun RPC.
+	HubServiceRejectReleaseRunProcedure = "/ghhud.v1.HubService/RejectReleaseRun"
 )
 
 // HubServiceClient is a client for the ghhud.v1.HubService service.
@@ -312,6 +318,13 @@ type HubServiceClient interface {
 	// proposes (#558): a human-gated release piece, the tracking issue with
 	// both as sub-issues, and enrolls it for plan approval. Owner only.
 	WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error)
+	// ApproveReleaseRun and RejectReleaseRun give the deployment review a
+	// release run waits on, one gh-hud didn't give itself (#829): a run a
+	// ReleaseRepo lists in waiting. Owner only: the agent token is refused
+	// at its partition and by the handler. FAILED_PRECONDITION when the
+	// run waits on no review the hub's token can give.
+	ApproveReleaseRun(context.Context, *connect.Request[v1.ApproveReleaseRunRequest]) (*connect.Response[v1.ApproveReleaseRunResponse], error)
+	RejectReleaseRun(context.Context, *connect.Request[v1.RejectReleaseRunRequest]) (*connect.Response[v1.RejectReleaseRunResponse], error)
 }
 
 // NewHubServiceClient constructs a client for the ghhud.v1.HubService service. By default, it uses
@@ -601,6 +614,18 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("WrapUpRelease")),
 			connect.WithClientOptions(opts...),
 		),
+		approveReleaseRun: connect.NewClient[v1.ApproveReleaseRunRequest, v1.ApproveReleaseRunResponse](
+			httpClient,
+			baseURL+HubServiceApproveReleaseRunProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ApproveReleaseRun")),
+			connect.WithClientOptions(opts...),
+		),
+		rejectReleaseRun: connect.NewClient[v1.RejectReleaseRunRequest, v1.RejectReleaseRunResponse](
+			httpClient,
+			baseURL+HubServiceRejectReleaseRunProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("RejectReleaseRun")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -652,6 +677,8 @@ type hubServiceClient struct {
 	cutRelease          *connect.Client[v1.CutReleaseRequest, v1.CutReleaseResponse]
 	snoozeRelease       *connect.Client[v1.SnoozeReleaseRequest, v1.SnoozeReleaseResponse]
 	wrapUpRelease       *connect.Client[v1.WrapUpReleaseRequest, v1.WrapUpReleaseResponse]
+	approveReleaseRun   *connect.Client[v1.ApproveReleaseRunRequest, v1.ApproveReleaseRunResponse]
+	rejectReleaseRun    *connect.Client[v1.RejectReleaseRunRequest, v1.RejectReleaseRunResponse]
 }
 
 // GetSnapshot calls ghhud.v1.HubService.GetSnapshot.
@@ -884,6 +911,16 @@ func (c *hubServiceClient) WrapUpRelease(ctx context.Context, req *connect.Reque
 	return c.wrapUpRelease.CallUnary(ctx, req)
 }
 
+// ApproveReleaseRun calls ghhud.v1.HubService.ApproveReleaseRun.
+func (c *hubServiceClient) ApproveReleaseRun(ctx context.Context, req *connect.Request[v1.ApproveReleaseRunRequest]) (*connect.Response[v1.ApproveReleaseRunResponse], error) {
+	return c.approveReleaseRun.CallUnary(ctx, req)
+}
+
+// RejectReleaseRun calls ghhud.v1.HubService.RejectReleaseRun.
+func (c *hubServiceClient) RejectReleaseRun(ctx context.Context, req *connect.Request[v1.RejectReleaseRunRequest]) (*connect.Response[v1.RejectReleaseRunResponse], error) {
+	return c.rejectReleaseRun.CallUnary(ctx, req)
+}
+
 // HubServiceHandler is an implementation of the ghhud.v1.HubService service.
 type HubServiceHandler interface {
 	// GetSnapshot returns the hub's current state.
@@ -1043,6 +1080,13 @@ type HubServiceHandler interface {
 	// proposes (#558): a human-gated release piece, the tracking issue with
 	// both as sub-issues, and enrolls it for plan approval. Owner only.
 	WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error)
+	// ApproveReleaseRun and RejectReleaseRun give the deployment review a
+	// release run waits on, one gh-hud didn't give itself (#829): a run a
+	// ReleaseRepo lists in waiting. Owner only: the agent token is refused
+	// at its partition and by the handler. FAILED_PRECONDITION when the
+	// run waits on no review the hub's token can give.
+	ApproveReleaseRun(context.Context, *connect.Request[v1.ApproveReleaseRunRequest]) (*connect.Response[v1.ApproveReleaseRunResponse], error)
+	RejectReleaseRun(context.Context, *connect.Request[v1.RejectReleaseRunRequest]) (*connect.Response[v1.RejectReleaseRunResponse], error)
 }
 
 // NewHubServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1328,6 +1372,18 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("WrapUpRelease")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceApproveReleaseRunHandler := connect.NewUnaryHandler(
+		HubServiceApproveReleaseRunProcedure,
+		svc.ApproveReleaseRun,
+		connect.WithSchema(hubServiceMethods.ByName("ApproveReleaseRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hubServiceRejectReleaseRunHandler := connect.NewUnaryHandler(
+		HubServiceRejectReleaseRunProcedure,
+		svc.RejectReleaseRun,
+		connect.WithSchema(hubServiceMethods.ByName("RejectReleaseRun")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ghhud.v1.HubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HubServiceGetSnapshotProcedure:
@@ -1422,6 +1478,10 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceSnoozeReleaseHandler.ServeHTTP(w, r)
 		case HubServiceWrapUpReleaseProcedure:
 			hubServiceWrapUpReleaseHandler.ServeHTTP(w, r)
+		case HubServiceApproveReleaseRunProcedure:
+			hubServiceApproveReleaseRunHandler.ServeHTTP(w, r)
+		case HubServiceRejectReleaseRunProcedure:
+			hubServiceRejectReleaseRunHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1613,4 +1673,12 @@ func (UnimplementedHubServiceHandler) SnoozeRelease(context.Context, *connect.Re
 
 func (UnimplementedHubServiceHandler) WrapUpRelease(context.Context, *connect.Request[v1.WrapUpReleaseRequest]) (*connect.Response[v1.WrapUpReleaseResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.WrapUpRelease is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ApproveReleaseRun(context.Context, *connect.Request[v1.ApproveReleaseRunRequest]) (*connect.Response[v1.ApproveReleaseRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ApproveReleaseRun is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) RejectReleaseRun(context.Context, *connect.Request[v1.RejectReleaseRunRequest]) (*connect.Response[v1.RejectReleaseRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.RejectReleaseRun is not implemented"))
 }

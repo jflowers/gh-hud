@@ -14,6 +14,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/model"
 	"github.com/jflowers/gh-hud/internal/notify"
+	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -46,6 +47,9 @@ const (
 	// AlertToolkit: a tool rollout moved on: its pin PR opened or merged,
 	// a step failed, it finished, or scaffolds drifted from the pins.
 	AlertToolkit
+	// AlertReleaseWaiting: a release run waits on your review, which
+	// gh-hud didn't give (#829).
+	AlertReleaseWaiting
 )
 
 // Alert is one thing worth interrupting the operator for. It stays
@@ -84,6 +88,41 @@ type Alerter struct {
 	// releaseDue: release_due answers already seen, by case and decision
 	// time (nil until seeded).
 	releaseDue map[string]bool
+	// waiting: release runs waiting on you already alerted, by repo, run
+	// and attempt (nil until seeded).
+	waiting map[string]bool
+}
+
+// ReleasesWaiting alerts once per release run attempt that starts
+// waiting on your review. The first call only seeds, so runs that waited
+// when gh-hud started stay quiet (the Releases view lists them).
+func (a *Alerter) ReleasesWaiting(rs releases.Snapshot) []Alert {
+	seen := map[string]bool{}
+	var fresh []releases.Waiting
+	for _, r := range rs.Repos {
+		for _, w := range r.Waiting {
+			key := fmt.Sprintf("%s|%d|%d", w.Repo, w.RunID, w.Attempt)
+			seen[key] = true
+			if a.waiting != nil && !a.waiting[key] {
+				fresh = append(fresh, w)
+			}
+		}
+	}
+	first := a.waiting == nil
+	a.waiting = seen
+	if first || !a.notify || len(fresh) == 0 {
+		return nil
+	}
+	out := make([]Alert, 0, len(fresh))
+	for _, w := range fresh {
+		what := w.Repo
+		if w.Tag != "" {
+			what += " " + w.Tag
+		}
+		out = append(out, Alert{Type: AlertReleaseWaiting, Ref: w.Repo,
+			Text: clipText(fmt.Sprintf("%s waits on your review (%s), started by %s: %s", what, strings.Join(w.EnvNames(), ", "), w.Actor, w.Reason), 200)})
+	}
+	return out
 }
 
 // ReleaseDue alerts once per answer the supervisor gives a release_due

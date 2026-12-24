@@ -10,6 +10,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/model"
 	"github.com/jflowers/gh-hud/internal/notify"
+	"github.com/jflowers/gh-hud/internal/releases"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -339,5 +340,32 @@ func TestReleaseDueQuietWithAlertsOff(t *testing.T) {
 	c := dispatch.Case{ID: "release_due|acme/tool|v1.2.0", Kind: dispatch.CaseReleaseDue, Repo: "acme/tool", Decision: &dispatch.Decision{Summary: "s"}}
 	if got := a.ReleaseDue([]dispatch.Case{c}); got != nil {
 		t.Errorf("notify off: %q", texts(got))
+	}
+}
+
+func TestReleasesWaitingAlertsOncePerAttempt(t *testing.T) {
+	a := NewAlerter(on())
+	snap := func(ws ...releases.Waiting) releases.Snapshot {
+		return releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool", Waiting: ws}}}
+	}
+	old := releases.Waiting{Repo: "acme/tool", RunID: 1, Attempt: 1, Tag: "v1.0.0", Actor: "jflowers", Reason: "x",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release"}}}
+	if got := a.ReleasesWaiting(snap(old)); got != nil {
+		t.Fatalf("the first call only seeds, got %q", texts(got))
+	}
+	fresh := releases.Waiting{Repo: "acme/tool", RunID: 2, Attempt: 1, Tag: "v1.1.0", Actor: "mallory", Reason: "not cut by gh-hud",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release"}}}
+	got := a.ReleasesWaiting(snap(old, fresh))
+	want := []string{"acme/tool v1.1.0 waits on your review (release), started by mallory: not cut by gh-hud"}
+	if !reflect.DeepEqual(texts(got), want) || got[0].Type != AlertReleaseWaiting || got[0].Ref != "acme/tool" {
+		t.Errorf("a new run: %+v", got)
+	}
+	if got := a.ReleasesWaiting(snap(old, fresh)); got != nil {
+		t.Errorf("alerted twice: %q", texts(got))
+	}
+	rerun := fresh
+	rerun.Attempt = 2
+	if got := a.ReleasesWaiting(snap(rerun)); len(got) != 1 {
+		t.Errorf("a re-run waits again: %q", texts(got))
 	}
 }

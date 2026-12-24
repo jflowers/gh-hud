@@ -395,6 +395,14 @@ func (f *Fake) SnoozeRelease(_ context.Context, repo string, days int) (dispatch
 	return sn, nil
 }
 
+func (f *Fake) ReviewRelease(_ context.Context, repo string, runID int64, approve bool) (releases.Waiting, error) {
+	if err := f.call("ReviewRelease %s %d %v", repo, runID, approve); err != nil {
+		return releases.Waiting{}, err
+	}
+	return releases.Waiting{Repo: repo, RunID: runID, Tag: "v1.2.4", URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, runID),
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release", CanApprove: true}}}, nil
+}
+
 func (f *Fake) CutRelease(_ context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
 	if err := f.call("CutRelease %s %s %s %s", repo, tag, head, sha); err != nil {
 		return nil, err

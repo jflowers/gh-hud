@@ -7,10 +7,22 @@ import SwiftUI
 // version it's on and its last release run. Double-click opens the
 // release; the right-click menu cuts a release (#549), opens its unreleased
 // commits, last run or repo, or copies the `gh ship release` command.
+// Above the table, the release runs waiting on your deployment review that
+// the hub didn't give itself (#829), each with Approve and Reject.
 
 struct ReleasesPane: View {
     let conn: HubConnection
     @ObservedObject var ui: DashboardState
+    /// The review you're about to give, waiting on your confirmation.
+    @State private var reviewing: Review?
+    @State private var reviewError: String?
+
+    /// A review of one waiting run.
+    struct Review: Identifiable {
+        let run: Ghhud_V1_ReleaseWaiting
+        let approve: Bool
+        var id: String { "\(run.repo) \(run.runID) \(approve)" }
+    }
 
     var body: some View {
         let now = Date()
@@ -20,6 +32,11 @@ struct ReleasesPane: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
+            let waiting = ReleaseList.waiting(conn.snapshot)
+            if !waiting.isEmpty {
+                waitingSection(waiting)
+                Divider()
+            }
             Table(rows, selection: $ui.releaseSelection) {
                 TableColumn("") { r in StatusGlyph(tone: r.runTone, active: !r.run.isEmpty) }
                     .width(12)
@@ -68,6 +85,57 @@ struct ReleasesPane: View {
         }
         .sheet(item: $ui.cutting) { t in
             CutReleaseSheet(conn: conn, repo: t.id, initialTag: t.tag)
+        }
+        .confirmationDialog(reviewing.map { r in
+            "\(r.approve ? "Approve" : "Reject") \(ReleaseList.waitingTitle(r.run))?"
+        } ?? "", isPresented: Binding(get: { reviewing != nil }, set: { if !$0 { reviewing = nil } }),
+        presenting: reviewing) { r in
+            Button(r.approve ? "Approve" : "Reject", role: r.approve ? nil : .destructive) { review(r) }
+            Button("Cancel", role: .cancel) {}
+        } message: { r in
+            Text("Run \(r.run.runID): \(ReleaseList.waitingDetail(r.run)). This gives the review on GitHub as you.")
+        }
+        .alert("The review didn't go through", isPresented: Binding(get: { reviewError != nil }, set: { if !$0 { reviewError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(reviewError ?? "")
+        }
+    }
+
+    /// The runs waiting on your review, oldest first.
+    @ViewBuilder
+    private func waitingSection(_ waiting: [Ghhud_V1_ReleaseWaiting]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Waiting on your review").font(.headline)
+            ForEach(waiting, id: \.runID) { w in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "hand.raised").foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ReleaseList.waitingTitle(w))
+                        Text(ReleaseList.waitingDetail(w)).font(.callout).foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    Spacer()
+                    if let url = URL(string: w.url), url.scheme != nil {
+                        Button("Open Run") { NSWorkspace.shared.open(url) }
+                    }
+                    Button("Reject…") { reviewing = Review(run: w, approve: false) }
+                    Button("Approve…") { reviewing = Review(run: w, approve: true) }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.06))
+    }
+
+    private func review(_ r: Review) {
+        Task {
+            let a = Approval.deployment(repo: r.run.repo, runID: r.run.runID)
+            let why = r.approve ? await conn.approve(a) : await conn.reject(a)
+            // On success the hub reads the releases again itself.
+            if let why { reviewError = why }
         }
     }
 

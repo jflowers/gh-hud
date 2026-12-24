@@ -567,9 +567,14 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	if tk != nil {
 		hopts.Toolkit = tk
 	}
-	if rw := buildReleases(cfg.Releases, client); rw != nil {
+	var gate *releases.Gate
+	if strings.TrimSpace(cfg.Releases.Manifest) != "" {
+		gate = buildGate(stateDir, client, disp)
+	}
+	if rw := buildReleases(cfg.Releases, client, gate); rw != nil {
 		hopts.Releases = rw
 		hopts.ReleaseAPI = client
+		hopts.ReleaseGate = gate
 		if disp != nil {
 			disp.SetReleases(rw) // release_due cases (#550)
 		}
@@ -721,10 +726,30 @@ func runOnce(cfg *config.Config, client *gh.Client, width int) int {
 	return 0
 }
 
+// cutsName is the file in the state dir the release gate keeps the
+// owner's cuts in (#829).
+const cutsName = "release-cuts.json"
+
+// buildGate builds the release gate over the cuts saved in stateDir. Only
+// the hub that owns dispatch approves (disp nil: this one). Cuts that
+// can't be read are logged and the gate starts empty: their runs wait on
+// you.
+func buildGate(stateDir string, client *gh.Client, disp *dispatch.Dispatcher) *releases.Gate {
+	cuts, err := releases.OpenCuts(filepath.Join(stateDir, cutsName), time.Now())
+	if err != nil {
+		log.Printf("releases: %v; the releases cut before it wait on your review", err)
+	}
+	var active func() bool
+	if disp != nil {
+		active = func() bool { own, _ := disp.Owner(); return own }
+	}
+	return releases.NewGate(releases.GateOptions{Cuts: cuts, API: client, Logf: log.Printf, Active: active})
+}
+
 // buildReleases builds the Releases watcher, or returns nil when
 // [releases] names no manifest. A poll that isn't a duration falls back to
-// the default.
-func buildReleases(rc config.ReleasesConfig, api releases.API) *releases.Watcher {
+// the default. gate, when set, approves the reviews of the runs gh-hud cut.
+func buildReleases(rc config.ReleasesConfig, api releases.API, gate *releases.Gate) *releases.Watcher {
 	if strings.TrimSpace(rc.Manifest) == "" {
 		return nil
 	}
@@ -732,5 +757,5 @@ func buildReleases(rc config.ReleasesConfig, api releases.API) *releases.Watcher
 	if err != nil || every < time.Minute {
 		every = releases.DefaultEvery
 	}
-	return releases.New(releases.Options{Manifest: strings.TrimSpace(rc.Manifest), Every: every, API: api})
+	return releases.New(releases.Options{Manifest: strings.TrimSpace(rc.Manifest), Every: every, API: api, Gate: gate})
 }

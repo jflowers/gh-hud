@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -206,5 +207,102 @@ func TestWrapUpRelease_RefusesTheAgent(t *testing.T) {
 	}
 	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).WrapUpRelease(t.Context(), "c1"); !errors.Is(err, ErrNoDispatch) {
 		t.Errorf("no dispatcher: %v", err)
+	}
+}
+
+// gateGitHub is fakeGitHub with the release gate's calls: the token's
+// login and the reviews it gives.
+type gateGitHub struct {
+	*fakeGitHub
+	reviews []string
+}
+
+func (g *gateGitHub) User(context.Context) (string, error) { return "jflowers", nil }
+
+func (g *gateGitHub) ReviewDeployments(_ context.Context, repo string, runID int64, ids []int64, approve bool, comment string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.reviews = append(g.reviews, fmt.Sprintf("%s %d %v %v %s", repo, runID, ids, approve, comment))
+	return nil
+}
+
+// gatedHub is a hub whose release workflow declares the nonce input,
+// with a release gate.
+func gatedHub(t *testing.T) (*Hub, *gateGitHub, *releases.Gate) {
+	t.Helper()
+	gh := &gateGitHub{fakeGitHub: releasableGitHub()}
+	wf := base64.StdEncoding.EncodeToString([]byte("run-name: release ${{ inputs.tag }} ${{ inputs.nonce }}\non:\n  workflow_dispatch:\n    inputs:\n      tag: {}\n      nonce: {}\njobs:\n  r: { uses: jflowers/ship/.github/workflows/tag-release.yml@x }\n"))
+	gh.resp["repos/acme/tool/contents/.github/workflows/release.yml"] = `{"content": "` + wf + `"}`
+	// Any nonce: the dispatch's isn't known before it's made.
+	gh.resp["repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"] = `{"workflow_runs": []}`
+	gh.resp["repos/acme/tool/actions/runs/7"] = `{"id": 7, "run_attempt": 1, "path": ".github/workflows/release.yml", "display_title": "release v1.2.4",
+		"head_sha": "` + relHead + `", "status": "waiting", "actor": {"login": "mallory"}, "triggering_actor": {"login": "mallory"}}`
+	gh.resp["repos/acme/tool/actions/runs/7/pending_deployments"] = `[{"environment": {"id": 3, "name": "release"}, "current_user_can_approve": true}]`
+	gate := releases.NewGate(releases.GateOptions{Cuts: &releases.CutStore{}, API: gh})
+	rel := &fakeReleases{snap: releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool"}}}}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Releases: rel, ReleaseAPI: gh, ReleaseGate: gate,
+		Logf: func(string, ...any) {}})
+	return h, gh, gate
+}
+
+// TestCallerOwnerIsTheGatesOwner: the gate records only a cut whose
+// caller is releases.OwnerCaller, which must be the hub's owner.
+func TestCallerOwnerIsTheGatesOwner(t *testing.T) {
+	if CallerOwner != releases.OwnerCaller {
+		t.Fatalf("CallerOwner %q != releases.OwnerCaller %q", CallerOwner, releases.OwnerCaller)
+	}
+}
+
+// TestCutRelease_RecordsOnlyTheOwnersCut: the owner's cut is saved with
+// its nonce for the gate; the hub's own process's (the TUI's) isn't.
+func TestCutRelease_RecordsOnlyTheOwnersCut(t *testing.T) {
+	h, _, gate := gatedHub(t)
+	res, err := h.CutRelease(WithCaller(t.Context(), CallerOwner), "acme/tool", "v1.2.4", relHead, relHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cuts := gate.Cuts()
+	if len(cuts) != 1 || cuts[0].Nonce == "" || cuts[0].Nonce != res.Nonce || cuts[0].Caller != CallerOwner ||
+		cuts[0].Tag != "v1.2.4" || cuts[0].Head != relHead || cuts[0].Workflow != "release.yml" {
+		t.Fatalf("cuts = %+v (nonce sent %q)", cuts, res.Nonce)
+	}
+	if _, err := h.CutRelease(t.Context(), "acme/tool", "v1.2.4", relHead, relHead); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(gate.Cuts()); n != 1 {
+		t.Errorf("a local cut was recorded: %d cuts", n)
+	}
+	if _, err := h.CutRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", "v1.2.4", relHead, relHead); !errors.Is(err, ErrAgentRelease) || len(gate.Cuts()) != 1 {
+		t.Errorf("agent: %v, %d cuts", err, len(gate.Cuts()))
+	}
+}
+
+// TestReviewRelease: the owner approves or rejects a run that waits on
+// them; the agent token can't, and a repo outside repos.yaml is refused.
+func TestReviewRelease(t *testing.T) {
+	h, gh, _ := gatedHub(t)
+	if _, err := h.ReviewRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", 7, true); !errors.Is(err, ErrAgentRelease) {
+		t.Errorf("agent approve: %v", err)
+	}
+	if _, err := h.ReviewRelease(WithCaller(t.Context(), CallerAgent), "acme/tool", 7, false); !errors.Is(err, ErrAgentRelease) {
+		t.Errorf("agent reject: %v", err)
+	}
+	owner := WithCaller(t.Context(), CallerOwner)
+	if _, err := h.ReviewRelease(owner, "acme/other", 7, true); !errors.Is(err, releases.ErrRefused) {
+		t.Errorf("repo not in repos.yaml: %v", err)
+	}
+	if len(gh.reviews) != 0 {
+		t.Fatalf("reviewed %q despite refusing", gh.reviews)
+	}
+	w, err := h.ReviewRelease(owner, "acme/tool", 7, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gh.reviews) != 1 || gh.reviews[0] != "acme/tool 7 [3] true Approved by jflowers in gh-hud." || w.Actor != "mallory" {
+		t.Errorf("reviews %q, run %+v", gh.reviews, w)
+	}
+	off, _ := releaseHub(releasableGitHub())
+	if _, err := off.ReviewRelease(owner, "acme/tool", 7, true); !errors.Is(err, ErrNoReleases) {
+		t.Errorf("no gate: %v", err)
 	}
 }
