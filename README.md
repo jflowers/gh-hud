@@ -207,7 +207,7 @@ gh-hud queue [add|rm] …           # your queue
 gh-hud transcript <run|ref>       # a run's conversation (a ref: its newest run)
 gh-hud pane <run|ref>             # the screen of a run's live pane
 gh-hud rollout [-all]             # how far the fleet and toolkit rollouts have got (-all: every finished one too)
-gh-hud rollout pause|resume|apply-now|skip-wait|retry   # steer the fleet rollout (the F pane)
+gh-hud rollout pause|resume|apply-now|skip-wait|retry|retry-held   # steer the fleet rollout (the F pane)
 gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
 gh-hud release acme/app [tag] [-y]   # plan a release, ask, then cut it (see "Cut Release…")
 gh-hud release approve|reject acme/app [run] [-y]   # give the review a release run waits on (see "The release gate")
@@ -2958,8 +2958,9 @@ you`, and you get one notice ("fleet: lap1 needs you"; also to Slack with
 `[fleet] alertmanager`). The rest of the fleet goes on, and the
 rollout-done notice counts it as held. Move it by hand, with a second
 address first or from the console (jflowers/dotfiles#171), then press `r`
-twice in the fleet view (or `gh-hud rollout retry`): gh-hud lets that change
-through and rolls the machine out as usual. If you already applied the
+twice in the fleet view, or run `gh-hud rollout retry-held`: gh-hud lets
+that change through and rolls the machine out as usual. If you already
+applied the
 target on it yourself, it simply reads current. A newer commit on top
 keeps the hold without a second notice. The hold, and the change you let
 through, survive a restart.

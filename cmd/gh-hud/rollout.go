@@ -35,7 +35,7 @@ type rolloutCaller interface {
 
 // rolloutActions are the controls, as gh-hud rollout and
 // hud_rollout_control name them.
-var rolloutActions = []string{"pause", "resume", "apply-now", "skip-wait", "retry", "cancel"}
+var rolloutActions = []string{"pause", "resume", "apply-now", "skip-wait", "retry", "retry-held", "cancel"}
 
 // rolloutControl runs action. id names a toolkit rollout (tool@version):
 // retry and cancel take one; the others are the fleet's and take none.
@@ -62,27 +62,49 @@ func rolloutControl(ctx context.Context, c rolloutCaller, action, id string) (st
 		if err := fleetOnly(); err != nil {
 			return "", err
 		}
-		return "fleet rollout checking for its next step now", c.FleetApplyNow(ctx)
+		if err := c.FleetApplyNow(ctx); err != nil {
+			return "", err
+		}
+		return "fleet rollout checking for its next step now", nil
 	case "skip-wait":
 		if err := fleetOnly(); err != nil {
 			return "", err
 		}
-		return "the draining machine stops waiting for its agents and applies", c.FleetSkipWait(ctx)
+		if err := c.FleetSkipWait(ctx); err != nil {
+			return "", err
+		}
+		return "the draining machine stops waiting for its agents and applies", nil
 	case "retry":
 		if id == "" {
-			// One command, both jobs: failed machines go back to pending,
-			// held ones (their person moved them by hand) are let through.
 			if err := c.FleetRetry(ctx); err != nil {
 				return "", err
 			}
-			return "failed fleet machines set back to pending; rollout resumed", c.FleetRetryHeld(ctx)
+			return "failed fleet machines set back to pending; rollout resumed", nil
 		}
-		return "toolkit rollout " + id + " retrying", c.ToolkitControl(ctx, hub.ToolkitRetry, id)
+		if err := c.ToolkitControl(ctx, hub.ToolkitRetry, id); err != nil {
+			return "", err
+		}
+		return "toolkit rollout " + id + " retrying", nil
+	case "retry-held":
+		if err := fleetOnly(); err != nil {
+			return "", err
+		}
+		// The person moved the held machines by hand; this call is the
+		// confirmation that lets their change through, as the fleet
+		// view's second r press is. It is its own command, so a retry
+		// of the failed machines can't release a hold unconfirmed.
+		if err := c.FleetRetryHeld(ctx); err != nil {
+			return "", err
+		}
+		return "held machines set back to pending; their changes apply on the next poll", nil
 	case "cancel":
 		if id == "" {
 			return "", errors.New("cancel needs a toolkit rollout ID (tool@version); the fleet rollout pauses instead")
 		}
-		return "toolkit rollout " + id + " cancelled", c.ToolkitControl(ctx, hub.ToolkitCancel, id)
+		if err := c.ToolkitControl(ctx, hub.ToolkitCancel, id); err != nil {
+			return "", err
+		}
+		return "toolkit rollout " + id + " cancelled", nil
 	}
 	return "", fmt.Errorf("unknown action %q: want one of %s", action, strings.Join(rolloutActions, ", "))
 }
