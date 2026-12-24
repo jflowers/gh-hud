@@ -7,7 +7,7 @@ the pull request it names before reporting. The protocol lives in
 `internal/lean`; `internal/dispatch/lean.go` is dispatch's side of it.
 
 This plan declares the coverage strategy for that change (constitution
-Principle IV). The change shipped without one — PR #657's review flagged
+Principle VI). The change shipped without one — PR #657's review flagged
 it — so the strategy is declared here, retroactively but before merge.
 
 ## Coverage strategy
