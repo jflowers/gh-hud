@@ -30,8 +30,17 @@ under [Unreleased] until a release tags them.
   - Placement skips the hub ("no slots (max_concurrent = 0)"), and a
     dispatch aimed at it is refused.
   - Upkeep, drains and fleet rollouts still run on the hub.
-  - Tasks only the hub runs (such as `issue@claude`) and items whose labels
-    every worker excludes wait until a machine takes them.
+  - Tasks only the hub runs (such as `issue@claude` with no `machines`)
+    and items whose labels every worker excludes wait until a machine
+    takes them.
+- `issue@claude` runs on worker machines, not just the hub.
+  `[agents.claude] machines = ["mini2"]` names where it may run, and none
+  set is the hub, as before.
+  - On a worker the run gets a tab in that machine's herdr, which shows its
+    log. gh-hud checks the run over ssh, since herdr doesn't see a headless
+    agent. Cancel and the four-hour stop signal the run's process group
+    there.
+  - The login check runs on the machine the run is placed on.
 - **Wrap Up First…** on a due release's case opens an epic that ends in the
   release (#558, slice 3 of #548).
   - It opens "Release <repo> <tag>" with the wrap-up issues and a

@@ -1553,6 +1553,33 @@ do {
     check(r?.whereWords == "Nowhere free now (every checkout of acme/r is busy); the hub keeps trying for an hour", "nowhere free")
     check(ex.task("ci")?.autoWants == false && ex.task("ci")?.whereWords == "Runs on mini2:acme@x", "ci: meets, auto off")
     check(ex.stageWords == "Auto-dispatch stopped review; it waits on you: 2/2 rounds", "stage words: \(ex.stageWords)")
+    check(ex.verdict(r!) == "isn't called for:", "a task not called for isn't 'missing': \(ex.verdict(r!))")
+    check(ex.verdict(ex.task("ci")!) == "meets its rules; auto-dispatch won't: auto = true", "ci verdict: \(ex.verdict(ex.task("ci")!))")
+
+    // Review meets every rule and auto rule, but the stage stopped it: the
+    // verdict says so, not "auto-dispatch would take it".
+    var mine = Ghhud_V1_ExplainItemResponse()
+    var rv = Ghhud_V1_TaskRules()
+    rv.task = "review"
+    rv.meets = true
+    rv.rules = [rule("You opened it", true)]
+    rv.auto = [rule("auto = true", true)]
+    var fb = Ghhud_V1_TaskRules()
+    fb.task = "feedback"
+    fb.meets = true
+    fb.auto = [rule("auto = true", true)]
+    mine.tasks = [fb, rv]
+    mine.stage.kind = "you"
+    mine.stage.task = "review"
+    mine.stage.reason = "ran, nothing changed"
+    let stopped = ItemExplain(mine)
+    check(stopped.verdict(stopped.task("review")!) == "meets its rules; auto-dispatch stopped it, it waits on you: ran, nothing changed",
+          "stopped review: \(stopped.verdict(stopped.task("review")!))")
+    check(stopped.verdict(stopped.task("feedback")!) == "meets its rules; auto-dispatch is on review first",
+          "other step: \(stopped.verdict(stopped.task("feedback")!))")
+    mine.stage = Ghhud_V1_Stage()
+    let free = ItemExplain(mine)
+    check(free.verdict(free.task("review")!) == "meets its rules; auto-dispatch would take it", "no stage: \(free.verdict(free.task("review")!))")
 
     // Comment commands: why one is suggested, what another misses.
     var fsReview = Ghhud_V1_CommentRules()

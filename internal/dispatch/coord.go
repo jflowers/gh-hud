@@ -21,6 +21,7 @@ package dispatch
 //     PR that isn't ready for it.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -41,16 +42,24 @@ import (
 // errFollower refuses work in a gh-hud that doesn't own dispatch.
 var errFollower = errors.New("another gh-hud owns dispatch")
 
+// errClosing refuses a launch in a gh-hud that is quitting or restarting:
+// the agent would outlive the hub with no record of it.
+var errClosing = errors.New("gh-hud is stopping, so it starts no agents")
+
 const lockName = "dispatch.lock"
 
 // acquireOwnership takes the dispatch lock without blocking. It returns
 // false (and leaves the dispatcher a follower) when another process holds
-// it.
+// it, or once this one is closing: a loop still running after Close must
+// not take the lock back from the next gh-hud.
 func (d *Dispatcher) acquireOwnership() bool {
 	d.ownMu.Lock()
 	defer d.ownMu.Unlock()
 	if d.lock != nil {
 		return true
+	}
+	if d.closing {
+		return false
 	}
 	path := filepath.Join(d.o().StateDir, lockName)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
@@ -115,14 +124,88 @@ func (d *Dispatcher) followerErr() error {
 	return errFollower
 }
 
-// Close releases the dispatch lock.
+// drainPoll is how often Drain looks for launches still in progress.
+const drainPoll = 20 * time.Millisecond
+
+// Drain refuses new launches from here on and waits for the ones in
+// progress, so each is either on record or undone before Close releases
+// the lock: agents are detached, and one that outlives the hub unrecorded
+// can be dispatched again by the next. It returns what was still
+// launching when ctx ended, nil when nothing was. Cancel the launches'
+// own context first, or this waits for them to finish by themselves.
+func (d *Dispatcher) Drain(ctx context.Context) []string {
+	d.setClosing()
+	t := time.NewTicker(drainPoll)
+	defer t.Stop()
+	for {
+		launching := d.launching()
+		if len(launching) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return launching
+		case <-t.C:
+		}
+	}
+}
+
+func (d *Dispatcher) setClosing() {
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	d.closing = true
+}
+
+func (d *Dispatcher) isClosing() bool {
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	return d.closing
+}
+
+// launching lists the PRs and issues with a launch in progress, sorted.
+// Not claims: upkeep and reindexes hold those too, for up to hours, and
+// they start no agent.
+func (d *Dispatcher) launching() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []string
+	for _, refs := range d.starting {
+		out = append(out, refs...)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Close stops the dispatcher's background work and releases the dispatch
+// lock for good: this dispatcher never takes it again. Drain first, so
+// no launch loses its record.
 func (d *Dispatcher) Close() {
 	d.ownMu.Lock()
 	defer d.ownMu.Unlock()
+	d.closing = true
+	if d.bgcancel != nil {
+		d.bgcancel()
+	}
 	if d.lock != nil {
 		d.lock.Close()
 		d.lock = nil
 	}
+}
+
+// DrainAndClose composes the quit path: it waits for the launches in
+// progress, at most timeout, reports the ones still unfinished, and
+// releases the dispatch lock for good. The report is the operator's only
+// trace of an agent that may run unrecorded: the next gh-hud doesn't know
+// of it, so it can dispatch another. Cancel the hub's context first: with
+// the launches' own context cancelled they end by themselves, long before
+// a timeout this long.
+func (d *Dispatcher) DrainAndClose(timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if left := d.Drain(ctx); len(left) > 0 {
+		d.logger()("stopping with launches unfinished after %s, so their agents may run unrecorded: %s", timeout, strings.Join(left, ", "))
+	}
+	d.Close()
 }
 
 // refreshFollowerLocked reloads state.json in a follower when the owner
@@ -165,13 +248,17 @@ func (d *Dispatcher) refreshFollowerLocked() {
 
 // reserve claims a PR/issue and a checkout for one dispatch until release
 // is called. It fails when either is already claimed by a dispatch still
-// in preflight or launch. It also lines the dispatch up among the starts
+// in preflight or launch, or when gh-hud is stopping. It also lines the dispatch up among the starts
 // on m, so the slot check counts those claimed before it (startsAhead).
 func (d *Dispatcher) reserve(task Task, ref string, m Machine, dir string) (func(), error) {
 	refKey := "ref|" + ref
 	dirKey := "dir|" + m.key() + "|" + dir
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// Checked under mu, so Drain sees every launch that got past this.
+	if d.isClosing() {
+		return nil, errClosing
+	}
 	if d.claims == nil {
 		d.claims = map[string]string{}
 	}

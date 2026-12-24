@@ -138,11 +138,23 @@ func (f *deweyFacts) indexed() bool {
 
 // applyIndexHealth fills each row's index fields from the poll's facts,
 // reading dewey status first in the vaults that are due one.
+//
+// A checkout gh-hud is reindexing or keeping up isn't read either: the
+// reindex holds dewey.lock, so dewey status fails with "another Dewey
+// process is using this database", and graph.db changes throughout, so
+// every poll of a long reindex would read it and cache that failure as
+// the index's check. The rows' Reindexing and Upkeeping marks aren't set
+// yet here (machineWorkspaces' caller sets them), so the slots are read
+// directly.
 func (d *Dispatcher) applyIndexHealth(ctx context.Context, m Machine, rows []CheckoutHealth, now time.Time) {
 	manual := indexStatusWanted(ctx)
+	reindexing, upkeeping := d.reindexingDirs()[m.key()], d.upkeepingDirs()[m.key()]
+	held := func(dir string) bool {
+		return (reindexing != "" && samePath(reindexing, dir)) || (upkeeping != "" && samePath(upkeeping, dir))
+	}
 	var due []string
 	for _, h := range rows {
-		if h.Busy != "" || !h.facts.indexed() {
+		if h.Busy != "" || !h.facts.indexed() || held(h.Dir) {
 			continue
 		}
 		last, have := d.idxStatus.get(deweyBaseKey(m.key(), h.Dir))

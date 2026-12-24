@@ -393,6 +393,9 @@ func runServe(cfg *config.Config, cfgPath string, client *gh.Client, dir, sock s
 		log.Printf("apps reach the hub at %s (token in %s)", d.URL, filepath.Join(dir, api.DiscoveryName))
 	}
 	err = serveHub(ctx, cfg, h, dir, l, tcpReady)
+	// End the hub's loops even when serving failed. This also gives signals
+	// back their default, so a second Ctrl-C quits without the wait below.
+	stop()
 	cleanup()
 	if err != nil {
 		log.Printf("serve: %v", err)
@@ -448,7 +451,8 @@ func logEvents(ctx context.Context, h *hub.Hub) {
 }
 
 // buildHub builds the hub over this machine's dispatcher and fleet (each
-// nil when off or failing to start). cleanup releases the dispatch lock.
+// nil when off or failing to start). cleanup waits for agent launches in
+// progress and releases the dispatch lock; cancel the hub's context first.
 // buildHub builds the hub, its dispatcher and its fleet from cfg. The hub
 // watches cfgPath and applies what it can of each change.
 //
@@ -480,7 +484,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	if dispErr != nil {
 		disp = nil
 	} else {
-		cleanup = func() { disp.Close() }
+		cleanup = func() { disp.DrainAndClose(launchDrainTimeout) }
 	}
 
 	var fleetCoord *fleet.Coordinator
@@ -585,6 +589,11 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	}
 	return h, cleanup, quiet
 }
+
+// launchDrainTimeout bounds the wait for launches in progress at quit. With
+// their context cancelled they end by themselves, and this leaves time to
+// close the pane and put the checkout back.
+const launchDrainTimeout = 45 * time.Second
 
 // dispatchOptions are the dispatcher's options for cfg; the checkout dirs
 // and the ghws index come from startup (a change to them needs a restart).

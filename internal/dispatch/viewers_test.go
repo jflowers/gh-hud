@@ -13,14 +13,12 @@ import (
 // length of the test.
 func fakeHerdr(t *testing.T) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "herdr")
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "herdr")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"herdr $*\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	herdrBinary() // settle the once, then swap the path
-	old := herdrBinaryPath
-	herdrBinaryPath = bin
-	t.Cleanup(func() { herdrBinaryPath = old })
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestPaneTextReadsTheAgentsPane(t *testing.T) {

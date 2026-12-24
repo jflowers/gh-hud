@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/lean"
 )
 
 // Machine is a dispatch execution target: the hub itself (Local) or a
@@ -171,9 +172,10 @@ type unreachableError string
 func (e unreachableError) Error() string        { return string(e) }
 func (e unreachableError) Is(target error) bool { return target == errUnreachable }
 
-// shellQuote quotes s so a POSIX shell reads it as exactly one word.
+// shellQuote quotes s so a POSIX shell reads it as exactly one word
+// (lean.Quote; dispatch's call sites keep the local name).
 func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return lean.Quote(s)
 }
 
 // shellQuoteTilde quotes a path like shellQuote, but keeps a leading ~ or

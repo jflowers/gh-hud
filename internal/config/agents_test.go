@@ -31,9 +31,11 @@ func TestAgents_Defaults(t *testing.T) {
 
 func TestAgents_Refused(t *testing.T) {
 	for body, want := range map[string]string{
-		"[agents.claude]\nrepos = [\"acme/r\"]\n":                    "model is empty",
-		"[agents.other]\nmodel = \"x\"\n":                            "unknown agent",
-		"[agents.claude]\nmodel = \"x\"\npermission_mode = \"no\"\n": "permission_mode",
+		"[agents.claude]\nrepos = [\"acme/r\"]\n":                                                                   "model is empty",
+		"[agents.other]\nmodel = \"x\"\n":                                                                           "unknown agent",
+		"[agents.claude]\nmodel = \"x\"\npermission_mode = \"no\"\n":                                                "permission_mode",
+		"[agents.claude]\nmodel = \"x\"\nmachines = [\"nope\"]\n":                                                   "not a configured machine",
+		"[agents.claude]\nmodel = \"x\"\nmachines = [\"box\"]\n[[machines]]\nname = \"box\"\nrole = \"services\"\n": "services machine",
 	} {
 		if _, err := loadAgents(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Load(%q) = %v, want an error with %q", body, err, want)
@@ -56,5 +58,30 @@ func TestAgentConfig_Covers(t *testing.T) {
 		if got := tc.a.Covers("acme/r"); got != tc.want {
 			t.Errorf("%s: Covers = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestAgents_Machines(t *testing.T) {
+	cfg, err := loadAgents(t, "[agents.claude]\nmodel = \"opus\"\nrepos = [\"acme/r\"]\nmachines = [\"mini2\", \"local\"]\n[[machines]]\nname = \"mini2\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := cfg.Agents["claude"]
+	for name, want := range map[string]bool{"mini2": true, HubMachine: true, "lap2": false} {
+		if got := a.RunsOn(name); got != want {
+			t.Errorf("RunsOn(%q) = %v, want %v", name, got, want)
+		}
+	}
+	// The stored slice is canonicalized in place too, not just the
+	// predicate: "local" became HubMachine in cfg.Agents["claude"].Machines.
+	if len(a.Machines) != 2 || a.Machines[0] != "mini2" || a.Machines[1] != HubMachine {
+		t.Errorf("Machines = %q, want [%q %q]", a.Machines, "mini2", HubMachine)
+	}
+}
+
+func TestAgentConfig_RunsOnHubByDefault(t *testing.T) {
+	a := AgentConfig{}
+	if !a.RunsOn(HubMachine) || a.RunsOn("mini2") {
+		t.Errorf("no machines: RunsOn(hub) = %v, RunsOn(mini2) = %v; want the hub only", a.RunsOn(HubMachine), a.RunsOn("mini2"))
 	}
 }

@@ -486,7 +486,7 @@ func TestDispatchIn_CountsStartRecordedDuringAgentList(t *testing.T) {
 	script := "#!/bin/sh\ntouch '" + asked + "'\ni=0; while [ ! -e '" + answer + "' ] && [ $i -lt 500 ]; do i=$((i+1)); sleep 0.02; done\n" +
 		`echo '{"id":"1","result":{"agents":[]}}'` + "\n"
 	fakeHerdr(t)
-	if err := os.WriteFile(herdrBinaryPath, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(herdrBinary(), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var other sync.WaitGroup

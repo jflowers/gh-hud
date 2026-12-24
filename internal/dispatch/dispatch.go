@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -413,6 +414,20 @@ type Dispatcher struct {
 	blockedSince map[string]time.Time // machine|pane → first seen blocked
 	tuiBusy      map[string]bool      // machine|pane → TUI goroutine in flight
 	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
+	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
+	leanProbed   map[string]time.Time // run ID → when its last probe went out
+
+	// leanStartWait is how long a remote launcher has to write its process
+	// group; leanProbeEvery is how often a remote lean run is asked
+	// whether it's still going (lean.go). Fields, not package vars, so a
+	// test tunes its own dispatcher without racing the reaper.
+	leanStartWait  time.Duration
+	leanProbeEvery time.Duration
+	// bgctx is the parent of the contexts that outlive a request (a remote
+	// lean probe, the cancel watcher); bgcancel stops it when Close runs.
+	// A zero-value Dispatcher falls back to context.Background (bgCtx).
+	bgctx    context.Context
+	bgcancel context.CancelFunc
 
 	// graphql runs auto-merge's mutations (a hook for tests).
 	graphql func(ctx context.Context, query string, vars map[string]any) error
@@ -428,7 +443,7 @@ type Dispatcher struct {
 
 	// leanReady and leanPull check a lean agent's login and the pull
 	// request it names (hooks for tests; nil uses the real ones).
-	leanReady func(ctx context.Context) error
+	leanReady func(ctx context.Context, m Machine) error
 	leanPull  func(ctx context.Context, repo string, pr int) (lean.Pull, string, error)
 	// export runs `opencode export` (exportSession; stubbed in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
@@ -447,6 +462,7 @@ type Dispatcher struct {
 	starting map[string][]string
 	stateMod time.Time // state.json mtime at the last load or save
 	ownMu    sync.Mutex
+	closing  bool // guarded by ownMu: stopping, so no launch and no new lock (Drain)
 	// optsMu guards opts, which SetOptions swaps on a config reload; read
 	// it through o(). retired are machines a reload removed, kept so runs
 	// already on them stay reachable.
@@ -779,6 +795,8 @@ func New(opts Options) (*Dispatcher, error) {
 		caseGitHub: gh.New(),
 		mergeTried: map[string]string{},
 	}
+	d.leanStartWait, d.leanProbeEvery = 20*time.Second, 30*time.Second
+	d.bgctx, d.bgcancel = context.WithCancel(context.Background())
 	d.loadState()
 	d.loadQueueLocked()
 	d.loadSkipsLocked()
@@ -835,15 +853,6 @@ func (d *Dispatcher) dispatchWith(ctx context.Context, task Task, it model.Item,
 	name, args, title, err := d.taskCommand(task, it)
 	if err != nil {
 		return Record{}, err
-	}
-	if taskAgent(task) != "" {
-		ready := d.leanReady
-		if ready == nil {
-			ready = func(ctx context.Context) error { return lean.Ready(ctx, botTokenVar) }
-		}
-		if err := ready(ctx); err != nil {
-			return Record{}, err
-		}
 	}
 	v := d.buildState(ctx)
 	cands := candidates(v, task, it, d.o().InstancesOnly)
@@ -1017,6 +1026,11 @@ func recordLive(r Record, agents []herdrAgent) bool {
 	if r.ExitCode != nil || r.FinishedAt != nil {
 		return false
 	}
+	if r.Agent != "" && r.Machine != "" {
+		// herdr doesn't see a headless agent: a remote lean run is live
+		// until its probe finishes it (reapLeanLocked).
+		return true
+	}
 	if r.Runner == "herdr" && r.Mode == modeTUI {
 		return tuiPhaseOf(r, agents, time.Now()) == tuiLive
 	}
@@ -1042,14 +1056,19 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 	run := task // with its lean agent, if any
 	task = TaskBase(task)
-	if taskAgent(run) != "" && !m.Local {
-		return Record{}, fmt.Errorf("%s runs only on the hub", taskAgent(run))
-	}
 	ref := it.Ref()
 	// A machine you name runs only what its label rules take, like one
 	// placement picks.
 	if b := m.labelBlock(it.Labels); b != "" {
 		return Record{}, fmt.Errorf("%s %s, so it doesn't take %s", machineLabel(m), b, ref)
+	}
+	if agent := taskAgent(run); agent != "" {
+		if !d.o().Agents[agent].RunsOn(machineLabel(m)) {
+			return Record{}, fmt.Errorf("%s doesn't run on %s: [agents.%s] machines", agent, machineLabel(m), agent)
+		}
+		if err := d.leanReadyOn(ctx, m); err != nil {
+			return Record{}, err
+		}
 	}
 	// Hold the PR and the checkout from the busy checks until the run is
 	// recorded: the preflight below takes seconds, and without the claim a
@@ -1204,7 +1223,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
 
 	if taskAgent(run) != "" {
-		rec, err := d.dispatchLean(run, it, m, co, title, stash, auto)
+		rec, err := d.dispatchLean(ctx, run, it, m, co, title, stash, auto)
 		if err == nil {
 			mark(ctx, "launch")
 			rec = d.setStart(rec, startHead, "")
@@ -1817,6 +1836,7 @@ func (d *Dispatcher) cachedViewBase(snaps map[string]agentSnapshot, reach map[st
 		index:           map[string]*ghws.Index{"": d.localIndex()},
 		first:           d.o().First,
 		overlays:        d.o().Overlays,
+		runsOn:          func(agent, machine string) bool { return d.o().Agents[agent].RunsOn(machine) },
 		overlayWork:     d.overlayWorkSnapshot(),
 	}
 	if d.o().Runner != "herdr" {
@@ -2201,6 +2221,8 @@ func (d *Dispatcher) Sessions(ctx context.Context) ([]Session, error) {
 				s.State = a.Status
 				s.Running = true
 				s.Blocked = a.Status == "blocked"
+			} else if live && rec.Agent != "" {
+				s.Running = true
 			} else if ok {
 				used[a.PaneID] = true // finished TUI still closing
 			}
@@ -2443,9 +2465,32 @@ func (d *Dispatcher) loadState() {
 		return
 	}
 	var recs []Record
-	if json.Unmarshal(data, &recs) == nil {
-		d.records = recs
+	if err := json.Unmarshal(data, &recs); err != nil {
+		d.keepBadState(path, data, err)
+		return
 	}
+	d.records = recs
+}
+
+// logger returns d.logf, or the standard logger when it is unset: tests
+// set logf to capture lines.
+func (d *Dispatcher) logger() func(format string, args ...any) {
+	if d.logf == nil {
+		return log.Printf
+	}
+	return d.logf
+}
+
+// keepBadState copies a state.json that doesn't parse to state.json.bad
+// and says so: the next save replaces the file, and with it every run on
+// record.
+func (d *Dispatcher) keepBadState(path string, data []byte, cause error) {
+	bad := path + ".bad"
+	if !writeAtomic(bad, data) {
+		d.logger()("dispatch: %s doesn't parse, and couldn't be copied to %s: %v", path, bad, cause)
+		return
+	}
+	d.logger()("dispatch: %s doesn't parse, so its runs are lost to this gh-hud; kept a copy in %s: %v", path, bad, cause)
 }
 
 func (d *Dispatcher) saveStateLocked() {
@@ -2463,7 +2508,10 @@ func (d *Dispatcher) saveStateLocked() {
 		return
 	}
 	path := filepath.Join(d.o().StateDir, "state.json")
-	_ = os.WriteFile(path, data, 0o600)
+	// Never in place: a quit part way would leave a file that doesn't parse.
+	if !writeAtomic(path, data) {
+		return
+	}
 	if st, err := os.Stat(path); err == nil {
 		d.stateMod = st.ModTime()
 	}

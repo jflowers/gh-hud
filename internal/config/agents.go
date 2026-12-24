@@ -16,7 +16,8 @@ const DefaultPermissionMode = "auto"
 
 // AgentConfig is one [agents.<name>] table: a coding agent other than
 // opencode that takes a short prompt instead of a uf command
-// (dispatch/lean.go). It runs on the hub, started by hand.
+// (dispatch/lean.go). It runs on the machines the Machines field names, started by
+// hand.
 type AgentConfig struct {
 	// Model is the model the agent runs, as its CLI takes it. Required:
 	// these prompts rely on a frontier model, so it is never left to
@@ -32,6 +33,19 @@ type AgentConfig struct {
 	// PermissionMode is the CLI's permission mode: "auto" (default) or
 	// "bypassPermissions". Nobody answers a prompt either way.
 	PermissionMode string `toml:"permission_mode"`
+	// Machines are the dispatch machines the agent may run on: "hub" or
+	// a [[machines]] name. Empty is the hub only. Each needs the CLI
+	// installed and logged in.
+	Machines []string `toml:"machines"`
+}
+
+// RunsOn reports whether the agent may run on the machine named name
+// (HubMachine for the hub).
+func (a AgentConfig) RunsOn(name string) bool {
+	if len(a.Machines) == 0 {
+		return name == HubMachine
+	}
+	return slices.Contains(a.Machines, name)
 }
 
 // Covers reports whether the agent may run in repo ("owner/name").
@@ -43,8 +57,9 @@ func (a AgentConfig) Covers(repo string) bool {
 }
 
 // checkAgents fills the defaults of the [agents.<name>] tables and refuses
-// ones that can't work, naming the entry.
-func checkAgents(agents map[string]AgentConfig) error {
+// ones that can't work, naming the entry. machines are the [[machines]]
+// entries its machines may name.
+func checkAgents(agents map[string]AgentConfig, machines []Machine) error {
 	for name, a := range agents {
 		if name != AgentClaude {
 			return fmt.Errorf("[agents.%s]: unknown agent, want %s", name, AgentClaude)
@@ -58,7 +73,31 @@ func checkAgents(agents map[string]AgentConfig) error {
 		if modes := []string{"auto", "bypassPermissions"}; !slices.Contains(modes, a.PermissionMode) {
 			return fmt.Errorf("[agents.%s]: permission_mode %q: want %s", name, a.PermissionMode, strings.Join(modes, " or "))
 		}
+		for i, m := range a.Machines {
+			if err := agentMachine(HubName(m), machines); err != nil {
+				return fmt.Errorf("[agents.%s]: machines: %w", name, err)
+			}
+			a.Machines[i] = HubName(m)
+		}
 		agents[name] = a
 	}
 	return nil
+}
+
+// agentMachine refuses a name in an agent's machines that isn't a machine
+// that runs agents.
+func agentMachine(name string, machines []Machine) error {
+	if name == HubMachine {
+		return nil
+	}
+	for _, m := range machines {
+		if m.Name != name {
+			continue
+		}
+		if !m.RunsAgents() {
+			return fmt.Errorf("%q is a services machine, which runs no agents", name)
+		}
+		return nil
+	}
+	return fmt.Errorf("%q is not a configured machine (or %q)", name, HubMachine)
 }

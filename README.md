@@ -294,6 +294,7 @@ the paths. The hub runs `gh`, `git`, `ssh`, `herdr` and `opencode`, so
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>60</integer>
   <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/gh-hud.log</string>
 </dict>
 </plist>
@@ -310,6 +311,10 @@ With `KeepAlive`, launchd restarts the hub if it exits. While a dashboard
 runs its own hub, `gh-hud serve` exits with "already serving" and launchd
 retries every 10 seconds, taking over once that dashboard quits. Start
 your dashboards after the agent to attach to it from the start.
+
+Asked to stop, the hub cancels the agent launches in progress and waits up
+to 45 seconds for each to be recorded or undone, so no agent outlives it
+unrecorded. `ExitTimeOut` keeps launchd from killing it before that.
 
 The hub reads its config when it starts: restart it after editing
 `config.toml`.
@@ -2356,7 +2361,7 @@ can still dispatch any task by hand on any PR or issue.
 ### Lean agents
 
 `[agents.claude]` adds Claude Code as a second way to work an issue. It gets
-one short prompt ([`internal/dispatch/prompts/issue.md`](internal/dispatch/prompts/issue.md))
+one short prompt ([`internal/lean/prompts/issue.md`](internal/lean/prompts/issue.md))
 instead of a uf command: read the issue, implement it, test it, review the
 diff and open a PR, with no spec files. The issue has to say what's wanted.
 
@@ -2365,23 +2370,31 @@ diff and open a PR, with no spec files. The issue has to say what's wanted.
 model = "opus"                # required; never left to the CLI's default
 repos = ["jflowers/gh-hud"]   # and orgs, exclude_repos; none set = nowhere
 # permission_mode = "auto"    # or "bypassPermissions"
+# machines = ["mini2"]        # "hub" or [[machines]] names; none set = the hub
 ```
 
 The agent menu, `gh-hud dispatch --task` and `hud_dispatch` then offer
 `issue@claude` on those repos' issues. It is never the suggested task and
 never starts itself.
 
-- **Where:** the hub only, headless, in the same checkouts and slots as
-  other runs. Log in there first (`claude auth login`); a dispatch is
-  refused when `claude` is missing or logged out.
+- **Where:** the machines `machines` names (the hub when it names none),
+  headless, in the same checkouts and slots as other runs. Install
+  `claude` and log in on each first (`claude auth login`); a dispatch is
+  refused on a machine where `claude` is missing or logged out.
+- **On a worker** the run gets a tab in that machine's herdr, which shows
+  its log as it goes. herdr doesn't see a headless agent, so gh-hud
+  checks the run over ssh about every 30 seconds instead. The run's log,
+  launcher and exit status stay in `~/.local/state/gh-hud/lean` on the
+  worker. Its transcript opens there (`claude --resume`) over ssh.
 - **Billing:** the run doesn't see `ANTHROPIC_*` variables, so it uses the
-  CLI's login rather than an API key from the hub's environment.
+  CLI's login rather than an API key from the machine's environment.
 - **Access:** no MCP servers. Nobody answers a question or a permission
   prompt: an action the permission mode doesn't allow is denied.
 - **Outcome:** the agent ends with a `run-result:` line. A run is ok only if
   the PR it names is on GitHub, yours, and opened or updated by the run. One
   that takes over 4 hours is stopped.
 - **After a hub restart** the run goes on, and the hub finishes its record.
+  A worker's run never depended on the hub's process.
 
 Epics, auto-dispatch and PR tasks stay on opencode.
 

@@ -22,17 +22,18 @@ import (
 // machineView is the scheduler's snapshot of dispatch state across
 // machines: a pure value, so placement decisions are table-testable.
 type machineView struct {
-	local           Machine                    // hub machine, Max = local slot count
-	remotes         []Machine                  // enabled remotes, config order
-	reach           map[string]bool            // remote name → herdr-reachable
-	live            map[string]int             // record machine key → live count
-	liveRefMachines map[string]map[string]bool // ref → machine keys running it
-	liveRef         map[string]Record          // ref → a live record on it
-	liveDirs        map[string]map[string]bool // machine key → dirs with a live record
-	draining        map[string]bool            // machine key → drained for fleet rollout
-	index           map[string]*ghws.Index     // machine key → checkout index
-	first           []string                   // dispatch_first: names first in line
-	overlays        map[string]string          // overlay repo (lowercased) → repo it's linked into
+	local           Machine                          // hub machine, Max = local slot count
+	remotes         []Machine                        // enabled remotes, config order
+	reach           map[string]bool                  // remote name → herdr-reachable
+	live            map[string]int                   // record machine key → live count
+	liveRefMachines map[string]map[string]bool       // ref → machine keys running it
+	liveRef         map[string]Record                // ref → a live record on it
+	liveDirs        map[string]map[string]bool       // machine key → dirs with a live record
+	draining        map[string]bool                  // machine key → drained for fleet rollout
+	index           map[string]*ghws.Index           // machine key → checkout index
+	first           []string                         // dispatch_first: names first in line
+	overlays        map[string]string                // overlay repo (lowercased) → repo it's linked into
+	runsOn          func(agent, machine string) bool // [agents.<name>] machines: where each lean agent runs; nil runs none
 	// overlayWork: machine key → workspace → why its overlays refuse a
 	// dispatch (overlay_placement.go); leftovers: machine key + "\x00" +
 	// dir → the issue whose leftovers a retry may resume there.
@@ -106,7 +107,7 @@ func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
 		return "unreachable"
 	case !m.AllowsTask(TaskBase(task)):
 		return "doesn't take " + string(TaskBase(task))
-	case taskAgent(task) != "" && !m.Local:
+	case taskAgent(task) != "" && (v.runsOn == nil || !v.runsOn(taskAgent(task), machineLabel(m))):
 		return "doesn't run " + taskAgent(task)
 	}
 	if b := m.labelBlock(it.Labels); b != "" {

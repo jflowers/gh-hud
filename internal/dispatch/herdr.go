@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -21,26 +20,18 @@ import (
 // workspace whose root pane hosts the agent process. Remote machines run
 // their own herdr server; every CLI call targets it with --machine <label>.
 
-var (
-	herdrOnce       sync.Once
-	herdrBinaryPath string
-)
-
+// herdrBinary is the herdr CLI to call, resolved on every call so a test
+// can put a fake on PATH.
 func herdrBinary() string {
-	herdrOnce.Do(func() {
-		if p, err := exec.LookPath("herdr"); err == nil {
-			herdrBinaryPath = p
-			return
+	if p, err := exec.LookPath("herdr"); err == nil {
+		return p
+	}
+	for _, p := range []string{"/opt/homebrew/bin/herdr", "/usr/local/bin/herdr"} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
 		}
-		for _, p := range []string{"/opt/homebrew/bin/herdr", "/usr/local/bin/herdr"} {
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				herdrBinaryPath = p
-				return
-			}
-		}
-		herdrBinaryPath = "herdr"
-	})
-	return herdrBinaryPath
+	}
+	return "herdr"
 }
 
 type herdrError struct {

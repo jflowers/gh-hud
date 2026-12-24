@@ -6,12 +6,16 @@ package dispatch
 // The run is recorded as the plain task with Record.Agent set, so epics,
 // resumes and slots treat it like any other.
 //
-// A lean run is headless and local to the hub. It gets no MCP servers (the
-// user's include gh-hud's own, which can dispatch) and none of the hub's
-// model API keys, which would bill the run to the key instead of the CLI's
-// login. Its output is the run's log; a small shell wrapper writes the
-// exit status beside it, so a hub that restarted mid-run can still finish
-// the record (reapLeanLocked).
+// A lean run is headless. It runs on the machines [agents.<name>] names:
+// on the hub as a child of gh-hud, on a worker in a herdr pane, where a
+// launcher script (lean.Launcher) runs it and leaves its process group,
+// log and exit status on the worker's disk for the hub to read over ssh.
+// It gets no MCP servers (the user's include gh-hud's own, which can
+// dispatch) and none of the machine's model API keys, which would bill the
+// run to the key instead of the CLI's login. A small shell wrapper writes
+// the exit status beside the log, so a hub that restarted mid-run can
+// still finish the record (reapLeanLocked). herdr doesn't see a headless
+// agent, so a remote run's liveness and stop go by its process group.
 //
 // The agent ends with a run-result line. "done" is checked against GitHub:
 // the run succeeded only if the pull request it names is there.
@@ -90,10 +94,81 @@ func (d *Dispatcher) withLean(it model.Item, tasks []Task) []Task {
 	return out
 }
 
+// leanShell runs scripts on m for internal/lean.
+func leanShell(m Machine) lean.Shell {
+	return func(ctx context.Context, script string) (string, error) {
+		out, _, err := m.RunFull(ctx, "", "sh", "-c", script)
+		return out, err
+	}
+}
+
+// leanReadyOn refuses a lean run on m when claude isn't installed or
+// logged in there.
+func (d *Dispatcher) leanReadyOn(ctx context.Context, m Machine) error {
+	if d.leanReady != nil {
+		return d.leanReady(ctx, m)
+	}
+	return lean.Ready(ctx, machineLabel(m), leanShell(m), botTokenVar)
+}
+
+// leanFile reads a lean run's file on the machine that ran it.
+func leanFile(ctx context.Context, m Machine, path string) ([]byte, error) {
+	if m.Local {
+		return os.ReadFile(path)
+	}
+	out, err := m.Run(ctx, "", "cat", path)
+	return []byte(out), err
+}
+
+// leanArgs is the run's claude argv, and its session.
+func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Checkout, title string) ([]string, string, error) {
+	cfg, err := d.leanFor(task, it)
+	if err != nil {
+		return nil, "", err
+	}
+	rules := ""
+	if wantsOrgRules(it) {
+		rules = string(orgRulesMD)
+	}
+	session := lean.NewSessionID()
+	prompt := lean.Prompt(it, d.resumeNote(m, co.Dir, it.Ref()))
+	return lean.Args(cfg, session, title, rules, prompt), session, nil
+}
+
+// leanLogName is the file name of a new run's log.
+func leanLogName(task Task, it model.Item) string {
+	return fmt.Sprintf("%d-%s-%s.jsonl", time.Now().UnixNano(), sanitize(string(task)), sanitize(it.Ref()))
+}
+
+// leanRecord is the record of a lean run that just started.
+func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, session, log string, auto bool) Record {
+	base := TaskBase(task)
+	return Record{
+		Task:        base,
+		Agent:       taskAgent(task),
+		Ref:         it.Ref(),
+		Repo:        it.Repo,
+		Num:         it.Num,
+		Dir:         co.Dir,
+		Workspace:   co.Workspace,
+		Log:         log,
+		Title:       title,
+		SessionID:   session,
+		StartedAt:   time.Now().UTC(),
+		Stash:       stash,
+		Fingerprint: fingerprint(base, it),
+		Auto:        auto,
+		Start:       startState(it),
+	}
+}
+
 // dispatchLean starts the agent task names in the checkout, detached, and
 // records the run.
-func (d *Dispatcher) dispatchLean(task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
-	cfg, err := d.leanFor(task, it)
+func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
+	if !m.Local {
+		return d.dispatchLeanRemote(ctx, task, it, m, co, title, stash, auto)
+	}
+	args, session, err := d.leanArgs(task, it, m, co, title)
 	if err != nil {
 		return Record{}, err
 	}
@@ -101,19 +176,13 @@ func (d *Dispatcher) dispatchLean(task Task, it model.Item, m Machine, co ghws.C
 	if err != nil {
 		return Record{}, err
 	}
-	rules := ""
-	if wantsOrgRules(it) {
-		rules = string(orgRulesMD)
-	}
-	base, session := TaskBase(task), lean.NewSessionID()
-	prompt := lean.Prompt(it, d.resumeNote(m, co.Dir, it.Ref()))
-	logPath := filepath.Join(d.o().StateDir, "logs", fmt.Sprintf("%d-%s-%s.jsonl", time.Now().UnixNano(), sanitize(string(task)), sanitize(it.Ref())))
+	logPath := filepath.Join(d.o().StateDir, "logs", leanLogName(task, it))
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return Record{}, fmt.Errorf("create log: %w", err)
 	}
 	defer f.Close() //nolint:errcheck // the child holds its own descriptor
-	argv := append([]string{"-c", lean.Script, "sh", lean.ExitFile(logPath), bin}, lean.Args(cfg, session, title, rules, prompt)...)
+	argv := append([]string{"-c", lean.Script, "sh", lean.ExitFile(logPath), bin}, args...)
 	cmd := exec.Command("sh", argv...) //nolint:gosec // G204: a fixed script; the arguments are never parsed by the shell
 	cmd.Dir = co.Dir
 	cmd.Env = lean.Env(os.Environ(), botTokenVar)
@@ -122,25 +191,8 @@ func (d *Dispatcher) dispatchLean(task Task, it model.Item, m Machine, co ghws.C
 	if err := cmd.Start(); err != nil {
 		return Record{}, fmt.Errorf("start claude: %w", err)
 	}
-	rec := Record{
-		Task:        base,
-		Agent:       taskAgent(task),
-		Ref:         it.Ref(),
-		Repo:        it.Repo,
-		Num:         it.Num,
-		Dir:         co.Dir,
-		Workspace:   co.Workspace,
-		PID:         cmd.Process.Pid,
-		Log:         logPath,
-		Title:       title,
-		SessionID:   session,
-		StartedAt:   time.Now().UTC(),
-		Stash:       stash,
-		Fingerprint: fingerprint(base, it),
-		Auto:        auto,
-		Start:       startState(it),
-		Runner:      "local",
-	}
+	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
+	rec.PID, rec.Runner = cmd.Process.Pid, "local"
 	d.mu.Lock()
 	d.records = append(d.records, rec)
 	if d.leanOwned == nil {
@@ -156,18 +208,122 @@ func (d *Dispatcher) dispatchLean(task Task, it model.Item, m Machine, co ghws.C
 	return rec, nil
 }
 
+// dispatchLeanRemote starts the agent in a herdr pane on the worker m: it
+// writes the launcher beside the run's log there, has a fresh tab's shell
+// run it, and records the run once the launcher has written its process
+// group.
+func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
+	args, session, err := d.leanArgs(task, it, m, co, title)
+	if err != nil {
+		return Record{}, err
+	}
+	if err := ensureHerdrServer(ctx, m); err != nil {
+		return Record{}, err
+	}
+	out, err := m.Run(ctx, "", "sh", "-c", lean.WriteScript(leanLogName(task, it)+".sh", lean.Launcher(co.Dir, args, botTokenVar)))
+	if err != nil {
+		return Record{}, fmt.Errorf("write the launcher on %s: %w", m.Name, err)
+	}
+	script := strings.TrimSpace(out)
+	logPath := strings.TrimSuffix(script, ".sh")
+	wsID, err := herdrWorkspaceFor(ctx, m, co.Workspace, filepath.Dir(co.Dir))
+	if err != nil {
+		leanRemove(ctx, m, logPath)
+		return Record{}, fmt.Errorf("herdr workspace: %w", err)
+	}
+	paneID, err := herdrNewTab(ctx, m, wsID, co.Dir, fmt.Sprintf("%s %s#%d", task, shortRepo(it.Repo), it.Num))
+	if err != nil {
+		leanRemove(ctx, m, logPath)
+		return Record{}, fmt.Errorf("herdr tab: %w", err)
+	}
+	if err := herdrPaneReady(ctx, m, paneID, false, agentSetup{}); err != nil {
+		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
+		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
+	}
+	if _, err := herdrRun(ctx, m, "pane", "run", paneID, "sh "+shellQuote(script)); err != nil {
+		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
+		return Record{}, fmt.Errorf("start %s in herdr pane %s: %w", taskAgent(task), paneID, err)
+	}
+	pgid, err := leanPgid(ctx, m, logPath, d.leanStartWait)
+	if err != nil {
+		closePane(ctx, m, paneID)
+		leanRemove(ctx, m, logPath)
+		return Record{}, err
+	}
+	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
+	rec.Machine, rec.PID = m.key(), pgid
+	rec.Runner, rec.WSID, rec.PaneID = "herdr", wsID, paneID
+	d.mu.Lock()
+	d.records = append(d.records, rec)
+	d.saveStateLocked()
+	d.mu.Unlock()
+	d.invalidateAgents()
+	return rec, nil
+}
+
+// leanPgid waits for the launcher of the run logging to log on m to write
+// its process group. A group of 1 or less is init's, never a launcher's,
+// so it keeps waiting until wait runs out.
+func leanPgid(ctx context.Context, m Machine, log string, wait time.Duration) (int, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		out, err := m.Run(ctx, "", "cat", lean.PgidFile(log))
+		if n, perr := strconv.Atoi(strings.TrimSpace(out)); err == nil && perr == nil && n > 1 {
+			return n, nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
+		}
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
+		case <-timer.C:
+		}
+	}
+}
+
+// leanRemove best-effort removes a run's remote files: the launcher
+// script and the log with its process-group and exit-status siblings. A
+// dispatch that fails after writing the launcher leaves nothing behind.
+func leanRemove(ctx context.Context, m Machine, log string) {
+	paths := []string{log, log + ".sh", lean.PgidFile(log), lean.PgidFile(log) + ".tmp", lean.ExitFile(log), lean.ExitFile(log) + ".tmp"}
+	for i, p := range paths {
+		paths[i] = shellQuote(p)
+	}
+	_, _ = m.Run(ctx, "", "sh", "-c", "rm -f "+strings.Join(paths, " "))
+}
+
 // reapLeanLocked stops lean runs past lean.MaxRun, and finishes the ones
-// whose process ended with nobody waiting for it: the hub that started
-// them has restarted since. d.mu is held.
+// whose process ended with nobody waiting for it: on the hub, because the
+// hub that started them has restarted since; on a worker, always (a probe
+// over ssh asks). d.mu is held.
 func (d *Dispatcher) reapLeanLocked(now time.Time) {
 	for _, r := range d.records {
 		if r.Agent == "" || finished(r) {
 			continue
 		}
-		if now.Sub(r.StartedAt) > lean.MaxRun && r.PID > 0 {
+		id := runID(r)
+		if r.Machine != "" {
+			if d.leanOwned[id] || d.leanProbing[id] || now.Sub(d.leanProbed[id]) < d.leanProbeEvery {
+				continue
+			}
+			if d.leanProbing == nil {
+				d.leanProbing, d.leanProbed = map[string]bool{}, map[string]time.Time{}
+			}
+			d.leanProbing[id], d.leanProbed[id] = true, now
+			go d.probeLean(r, now.Sub(r.StartedAt) > lean.MaxRun)
+			continue
+		}
+		// A pid of 1 or less is state corruption, not a child: never
+		// signal it.
+		if now.Sub(r.StartedAt) > lean.MaxRun && r.PID > 1 {
 			_ = syscall.Kill(-r.PID, syscall.SIGTERM)
 		}
-		if d.leanOwned[runID(r)] {
+		if d.leanOwned[id] {
 			continue
 		}
 		// A hub that restarted in place is still the parent, and an
@@ -179,12 +335,85 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 		if pidAlive(r.PID) {
 			continue
 		}
-		if d.leanOwned == nil {
-			d.leanOwned = map[string]bool{}
-		}
-		d.leanOwned[runID(r)] = true
+		d.ownLeanLocked(id)
 		go d.finishRecord(r, nil, false)
 	}
+}
+
+// ownLeanLocked claims finishing the run: false when another goroutine
+// already has. d.mu is held.
+func (d *Dispatcher) ownLeanLocked(id string) bool {
+	if d.leanOwned[id] {
+		return false
+	}
+	if d.leanOwned == nil {
+		d.leanOwned = map[string]bool{}
+	}
+	d.leanOwned[id] = true
+	return true
+}
+
+// bgCtx is the parent for work that outlives a request (a remote lean
+// probe, the cancel watcher): the dispatcher's own background context
+// when New built it, the ambient background for a zero-value one.
+func (d *Dispatcher) bgCtx() context.Context {
+	if d.bgctx != nil {
+		return d.bgctx
+	}
+	return context.Background()
+}
+
+// probeLean asks a remote lean run's machine whether it's still going,
+// stopping it first with stop set, and finishes it once it isn't. An
+// unreachable machine leaves it for the next probe.
+func (d *Dispatcher) probeLean(r Record, stop bool) {
+	ctx, cancel := context.WithTimeout(d.bgCtx(), 30*time.Second)
+	defer cancel()
+	state, err := leanState(ctx, d.machineFor(r.Machine), r, stop)
+	id := runID(r)
+	d.mu.Lock()
+	delete(d.leanProbing, id)
+	mine := err == nil && state != lean.ProbeLive && d.ownLeanLocked(id)
+	d.mu.Unlock()
+	if mine {
+		d.finishRecord(r, nil, true)
+	}
+}
+
+// leanState is what a remote lean run's probe answers.
+func leanState(ctx context.Context, m Machine, r Record, stop bool) (string, error) {
+	if r.PID <= 0 {
+		return lean.ProbeGone, nil
+	}
+	out, err := m.Run(ctx, "", "sh", "-c", lean.ProbeScript(r.Log, r.PID, stop))
+	return strings.TrimSpace(out), err
+}
+
+// cancelLeanRemote stops a remote lean run's process group, then finishes
+// the record once nothing of it is left, or after cancelGone.
+func (d *Dispatcher) cancelLeanRemote(ctx context.Context, rec Record) error {
+	m := d.machineFor(rec.Machine)
+	if _, err := leanState(ctx, m, rec, true); err != nil {
+		return fmt.Errorf("stop %s on %s: %w", rec.Agent, m.Name, err)
+	}
+	go func() { //nolint:gosec // G118: finishes after the request, on its own timeout
+		bg, cancel := context.WithTimeout(d.bgCtx(), cancelGone+5*time.Second)
+		defer cancel()
+		deadline := time.Now().Add(cancelGone)
+		for time.Now().Before(deadline) {
+			if st, err := leanState(bg, m, rec, false); err == nil && st != lean.ProbeLive {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		d.mu.Lock()
+		mine := d.ownLeanLocked(runID(rec))
+		d.mu.Unlock()
+		if mine {
+			d.finishRecord(rec, nil, true)
+		}
+	}()
+	return nil
 }
 
 // leanFailed is a failed outcome.
@@ -193,15 +422,16 @@ func leanFailed(summary, reason string) outcome {
 	return outcome{code: &one, summary: summary, reason: truncateRunes(reason, 300)}
 }
 
-// readLean is a finished lean run's outcome. read overrides how the pull
-// request a run claims is checked; nil uses GitHub.
-func readLean(ctx context.Context, r Record, read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
-	log, err := os.ReadFile(r.Log)
+// readLean is a finished lean run's outcome; file reads the run's files
+// where it ran. read overrides how the pull request a run claims is
+// checked; nil uses GitHub.
+func readLean(ctx context.Context, r Record, file func(context.Context, string) ([]byte, error), read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
+	log, err := file(ctx, r.Log)
 	if err != nil {
 		return outcome{reason: "read the run's log: " + err.Error()}
 	}
 	var exit *int
-	if b, err := os.ReadFile(lean.ExitFile(r.Log)); err == nil {
+	if b, err := file(ctx, lean.ExitFile(r.Log)); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
 			exit = &n
 		}

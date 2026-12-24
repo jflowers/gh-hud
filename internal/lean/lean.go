@@ -3,12 +3,12 @@
 // with, and the log it writes — read back as events, a verdict, and a
 // transcript.
 //
-// A lean run is headless and local to the hub. It gets no MCP servers (the
-// user's include gh-hud's own, which can dispatch) and none of the hub's
-// model API keys, which would bill the run to the key instead of the CLI's
-// login. Its output is the run's log; a small shell wrapper (Script)
-// writes the exit status beside it, so a hub that restarted mid-run can
-// still finish the record.
+// A lean run is headless, on the hub or on a worker (remote.go). It gets
+// no MCP servers (the user's include gh-hud's own, which can dispatch) and
+// none of the machine's model API keys, which would bill the run to the
+// key instead of the CLI's login. Its output is the run's log; a small
+// shell wrapper (Script, or Launcher on a worker) writes the exit status
+// beside it, so a hub that restarted mid-run can still finish the record.
 //
 // The agent ends with a run-result line. "done" is checked against GitHub:
 // the run succeeded only if the pull request it names is there.
@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -43,11 +42,41 @@ const (
 	resultLine = "run-result:"
 	// MaxRun is how long a lean run may take before it is stopped.
 	MaxRun = 4 * time.Hour
-	// Script runs "$@" and leaves its exit status in the file $1. The
-	// trap has it outlive a cancel's SIGTERM until the agent is gone,
-	// so nothing is still writing when the checkout is cleaned up.
-	Script = `trap : TERM; f=$1; shift; "$@"; rc=$?; echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
+	// Script runs "$@" and leaves its exit status in the file $1. Its
+	// stopTrap has it outlive a cancel's SIGTERM until the agent is
+	// gone, so nothing is still writing when the checkout is cleaned up,
+	// and passes the stop on however it lands around the agent's start.
+	Script = `f=$1; shift
+` + stopTrap + `"$@" &
+` + stopStarted + `while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
+kill $nudge 2>/dev/null
+echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
 )
+
+// stopTrap is the shell that keeps a launcher alive through a stop
+// (SIGTERM to its process group) and passes the stop on to the agent it
+// starts. One TERM isn't enough: a stop that lands while the launcher is
+// forking (macOS doesn't restart fork for a pending signal) never reaches
+// the newborn child, and one that lands just after can be lost while the
+// child still has this trap. So once the agent's pid is known, a stop
+// starts a helper that re-sends TERM after a second and then after gaps
+// that grow. An agent that traps TERM to shut down defers a TERM that
+// lands mid-trap and starts the trap over; at a fixed one-second cadence
+// that resonates with a trap a second or longer, and the agent never
+// gets a quiet window to finish. The gaps stay small besides: the helper
+// is killed mid-sleep once the agent is gone, and that orphaned sleep
+// must not linger in the group a stop leaves behind. The launcher runs
+// stopStarted right after the agent's fork, then waits.
+const stopTrap = `stop= pid= nudge=
+nudge_() { [ -n "$nudge" ] || { ( for g in 1 1.5 3; do sleep "$g"; kill -TERM "$pid" 2>/dev/null || exit; done ) & nudge=$!; }; }
+trap 'stop=1; [ -z "$pid" ] || nudge_' TERM
+`
+
+// stopStarted follows the agent's fork in a launcher that set stopTrap:
+// it notes the agent's pid and passes on a stop that came before it.
+const stopStarted = `pid=$!
+[ -z "$stop" ] || nudge_
+`
 
 // Prompt is the prompt for an issue; note says what an earlier run left,
 // "" for nothing.
@@ -103,28 +132,24 @@ func Binary() (string, error) {
 	return p, nil
 }
 
+// Shell runs a POSIX shell script on a machine and returns what it
+// printed, and how it ended.
+type Shell func(ctx context.Context, script string) (string, error)
+
+// LocalShell runs a script on the hub.
+func LocalShell(ctx context.Context, script string) (string, error) {
+	out, err := exec.CommandContext(ctx, "sh", "-c", script).Output()
+	return string(out), err
+}
+
 // Ready refuses a lean run before any checkout is touched when the agent
-// isn't installed or logged in.
-func Ready(ctx context.Context, dropTokens ...string) error {
-	bin, err := Binary()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// isn't installed or logged in on the machine called where, which run
+// reaches.
+func Ready(ctx context.Context, where string, run Shell, dropTokens ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "auth", "status")
-	cmd.Env = Env(os.Environ(), dropTokens...)
-	out, err := cmd.Output() // exits non-zero when logged out, and still answers
-	var st struct {
-		LoggedIn bool `json:"loggedIn"`
-	}
-	if jerr := json.Unmarshal(out, &st); jerr != nil {
-		return fmt.Errorf("claude auth status: %w", errors.Join(err, jerr))
-	}
-	if !st.LoggedIn {
-		return errors.New("claude isn't logged in on the hub: run `claude auth login` there")
-	}
-	return nil
+	out, err := run(ctx, StatusScript(dropTokens...))
+	return ParseStatus(out, err, where)
 }
 
 // NewSessionID is a random (version 4) UUID.

@@ -1,8 +1,8 @@
 # gh-hud — plan: working an issue with Claude Code (issue@claude)
 
 The lean agent lets a configured `[agents.<name>]` work an issue with a
-Claude Code CLI instead of an opencode session: the hub launches `claude`
-detached in the item's checkout, judges its `run-result:` line, and checks
+Claude Code CLI instead of an opencode session: gh-hud launches `claude`
+detached in the item's checkout, on the hub or in a worker's herdr pane, judges its `run-result:` line, and checks
 the pull request it names before reporting. The protocol lives in
 `internal/lean`; `internal/dispatch/lean.go` is dispatch's side of it.
 
@@ -28,8 +28,17 @@ tests spawn real child processes; they skip under `-short`.
 | Judge: result parsing (done, failed, no PR, no line, CLI error, no result event, killed, malformed `run-result:` JSON) | unit over log bytes | `internal/lean`: `TestJudgeLean` |
 | Judge: transcripts render the stream-json log | unit over log bytes | `internal/lean`: `TestLeanTranscript` |
 | PR-verify: the named pull request is open, updated, and by the operator | unit with a `leanPull` hook | `internal/dispatch`: `TestReadLean_ChecksThePull` |
-| Routing: lean tasks are offered only where configured, and only on the hub | unit | `internal/dispatch`: `TestLean_OfferedOnlyWhereConfigured`, `TestLean_HubOnly` |
-| Config: agent parsing, refusals, repo coverage | unit | `internal/config`: `TestAgents_Defaults`, `TestAgents_Refused`, `TestAgentConfig_Covers` |
+| Routing: lean tasks are offered only where configured, and placed only on the machines `machines` names (the hub by default) | unit | `internal/dispatch`: `TestLean_OfferedOnlyWhereConfigured`, `TestLean_PlacedOnItsMachines`, `TestLean_RefusedOffItsMachines` |
+| Config: agent parsing, refusals (incl. unknown and services machines), repo coverage, machines | unit | `internal/config`: `TestAgents_Defaults`, `TestAgents_Refused`, `TestAgentConfig_Covers`, `TestAgents_Machines`, `TestAgentConfig_RunsOnHubByDefault` |
+| Worker: the launcher logs, writes its process group and exit status, scrubs the env, survives a group `TERM` to record 143, and reports a missing `claude` | integration, real `sh`, fake `claude` | `internal/lean`: `TestLauncher_Finishes`, `TestLauncher_Stop`, `TestLauncher_Missing`, `TestProbe_Gone` |
+| Worker: launch in a herdr pane, probe-driven finish, pane closed, transcript read over ssh | integration, fake `ssh` and `herdr` that run here | `internal/dispatch`: `TestLeanRemote_RunsInAPaneAndFinishes` |
+| Worker: login refusal names the machine; a launcher that never starts closes its pane and leaves no record | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_NotLoggedIn`, `TestLeanRemote_LauncherNeverStarts` |
+| Worker: cancel stops the process group, records the cancel reason, and discards the checkout; four-hour stop | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_Cancel`, `TestLeanRemote_StopsRunsPastFourHours` |
+| Worker: every launch-refusal leg (ssh write, herdr server/workspace/tab, pane ready, pane run) refuses, leaves no record, removes the launcher files it wrote, and closes only the pane that existed | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_LaunchFailures` |
+| Worker: a probe that can't reach the machine leaves the live run untouched; a stop that fails rolls the cancel back | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_ProbeFailsRunStays`, `TestLeanRemote_CancelStopFails` |
+| Worker: placement through the candidate loop lands on the configured machine; Sessions lists a running agent with no pane | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_PlacedByDispatch`, `TestLeanRemote_SessionsShowsRunning` |
+| Worker: launcher hardening — refuses a stolen log, private exclusive script writes, hostile env tokens scrubbed, probe kill forms locked (init's group never signalled), dash compatibility | integration, real `sh`, fake `claude` | `internal/lean`: `TestLauncher_RefusesAStolenLog`, `TestWriteScript_PrivateAndExclusive`, `TestUnsetEnv_HostileToken`, `TestProbeScript_KillForms`, `TestProbe_Gone`, `TestProbe_GuardRejectsInitGroup`, `TestProbe_Dash` |
+| Worker: shell quoting — a hostile token can't splice a quoted word or a case arm | unit | `internal/lean`: `TestQuote`, `TestCaseTokenSafe`, `TestCasePattern` |
 
 ## Declared deferrals
 
