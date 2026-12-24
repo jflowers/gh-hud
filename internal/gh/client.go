@@ -115,11 +115,24 @@ func (c *Client) Graphql(ctx context.Context, query string, vars map[string]any,
 	return nil
 }
 
+// ErrSecondaryLimit reports a GitHub secondary rate limit: an HTTP 429
+// whose response body carries the secondary-limit message
+// (release-planning FR-007). It is the one retryable failure class —
+// every other error fails the call outright.
+var ErrSecondaryLimit = errors.New("secondary rate limit")
+
 // REST calls a REST endpoint (path may include ?query=params) and decodes
 // the JSON body into out.
 func (c *Client) REST(ctx context.Context, path string, out any) error {
 	raw, err := c.runFn(ctx, "api", path)
 	if err != nil {
+		// The secondary limit is the walk-back's one retryable failure
+		// (release-planning FR-007): the wrap carries the sentinel for
+		// errors.Is and names the limit, not a generic timeout. Every
+		// other failure passes through as gh spelled it.
+		if isSecondaryLimit(err) {
+			return fmt.Errorf("%s: %w: %w", path, ErrSecondaryLimit, err)
+		}
 		return err
 	}
 	if out != nil {
@@ -128,6 +141,18 @@ func (c *Client) REST(ctx context.Context, path string, out any) error {
 		}
 	}
 	return nil
+}
+
+// isSecondaryLimit says err is GitHub's secondary rate limit: gh api
+// folds the HTTP status and the response body's message into the error
+// text, so the check is a case-insensitive substring match there.
+func isSecondaryLimit(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "429") &&
+		strings.Contains(msg, "secondary rate limit")
 }
 
 // pathRepo is the "owner/name" a REST path ("repos/owner/name/...")

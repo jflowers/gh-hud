@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
@@ -40,6 +41,21 @@ func (h *Hub) releaseAPI(repo string) (releases.Dispatcher, error) {
 	return nil, fmt.Errorf("%w: %s isn't on a ship workflow in repos.yaml", releases.ErrRefused, repo)
 }
 
+// logSafe keeps one bracket line one line: control characters in a repo
+// value or a wrapped error — the repo matched from operator config, the
+// error carrying response fragments, either corruptible — become spaces,
+// so neither can split the walk's start line into lines that spoof its
+// per-commit progress (release-planning FR-002). NewPlan still rejects a
+// malformed repo; this only guards what reaches the log.
+func logSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 // ReleasePlan reads what releasing repo with tag ("" for the suggested
 // one) would be, and checks it. It only reads.
 func (h *Hub) ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error) {
@@ -47,7 +63,27 @@ func (h *Hub) ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan
 	if err != nil {
 		return nil, err
 	}
-	return releases.NewPlan(ctx, api, releases.PlanOptions{Repo: repo, Tag: tag})
+	// The walk's bracket lines (release-planning FR-002, design D2): a long
+	// walk back reads as a hang until the deadline fires, so the plan call
+	// says when it starts and how it ended. Head's SHA isn't known until the
+	// plan reads it — reading it here would cost a call outside the FR-005
+	// budget — so the start line carries the bound and the done line the
+	// chosen SHA; task 2.3's per-commit lines through Logger carry the short
+	// SHAs in between, keeping a whole walk at MaxWalk + 2 lines.
+	start := h.opts.Now()
+	h.opts.Logf("release %s: planning, walking back from HEAD at most %d commits for a green one", logSafe(repo), releases.MaxWalk)
+	p, err := releases.NewPlan(ctx, api, releases.PlanOptions{Repo: repo, Tag: tag, Logger: h.opts.Logf})
+	took := h.opts.Now().Sub(start).Round(time.Millisecond)
+	if err != nil {
+		h.opts.Logf("release %s: planning failed after %s: %s", logSafe(repo), took, logSafe(fmt.Sprintf("%v", err)))
+		return nil, err
+	}
+	if p.SHA != "" {
+		h.opts.Logf("release %s: chose %.7s in %s", logSafe(repo), p.SHA, took)
+	} else {
+		h.opts.Logf("release %s: no green commit in %s", logSafe(repo), took)
+	}
+	return p, nil
 }
 
 // SnoozeRelease holds repo's release_due case: for days (1 to 90), until

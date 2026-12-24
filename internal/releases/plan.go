@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/semver"
 )
@@ -30,9 +31,25 @@ const (
 // them all.
 const maxCommits = 250
 
-// maxWalk is how many commits, HEAD first, a Plan tries for the newest
-// whose CI passed (ship's GH_SHIP_DEPTH default).
-const maxWalk = 30
+// MaxWalk is how many commits, HEAD first, a Plan tries for the newest
+// whose CI passed (ship's GH_SHIP_DEPTH default). Exported for the hub's
+// walk-start line (release-planning FR-002), which names the bound it
+// logs — the hub can't reach an unexported const, and hardcoding 30 there
+// would drift; the walk itself is unchanged by the export.
+//
+// Call budget (release-planning FR-005): each visited commit costs one
+// commits/<sha>/check-runs page and one commits/<sha> parent read, plus
+// one actions/jobs/<id> per cancelled job when the workflow declares no
+// ci_checks — ~60 calls for 30 red commits, ~150 with three cancelled
+// jobs each (walk_timing_test.go measured 60 and 150). The ReleasePlan
+// deadline (FR-004) is sized against that worst case, so audit it here.
+//
+// Those per-commit calls are a REST-shaped compromise: one GraphQL query
+// could fetch a commit's check runs, parent, and cancelled-job lookups
+// in one round trip, collapsing the budget above. Deferred (design D5)
+// to an issue filed post-merge under the release-walkback-observability
+// change's Workflow follow-up notes; its number lands here once filed.
+const MaxWalk = 30
 
 // Plan is what releasing a repo would do, and whether it may.
 type Plan struct {
@@ -110,13 +127,29 @@ type PlanOptions struct {
 	// SHA is the commit to release, which must be on the default branch;
 	// "" walks back from HEAD to the newest whose CI passed.
 	SHA string
+	// Logger receives the walk's progress lines (release-planning
+	// FR-002); nil means no logging. The hub passes its Logf (task 2.2),
+	// which keeps the dependency inward: releases never imports hub
+	// (design D7).
+	Logger func(string, ...any)
+	// RetryBackoff is how long the plan's one retry of a GitHub secondary
+	// rate limit waits before calling again (release-planning FR-007);
+	// zero means one second. A retry that would overrun ctx's deadline
+	// fails fast naming the limit instead of waiting (retry.go).
+	RetryBackoff time.Duration
+}
+
+// logf writes one line through o.Logger, or nowhere when it's nil. It is
+// the single nil check: NewPlan threads o.logf (a method value, so never
+// nil) into the walk, so the per-commit progress lines task 2.3 emits
+// from walkBack need no nil guards of their own.
+func (o PlanOptions) logf(format string, args ...any) {
+	if o.Logger != nil {
+		o.Logger(format, args...)
+	}
 }
 
 var (
-	repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	// commitSHA is a full commit SHA, the only head a plan goes on with:
-	// it is put into the compare and check-runs paths as it is.
-	commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// semverTag is the tags ship releases: vX.Y.Z[-pre].
 	semverTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 	// conventional is "type(scope)!: subject".
@@ -127,9 +160,18 @@ var (
 // means GitHub couldn't be read; a release that mayn't happen is a Plan
 // with a failed check.
 func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
-	if !repoName.MatchString(o.Repo) {
-		return nil, fmt.Errorf("%q isn't owner/repo", o.Repo)
+	// Every path the plan builds interpolates the repo, so its shape
+	// is checked once, here at the walk's start, before the first
+	// call (release-planning FR-005): a malformed owner/name fails as
+	// an input error, not a GitHub failure.
+	if !validRepo(o.Repo) {
+		return nil, fmt.Errorf("%q isn't owner/repo: %w", o.Repo, errInput)
 	}
+	// Every call the plan makes goes out through the secondary-limit
+	// retry (release-planning FR-007, retry.go): the transient 429 is the
+	// one failure a single backoff step saves — and only while the
+	// caller's deadline leaves room for the step.
+	api = newRetrySecondary(api, o.RetryBackoff)
 	p := &Plan{Repo: o.Repo, Ahead: -1}
 	head, err := p.readHead(ctx, api)
 	if err != nil {
@@ -150,7 +192,7 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 		return nil, err
 	}
 	p.Workflow, p.NonceInput = wf.File, wf.Nonce
-	ci, err := p.chooseCommit(ctx, api, wf, head, strings.TrimSpace(o.SHA))
+	ci, err := p.chooseCommit(ctx, api, wf, head, strings.TrimSpace(o.SHA), o.logf)
 	if err != nil {
 		return nil, err
 	}
@@ -194,8 +236,12 @@ func (p *Plan) readHead(ctx context.Context, api API) (ghCommit, error) {
 	if err != nil {
 		return ghCommit{}, fmt.Errorf("read %s's %s: %w", p.Repo, p.Branch, err)
 	}
-	if !commitSHA.MatchString(head.SHA) {
-		return ghCommit{}, fmt.Errorf("read %s's %s: %q isn't a commit SHA", p.Repo, p.Branch, head.SHA)
+	// The head goes into the compare and check-runs paths as it is, so
+	// anything but a full SHA stops the plan before it reaches either —
+	// an input error, like every shape the walk interpolates
+	// (release-planning FR-005).
+	if !validSHA(head.SHA) {
+		return ghCommit{}, fmt.Errorf("read %s's %s: %q isn't a commit SHA: %w", p.Repo, p.Branch, head.SHA, errInput)
 	}
 	p.Head = head.SHA
 	return head, nil
@@ -242,9 +288,9 @@ func readCommit(ctx context.Context, api API, repo, ref string) (ghCommit, error
 // With want, it's that commit, which must be on Branch. Without, it walks
 // first-parent back from HEAD to the newest commit whose CI passed, as
 // `gh ship release` does: never to the latest tag's commit or past it, and
-// at most maxWalk commits; the ones it passes over go in PassedOver.
+// at most MaxWalk commits; the ones it passes over go in PassedOver.
 // SHA stays "" when no commit's CI passed.
-func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, head ghCommit, want string) (Check, error) {
+func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, head ghCommit, want string, logf func(string, ...any)) (Check, error) {
 	if wf.CIChecksErr != "" {
 		return Check{Name: CheckCI, Detail: wf.File + ": " + wf.CIChecksErr}, nil
 	}
@@ -260,7 +306,7 @@ func (p *Plan) chooseCommit(ctx context.Context, api API, wf releaseWorkflow, he
 		}
 		return c, err
 	}
-	return p.walkBack(ctx, api, wf, head)
+	return p.walkBack(ctx, api, wf, head, logf)
 }
 
 // wantCommit checks want, a commit asked for that isn't HEAD: it must be a
@@ -286,11 +332,32 @@ func (p *Plan) wantCommit(ctx context.Context, api API, wf releaseWorkflow, want
 	return c, err
 }
 
+// sanitizeLog makes untrusted CI text safe for one bounded log line
+// (release-planning FR-002): control characters — newlines, carriage
+// returns, ANSI escapes, non-printables — become spaces, and the
+// result is truncated to 120 runes. Callers pass it as a format
+// argument, never as the format string.
+func sanitizeLog(s string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(clean); len(r) > 120 {
+		return string(r[:120])
+	}
+	return clean
+}
+
 // walkBack walks first-parent back from head to the newest commit whose CI
-// passed, at most maxWalk commits and never to the latest tag's commit;
+// passed, at most MaxWalk commits and never to the latest tag's commit;
 // the commits it passes over go in PassedOver. SHA stays "" when none
-// passed.
-func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head ghCommit) (Check, error) {
+// passed. logf carries the walk's progress lines (release-planning
+// FR-002): PlanOptions.logf, never nil, writing nowhere when Logger is.
+// The per-commit lines themselves are task 2.3's.
+func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head ghCommit, logf func(string, ...any)) (Check, error) {
+	start := time.Now()
 	latestSHA, latestRead := "", false
 	cur := head
 	for {
@@ -306,6 +373,9 @@ func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head g
 			return c, nil
 		}
 		p.PassedOver = append(p.PassedOver, c.Detail)
+		logf("walk %d/%d: %s not green: %s [%s]",
+			len(p.PassedOver), MaxWalk, shortSHA(cur.SHA),
+			sanitizeLog(c.Detail), time.Since(start).Round(time.Millisecond))
 		stop, err := p.walkStop(ctx, api, cur, &latestSHA, &latestRead)
 		if err != nil {
 			return Check{}, err
@@ -313,7 +383,15 @@ func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head g
 		if stop != "" {
 			return Check{Name: CheckCI, Detail: p.PassedOver[0] + "; " + stop}, nil
 		}
-		if cur, err = readCommit(ctx, api, p.Repo, cur.parent()); err != nil {
+		parent := cur.parent()
+		// The parent SHA is an untrusted response field, and
+		// readCommit is about to interpolate it into a path: a
+		// malformed one fails the walk as an input error here, before
+		// any request can carry it (release-planning FR-005).
+		if !validSHA(parent) {
+			return Check{}, fmt.Errorf("malformed parent SHA %q from %s: %w", parent, shortSHA(cur.SHA), errInput)
+		}
+		if cur, err = readCommit(ctx, api, p.Repo, parent); err != nil {
 			return Check{}, fmt.Errorf("read %s's %s history: %w", p.Repo, p.Branch, err)
 		}
 	}
@@ -325,8 +403,8 @@ func (p *Plan) walkBack(ctx context.Context, api API, wf releaseWorkflow, head g
 func (p *Plan) walkStop(ctx context.Context, api API, cur ghCommit, latestSHA *string, latestRead *bool) (string, error) {
 	parent := cur.parent()
 	switch {
-	case len(p.PassedOver) >= maxWalk:
-		return fmt.Sprintf("none of the newest %d commits on %s passed CI", maxWalk, p.Branch), nil
+	case len(p.PassedOver) >= MaxWalk:
+		return fmt.Sprintf("none of the newest %d commits on %s passed CI", MaxWalk, p.Branch), nil
 	case parent == "":
 		return "no commit on " + p.Branch + " passed CI", nil
 	}

@@ -30,6 +30,14 @@ const (
 	dispatchDeadline = 3 * time.Minute
 	lookupDeadline   = time.Minute     // the hub allows a GitHub lookup 30s
 	pruneDeadline    = 6 * time.Minute // the hub allows a sweep 5
+	// planDeadline bounds ReleasePlan's read walk (release-planning
+	// FR-004): worst case ~150 serial calls for 30 red commits with
+	// cancelled-job lookups — ~45s at p95 300ms/call plus one retry
+	// window (measured by internal/releases/walk_timing_test.go) — so 2m
+	// gives ~2x headroom while staying under the Mac app's 3-minute
+	// wait. A caller's tighter deadline still wins: withDeadline applies
+	// this only when ctx has none.
+	planDeadline = 2 * time.Minute
 )
 
 // Reconnect backoff for a dropped subscription.
@@ -686,7 +694,9 @@ func (c *Client) Nudge(ctx context.Context, ref string) (slacknotify.Result, err
 }
 
 func (c *Client) ReleasePlan(ctx context.Context, repo, tag string) (*releases.Plan, error) {
-	ctx, cancel := withDeadline(ctx, time.Minute)
+	// The walk's budget and its sizing live on planDeadline above
+	// (release-planning FR-004).
+	ctx, cancel := withDeadline(ctx, planDeadline)
 	defer cancel()
 	resp, err := c.rpc.ReleasePlan(ctx, connect.NewRequest(&pb.ReleasePlanRequest{Repo: repo, Tag: tag}))
 	if err != nil {

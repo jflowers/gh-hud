@@ -11,7 +11,11 @@
 // per-run job match needing name and failure together, and the
 // rerun-failed-jobs POST (the scan that walks them lives in
 // internal/dispatch/case_rerun.go) — plus the RerunWorkflow and
-// PostComment wire paths.
+// PostComment wire paths. REST's own seam is pinned the same way: a
+// 429 whose body carries the secondary-limit message wraps as
+// ErrSecondaryLimit — the release walk-back's one retryable class
+// (release-planning FR-007) — while a bare 429 and every other
+// failure passes through as gh spelled them.
 
 package gh
 
@@ -458,5 +462,62 @@ func TestReviewDeployments(t *testing.T) {
 	}
 	if err := NewWithRunner(guarded.run).ReviewDeployments(context.Background(), "acme/r", 1, nil, true, "x"); err == nil || guarded.pos != 0 {
 		t.Errorf("no environments = %v, want an error before gh runs", err)
+	}
+}
+
+// TestREST_SecondaryLimitWrapped pins the release walk-back's one
+// retryable failure class (release-planning FR-007): a 429 whose body
+// carries GitHub's secondary-limit message answers wrapped — the path
+// naming the call, the sentinel riding for errors.Is, gh's spelling
+// whole inside — whatever casing the body came in, the match being
+// case-insensitive over the error text.
+func TestREST_SecondaryLimitWrapped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		gerr error
+	}{
+		{"gh's own spelling", errors.New("gh: You have exceeded a secondary rate limit and need to wait (HTTP 429)")},
+		{"a casing not ours to rely on", errors.New("gh: You have exceeded a Secondary Rate Limit and need to wait (HTTP 429)")},
+	} {
+		canned := &cannedGh{t: t, calls: []cannedCall{
+			{argv: []string{"api", "repos/acme/r/releases?per_page=1"}, err: tc.gerr},
+		}}
+		err := NewWithRunner(canned.run).REST(context.Background(), "repos/acme/r/releases?per_page=1", nil)
+		if !errors.Is(err, ErrSecondaryLimit) {
+			t.Errorf("%s: REST = %v, want the secondary limit wrapped as ErrSecondaryLimit", tc.name, err)
+		}
+		want := "repos/acme/r/releases?per_page=1: secondary rate limit: " + tc.gerr.Error()
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: REST = %v, want the message naming the limit: %q", tc.name, err, want)
+		}
+		if canned.pos != len(canned.calls) {
+			t.Errorf("%s: made %d of the scripted calls, want all %d", tc.name, canned.pos, len(canned.calls))
+		}
+	}
+}
+
+// TestREST_BareRateLimitNotWrapped pins the detection's other half: a
+// bare 429 — GitHub's primary limit, carrying no secondary-limit
+// body — and a plain 404 both pass through exactly as gh spelled
+// them, un-minted: a primary limit must never masquerade as the
+// retryable class the walk-back waits out.
+func TestREST_BareRateLimitNotWrapped(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		gerr error
+	}{
+		{"a bare 429, no secondary-limit body", errors.New("gh repos/acme/r/releases: HTTP 429: Too Many Requests (https://api.github.com/repos/acme/r/releases)")},
+		{"a plain 404", errors.New("gh repos/acme/r/releases: HTTP 404: Not Found (https://api.github.com/repos/acme/r/releases)")},
+	} {
+		canned := &cannedGh{t: t, calls: []cannedCall{
+			{argv: []string{"api", "repos/acme/r/releases?per_page=1"}, err: tc.gerr},
+		}}
+		err := NewWithRunner(canned.run).REST(context.Background(), "repos/acme/r/releases?per_page=1", nil)
+		if errors.Is(err, ErrSecondaryLimit) {
+			t.Errorf("%s: REST = %v, want it kept as itself, not minted ErrSecondaryLimit", tc.name, err)
+		}
+		if err == nil || err.Error() != tc.gerr.Error() {
+			t.Errorf("%s: REST = %v, want gh's error exactly as it came: %v", tc.name, err, tc.gerr)
+		}
 	}
 }
