@@ -3,6 +3,7 @@ package config
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestChanges(t *testing.T) {
@@ -23,6 +24,19 @@ func TestChanges(t *testing.T) {
 		"supervisor.enabled false→true",
 	}
 	if got := Changes(a, b); !reflect.DeepEqual(got, want) {
+		t.Errorf("Changes = %q\nwant      %q", got, want)
+	}
+
+	// The [dispatch] scalars are decoded into untagged fields; they're
+	// listed too, the timeout as a duration.
+	c := Default()
+	c.DeweyReindex = DeweyReindexAuto
+	c.DeweyReindexTimeout = 4 * time.Hour
+	want = []string{
+		"dispatch.dewey_reindex report→auto",
+		"dispatch.dewey_reindex_timeout 2h0m0s→4h0m0s",
+	}
+	if got := Changes(a, c); !reflect.DeepEqual(got, want) {
 		t.Errorf("Changes = %q\nwant      %q", got, want)
 	}
 }

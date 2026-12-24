@@ -10,9 +10,19 @@ import (
 // "max_concurrent 2→3" for a plain value, "supervisor.enabled false→true"
 // inside a table, and "machines changed" for lists and maps. Warnings are
 // not settings and are left out.
+//
+// The [dispatch] table's scalar settings (dispatchScalars) are decoded
+// by hand into untagged fields, so the walk skips them: they're compared
+// here, as "dispatch.dewey_reindex_timeout 2h0m0s→4h0m0s".
 func Changes(a, b *Config) []string {
 	var out []string
 	diffStruct(reflect.ValueOf(a).Elem(), reflect.ValueOf(b).Elem(), "", &out)
+	if a.DeweyReindex != b.DeweyReindex {
+		out = append(out, fmt.Sprintf("dispatch.dewey_reindex %s→%s", show(reflect.ValueOf(a.DeweyReindex)), show(reflect.ValueOf(b.DeweyReindex))))
+	}
+	if a.DeweyReindexTimeout != b.DeweyReindexTimeout {
+		out = append(out, fmt.Sprintf("dispatch.dewey_reindex_timeout %s→%s", a.DeweyReindexTimeout, b.DeweyReindexTimeout))
+	}
 	return out
 }
 
