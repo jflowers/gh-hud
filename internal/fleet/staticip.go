@@ -89,6 +89,40 @@ func staticChange(before, after map[string]staticIPv4, host string) string {
 	}
 }
 
+// staticIPCheckNeeded says whether the range could move the machine's
+// static IP and so needs the inventory read: the machine applied a
+// commit, the range runs Ansible against it, and the probe's comparison
+// doesn't clear it. A clean ahead comparison that touches nothing but
+// code can't move an address; an unreadable, truncated, divergent or
+// inventory-touching one might, so it reads as needed (fail closed). A
+// machine that never applied has nothing to compare (a new host's first
+// site.yml is run by hand), and with Ansible off nothing sets the
+// address, so neither needs the read.
+func (c *Coordinator) staticIPCheckNeeded(applied, ansibleWhy string, cmp Comparison, cmpErr error) bool {
+	if c.opts.Config.Ansible == config.FleetAnsibleOff || ansibleWhy == "" || applied == "" {
+		return false
+	}
+	if cmpErr == nil && cmp.Status == "ahead" && !cmp.Truncated && !slices.Contains(cmp.Files, inventoryPath) {
+		return false
+	}
+	return true
+}
+
+// staticsAt reads each host's fleet_static_ipv4 block out of the
+// inventory at ref. No inventory at that commit means no static IPs, so
+// it reads as none; any other failure is returned, because guessing here
+// could cut the machine off (fail closed).
+func (c *Coordinator) staticsAt(ctx context.Context, ref string) (map[string]staticIPv4, error) {
+	data, err := c.opts.GH.FileAt(ctx, c.opts.Config.Repo, ref, inventoryPath)
+	if err != nil {
+		if notFound(err) {
+			return nil, nil // no inventory at that commit: no static IPs
+		}
+		return nil, err
+	}
+	return parseStatics(data)
+}
+
 // holdReason says why rolling the machine from applied to target needs a
 // person, or "" when it doesn't: the range changes the machine's
 // fleet_static_ipv4, or the inventory can't be read to tell. cmp is the
@@ -96,27 +130,14 @@ func staticChange(before, after map[string]staticIPv4, host string) string {
 // move the address, and a machine that never applied has nothing to
 // compare (a new host's first site.yml is run by hand).
 func (c *Coordinator) holdReason(ctx context.Context, name, applied, target, ansibleWhy string, cmp Comparison, cmpErr error) string {
-	if c.opts.Config.Ansible == config.FleetAnsibleOff || ansibleWhy == "" || applied == "" {
+	if !c.staticIPCheckNeeded(applied, ansibleWhy, cmp, cmpErr) {
 		return ""
 	}
-	if cmpErr == nil && cmp.Status == "ahead" && !cmp.Truncated && !slices.Contains(cmp.Files, inventoryPath) {
-		return ""
-	}
-	read := func(ref string) (map[string]staticIPv4, error) {
-		data, err := c.opts.GH.FileAt(ctx, c.opts.Config.Repo, ref, inventoryPath)
-		if err != nil {
-			if notFound(err) {
-				return nil, nil // no inventory at that commit: no static IPs
-			}
-			return nil, err
-		}
-		return parseStatics(data)
-	}
-	before, err := read(applied)
+	before, err := c.staticsAt(ctx, applied)
 	if err != nil {
 		return "can't read " + inventoryPath + " at " + shortSHA(applied) + " to check its static IP: " + err.Error()
 	}
-	after, err := read(target)
+	after, err := c.staticsAt(ctx, target)
 	if err != nil {
 		return "can't read " + inventoryPath + " at " + shortSHA(target) + " to check its static IP: " + err.Error()
 	}
