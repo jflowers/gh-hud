@@ -56,18 +56,9 @@ func (c *Coordinator) notifyRoundLocked() {
 	if c.target == "" || d.Target != c.target || len(d.Applied) == 0 {
 		return
 	}
-	current, skipped, held := 0, []string{}, []string{}
-	for _, ms := range c.machines {
-		switch ms.State {
-		case StateCurrent:
-			current++
-		case StateSkipped, StateUnreachable:
-			skipped = append(skipped, ms.Name)
-		case StateHeld:
-			held = append(held, ms.Name)
-		default:
-			return // still in progress, failed or paused: not over
-		}
+	current, skipped, held, over := c.roundTallyLocked()
+	if !over {
+		return // still in progress, failed or paused: not over
 	}
 	switch {
 	case len(skipped) == 0 && len(held) == 0 && !d.NotifiedDone:
@@ -92,6 +83,26 @@ func (c *Coordinator) notifyRoundLocked() {
 		c.notifyLocked(title, body)
 		c.announceLocked("partial", "", title, body)
 	}
+}
+
+// roundTallyLocked counts where the round left every machine: how many
+// are current, which were skipped (unreachable this round) and which are
+// held. It reports false when any machine is still in progress, failed
+// or paused — the round isn't over.
+func (c *Coordinator) roundTallyLocked() (current int, skipped, held []string, over bool) {
+	for _, ms := range c.machines {
+		switch ms.State {
+		case StateCurrent:
+			current++
+		case StateSkipped, StateUnreachable:
+			skipped = append(skipped, ms.Name)
+		case StateHeld:
+			held = append(held, ms.Name)
+		default:
+			return 0, nil, nil, false // still in progress, failed or paused
+		}
+	}
+	return current, skipped, held, true
 }
 
 // Alertmanager carries the notice to Slack ([fleet] alertmanager): the
