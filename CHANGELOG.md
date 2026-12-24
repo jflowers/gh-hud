@@ -12,9 +12,10 @@ under [Unreleased] until a release tags them.
   (#603): applying it over ssh would cut the connection partway through.
   The machine reads `held` with the change under its row, the header chip
   says `fleet ! lap1 needs you`, and one notice says how to go on. The
-  rest of the fleet rolls out; `gh-hud rollout retry` (or a second `r`
-  press in the fleet view) lets the change through once it's moved by
-  hand. The hold survives a restart.
+  rest of the fleet rolls out; `gh-hud rollout retry-held` (or a second
+  `r` press in the fleet view) lets the change through once it's moved by
+  hand — `gh-hud rollout retry` stays failures only. The hold survives a
+  restart.
 - The release gate (#829): a release you cut through gh-hud gets past its
   environment's required review without a trip to GitHub, when every rule
   holds (see "The release gate" in the README). Cuts send a `nonce` input

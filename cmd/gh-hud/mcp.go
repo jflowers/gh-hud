@@ -341,7 +341,7 @@ type rolloutArgs struct {
 }
 
 type rolloutControlArgs struct {
-	Action string `json:"action" jsonschema:"pause, resume, apply-now (take the next step now instead of at the next poll), skip-wait (stop waiting for a draining machine's agents to exit), retry, or cancel"`
+	Action string `json:"action" jsonschema:"pause, resume, apply-now (take the next step now instead of at the next poll), skip-wait (stop waiting for a draining machine's agents to exit), retry, retry-held (let held machines' changes through once their person moved them by hand), or cancel"`
 	ID     string `json:"id,omitempty" jsonschema:"a toolkit rollout's ID (tool@version) for retry or cancel; leave it out for the fleet rollout"`
 }
 
@@ -554,7 +554,7 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 	}
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_rollout_control", Annotations: acts(false),
-		Description: "Steer a rollout, as the F and T panes do. Fleet rollout (no id): pause stops machines starting their next step (one mid-step finishes it); resume; apply-now takes the next step without waiting for the poll; skip-wait lets a draining machine apply with its agents still running (they are interrupted); retry sets failed machines back to pending and resumes. Toolkit rollout (id tool@version): retry a failed or cancelled one, or cancel a running one. Check hud_rollout before and after. Starting a toolkit rollout or declining a proposed one stays with Jay."},
+		Description: "Steer a rollout, as the F and T panes do. Fleet rollout (no id): pause stops machines starting their next step (one mid-step finishes it); resume; apply-now takes the next step without waiting for the poll; skip-wait lets a draining machine apply with its agents still running (they are interrupted); retry sets failed machines back to pending and resumes; retry-held lets held machines' changes through once their person moved them by hand (the fleet view's second r press). Toolkit rollout (id tool@version): retry a failed or cancelled one, or cancel a running one. Check hud_rollout before and after. Starting a toolkit rollout or declining a proposed one stays with Jay."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in rolloutControlArgs) (*mcp.CallToolResult, doneOut, error) {
 			var msg string
 			err := call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) (err error) {

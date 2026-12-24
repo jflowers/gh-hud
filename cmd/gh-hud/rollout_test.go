@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -99,16 +101,21 @@ func TestMCPRolloutControl(t *testing.T) {
 	cs := mcpOverLANFlags(t, flags, false)
 
 	for _, c := range []struct {
-		args map[string]any
-		call string
+		args   map[string]any
+		call   string
+		notYet []string // calls this action must not have made
 	}{
-		{map[string]any{"action": "pause"}, "FleetPause true"},
-		{map[string]any{"action": "resume"}, "FleetPause false"},
-		{map[string]any{"action": "apply-now"}, "FleetApplyNow"},
-		{map[string]any{"action": "skip-wait"}, "FleetSkipWait"},
-		{map[string]any{"action": "retry"}, "FleetRetry"},
-		{map[string]any{"action": "retry", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitRetry) + " dewey@1.4.0"},
-		{map[string]any{"action": "cancel", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitCancel) + " dewey@1.4.0"},
+		{map[string]any{"action": "pause"}, "FleetPause true", nil},
+		{map[string]any{"action": "resume"}, "FleetPause false", nil},
+		{map[string]any{"action": "apply-now"}, "FleetApplyNow", nil},
+		{map[string]any{"action": "skip-wait"}, "FleetSkipWait", nil},
+		// The fleet retry is failures only: it must not let held
+		// machines through — that is retry-held's own call below, the
+		// confirmation the fleet view's second r press is.
+		{map[string]any{"action": "retry"}, "FleetRetry", []string{"FleetRetryHeld"}},
+		{map[string]any{"action": "retry", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitRetry) + " dewey@1.4.0", nil},
+		{map[string]any{"action": "retry-held"}, "FleetRetryHeld", nil},
+		{map[string]any{"action": "cancel", "id": "dewey@1.4.0"}, "ToolkitControl " + string(hub.ToolkitCancel) + " dewey@1.4.0", nil},
 	} {
 		var d doneOut
 		if msg := callTool(t, cs, "hud_rollout_control", c.args, &d); msg != "" || d.Done == "" {
@@ -117,19 +124,55 @@ func TestMCPRolloutControl(t *testing.T) {
 		if f.Called(c.call) != 1 {
 			t.Errorf("%v: calls %v, want %q once", c.args, f.Calls, c.call)
 		}
-	}
-	// The fleet retry is one command, two jobs: it retries the failed
-	// machines and releases the held ones.
-	if f.Called("FleetRetryHeld") != 1 {
-		t.Errorf("retry: calls %v, want FleetRetryHeld once", f.Calls)
+		for _, notYet := range c.notYet {
+			if f.Called(notYet) != 0 {
+				t.Errorf("%v: calls %v, %q must not run yet", c.args, f.Calls, notYet)
+			}
+		}
 	}
 	for args, want := range map[string]map[string]any{
-		"takes no rollout ID":      {"action": "pause", "id": "dewey@1.4.0"},
-		"cancel needs a toolkit":   {"action": "cancel"},
-		`unknown action "approve"`: {"action": "approve", "id": "dewey@1.4.0"},
+		"takes no rollout ID":               {"action": "pause", "id": "dewey@1.4.0"},
+		"retry-held is the fleet rollout's": {"action": "retry-held", "id": "dewey@1.4.0"},
+		"cancel needs a toolkit":            {"action": "cancel"},
+		`unknown action "approve"`:          {"action": "approve", "id": "dewey@1.4.0"},
 	} {
 		if msg := callTool(t, cs, "hud_rollout_control", want, nil); !strings.Contains(msg, args) {
 			t.Errorf("%v: %q, want %q", want, msg, args)
+		}
+	}
+}
+
+// errRollout fails every call, to check each control surfaces its error
+// instead of a done message.
+type errRollout struct{ err error }
+
+func (e errRollout) FleetPause(ctx context.Context, pause bool) error { return e.err }
+func (e errRollout) FleetApplyNow(ctx context.Context) error          { return e.err }
+func (e errRollout) FleetSkipWait(ctx context.Context) error          { return e.err }
+func (e errRollout) FleetRetry(ctx context.Context) error             { return e.err }
+func (e errRollout) FleetRetryHeld(ctx context.Context) error         { return e.err }
+func (e errRollout) ToolkitControl(ctx context.Context, action hub.ToolkitAction, id string) error {
+	return e.err
+}
+
+// A fleet or toolkit control that fails returns its error, with no done
+// message: the caller sees what failed, and a failed retry leaves the
+// held machines held.
+func TestRolloutControlErrors(t *testing.T) {
+	boom := errors.New("boom")
+	failing := errRollout{err: boom}
+	for _, action := range []string{"pause", "resume", "apply-now", "skip-wait", "retry", "retry-held"} {
+		msg, err := rolloutControl(context.Background(), failing, action, "")
+		if !errors.Is(err, boom) || msg != "" {
+			t.Errorf("%s: %q %v, want %v and no message", action, msg, err, boom)
+		}
+	}
+	for _, tc := range []struct{ action, id string }{
+		{"retry", "dewey@1.4.0"}, {"cancel", "dewey@1.4.0"},
+	} {
+		msg, err := rolloutControl(context.Background(), failing, tc.action, tc.id)
+		if !errors.Is(err, boom) || msg != "" {
+			t.Errorf("%s %s: %q %v, want %v and no message", tc.action, tc.id, msg, err, boom)
 		}
 	}
 }
@@ -151,6 +194,14 @@ func TestRolloutCLI(t *testing.T) {
 	}
 	if code, _, errOut := ctl(t, "rollout", append([]string{"pause"}, flags...)...); code != 0 || f.Called("FleetPause true") != 1 {
 		t.Errorf("rollout pause: %d %s %v", code, errOut, f.Calls)
+	}
+	// The held release is its own command from the CLI too: retry leaves
+	// the held machines held, retry-held lets their change through.
+	if code, _, errOut := ctl(t, "rollout", append([]string{"retry"}, flags...)...); code != 0 || f.Called("FleetRetry") != 1 || f.Called("FleetRetryHeld") != 0 {
+		t.Errorf("rollout retry: %d %s %v", code, errOut, f.Calls)
+	}
+	if code, _, errOut := ctl(t, "rollout", append([]string{"retry-held"}, flags...)...); code != 0 || f.Called("FleetRetryHeld") != 1 {
+		t.Errorf("rollout retry-held: %d %s %v", code, errOut, f.Calls)
 	}
 	if code, _, errOut := ctl(t, "rollout", append([]string{"cancel", "dewey@1.4.0"}, flags...)...); code != 0 || f.Called("ToolkitControl cancel dewey@1.4.0") != 1 {
 		t.Errorf("rollout cancel: %d %s %v", code, errOut, f.Calls)
