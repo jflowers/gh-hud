@@ -295,3 +295,40 @@ func TestPaneSetupSupervisorRepairOnly(t *testing.T) {
 		t.Error("a bot pane doesn't keep the supervisor to repair-only")
 	}
 }
+
+// herdr's `pane run` prints nothing when it worked, so silence is success
+// there and nowhere else, and its errors still count.
+func TestHerdrPaneRun_SilenceIsSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, script, want string
+	}{
+		{name: "silent", script: "exit 0"},
+		{name: "reply", script: `echo '{"result":{}}'`},
+		{name: "noise on stderr", script: "echo warning >&2"},
+		{name: "error envelope", script: `echo '{"error":{"code":"pane_not_found","message":"gone"}}' >&2; exit 1`, want: "pane_not_found: gone"},
+		{name: "error envelope, exit 0", script: `echo '{"error":{"code":"pane_not_found","message":"gone"}}'`, want: "pane_not_found: gone"},
+		{name: "silent failure", script: "exit 3", want: "exit status 3"},
+		{name: "not JSON", script: "echo what", want: "unparseable response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "herdr"), []byte("#!/bin/sh\n"+tc.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			m := Machine{Name: "fakew"}
+			err := herdrPaneRun(context.Background(), m, "w1:p1", "true")
+			if tc.want == "" && err != nil {
+				t.Errorf("herdrPaneRun = %v, want nil", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("herdrPaneRun = %v, want an error with %q", err, tc.want)
+			}
+			if tc.name == "silent" {
+				if _, err := herdrRun(context.Background(), m, "workspace", "list"); err == nil {
+					t.Error("herdrRun took no reply to workspace list as success")
+				}
+			}
+		})
+	}
+}

@@ -241,7 +241,7 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
 	}
-	if _, err := herdrRun(ctx, m, "pane", "run", paneID, "sh "+shellQuote(script)); err != nil {
+	if err := herdrPaneRun(ctx, m, paneID, "sh "+shellQuote(script)); err != nil {
 		closePane(ctx, m, paneID)
 		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("start %s in herdr pane %s: %w", taskAgent(task), paneID, err)
