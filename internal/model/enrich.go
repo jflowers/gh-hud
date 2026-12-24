@@ -41,11 +41,85 @@ func (b *BotFilter) Mask(login string) string {
 // checkContext is one entry of a commit's statusCheckRollup; it is either a
 // CheckRun (name/status/conclusion) or a StatusContext (context/state).
 type checkContext struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Context    string `json:"context"`
-	State      string `json:"state"`
+	Name       string     `json:"name"`
+	Status     string     `json:"status"`
+	Conclusion string     `json:"conclusion"`
+	StartedAt  *time.Time `json:"startedAt"`
+	CheckSuite *struct {
+		WorkflowRun *struct {
+			Workflow struct {
+				Name string `json:"name"`
+			} `json:"workflow"`
+		} `json:"workflowRun"`
+	} `json:"checkSuite"`
+	Context   string     `json:"context"`
+	State     string     `json:"state"`
+	CreatedAt *time.Time `json:"createdAt"`
+}
+
+// checkContextFields is the statusCheckRollup context selection every
+// query uses, with what latestChecks needs to tell runs of one check apart.
+const checkContextFields = `... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } }
+    ... on StatusContext { context state createdAt }`
+
+// identity is what makes two entries runs of the same check: the workflow
+// (when GitHub Actions ran it) and the check's name.
+func (c checkContext) identity() string {
+	wf := ""
+	if c.CheckSuite != nil && c.CheckSuite.WorkflowRun != nil {
+		wf = c.CheckSuite.WorkflowRun.Workflow.Name
+	}
+	kind := "run"
+	if c.Name == "" {
+		kind = "status"
+	}
+	return kind + "\x00" + wf + "\x00" + c.label()
+}
+
+// when is when the entry started; nil for a run that hasn't started yet.
+func (c checkContext) when() *time.Time {
+	if c.Name != "" {
+		return c.StartedAt
+	}
+	return c.CreatedAt
+}
+
+// latestChecks keeps only the newest run of each check. A rollup keeps
+// every run on the commit, so a check that failed and then passed on a
+// re-run (or a workflow run again by a PR edit) shows both, and GitHub
+// itself judges the PR by the newest: counting the old failure kept a
+// clean PR from merging. A run that hasn't started yet is the newest; on a
+// tie the later entry wins. Order is otherwise kept.
+func latestChecks(checks []checkContext) []checkContext {
+	newest := map[string]int{}
+	for i, c := range checks {
+		j, ok := newest[c.identity()]
+		if !ok || !older(c, checks[j]) {
+			newest[c.identity()] = i
+		}
+	}
+	if len(newest) == len(checks) {
+		return checks
+	}
+	out := make([]checkContext, 0, len(newest))
+	for i, c := range checks {
+		if newest[c.identity()] == i {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// older reports whether a started before b.
+func older(a, b checkContext) bool {
+	at, bt := a.when(), b.when()
+	switch {
+	case at == nil:
+		return false
+	case bt == nil:
+		return true
+	}
+	return at.Before(*bt)
 }
 
 func (c checkContext) label() string {

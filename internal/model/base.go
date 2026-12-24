@@ -54,9 +54,8 @@ func FetchBaseChecks(ctx context.Context, c *gh.Client, repos []string) (map[str
 		}
 		fmt.Fprintf(&q, ` r%d: repository(owner: %q, name: %q) { defaultBranchRef { target { ... on Commit { oid
   statusCheckRollup { contexts(first: 100) { nodes {
-    ... on CheckRun { name status conclusion }
-    ... on StatusContext { context state }
-  } } } } } } }`, i, owner, name)
+    %s
+  } } } } } } }`, i, owner, name, checkContextFields)
 	}
 	q.WriteString(" }")
 	var res map[string]*baseNode
@@ -71,8 +70,9 @@ func FetchBaseChecks(ctx context.Context, c *gh.Client, repos []string) (map[str
 		t := n.DefaultBranchRef.Target
 		bc := BaseChecks{OID: t.OID}
 		if t.StatusCheckRollup != nil {
-			bc.Failing = FailingChecks(t.StatusCheckRollup.Contexts.Nodes)
-			bc.Passing = PassingChecks(t.StatusCheckRollup.Contexts.Nodes)
+			checks := latestChecks(t.StatusCheckRollup.Contexts.Nodes)
+			bc.Failing = FailingChecks(checks)
+			bc.Passing = PassingChecks(checks)
 		}
 		out[repo] = bc
 	}
