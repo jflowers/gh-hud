@@ -175,6 +175,68 @@ func TestCutRelease_OneAtATime(t *testing.T) {
 	}
 }
 
+// releaseLogHub is releaseHub with a capturing Logf.
+func releaseLogHub(gh *fakeGitHub) (*Hub, *logLines) {
+	h, _ := releaseHub(gh)
+	l := &logLines{}
+	h.opts.Logf = l.logf
+	return h, l
+}
+
+// TestReleasePlan_LogsWalkBrackets pins the walk's bracket lines
+// (release-planning FR-002): every plan call says when it starts — repo and
+// the walk bound — and how it ended — the chosen SHA, that no commit
+// passed, or the failure — with the elapsed time. A green HEAD still plans
+// the same release it always did (FR-008); the walk's per-commit lines are
+// task 2.3's, arriving through the Logger wired in below.
+func TestReleasePlan_LogsWalkBrackets(t *testing.T) {
+	t.Run("green head", func(t *testing.T) {
+		h, l := releaseLogHub(releasableGitHub())
+		p, err := h.ReleasePlan(t.Context(), "acme/tool", "")
+		if err != nil || p.Tag != "v1.2.4" || !p.Ready() || p.SHA != relHead {
+			t.Fatalf("plan = %+v, %v", p, err)
+		}
+		got := l.all()
+		for _, want := range []string{
+			fmt.Sprintf("release acme/tool: planning, walking back from HEAD at most %d commits for a green one", releases.MaxWalk),
+			"release acme/tool: chose " + relHead[:7] + " in ",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("log lacks %q:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("no green commit", func(t *testing.T) {
+		gh := releasableGitHub()
+		gh.resp["repos/acme/tool/compare/v1.2.3..."+relHead] = `{"ahead_by": 0, "commits": []}`
+		gh.resp["repos/acme/tool/commits/"+relHead+"/check-runs?per_page=100"] = `{"check_runs": [{"name": "test", "status": "completed", "conclusion": "failure"}]}`
+		h, l := releaseLogHub(gh)
+		p, err := h.ReleasePlan(t.Context(), "acme/tool", "")
+		if err != nil || p.SHA != "" || p.Ready() {
+			t.Fatalf("plan = %+v, %v", p, err)
+		}
+		if got := l.all(); !strings.Contains(got, "release acme/tool: no green commit in ") {
+			t.Errorf("log lacks the no-green done line:\n%s", got)
+		}
+	})
+
+	t.Run("failed read", func(t *testing.T) {
+		gh := releasableGitHub()
+		delete(gh.resp, "repos/acme/tool/commits/main")
+		h, l := releaseLogHub(gh)
+		if _, err := h.ReleasePlan(t.Context(), "acme/tool", ""); err == nil {
+			t.Fatal("want the read failure")
+		}
+		got := l.all()
+		for _, want := range []string{"release acme/tool: planning failed after ", "read acme/tool's main: "} {
+			if !strings.Contains(got, want) {
+				t.Errorf("log lacks %q:\n%s", want, got)
+			}
+		}
+	})
+}
+
 func TestSnoozeRelease_Days(t *testing.T) {
 	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: &fakeDisp{}, Logf: func(string, ...any) {}})
 	for _, days := range []int{-1, 0, 7} {
@@ -207,6 +269,28 @@ func TestWrapUpRelease_RefusesTheAgent(t *testing.T) {
 	}
 	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).WrapUpRelease(t.Context(), "c1"); !errors.Is(err, ErrNoDispatch) {
 		t.Errorf("no dispatcher: %v", err)
+	}
+}
+
+// TestLogSafeKeepsOneBracketLineOneLine pins logSafe's contract
+// (release-planning FR-002): whatever a corrupt repo value or a wrapped
+// error carries — newlines, carriage returns, ANSI escapes, the DEL
+// character — the bracket lines stay single lines, with every control
+// character a space. Clean text passes through untouched.
+func TestLogSafeKeepsOneBracketLineOneLine(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"acme/tool", "acme/tool"},
+		{"acme\r\ntool", "acme  tool"},
+		{"acme\x1b[31m/tool", "acme [31m/tool"},
+		{"acme\x7f/tool", "acme /tool"},
+		{"acme\ttool", "acme tool"},
+	} {
+		if got := logSafe(c.in); got != c.want {
+			t.Errorf("logSafe(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if strings.ContainsAny(logSafe(c.in), "\n\r") {
+			t.Errorf("logSafe(%q) still carries a line break", c.in)
+		}
 	}
 }
 

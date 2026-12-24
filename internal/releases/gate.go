@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // ciCheck says whether the release workflow's preflight would take sha's
@@ -37,6 +39,7 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 		return Check{Name: CheckCI, Detail: short + ": no check runs"}, nil
 	}
 	var failed, running, skipped []string
+	var cancelled []checkRun
 	for _, r := range runs {
 		if r.unfinished() {
 			running = append(running, r.Name)
@@ -46,11 +49,37 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 		case "failure", "timed_out":
 			failed = append(failed, r.Name)
 		case "cancelled":
-			unacquired, err := unacquiredMacOS(ctx, api, repo, r.ID)
-			if err != nil {
-				return Check{}, err
-			}
-			if unacquired {
+			cancelled = append(cancelled, r)
+		}
+	}
+	// Cancelled jobs resolve four at a time: a commit can carry many, and
+	// the first error cancels the rest.
+	if len(cancelled) > 0 {
+		// N = 4: GitHub's secondary-rate-limit guidance favors small
+		// concurrent bursts; 4 bounds the per-commit burst while
+		// covering the common 3-cancelled-jobs case with headroom (p95
+		// latency is dominated by the slowest single call, not the sum).
+		// Follow-up (deferred design D5): a single GraphQL query would
+		// collapse the whole per-commit call model; the issue is filed
+		// post-merge under release-walkback-observability.
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(4)
+		unacquired := make([]bool, len(cancelled))
+		for i, r := range cancelled {
+			g.Go(func() error {
+				u, err := unacquiredMacOS(gctx, api, repo, r.ID)
+				if err != nil {
+					return err
+				}
+				unacquired[i] = u
+				return nil
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return Check{}, err
+		}
+		for i, r := range cancelled {
+			if unacquired[i] {
 				skipped = append(skipped, r.Name)
 			} else {
 				failed = append(failed, r.Name)
@@ -130,6 +159,14 @@ func (r checkRun) unfinished() bool {
 // unread would let a release through. A page that can't be read is an
 // error, never a shorter list.
 func checkRuns(ctx context.Context, api API, repo, sha string) ([]checkRun, error) {
+	// sha is an untrusted response field about to be interpolated into a
+	// REST path: the walk validates the parent SHAs it reads (walkBack),
+	// and this guards the other source — the listed commit's own SHA —
+	// the same way, at the last point before a request carries it
+	// (release-planning FR-005).
+	if !validSHA(sha) {
+		return nil, fmt.Errorf("malformed SHA %q from %s: %w", sha, repo, errInput)
+	}
 	const perPage = 100
 	path := fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", repo, sha, perPage)
 	var all []checkRun
@@ -154,6 +191,13 @@ func checkRuns(ctx context.Context, api API, repo, sha string) ([]checkRun, erro
 // unacquiredMacOS says an Actions job never got a hosted macOS runner: no
 // runner, no steps, a macos label.
 func unacquiredMacOS(ctx context.Context, api API, repo string, id int64) (bool, error) {
+	// The job ID is an untrusted response field about to be
+	// interpolated into a path: a value that isn't a plain job ID
+	// fails the walk as an input error before the request is built
+	// (release-planning FR-005).
+	if !validJobID(id) {
+		return false, fmt.Errorf("malformed job ID %d from %s's check runs: %w", id, repo, errInput)
+	}
 	var job struct {
 		RunnerName string     `json:"runner_name"`
 		Steps      []struct{} `json:"steps"`

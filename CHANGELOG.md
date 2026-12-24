@@ -320,6 +320,15 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Planning a release logs the walk back on the hub as it goes (#859),
+  one line per passed-over commit (index, short SHA, why CI failed,
+  elapsed), so a long walk no longer reads as a hang. The Go client's
+  `ReleasePlan` deadline grows from 1m to 2m (the Mac app already
+  waits 3m), sized from the measured worst case (~150 calls, ~45s at
+  p95). Cancelled-job lookups per commit run concurrently (bounded at
+  4) instead of serially. A GitHub secondary rate limit is retried
+  once with a 1s backoff (deadline-checked) and named in errors
+  instead of surfacing as a generic timeout.
 - `issue@claude` starts on worker machines. herdr prints nothing when
   `pane run` works, which gh-hud took for a failure, so it closed the pane
   a second after Claude started and tried the next checkout.

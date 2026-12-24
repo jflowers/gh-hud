@@ -223,7 +223,7 @@ func TestNewPlan_WalksBackToGreen(t *testing.T) {
 }
 
 // TestNewPlan_WalkStops: never to the latest tag's commit, never past
-// maxWalk commits, never past a root commit.
+// MaxWalk commits, never past a root commit.
 func TestNewPlan_WalkStops(t *testing.T) {
 	t.Run("at the latest tag's commit", func(t *testing.T) {
 		f := walkable()
@@ -245,7 +245,7 @@ func TestNewPlan_WalkStops(t *testing.T) {
 			t.Errorf("ahead %d, want HEAD's 3", p.Ahead)
 		}
 	})
-	t.Run("after maxWalk commits", func(t *testing.T) {
+	t.Run("after MaxWalk commits", func(t *testing.T) {
 		f := walkable()
 		f.resp["repos/acme/tool/compare/v1.10.0-rc.1..."+head] = `{"ahead_by": 100, "commits": []}`
 		sha := func(i int) string { return fmt.Sprintf("%040d", i) }
@@ -260,11 +260,11 @@ func TestNewPlan_WalkStops(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := checkOf(p, CheckCI)
-		if len(p.PassedOver) != maxWalk || p.SHA != "" || !strings.HasSuffix(c.Detail, "none of the newest 30 commits on main passed CI") {
+		if len(p.PassedOver) != MaxWalk || p.SHA != "" || !strings.HasSuffix(c.Detail, "none of the newest 30 commits on main passed CI") {
 			t.Errorf("%d passed over, sha %q, ci %q", len(p.PassedOver), p.SHA, c.Detail)
 		}
-		if f.calls[runsPath(sha(maxWalk))] != 0 {
-			t.Errorf("checked commit %d", maxWalk+1)
+		if f.calls[runsPath(sha(MaxWalk))] != 0 {
+			t.Errorf("checked commit %d", MaxWalk+1)
 		}
 	})
 	t.Run("at a root commit, before any tag", func(t *testing.T) {
