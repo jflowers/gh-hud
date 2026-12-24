@@ -56,32 +56,41 @@ func (c *Coordinator) notifyRoundLocked() {
 	if c.target == "" || d.Target != c.target || len(d.Applied) == 0 {
 		return
 	}
-	current, skipped := 0, []string{}
+	current, skipped, held := 0, []string{}, []string{}
 	for _, ms := range c.machines {
 		switch ms.State {
 		case StateCurrent:
 			current++
 		case StateSkipped, StateUnreachable:
 			skipped = append(skipped, ms.Name)
+		case StateHeld:
+			held = append(held, ms.Name)
 		default:
 			return // still in progress, failed or paused: not over
 		}
 	}
 	switch {
-	case len(skipped) == 0 && !d.NotifiedDone:
+	case len(skipped) == 0 && len(held) == 0 && !d.NotifiedDone:
 		d.NotifiedDone = true
 		d.NotifiedPartial = true // nothing left to say partially
 		c.persistLocked()
-		title, body := "fleet rollout done: "+shortSHA(c.target), c.doneBodyLocked(current, nil)
+		title, body := "fleet rollout done: "+shortSHA(c.target), c.doneBodyLocked(current, nil, nil)
 		c.notifyLocked(title, body)
-		c.announceLocked("done", title, body)
-	case len(skipped) > 0 && !d.NotifiedPartial:
+		c.announceLocked("done", "", title, body)
+	case len(skipped)+len(held) > 0 && !d.NotifiedPartial:
 		d.NotifiedPartial = true
 		c.persistLocked()
-		title := fmt.Sprintf("fleet rollout done: %s (%d skipped)", shortSHA(c.target), len(skipped))
-		body := c.doneBodyLocked(current, skipped)
+		var left []string
+		if len(skipped) > 0 {
+			left = append(left, fmt.Sprintf("%d skipped", len(skipped)))
+		}
+		if len(held) > 0 {
+			left = append(left, fmt.Sprintf("%d held", len(held)))
+		}
+		title := fmt.Sprintf("fleet rollout done: %s (%s)", shortSHA(c.target), strings.Join(left, ", "))
+		body := c.doneBodyLocked(current, skipped, held)
 		c.notifyLocked(title, body)
-		c.announceLocked("partial", title, body)
+		c.announceLocked("partial", "", title, body)
 	}
 }
 
@@ -99,20 +108,25 @@ const (
 
 // announceLocked posts the notice to Alertmanager on its own goroutine
 // (the post goes over ssh; c.mu stays free). A failed post notifies
-// through herdr, once per notice.
-func (c *Coordinator) announceLocked(kind, title, body string) {
-	machine := c.opts.Config.Alertmanager
-	if machine == "" {
+// through herdr, once per notice. machine labels a notice about one
+// machine (a hold, staticip.go), so the routing keeps machines apart.
+func (c *Coordinator) announceLocked(kind, machine, title, body string) {
+	am := c.opts.Config.Alertmanager
+	if am == "" {
 		return
 	}
 	now := c.opts.Clock.Now().UTC()
+	labels := map[string]string{
+		"alertname": announceAlert,
+		"severity":  "info",
+		"target":    shortSHA(c.target),
+		"kind":      kind,
+	}
+	if machine != "" {
+		labels["machine"] = machine
+	}
 	alert := []map[string]any{{
-		"labels": map[string]string{
-			"alertname": announceAlert,
-			"severity":  "info",
-			"target":    shortSHA(c.target),
-			"kind":      kind,
-		},
+		"labels":      labels,
 		"annotations": map[string]string{"title": title, "summary": body},
 		"startsAt":    now.Format(time.RFC3339),
 		"endsAt":      now.Add(announceFor).Format(time.RFC3339),
@@ -126,11 +140,11 @@ func (c *Coordinator) announceLocked(kind, title, body string) {
 		defer c.announceWork.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), announceTimeout)
 		defer cancel()
-		_, errOut, err := c.opts.Runner.Run(ctx, machine, "curl", "-fsS", "--max-time", "20",
+		_, errOut, err := c.opts.Runner.Run(ctx, am, "curl", "-fsS", "--max-time", "20",
 			"-H", "Content-Type: application/json", "--data-binary", string(payload), alertmanagerAPI)
 		if err != nil {
 			c.mu.Lock()
-			c.notifyLocked("fleet: Slack notice failed", fmt.Sprintf("posting to Alertmanager on %s: %s", machine,
+			c.notifyLocked("fleet: Slack notice failed", fmt.Sprintf("posting to Alertmanager on %s: %s", am,
 				firstNonEmpty(strings.TrimSpace(errOut), err.Error())))
 			c.mu.Unlock()
 		}
@@ -148,7 +162,7 @@ func firstNonEmpty(s ...string) string {
 
 // doneBodyLocked is the notice's body: what was rolled out, where, how
 // long it took, and what was skipped.
-func (c *Coordinator) doneBodyLocked(current int, skipped []string) string {
+func (c *Coordinator) doneBodyLocked(current int, skipped, held []string) string {
 	d := c.done
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d/%d machines current", current, len(c.machines))
@@ -168,6 +182,9 @@ func (c *Coordinator) doneBodyLocked(current int, skipped []string) string {
 	b.WriteString(".")
 	if len(skipped) > 0 {
 		fmt.Fprintf(&b, " Skipped, unreachable: %s; they get it once they're back.", strings.Join(skipped, ", "))
+	}
+	if len(held) > 0 {
+		fmt.Fprintf(&b, " Held for you, a static IP change: %s; move it by hand, then press r.", strings.Join(held, ", "))
 	}
 	return b.String()
 }

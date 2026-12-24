@@ -316,7 +316,112 @@ public object FleetSnapshotKt {
 
     public val FleetSnapshotKt.Dsl.rollingOrNull: io.github.jflowers.ghhud.api.v1.FleetRolling?
       get() = _builder.rollingOrNull
-  }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class HeldProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @return A list containing the held.
+     */
+    public val held: com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.heldList
+      )
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @param value The held to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addHeld")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.add(value: kotlin.String) {
+      _builder.addHeld(value)
+    }
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @param value The held to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignHeld")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @param values The held to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllHeld")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllHeld(values)
+    }
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @param values The held to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllHeld")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     * @param index The index to set the value at.
+     * @param value The held to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setHeld")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setHeld(index, value)
+    }/**
+     * ```
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * ```
+     *
+     * `repeated string held = 13 [json_name = "held"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setHeld")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, HeldProxy>.clear() {
+      _builder.clearHeld()
+    }}
 }
 public inline fun io.github.jflowers.ghhud.api.v1.FleetSnapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.FleetSnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.FleetSnapshot =
   `io.github.jflowers.ghhud.api.v1`.FleetSnapshotKt.Dsl._create(this.toBuilder()).apply { block() }._build()

@@ -365,3 +365,26 @@ func TestFleetViewRolling(t *testing.T) {
 		t.Errorf("fleet view with a summary:\n%s", out)
 	}
 }
+
+// A machine held for a static IP change says why and how to go on, and
+// the header chip says it needs you, even with no rollout active.
+func TestFleetViewHeldMachine(t *testing.T) {
+	snap := fleetTestSnapshot()
+	snap.Machines[1] = fleet.MachineStatus{
+		Name: "lap2", State: fleet.StateHeld, Reachable: true,
+		Applied: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", AppliedShort: "bbbbbbb",
+		LastErr: "static IP 192.168.1.70/24 → 192.168.1.31/24",
+	}
+	snap.Active = false
+	snap.Held = []string{"lap2"}
+	m := &Model{cfg: config.Default(), width: 120, height: 30, fleetMode: true, fleetSnap: snap}
+	out := ansiRe.ReplaceAllString(m.fleetView(), "")
+	for _, want := range []string{"held: static IP 192.168.1.70/24 → 192.168.1.31/24", "move it by hand (dotfiles#171), then r to apply"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("fleet view missing %q:\n%s", want, out)
+		}
+	}
+	if chip := ansiRe.ReplaceAllString(fleetIndicatorText(paint{}, snap), ""); !strings.Contains(chip, "fleet ! lap2 needs you") {
+		t.Errorf("held indicator = %q", chip)
+	}
+}

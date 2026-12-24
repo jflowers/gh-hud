@@ -989,6 +989,7 @@ func fleetToPB(f fleet.Snapshot) *pb.FleetSnapshot {
 		Banner:      f.Banner,
 		LastError:   f.LastError,
 		Rolling:     rollingToPB(f.Rolling),
+		Held:        strs(f.Held),
 		Machines: mapSlice(f.Machines, func(m fleet.MachineStatus) *pb.FleetMachine {
 			return &pb.FleetMachine{
 				Name: m.Name, State: string(m.State), Reachable: m.Reachable,
@@ -1022,6 +1023,7 @@ func fleetFromPB(p *pb.FleetSnapshot) fleet.Snapshot {
 		Banner:      p.GetBanner(),
 		LastError:   p.GetLastError(),
 		Rolling:     rollingFromPB(p.GetRolling()),
+		Held:        strs(p.GetHeld()),
 		Machines: mapSlice(p.GetMachines(), func(m *pb.FleetMachine) fleet.MachineStatus {
 			return fleet.MachineStatus{
 				Name: m.GetName(), State: fleet.State(m.GetState()), Reachable: m.GetReachable(),

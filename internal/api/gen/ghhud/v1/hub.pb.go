@@ -96,7 +96,7 @@ const (
 	FleetAction_FLEET_ACTION_RESUME      FleetAction = 2
 	FleetAction_FLEET_ACTION_APPLY_NOW   FleetAction = 3 // poll the target now
 	FleetAction_FLEET_ACTION_SKIP_WAIT   FleetAction = 4 // apply without waiting for agents to drain
-	FleetAction_FLEET_ACTION_RETRY       FleetAction = 5 // retry the failed machine
+	FleetAction_FLEET_ACTION_RETRY       FleetAction = 5 // retry the failed machine, or apply the held ones
 )
 
 // Enum value maps for FleetAction.
@@ -9876,7 +9876,10 @@ type FleetSnapshot struct {
 	LastError   string                 `protobuf:"bytes,10,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	Machines    []*FleetMachine        `protobuf:"bytes,11,rep,name=machines,proto3" json:"machines,omitempty"`
 	// What the rollout to target rolls out; unset before the range is read.
-	Rolling       *FleetRolling `protobuf:"bytes,12,opt,name=rolling,proto3" json:"rolling,omitempty"`
+	Rolling *FleetRolling `protobuf:"bytes,12,opt,name=rolling,proto3" json:"rolling,omitempty"`
+	// Machines held for a static IP change, waiting for a person to move
+	// them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+	Held          []string `protobuf:"bytes,13,rep,name=held,proto3" json:"held,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9991,6 +9994,13 @@ func (x *FleetSnapshot) GetMachines() []*FleetMachine {
 func (x *FleetSnapshot) GetRolling() *FleetRolling {
 	if x != nil {
 		return x.Rolling
+	}
+	return nil
+}
+
+func (x *FleetSnapshot) GetHeld() []string {
+	if x != nil {
+		return x.Held
 	}
 	return nil
 }
@@ -14190,7 +14200,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\askipped\x18\x05 \x01(\tR\askipped\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12#\n" +
 	"\rdewey_version\x18\a \x01(\tR\fdeweyVersion\x12!\n" +
-	"\findex_format\x18\b \x01(\x03R\vindexFormat\"\xf6\x02\n" +
+	"\findex_format\x18\b \x01(\x03R\vindexFormat\"\x8a\x03\n" +
 	"\rFleetSnapshot\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12!\n" +
 	"\ftarget_short\x18\x02 \x01(\tR\vtargetShort\x12\x0e\n" +
@@ -14205,7 +14215,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"last_error\x18\n" +
 	" \x01(\tR\tlastError\x122\n" +
 	"\bmachines\x18\v \x03(\v2\x16.ghhud.v1.FleetMachineR\bmachines\x120\n" +
-	"\arolling\x18\f \x01(\v2\x16.ghhud.v1.FleetRollingR\arolling\"\xfe\x01\n" +
+	"\arolling\x18\f \x01(\v2\x16.ghhud.v1.FleetRollingR\arolling\x12\x12\n" +
+	"\x04held\x18\r \x03(\tR\x04held\"\xfe\x01\n" +
 	"\fFleetRolling\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1d\n" +
 	"\n" +

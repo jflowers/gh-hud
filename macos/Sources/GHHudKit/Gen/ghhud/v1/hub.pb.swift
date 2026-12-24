@@ -80,7 +80,7 @@ public nonisolated enum Ghhud_V1_FleetAction: SwiftProtobuf.Enum, Swift.CaseIter
   /// apply without waiting for agents to drain
   case skipWait // = 4
 
-  /// retry the failed machine
+  /// retry the failed machine, or apply the held ones
   case retry // = 5
   case UNRECOGNIZED(Int)
 
@@ -4575,6 +4575,13 @@ public nonisolated struct Ghhud_V1_FleetSnapshot: @unchecked Sendable {
   public var hasRolling: Bool {_storage._rolling != nil}
   /// Clears the value of `rolling`. Subsequent reads from it will return its default value.
   public mutating func clearRolling() {_uniqueStorage()._rolling = nil}
+
+  /// Machines held for a static IP change, waiting for a person to move
+  /// them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+  public var held: [String] {
+    get {_storage._held}
+    set {_uniqueStorage()._held = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -12819,7 +12826,7 @@ nonisolated extension Ghhud_V1_ReindexResult: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FleetSnapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{3}target_short\0\u{1}ci\0\u{3}ci_detail\0\u{1}blocked\0\u{1}paused\0\u{1}active\0\u{1}failed\0\u{1}banner\0\u{3}last_error\0\u{1}machines\0\u{1}rolling\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0\u{3}target_short\0\u{1}ci\0\u{3}ci_detail\0\u{1}blocked\0\u{1}paused\0\u{1}active\0\u{1}failed\0\u{1}banner\0\u{3}last_error\0\u{1}machines\0\u{1}rolling\0\u{1}held\0")
 
   fileprivate class _StorageClass {
     var _target: String = String()
@@ -12834,6 +12841,7 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
     var _lastError: String = String()
     var _machines: [Ghhud_V1_FleetMachine] = []
     var _rolling: Ghhud_V1_FleetRolling? = nil
+    var _held: [String] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12856,6 +12864,7 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
       _lastError = source._lastError
       _machines = source._machines
       _rolling = source._rolling
+      _held = source._held
     }
   }
 
@@ -12886,6 +12895,7 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
         case 10: try { try decoder.decodeSingularStringField(value: &_storage._lastError) }()
         case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._machines) }()
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._rolling) }()
+        case 13: try { try decoder.decodeRepeatedStringField(value: &_storage._held) }()
         default: break
         }
       }
@@ -12934,6 +12944,9 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
       try { if let v = _storage._rolling {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
       } }()
+      if !_storage._held.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._held, fieldNumber: 13)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12955,6 +12968,7 @@ nonisolated extension Ghhud_V1_FleetSnapshot: SwiftProtobuf.Message, SwiftProtob
         if _storage._lastError != rhs_storage._lastError {return false}
         if _storage._machines != rhs_storage._machines {return false}
         if _storage._rolling != rhs_storage._rolling {return false}
+        if _storage._held != rhs_storage._held {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -410,9 +410,9 @@ func machineVersionsText(usage []dispatch.MachineUsage) string {
 }
 
 // fleetIndicatorText is the compact header chip: shown only while a rollout
-// is active or a machine has failed.
+// is active, a machine has failed or a machine is held for you.
 func fleetIndicatorText(p paint, snap fleet.Snapshot) string {
-	if !snap.Active && snap.Failed == "" {
+	if !snap.Active && snap.Failed == "" && len(snap.Held) == 0 {
 		return ""
 	}
 	done := 0
@@ -424,6 +424,8 @@ func fleetIndicatorText(p paint, snap fleet.Snapshot) string {
 	switch {
 	case snap.Failed != "":
 		return p.text(cRed, "fleet ✗ "+snap.Failed)
+	case len(snap.Held) > 0:
+		return p.text(cYellow, "fleet ! "+snap.Held[0]+" needs you")
 	case snap.Paused:
 		return p.text(cYellow, "fleet ⏸ "+snap.TargetShort)
 	case snap.Blocked:
@@ -803,6 +805,8 @@ func fleetStateGlyph(s fleet.State) (string, lipgloss.Color) {
 		return "●", cCyan
 	case fleet.StateFailed:
 		return "✗", cRed
+	case fleet.StateHeld:
+		return "!", cYellow
 	default: // unreachable, skipped
 		return "⊘", cOrange
 	}
@@ -919,10 +923,16 @@ func (m *Model) fleetView() string {
 			mark = lipgloss.NewStyle().Foreground(cMagenta).Render("›")
 		}
 		line := mark + lipgloss.NewStyle().Foreground(c).Render(g) + fg.Render(row)
-		if ms.LastErr != "" {
+		held := ms.State == fleet.StateHeld
+		if ms.LastErr != "" && !held {
 			line += " " + bad.Render(truncatePlain(strings.ReplaceAll(ms.LastErr, "\n", " "), 40))
 		}
 		lines = append(lines, line)
+		if held {
+			lines = append(lines,
+				lipgloss.NewStyle().Foreground(cYellow).Render("    held: "+truncatePlain(ms.LastErr, 76)),
+				comment.Render("    move it by hand (dotfiles#171), then r to apply"))
+		}
 		if ms.State == fleet.StateDraining && ms.DrainWhy != "" {
 			lines = append(lines, comment.Render("    drains: "+truncatePlain(ms.DrainWhy, 74)))
 		}

@@ -108,7 +108,7 @@ public object FleetList {
         "pending" -> Tone.MUTED
         "draining", "patching", "applying", "reindexing", "verifying" -> Tone.PENDING
         "failed" -> Tone.BAD
-        else -> Tone.WARN // unreachable, skipped
+        else -> Tone.WARN // unreachable, skipped, held
     }
 
     /**

@@ -664,7 +664,7 @@ enum FleetAction {
   FLEET_ACTION_RESUME = 2;
   FLEET_ACTION_APPLY_NOW = 3; // poll the target now
   FLEET_ACTION_SKIP_WAIT = 4; // apply without waiting for agents to drain
-  FLEET_ACTION_RETRY = 5; // retry the failed machine
+  FLEET_ACTION_RETRY = 5; // retry the failed machine, or apply the held ones
 }
 
 message FleetControlResponse {}
@@ -1513,6 +1513,9 @@ message FleetSnapshot {
   repeated FleetMachine machines = 11;
   // What the rollout to target rolls out; unset before the range is read.
   FleetRolling rolling = 12;
+  // Machines held for a static IP change, waiting for a person to move
+  // them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+  repeated string held = 13;
 }
 
 // FleetRolling is a rollout's commit range, from the applied commit of

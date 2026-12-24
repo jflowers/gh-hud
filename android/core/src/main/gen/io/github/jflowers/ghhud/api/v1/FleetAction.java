@@ -41,7 +41,7 @@ public enum FleetAction
   FLEET_ACTION_SKIP_WAIT(4),
   /**
    * <pre>
-   * retry the failed machine
+   * retry the failed machine, or apply the held ones
    * </pre>
    *
    * <code>FLEET_ACTION_RETRY = 5;</code>
@@ -80,7 +80,7 @@ public enum FleetAction
   public static final int FLEET_ACTION_SKIP_WAIT_VALUE = 4;
   /**
    * <pre>
-   * retry the failed machine
+   * retry the failed machine, or apply the held ones
    * </pre>
    *
    * <code>FLEET_ACTION_RETRY = 5;</code>

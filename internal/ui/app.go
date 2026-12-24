@@ -1066,7 +1066,7 @@ func (m *Model) handleFleetKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.flash("press s again to skip the drain wait")
 		}
 	case "r":
-		fleetDo(m.backend.FleetRetry(ctx()), "fleet retrying failed machine")
+		fleetDo(m.backend.FleetRetry(ctx()), "fleet retrying failed or held machines")
 	}
 	return m, nil
 }

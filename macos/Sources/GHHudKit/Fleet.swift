@@ -97,7 +97,7 @@ public enum FleetList {
         case "pending": return .muted
         case "draining", "patching", "applying", "reindexing", "verifying": return .pending
         case "failed": return .bad
-        default: return .warn // unreachable, skipped
+        default: return .warn // unreachable, skipped, held
         }
     }
 
