@@ -1074,12 +1074,13 @@ func (m *Model) handleFleetKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.flash("press s again to skip the drain wait")
 		}
 	case "r":
-		if len(m.fleetSnap.Held) == 0 {
+		switch {
+		case len(m.fleetSnap.Held) == 0:
 			fleetDo(m.backend.FleetRetry(ctx()), "fleet retrying failed machines")
-		} else if m.holdArmed && time.Since(m.holdArmedAt) < skipWaitWindow {
+		case m.holdArmed && time.Since(m.holdArmedAt) < skipWaitWindow:
 			m.holdArmed = false
 			fleetDo(m.backend.FleetRetryHeld(ctx()), "applying the held machines: "+strings.Join(m.fleetSnap.Held, ", "))
-		} else {
+		default:
 			m.holdArmed = true
 			m.holdArmedAt = time.Now()
 			fleetDo(m.backend.FleetRetry(ctx()), "press r again to apply the held machines: "+strings.Join(m.fleetSnap.Held, ", "))
