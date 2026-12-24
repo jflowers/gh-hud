@@ -285,11 +285,13 @@ under [Unreleased] until a release tags them.
     meaning, so an older CLI or Mac app still cuts against a newer hub:
     it plans the branch HEAD it sends, and refuses when that HEAD's CI
     hasn't passed, exactly as before.
+- Review and feedback each stop auto-dispatching on a PR after 3 rounds by
+  default, up from 2. An explicit `max_rounds` still wins.
 - No round limit on reviews in `fullsend-ai` (#357), where a maintainer who
   has reviewed a PR is bound to see it through. Auto-dispatch keeps reviewing
-  such a PR past 2 rounds, even past an explicit `max_rounds`, and the rules
+  such a PR past the limit, even past an explicit `max_rounds`, and the rules
   view drops "Under its round limit" for it. Feedback on someone else's
-  `fullsend-ai` PR keeps its limit, and so does every other org (2 by
+  `fullsend-ai` PR keeps its limit, and so does every other org (3 by
   default).
 - A review that posted nothing isn't a round (#345). It still stops the PR as
   `last run failed` until the PR changes, so it doesn't retry in a loop.
