@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/dispatch"
@@ -150,6 +151,18 @@ func TestCheckConfigReloads(t *testing.T) {
 	}
 	if e := <-events; e.Text != "config reloaded: notify true→false" {
 		t.Errorf("notice after the fix %q", e.Text)
+	}
+
+	// The [dispatch] settings, decoded by hand, are named too.
+	writeConfig(t, path, "max_concurrent = 4\nrefresh_secs = 300\nnotify = false\n\n[dispatch]\ndewey_reindex_timeout = \"4h\"\n")
+	h.checkConfig(ctx)
+	select {
+	case e := <-events:
+		if e.Text != "config reloaded: dispatch.dewey_reindex_timeout 2h0m0s→4h0m0s" {
+			t.Errorf("notice for the reindex timeout %q", e.Text)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no notice for a dewey_reindex_timeout change")
 	}
 
 	// A file that disappears keeps the config too.
