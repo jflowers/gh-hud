@@ -32,6 +32,7 @@ type fakeGH struct {
 	compare      map[string]Comparison
 	compareCalls int
 	files        map[string]string // "ref:path" → contents
+	fileErrs     map[string]error  // ref → fails FileAt at that ref
 	fileErr      error             // fails every FileAt
 }
 
@@ -44,6 +45,9 @@ func (f *fakeGH) Compare(ctx context.Context, repo, base, head string) (Comparis
 }
 
 func (f *fakeGH) FileAt(ctx context.Context, repo, ref, path string) ([]byte, error) {
+	if err := f.fileErrs[ref]; err != nil {
+		return nil, err
+	}
 	if f.fileErr != nil {
 		return nil, f.fileErr
 	}

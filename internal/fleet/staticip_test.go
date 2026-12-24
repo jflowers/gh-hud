@@ -93,14 +93,14 @@ func TestStaticIP_HoldsTheMovedMachine(t *testing.T) {
 		t.Errorf("after a poll lap1 = %s with %d held notices, want held with 1", st, len(heldNotes(h)))
 	}
 
-	// The person moved it: Retry applies it like any other machine.
-	h.coord.Retry()
+	// The person moved it: RetryHeld lets it through like any other machine.
+	h.coord.RetryHeld()
 	h.coord.poll(context.Background())
 	if st := stateOf(t, h.coord.Snapshot(), "lap1").State; st != StateCurrent {
-		t.Fatalf("lap1 after Retry = %s, want current", st)
+		t.Fatalf("lap1 after RetryHeld = %s, want current", st)
 	}
 	if !slices.Contains(h.run.applyCalls, "lap1 "+targetSHA) {
-		t.Errorf("applies = %v, want lap1's after Retry", h.run.applyCalls)
+		t.Errorf("applies = %v, want lap1's after RetryHeld", h.run.applyCalls)
 	}
 	if len(heldNotes(h)) != 1 {
 		t.Errorf("held notices = %q, want no second one", heldNotes(h))
@@ -135,7 +135,7 @@ func TestStaticIP_NewCommitKeepsTheHoldQuietly(t *testing.T) {
 }
 
 // A hold outlives a restart, without a second notice; so does the change
-// Retry let through when the hub restarts before it applies.
+// RetryHeld let through when the hub restarts before it applies.
 func TestStaticIP_Persists(t *testing.T) {
 	dir := t.TempDir()
 	applied := map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA}
@@ -153,14 +153,14 @@ func TestStaticIP_Persists(t *testing.T) {
 		t.Errorf("lap1 = %s with notices %q, want held with none new", st, heldNotes(h2))
 	}
 
-	h2.coord.Retry() // lets it through; the hub restarts before it applies
+	h2.coord.RetryHeld() // lets it through; the hub restarts before it applies
 	h2.coord.SetPaused(true)
 	h3 := newHarness(t, dir, map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA})
 	moveLap1(h3.gh)
 	h3.coord.SetPaused(false)
 	h3.coord.poll(context.Background())
 	if st := stateOf(t, h3.coord.Snapshot(), "lap1").State; st != StateCurrent {
-		t.Errorf("lap1 = %s, want current: the restart kept Retry's go-ahead", st)
+		t.Errorf("lap1 = %s, want current: the restart kept RetryHeld's go-ahead", st)
 	}
 }
 
@@ -216,6 +216,57 @@ func TestStaticIP_UnreadableHolds(t *testing.T) {
 	st := stateOf(t, h.coord.Snapshot(), "lap1")
 	if st.State != StateHeld || !strings.HasPrefix(st.LastErr, "can't read ansible/inventory.yml at "+shortSHA(oldSHA)) {
 		t.Errorf("lap1 = %s %q, want held, saying it can't read the inventory", st.State, st.LastErr)
+	}
+}
+
+// Every guard in holdReason does its own job: a machine with nothing
+// applied yet holds nothing, while a comparison that can't clear the
+// change — unreadable, truncated, or not ahead — still holds for the move.
+func TestStaticIP_HoldReasonGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		applied map[string]string
+		edit    func(h *harness)
+		want    string // "" = current; otherwise a prefix of the hold reason
+	}{
+		{"never applied", map[string]string{"lap1": "", "lap2": targetSHA, "hub": targetSHA}, func(h *harness) {
+			moveLap1(h.gh)
+		}, ""},
+		{"compare unreadable", map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA}, func(h *harness) {
+			moveLap1(h.gh)
+			delete(h.gh.compare, oldSHA+"..."+targetSHA)
+		}, "static IP 192.168.1.223/24 → 192.168.1.31/24"},
+		{"compare truncated", map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA}, func(h *harness) {
+			moveLap1(h.gh)
+			h.gh.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "ahead", Truncated: true, Files: []string{inventoryPath}}
+		}, "static IP 192.168.1.223/24 → 192.168.1.31/24"},
+		{"target not ahead", map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA}, func(h *harness) {
+			moveLap1(h.gh)
+			h.gh.compare[oldSHA+"..."+targetSHA] = Comparison{Status: "diverged", Files: []string{inventoryPath}}
+		}, "static IP 192.168.1.223/24 → 192.168.1.31/24"},
+		{"target-side read fails", map[string]string{"lap1": oldSHA, "lap2": targetSHA, "hub": targetSHA}, func(h *harness) {
+			moveLap1(h.gh)
+			h.gh.fileErrs = map[string]error{targetSHA: errors.New("gh: Bad Gateway (HTTP 502)")}
+		}, "can't read ansible/inventory.yml at " + shortSHA(targetSHA)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, t.TempDir(), tc.applied)
+			tc.edit(h)
+			h.coord.poll(context.Background())
+			st := stateOf(t, h.coord.Snapshot(), "lap1")
+			if tc.want == "" {
+				if st.State != StateCurrent {
+					t.Errorf("lap1 = %s %q, want current", st.State, st.LastErr)
+				}
+				if n := heldNotes(h); len(n) != 0 {
+					t.Errorf("held notices = %q, want none", n)
+				}
+				return
+			}
+			if st.State != StateHeld || !strings.HasPrefix(st.LastErr, tc.want) {
+				t.Errorf("lap1 = %s %q, want held for %q", st.State, st.LastErr, tc.want)
+			}
+		})
 	}
 }
 

@@ -422,10 +422,10 @@ func fleetIndicatorText(p paint, snap fleet.Snapshot) string {
 		}
 	}
 	switch {
-	case snap.Failed != "":
-		return p.text(cRed, "fleet ✗ "+snap.Failed)
 	case len(snap.Held) > 0:
 		return p.text(cYellow, "fleet ! "+snap.Held[0]+" needs you")
+	case snap.Failed != "":
+		return p.text(cRed, "fleet ✗ "+snap.Failed)
 	case snap.Paused:
 		return p.text(cYellow, "fleet ⏸ "+snap.TargetShort)
 	case snap.Blocked:
@@ -931,7 +931,7 @@ func (m *Model) fleetView() string {
 		if held {
 			lines = append(lines,
 				lipgloss.NewStyle().Foreground(cYellow).Render("    held: "+truncatePlain(ms.LastErr, 76)),
-				comment.Render("    move it by hand (dotfiles#171), then r to apply"))
+				comment.Render("    move it by hand (dotfiles#171), then r twice to apply"))
 		}
 		if ms.State == fleet.StateDraining && ms.DrainWhy != "" {
 			lines = append(lines, comment.Render("    drains: "+truncatePlain(ms.DrainWhy, 74)))

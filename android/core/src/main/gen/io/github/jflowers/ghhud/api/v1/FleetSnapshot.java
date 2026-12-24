@@ -619,7 +619,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -632,7 +633,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -645,7 +647,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -659,7 +662,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -682,7 +686,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -698,7 +703,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -713,7 +719,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -728,7 +735,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -739,7 +747,8 @@ public  final class FleetSnapshot extends
   /**
    * <pre>
    * Machines held for a static IP change, waiting for a person to move
-   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+   * their state is "held".
    * </pre>
    *
    * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1472,7 +1481,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1487,7 +1497,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1500,7 +1511,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1514,7 +1526,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1529,7 +1542,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1546,7 +1560,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1562,7 +1577,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1578,7 +1594,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>
@@ -1592,7 +1609,8 @@ public  final class FleetSnapshot extends
     /**
      * <pre>
      * Machines held for a static IP change, waiting for a person to move
-     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+     * their state is "held".
      * </pre>
      *
      * <code>repeated string held = 13 [json_name = "held"];</code>

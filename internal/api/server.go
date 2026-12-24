@@ -385,6 +385,8 @@ func (s *Server) FleetControl(ctx context.Context, req *connect.Request[pb.Fleet
 		err = s.b.FleetSkipWait(ctx)
 	case pb.FleetAction_FLEET_ACTION_RETRY:
 		err = s.b.FleetRetry(ctx)
+	case pb.FleetAction_FLEET_ACTION_RETRY_HELD:
+		err = s.b.FleetRetryHeld(ctx)
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("fleet action unspecified"))
 	}

@@ -110,6 +110,7 @@ type Fleet interface {
 	ApplyNow()
 	SkipWait()
 	Retry()
+	RetryHeld()
 	// Dewey reindex passes by fleet machine, "" for every one (#139).
 	StartDeweyReindex(machine string, force bool) (fleet.PassStart, error)
 	CancelDeweyReindex(machine string) ([]string, error)
@@ -267,6 +268,7 @@ type Backend interface {
 	FleetApplyNow(ctx context.Context) error
 	FleetSkipWait(ctx context.Context) error
 	FleetRetry(ctx context.Context) error
+	FleetRetryHeld(ctx context.Context) error
 	// DeweyReindex starts a pass reindexing the Dewey vaults on a fleet
 	// machine ("" for every one) that need it, or every one with force,
 	// and DeweyReindexCancel cancels it; they return the machines they

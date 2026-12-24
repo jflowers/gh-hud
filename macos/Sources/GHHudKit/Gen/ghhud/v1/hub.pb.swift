@@ -80,8 +80,11 @@ public nonisolated enum Ghhud_V1_FleetAction: SwiftProtobuf.Enum, Swift.CaseIter
   /// apply without waiting for agents to drain
   case skipWait // = 4
 
-  /// retry the failed machine, or apply the held ones
+  /// retry the failed machines
   case retry // = 5
+
+  /// let the held machines' static IP change through
+  case retryHeld // = 6
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -96,6 +99,7 @@ public nonisolated enum Ghhud_V1_FleetAction: SwiftProtobuf.Enum, Swift.CaseIter
     case 3: self = .applyNow
     case 4: self = .skipWait
     case 5: self = .retry
+    case 6: self = .retryHeld
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -108,6 +112,7 @@ public nonisolated enum Ghhud_V1_FleetAction: SwiftProtobuf.Enum, Swift.CaseIter
     case .applyNow: return 3
     case .skipWait: return 4
     case .retry: return 5
+    case .retryHeld: return 6
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -120,6 +125,7 @@ public nonisolated enum Ghhud_V1_FleetAction: SwiftProtobuf.Enum, Swift.CaseIter
     .applyNow,
     .skipWait,
     .retry,
+    .retryHeld,
   ]
 
 }
@@ -4577,7 +4583,8 @@ public nonisolated struct Ghhud_V1_FleetSnapshot: @unchecked Sendable {
   public mutating func clearRolling() {_uniqueStorage()._rolling = nil}
 
   /// Machines held for a static IP change, waiting for a person to move
-  /// them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+  /// them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+  /// their state is "held".
   public var held: [String] {
     get {_storage._held}
     set {_uniqueStorage()._held = newValue}
@@ -6108,7 +6115,7 @@ nonisolated extension Ghhud_V1_RefreshTarget: SwiftProtobuf._ProtoNameProviding 
 }
 
 nonisolated extension Ghhud_V1_FleetAction: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FLEET_ACTION_UNSPECIFIED\0\u{1}FLEET_ACTION_PAUSE\0\u{1}FLEET_ACTION_RESUME\0\u{1}FLEET_ACTION_APPLY_NOW\0\u{1}FLEET_ACTION_SKIP_WAIT\0\u{1}FLEET_ACTION_RETRY\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0FLEET_ACTION_UNSPECIFIED\0\u{1}FLEET_ACTION_PAUSE\0\u{1}FLEET_ACTION_RESUME\0\u{1}FLEET_ACTION_APPLY_NOW\0\u{1}FLEET_ACTION_SKIP_WAIT\0\u{1}FLEET_ACTION_RETRY\0\u{1}FLEET_ACTION_RETRY_HELD\0")
 }
 
 nonisolated extension Ghhud_V1_CheckoutActionKind: SwiftProtobuf._ProtoNameProviding {

@@ -96,7 +96,8 @@ const (
 	FleetAction_FLEET_ACTION_RESUME      FleetAction = 2
 	FleetAction_FLEET_ACTION_APPLY_NOW   FleetAction = 3 // poll the target now
 	FleetAction_FLEET_ACTION_SKIP_WAIT   FleetAction = 4 // apply without waiting for agents to drain
-	FleetAction_FLEET_ACTION_RETRY       FleetAction = 5 // retry the failed machine, or apply the held ones
+	FleetAction_FLEET_ACTION_RETRY       FleetAction = 5 // retry the failed machines
+	FleetAction_FLEET_ACTION_RETRY_HELD  FleetAction = 6 // let the held machines' static IP change through
 )
 
 // Enum value maps for FleetAction.
@@ -108,6 +109,7 @@ var (
 		3: "FLEET_ACTION_APPLY_NOW",
 		4: "FLEET_ACTION_SKIP_WAIT",
 		5: "FLEET_ACTION_RETRY",
+		6: "FLEET_ACTION_RETRY_HELD",
 	}
 	FleetAction_value = map[string]int32{
 		"FLEET_ACTION_UNSPECIFIED": 0,
@@ -116,6 +118,7 @@ var (
 		"FLEET_ACTION_APPLY_NOW":   3,
 		"FLEET_ACTION_SKIP_WAIT":   4,
 		"FLEET_ACTION_RETRY":       5,
+		"FLEET_ACTION_RETRY_HELD":  6,
 	}
 )
 
@@ -9878,7 +9881,8 @@ type FleetSnapshot struct {
 	// What the rollout to target rolls out; unset before the range is read.
 	Rolling *FleetRolling `protobuf:"bytes,12,opt,name=rolling,proto3" json:"rolling,omitempty"`
 	// Machines held for a static IP change, waiting for a person to move
-	// them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+	// them by hand and confirm the release (FLEET_ACTION_RETRY_HELD);
+	// their state is "held".
 	Held          []string `protobuf:"bytes,13,rep,name=held,proto3" json:"held,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -14535,14 +14539,15 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x1aREFRESH_TARGET_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15REFRESH_TARGET_GITHUB\x10\x01\x12\x19\n" +
 	"\x15REFRESH_TARGET_AGENTS\x10\x02\x12\x1d\n" +
-	"\x19REFRESH_TARGET_WORKSPACES\x10\x03*\xac\x01\n" +
+	"\x19REFRESH_TARGET_WORKSPACES\x10\x03*\xc9\x01\n" +
 	"\vFleetAction\x12\x1c\n" +
 	"\x18FLEET_ACTION_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12FLEET_ACTION_PAUSE\x10\x01\x12\x17\n" +
 	"\x13FLEET_ACTION_RESUME\x10\x02\x12\x1a\n" +
 	"\x16FLEET_ACTION_APPLY_NOW\x10\x03\x12\x1a\n" +
 	"\x16FLEET_ACTION_SKIP_WAIT\x10\x04\x12\x16\n" +
-	"\x12FLEET_ACTION_RETRY\x10\x05*\x81\x02\n" +
+	"\x12FLEET_ACTION_RETRY\x10\x05\x12\x1b\n" +
+	"\x17FLEET_ACTION_RETRY_HELD\x10\x06*\x81\x02\n" +
 	"\x12CheckoutActionKind\x12$\n" +
 	" CHECKOUT_ACTION_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CHECKOUT_ACTION_KIND_PULL\x10\x01\x12\"\n" +

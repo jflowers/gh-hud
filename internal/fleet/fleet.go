@@ -39,7 +39,8 @@ const (
 	StateUnreachable State = "unreachable" // last probe failed
 	StateSkipped     State = "skipped"     // bypassed this round (was unreachable)
 	// StateHeld is a machine whose range changes its static IP
-	// (staticip.go): bypassed until a person moves it and presses Retry.
+	// (staticip.go): bypassed until a person moves it and lets the
+	// change through (RetryHeld).
 	StateHeld State = "held"
 )
 
@@ -821,16 +822,30 @@ func (c *Coordinator) SkipWait() {
 }
 
 // Retry clears failed machines back to pending and resumes the rollout.
-// A held machine (staticip.go) goes back to pending with its change let
-// through: the person has moved it by hand.
+// A held machine (staticip.go) stays held: its change needs the person to
+// confirm the release, which is RetryHeld's job — one key press must not
+// do both.
 func (c *Coordinator) Retry() {
 	c.mu.Lock()
 	for _, ms := range c.machines {
-		switch ms.State {
-		case StateFailed:
+		if ms.State == StateFailed {
 			ms.State = StatePending
 			ms.LastErr = ""
-		case StateHeld:
+		}
+	}
+	c.paused = false
+	c.persistLocked()
+	c.mu.Unlock()
+	c.ApplyNow()
+}
+
+// RetryHeld lets a held machine's change through: the person has moved it
+// by hand and confirmed the release. The hold reason moves to HoldOK so
+// the move is visible while the rollout proceeds.
+func (c *Coordinator) RetryHeld() {
+	c.mu.Lock()
+	for _, ms := range c.machines {
+		if ms.State == StateHeld {
 			ms.State = StatePending
 			ms.LastErr = ""
 			ms.HoldOK, ms.Held = ms.Held, ""
