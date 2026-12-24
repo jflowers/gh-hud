@@ -81,6 +81,20 @@ type CutOptions struct {
 	Tries int
 }
 
+// withDefaults is o with its zero Now, Poll and Tries filled in.
+func (o CutOptions) withDefaults() CutOptions {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Poll <= 0 {
+		o.Poll = 3 * time.Second
+	}
+	if o.Tries <= 0 {
+		o.Tries = 10
+	}
+	return o
+}
+
 // CutResult is a dispatched release.
 type CutResult struct {
 	Plan *Plan
@@ -118,6 +132,40 @@ func NoRun(r *CutResult) string {
 // since the plan, then judges that HEAD's CI and releases it only when it
 // passed, the way releases worked before sha existed.
 func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err error) {
+	o = o.withDefaults()
+	p, err := approvedPlan(ctx, api, o)
+	if err != nil {
+		return nil, err
+	}
+	res := &CutResult{Plan: p, Ref: p.Branch, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
+	if p.SHA != p.Head {
+		res.Ref = ReleaseBranch(p.Tag)
+		if perr := pushBranch(ctx, api, o.Repo, res.Ref, p.SHA); perr != nil {
+			return nil, perr
+		}
+		defer func() {
+			res.CleanupErr = dropBranch(ctx, api, o.Repo, res.Ref)
+			if err != nil && res.CleanupErr != "" {
+				err = fmt.Errorf("%w; %s", err, res.CleanupErr)
+			}
+		}()
+	}
+	since := o.Now().Add(-10 * time.Second) // GitHub's clock and ours
+	path := "repos/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/dispatches"
+	if perr := api.PostFields(ctx, path, map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}, nil); perr != nil {
+		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, perr)
+	}
+	var runErr error
+	res.RunURL, runErr = findRun(ctx, api, p, since, o.Poll, o.Tries)
+	if runErr != nil {
+		res.RunErr = runErr.Error() // the release is dispatched: not Cut's error
+	}
+	return res, nil
+}
+
+// approvedPlan plans the release o was approved for again, and refuses it
+// unless every check passes.
+func approvedPlan(ctx context.Context, api API, o CutOptions) (*Plan, error) {
 	if strings.TrimSpace(o.Tag) == "" {
 		return nil, fmt.Errorf("%w: cut %s: no tag", ErrRefused, o.Repo)
 	}
@@ -133,15 +181,6 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 	if sha == "" {
 		return nil, fmt.Errorf("%w: cut %s: no commit: plan the release first", ErrRefused, o.Repo)
 	}
-	if o.Now == nil {
-		o.Now = time.Now
-	}
-	if o.Poll <= 0 {
-		o.Poll = 3 * time.Second
-	}
-	if o.Tries <= 0 {
-		o.Tries = 10
-	}
 	p, err := NewPlan(ctx, api, PlanOptions{Repo: o.Repo, Tag: o.Tag, SHA: sha})
 	if err != nil {
 		return nil, err
@@ -152,36 +191,19 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 	if !p.Ready() {
 		return nil, fmt.Errorf("%w: cut %s %s: %s", ErrRefused, o.Repo, o.Tag, strings.Join(p.Failed(), "; "))
 	}
-	res := &CutResult{Plan: p, Ref: p.Branch, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
-	if p.SHA != p.Head {
-		res.Ref = ReleaseBranch(p.Tag)
-		if perr := pushBranch(ctx, api, o.Repo, res.Ref, p.SHA); perr != nil {
-			return nil, perr
-		}
-		defer func() {
-			// The run pinned its commit when it was created; the branch
-			// has done its work, whatever happened since.
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			if derr := api.Delete(cctx, "repos/"+o.Repo+"/git/refs/heads/"+res.Ref); derr != nil {
-				res.CleanupErr = fmt.Sprintf("couldn't delete %s in %s (%v); delete it by hand", res.Ref, o.Repo, derr)
-				if err != nil {
-					err = fmt.Errorf("%w; %s", err, res.CleanupErr)
-				}
-			}
-		}()
+	return p, nil
+}
+
+// dropBranch deletes a ReleaseBranch, even when ctx has ended: the run
+// pinned its commit when it was created, so the branch has done its work,
+// whatever happened since. It says why it couldn't, "" when it did.
+func dropBranch(ctx context.Context, api Dispatcher, repo, branch string) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := api.Delete(ctx, "repos/"+repo+"/git/refs/heads/"+branch); err != nil {
+		return fmt.Sprintf("couldn't delete %s in %s (%v); delete it by hand", branch, repo, err)
 	}
-	since := o.Now().Add(-10 * time.Second) // GitHub's clock and ours
-	path := "repos/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/dispatches"
-	if perr := api.PostFields(ctx, path, map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}, nil); perr != nil {
-		return nil, fmt.Errorf("run %s's %s for %s: %w", o.Repo, p.Workflow, o.Tag, perr)
-	}
-	var runErr error
-	res.RunURL, runErr = findRun(ctx, api, p, since, o.Poll, o.Tries)
-	if runErr != nil {
-		res.RunErr = runErr.Error() // the release is dispatched: not Cut's error
-	}
-	return res, nil
+	return ""
 }
 
 // pushBranch makes branch at sha, or moves it there when it's left over
