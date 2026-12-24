@@ -2946,6 +2946,24 @@ same webhook as the fleet's other alerts. The dotfiles routing sends info
 alerts once, with no resolved message. If a post fails, gh-hud says so
 through herdr.
 
+A commit range that changes a machine's static IP is held for you
+(jflowers/gh-hud#603). Workers with `fleet_static_ipv4` in the dotfiles'
+`ansible/inventory.yml` get their address set by `site.yml`, and moving it
+over ssh drops the connection partway through the run. So when the range
+from a machine's applied commit changes that machine's block (address,
+interface or MAC), or the inventory can't be read to tell, gh-hud holds
+the machine before its drain: nothing runs on it, its state reads `held`
+with the change under its row, the header chip reads `fleet ! lap1 needs
+you`, and you get one notice ("fleet: lap1 needs you"; also to Slack with
+`[fleet] alertmanager`). The rest of the fleet goes on, and the
+rollout-done notice counts it as held. Move it by hand, with a second
+address first or from the console (jflowers/dotfiles#171), then press `r`
+in the fleet view (or `gh-hud rollout retry`): gh-hud lets that change
+through and rolls the machine out as usual. If you already applied the
+target on it yourself, it simply reads current. A newer commit on top
+keeps the hold without a second notice. The hold, and the change you let
+through, survive a restart.
+
 A commit range that only bumps tool pins skips the drain. mise installs
 each version in a directory of its own, and an agent that's running keeps
 the binaries it started with, so the machine applies with its agents
@@ -3521,7 +3539,7 @@ drain = "auto"             # "auto": a pin-only commit range applies undrained; 
 summary = "agent"          # "agent": an agent sums up what a rollout rolls out; "commits": list the commits only
 ansible = "auto"           # "auto": run ansible/fleet-ansible for a range that changes ansible/; "off": never
 notify = true              # herdr push notifications (phone via Ovis): failures, blocks, long drains, rollout done
-alertmanager = ""          # fleet machine whose Alertmanager (127.0.0.1:9093) gets the rollout-done notice for Slack; "" = none
+alertmanager = ""          # fleet machine whose Alertmanager (127.0.0.1:9093) gets the rollout-done and held notices for Slack; "" = none
 ```
 
 ## Development

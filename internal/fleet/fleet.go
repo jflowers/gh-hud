@@ -38,6 +38,9 @@ const (
 	StateFailed      State = "failed"      // apply or verify failed; rollout paused
 	StateUnreachable State = "unreachable" // last probe failed
 	StateSkipped     State = "skipped"     // bypassed this round (was unreachable)
+	// StateHeld is a machine whose range changes its static IP
+	// (staticip.go): bypassed until a person moves it and presses Retry.
+	StateHeld State = "held"
 )
 
 const (
@@ -173,6 +176,10 @@ type machineState struct {
 	Patch       PatchState
 	PatchSince  map[string]time.Time
 	patchReadOK bool
+	// Held is the static IP change the machine is held for, HoldOK the
+	// one a person let through with Retry, HoldNotified the last one they
+	// were told of (staticip.go). All three clear once it's current.
+	Held, HoldOK, HoldNotified string
 }
 
 // New builds a Coordinator, defaulting unset options and loading
@@ -402,7 +409,7 @@ func (c *Coordinator) planLocked() (string, op) {
 			// Failed machines wait for Retry; patching, applying and
 			// verifying only exist transiently inside doDrain.
 			return ms.Name, opNone
-		case StateUnreachable, StateSkipped:
+		case StateUnreachable, StateSkipped, StateHeld:
 			continue
 		}
 	}
@@ -467,7 +474,7 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	c.mu.Unlock()
 	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
 	applied := parseStatus(out)
-	drainWhy, ansibleWhy := "", ""
+	drainWhy, ansibleWhy, holdWhy := "", "", ""
 	var cmp Comparison
 	var cmpErr error
 	if err == nil && applied != target {
@@ -478,6 +485,7 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 		}
 		drainWhy = c.drainReason(ctx, applied, target, cmp, cmpErr)
 		ansibleWhy = c.ansibleReason(applied, cmp, cmpErr)
+		holdWhy = c.holdReason(ctx, name, applied, target, ansibleWhy, cmp, cmpErr)
 		if c.needsRange(applied, target) {
 			c.recordRange(ctx, applied, target, cmp, cmpErr)
 		}
@@ -502,6 +510,7 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	if applied == c.target {
 		ms.State = StateCurrent
 		ms.DeweyBefore = ""
+		ms.Held, ms.HoldOK, ms.HoldNotified = "", "", ""
 		c.syncDrainLocked()
 		c.persistLocked()
 		return false
@@ -509,6 +518,11 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 	if target != c.target {
 		return false // a new target came in meanwhile: probe again
 	}
+	if holdWhy != "" && holdWhy != ms.HoldOK {
+		c.holdLocked(ms, holdWhy)
+		return false // bypass it; later machines still roll out
+	}
+	ms.Held = ""
 	ms.State = StateDraining
 	ms.DrainStart = c.opts.Clock.Now()
 	ms.WaitNotified = false
@@ -643,6 +657,7 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	ms.State = StateCurrent
 	ms.Reachable = true
 	ms.LastErr = ""
+	ms.Held, ms.HoldOK, ms.HoldNotified = "", "", ""
 	c.done.appliedLocked(target, name)
 	c.startRolloutReindexLocked(name, ms.DeweyBefore, ms.deweyBeforeErr)
 	ms.DeweyBefore, ms.deweyBeforeErr = "", ""
@@ -806,12 +821,19 @@ func (c *Coordinator) SkipWait() {
 }
 
 // Retry clears failed machines back to pending and resumes the rollout.
+// A held machine (staticip.go) goes back to pending with its change let
+// through: the person has moved it by hand.
 func (c *Coordinator) Retry() {
 	c.mu.Lock()
 	for _, ms := range c.machines {
-		if ms.State == StateFailed {
+		switch ms.State {
+		case StateFailed:
 			ms.State = StatePending
 			ms.LastErr = ""
+		case StateHeld:
+			ms.State = StatePending
+			ms.LastErr = ""
+			ms.HoldOK, ms.Held = ms.Held, ""
 		}
 	}
 	c.paused = false
@@ -876,9 +898,11 @@ type Snapshot struct {
 	Paused      bool
 	Active      bool // a rollout is progressing
 	Failed      string
-	Banner      string
-	LastError   string
-	Machines    []MachineStatus
+	// Held are the machines held for a static IP change (staticip.go).
+	Held      []string
+	Banner    string
+	LastError string
+	Machines  []MachineStatus
 	// Rolling is what the rollout to Target rolls out (summary.go); its
 	// Target is "" before the range is known.
 	Rolling Rolling
@@ -936,6 +960,8 @@ func (c *Coordinator) Snapshot() Snapshot {
 			if snap.Failed == "" {
 				snap.Failed = ms.Name
 			}
+		case StateHeld:
+			snap.Held = append(snap.Held, ms.Name)
 		}
 		snap.Machines = append(snap.Machines, st)
 	}

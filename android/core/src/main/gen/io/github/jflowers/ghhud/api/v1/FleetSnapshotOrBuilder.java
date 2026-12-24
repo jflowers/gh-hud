@@ -152,4 +152,49 @@ public interface FleetSnapshotOrBuilder extends
    * @return The rolling.
    */
   io.github.jflowers.ghhud.api.v1.FleetRolling getRolling();
+
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @return A list containing the held.
+   */
+  java.util.List<java.lang.String>
+      getHeldList();
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @return The count of held.
+   */
+  int getHeldCount();
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param index The index of the element to return.
+   * @return The held at the given index.
+   */
+  java.lang.String getHeld(int index);
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param index The index of the element to return.
+   * @return The held at the given index.
+   */
+  com.google.protobuf.ByteString
+      getHeldBytes(int index);
 }

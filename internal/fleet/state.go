@@ -28,6 +28,10 @@ type persistedMachine struct {
 	// PatchSince is when each patch condition was first seen
 	// (patchstate.go), so a restart keeps the thresholds' clocks.
 	PatchSince map[string]time.Time `json:"patch_since,omitempty"`
+	// Held, HoldOK and HoldNotified are its static IP hold (staticip.go).
+	Held         string `json:"held,omitempty"`
+	HoldOK       string `json:"hold_ok,omitempty"`
+	HoldNotified string `json:"hold_notified,omitempty"`
 }
 
 // persistedState is the fleet.json shape.
@@ -100,7 +104,11 @@ func (c *Coordinator) loadPersisted() {
 		case StateFailed:
 			ms.State = StateFailed
 			ms.LastErr = pm.Error
+		case StateHeld:
+			ms.State = StateHeld
+			ms.LastErr = pm.Error
 		}
+		ms.Held, ms.HoldOK, ms.HoldNotified = pm.Held, pm.HoldOK, pm.HoldNotified
 	}
 }
 
@@ -120,7 +128,7 @@ func (c *Coordinator) persistLocked() {
 		case StateDraining, StatePatching, StateApplying, StateVerifying:
 			pm = persistedMachine{State: StateDraining, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore,
 				NoDrain: ms.NoDrain, AnsibleWhy: ms.AnsibleWhy}
-		case StateFailed:
+		case StateFailed, StateHeld:
 			pm = persistedMachine{State: ms.State, Error: ms.LastErr, DeweyBefore: ms.DeweyBefore}
 		default:
 			pm = persistedMachine{DeweyBefore: ms.DeweyBefore}
@@ -128,7 +136,8 @@ func (c *Coordinator) persistLocked() {
 		if len(ms.PatchSince) > 0 {
 			pm.PatchSince = ms.PatchSince
 		}
-		if pm.State != "" || pm.DeweyBefore != "" || pm.PatchSince != nil {
+		pm.Held, pm.HoldOK, pm.HoldNotified = ms.Held, ms.HoldOK, ms.HoldNotified
+		if pm.State != "" || pm.DeweyBefore != "" || pm.PatchSince != nil || pm.HoldOK != "" || pm.HoldNotified != "" {
 			p.Machines[ms.Name] = pm
 		}
 	}

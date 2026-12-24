@@ -23,6 +23,7 @@ public  final class FleetSnapshot extends
     banner_ = "";
     lastError_ = "";
     machines_ = emptyProtobufList();
+    held_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int TARGET_FIELD_NUMBER = 1;
@@ -611,6 +612,144 @@ public  final class FleetSnapshot extends
   private void clearRolling() {
     rolling_ = null;
     bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int HELD_FIELD_NUMBER = 13;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> held_;
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @return A list containing the held.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getHeldList() {
+    return held_;
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @return The count of held.
+   */
+  @java.lang.Override
+  public int getHeldCount() {
+    return held_.size();
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param index The index of the element to return.
+   * @return The held at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getHeld(int index) {
+    return held_.get(index);
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the held at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHeldBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        held_.get(index));
+  }
+  private void ensureHeldIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        held_;  if (!tmp.isModifiable()) {
+      held_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param index The index to set the value at.
+   * @param value The held to set.
+   */
+  private void setHeld(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureHeldIsMutable();
+    held_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param value The held to add.
+   */
+  private void addHeld(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureHeldIsMutable();
+    held_.add(value);
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param values The held to add.
+   */
+  private void addAllHeld(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureHeldIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, held_);
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   */
+  private void clearHeld() {
+    held_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Machines held for a static IP change, waiting for a person to move
+   * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+   * </pre>
+   *
+   * <code>repeated string held = 13 [json_name = "held"];</code>
+   * @param value The bytes of the held to add.
+   */
+  private void addHeldBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureHeldIsMutable();
+    held_.add(value.toStringUtf8());
   }
 
   public static io.github.jflowers.ghhud.api.v1.FleetSnapshot parseFrom(
@@ -1330,6 +1469,143 @@ public  final class FleetSnapshot extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @return A list containing the held.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getHeldList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getHeldList());
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @return The count of held.
+     */
+    @java.lang.Override
+    public int getHeldCount() {
+      return instance.getHeldCount();
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param index The index of the element to return.
+     * @return The held at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getHeld(int index) {
+      return instance.getHeld(index);
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the held at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHeldBytes(int index) {
+      return instance.getHeldBytes(index);
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param index The index to set the value at.
+     * @param value The held to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHeld(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setHeld(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param value The held to add.
+     * @return This builder for chaining.
+     */
+    public Builder addHeld(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addHeld(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param values The held to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllHeld(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllHeld(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHeld() {
+      copyOnWrite();
+      instance.clearHeld();
+      return this;
+    }
+    /**
+     * <pre>
+     * Machines held for a static IP change, waiting for a person to move
+     * them by hand and retry (FLEET_ACTION_RETRY); their state is "held".
+     * </pre>
+     *
+     * <code>repeated string held = 13 [json_name = "held"];</code>
+     * @param value The bytes of the held to add.
+     * @return This builder for chaining.
+     */
+    public Builder addHeldBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addHeldBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.FleetSnapshot)
   }
   @java.lang.Override
@@ -1360,11 +1636,12 @@ public  final class FleetSnapshot extends
             "machines_",
             io.github.jflowers.ghhud.api.v1.FleetMachine.class,
             "rolling_",
+            "held_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0007\u0006\u0007\u0007\u0007\b\u0208\t\u0208\n\u0208\u000b\u001b" +
-              "\f\u1009\u0000";
+              "\f\u1009\u0000\r\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
