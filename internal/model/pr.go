@@ -76,8 +76,7 @@ const prFields = `
                 contexts(first: 100) {
                   pageInfo { hasNextPage }
                   nodes {
-                    ... on CheckRun { name status conclusion }
-                    ... on StatusContext { context state }
+                    ` + checkContextFields + `
                   }
                 }
               }
@@ -497,7 +496,7 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// CI rollup (ci_emoji in pr-list).
 	var checks []checkContext
 	if len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.StatusCheckRollup != nil {
-		checks = n.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes
+		checks = latestChecks(n.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes)
 	}
 	it.CI = CIEmoji(checks)
 	it.CC = CCEmoji(checks)
