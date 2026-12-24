@@ -165,6 +165,11 @@ type Model struct {
 	epicFinishArmed string
 	epicFinishAt    time.Time
 	skipWaitAt      time.Time
+	// holdArmed is set by a first r with held machines in the fleet: a
+	// second r within skipWaitWindow lets their change through (the
+	// double press is the confirmation, as with skipWaitArmed).
+	holdArmed   bool
+	holdArmedAt time.Time
 	// fleetSel is the fleet view's selected machine row; deweyArmed the
 	// machine a first d armed a Dewey reindex pass for ("*" for D: all).
 	fleetSel     int
@@ -997,8 +1002,9 @@ func (m *Model) switchTab(key string) tea.Cmd {
 }
 
 // handleFleetKey drives the fleet rollout view. `s` (skip the drain wait)
-// needs a second press within skipWaitWindow — there is no confirm-modal
-// pattern in the codebase, so the double press is the confirmation.
+// and `r` (apply the held machines) need a second press within
+// skipWaitWindow — there is no confirm-modal pattern in the codebase, so
+// the double press is the confirmation.
 const skipWaitWindow = 5 * time.Second
 
 // openFleet opens the fleet rollout view (when the fleet is on).
@@ -1006,6 +1012,7 @@ func (m *Model) openFleet() {
 	if m.fleetOn {
 		m.fleetMode = true
 		m.skipWaitArmed = false
+		m.holdArmed = false
 		m.deweyArmed = ""
 		m.sync()
 	}
@@ -1025,6 +1032,7 @@ func (m *Model) handleFleetKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "q", "F":
 		m.fleetMode = false
 		m.skipWaitArmed = false
+		m.holdArmed = false
 		m.deweyArmed = ""
 	case "ctrl+c":
 		return m, tea.Quit
@@ -1066,7 +1074,16 @@ func (m *Model) handleFleetKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.flash("press s again to skip the drain wait")
 		}
 	case "r":
-		fleetDo(m.backend.FleetRetry(ctx()), "fleet retrying failed or held machines")
+		if len(m.fleetSnap.Held) == 0 {
+			fleetDo(m.backend.FleetRetry(ctx()), "fleet retrying failed machines")
+		} else if m.holdArmed && time.Since(m.holdArmedAt) < skipWaitWindow {
+			m.holdArmed = false
+			fleetDo(m.backend.FleetRetryHeld(ctx()), "applying the held machines: "+strings.Join(m.fleetSnap.Held, ", "))
+		} else {
+			m.holdArmed = true
+			m.holdArmedAt = time.Now()
+			fleetDo(m.backend.FleetRetry(ctx()), "press r again to apply the held machines: "+strings.Join(m.fleetSnap.Held, ", "))
+		}
 	}
 	return m, nil
 }

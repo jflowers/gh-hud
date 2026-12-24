@@ -129,6 +129,16 @@ func TestFleetIndicatorText(t *testing.T) {
 	if !strings.Contains(plain, "fleet ✗ lap1") {
 		t.Errorf("failed indicator = %q", plain)
 	}
+	held := fleet.Snapshot{Held: []string{"lap1"}}
+	plain = ansiRe.ReplaceAllString(fleetIndicatorText(p, held), "")
+	if !strings.Contains(plain, "fleet ! lap1 needs you") {
+		t.Errorf("held indicator = %q", plain)
+	}
+	both := fleet.Snapshot{Failed: "lap2", Held: []string{"lap1"}}
+	plain = ansiRe.ReplaceAllString(fleetIndicatorText(p, both), "")
+	if !strings.Contains(plain, "fleet ! lap1 needs you") || strings.Contains(plain, "fleet ✗") {
+		t.Errorf("held outranks failed = %q", plain)
+	}
 }
 
 func TestFleetKeysAskTheHub(t *testing.T) {
@@ -177,6 +187,42 @@ func TestFleetKeysAskTheHub(t *testing.T) {
 	pressKey(t, m, "F")
 	if m.fleetMode {
 		t.Error("F did not close the fleet view")
+	}
+}
+
+// With held machines in the fleet, r needs a second press within the
+// window to let their change through; the first press only retries the
+// failed machines and says so.
+func TestFleetRetryHeldArms(t *testing.T) {
+	fake := &hubtest.Fake{}
+	snap := fleetTestSnapshot()
+	snap.Held = []string{"lap2"}
+	fake.SetSnap(hub.Snapshot{Seq: 1, Fleet: &snap})
+	m := New(config.Default(), fake)
+	m.width, m.height = 120, 30
+
+	pressKey(t, m, "F")
+	pressKey(t, m, "r")
+	if m.holdArmed != true {
+		t.Error("first r should arm the release")
+	}
+	pressKey(t, m, "r")
+	if m.holdArmed {
+		t.Error("second r should consume the arm")
+	}
+	want := []string{"FleetRetry", "FleetRetryHeld"}
+	if !slices.Equal(fake.Calls, want) {
+		t.Errorf("calls = %q\nwant    %q", fake.Calls, want)
+	}
+
+	// Without held machines, one r is the whole job.
+	snap.Held = nil
+	fake.SetSnap(hub.Snapshot{Seq: 2, Fleet: &snap})
+	m.sync()
+	pressKey(t, m, "r")
+	want = append(want, "FleetRetry")
+	if !slices.Equal(fake.Calls, want) {
+		t.Errorf("calls = %q\nwant    %q", fake.Calls, want)
 	}
 }
 
@@ -379,7 +425,7 @@ func TestFleetViewHeldMachine(t *testing.T) {
 	snap.Held = []string{"lap2"}
 	m := &Model{cfg: config.Default(), width: 120, height: 30, fleetMode: true, fleetSnap: snap}
 	out := ansiRe.ReplaceAllString(m.fleetView(), "")
-	for _, want := range []string{"held: static IP 192.168.1.70/24 → 192.168.1.31/24", "move it by hand (dotfiles#171), then r to apply"} {
+	for _, want := range []string{"held: static IP 192.168.1.70/24 → 192.168.1.31/24", "move it by hand (dotfiles#171), then r twice to apply"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("fleet view missing %q:\n%s", want, out)
 		}

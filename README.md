@@ -2958,7 +2958,7 @@ you`, and you get one notice ("fleet: lap1 needs you"; also to Slack with
 `[fleet] alertmanager`). The rest of the fleet goes on, and the
 rollout-done notice counts it as held. Move it by hand, with a second
 address first or from the console (jflowers/dotfiles#171), then press `r`
-in the fleet view (or `gh-hud rollout retry`): gh-hud lets that change
+twice in the fleet view (or `gh-hud rollout retry`): gh-hud lets that change
 through and rolls the machine out as usual. If you already applied the
 target on it yourself, it simply reads current. A newer commit on top
 keeps the hold without a second notice. The hold, and the change you let

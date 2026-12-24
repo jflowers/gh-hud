@@ -141,7 +141,7 @@ func (c *Coordinator) holdLocked(ms *machineState, why string) {
 		title := "fleet: " + ms.Name + " needs you"
 		body := fmt.Sprintf("%s: %s. Applying it over ssh would cut the connection partway, so %s is held "+
 			"and the rest of the fleet goes on. Move it by hand (a second address first, or from the console; "+
-			"jflowers/dotfiles#171), then press r in the fleet view or run `gh-hud rollout retry`.",
+			"jflowers/dotfiles#171), then press r twice in the fleet view (or run `gh-hud rollout retry`).",
 			ms.Name, why, ms.Name)
 		c.notifyLocked(title, body)
 		c.announceLocked("held", ms.Name, title, body)

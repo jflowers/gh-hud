@@ -29,6 +29,7 @@ type rolloutCaller interface {
 	FleetApplyNow(ctx context.Context) error
 	FleetSkipWait(ctx context.Context) error
 	FleetRetry(ctx context.Context) error
+	FleetRetryHeld(ctx context.Context) error
 	ToolkitControl(ctx context.Context, action hub.ToolkitAction, id string) error
 }
 
@@ -69,7 +70,12 @@ func rolloutControl(ctx context.Context, c rolloutCaller, action, id string) (st
 		return "the draining machine stops waiting for its agents and applies", c.FleetSkipWait(ctx)
 	case "retry":
 		if id == "" {
-			return "failed fleet machines set back to pending; rollout resumed", c.FleetRetry(ctx)
+			// One command, both jobs: failed machines go back to pending,
+			// held ones (their person moved them by hand) are let through.
+			if err := c.FleetRetry(ctx); err != nil {
+				return "", err
+			}
+			return "failed fleet machines set back to pending; rollout resumed", c.FleetRetryHeld(ctx)
 		}
 		return "toolkit rollout " + id + " retrying", c.ToolkitControl(ctx, hub.ToolkitRetry, id)
 	case "cancel":

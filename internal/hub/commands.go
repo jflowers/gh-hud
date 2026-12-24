@@ -674,9 +674,16 @@ func (h *Hub) FleetSkipWait(context.Context) error {
 	return h.fleetDo(func(f Fleet) { f.SkipWait() })
 }
 
-// FleetRetry retries the machine whose rollout failed.
+// FleetRetry retries the machines whose rollout failed. Held machines
+// stay held; FleetRetryHeld releases those.
 func (h *Hub) FleetRetry(context.Context) error {
 	return h.fleetDo(func(f Fleet) { f.Retry() })
+}
+
+// FleetRetryHeld lets a held machine's static IP change through: the
+// person has moved it by hand and confirmed the release.
+func (h *Hub) FleetRetryHeld(context.Context) error {
+	return h.fleetDo(func(f Fleet) { f.RetryHeld() })
 }
 
 // DeweyReindex starts a Dewey reindex pass on the fleet machine, or on

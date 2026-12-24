@@ -305,9 +305,10 @@ func (f *Fake) FleetPause(_ context.Context, paused bool) error {
 	return f.call("FleetPause %v", paused)
 }
 
-func (f *Fake) FleetApplyNow(context.Context) error { return f.call("FleetApplyNow") }
-func (f *Fake) FleetSkipWait(context.Context) error { return f.call("FleetSkipWait") }
-func (f *Fake) FleetRetry(context.Context) error    { return f.call("FleetRetry") }
+func (f *Fake) FleetApplyNow(context.Context) error  { return f.call("FleetApplyNow") }
+func (f *Fake) FleetSkipWait(context.Context) error  { return f.call("FleetSkipWait") }
+func (f *Fake) FleetRetry(context.Context) error     { return f.call("FleetRetry") }
+func (f *Fake) FleetRetryHeld(context.Context) error { return f.call("FleetRetryHeld") }
 
 func (f *Fake) RestartHub(_ context.Context, now bool) (string, error) {
 	if err := f.call("RestartHub %v", now); err != nil {

@@ -118,6 +118,11 @@ func TestMCPRolloutControl(t *testing.T) {
 			t.Errorf("%v: calls %v, want %q once", c.args, f.Calls, c.call)
 		}
 	}
+	// The fleet retry is one command, two jobs: it retries the failed
+	// machines and releases the held ones.
+	if f.Called("FleetRetryHeld") != 1 {
+		t.Errorf("retry: calls %v, want FleetRetryHeld once", f.Calls)
+	}
 	for args, want := range map[string]map[string]any{
 		"takes no rollout ID":      {"action": "pause", "id": "dewey@1.4.0"},
 		"cancel needs a toolkit":   {"action": "cancel"},

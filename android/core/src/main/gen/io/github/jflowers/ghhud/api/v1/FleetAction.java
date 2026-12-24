@@ -41,12 +41,20 @@ public enum FleetAction
   FLEET_ACTION_SKIP_WAIT(4),
   /**
    * <pre>
-   * retry the failed machine, or apply the held ones
+   * retry the failed machines
    * </pre>
    *
    * <code>FLEET_ACTION_RETRY = 5;</code>
    */
   FLEET_ACTION_RETRY(5),
+  /**
+   * <pre>
+   * let the held machines' static IP change through
+   * </pre>
+   *
+   * <code>FLEET_ACTION_RETRY_HELD = 6;</code>
+   */
+  FLEET_ACTION_RETRY_HELD(6),
   UNRECOGNIZED(-1),
   ;
 
@@ -80,12 +88,20 @@ public enum FleetAction
   public static final int FLEET_ACTION_SKIP_WAIT_VALUE = 4;
   /**
    * <pre>
-   * retry the failed machine, or apply the held ones
+   * retry the failed machines
    * </pre>
    *
    * <code>FLEET_ACTION_RETRY = 5;</code>
    */
   public static final int FLEET_ACTION_RETRY_VALUE = 5;
+  /**
+   * <pre>
+   * let the held machines' static IP change through
+   * </pre>
+   *
+   * <code>FLEET_ACTION_RETRY_HELD = 6;</code>
+   */
+  public static final int FLEET_ACTION_RETRY_HELD_VALUE = 6;
 
 
   @java.lang.Override
@@ -114,6 +130,7 @@ public enum FleetAction
       case 3: return FLEET_ACTION_APPLY_NOW;
       case 4: return FLEET_ACTION_SKIP_WAIT;
       case 5: return FLEET_ACTION_RETRY;
+      case 6: return FLEET_ACTION_RETRY_HELD;
       default: return null;
     }
   }
