@@ -324,6 +324,48 @@ func TestAgentsAlertOnlyWhenOwner(t *testing.T) {
 	}
 }
 
+// A run that ends has changed its PR, so the owner fetches now rather
+// than at the next refresh; a follower, a run still going, and runs that
+// had ended before the hub started don't.
+func TestRunEndingFetchesNow(t *testing.T) {
+	for _, owner := range []bool{true, false} {
+		d := &fakeDisp{owner: owner, runs: []dispatch.Run{
+			{ID: "old", Status: dispatch.RunOK},
+			{ID: "a", Status: dispatch.RunRunning},
+		}}
+		f := &fakeFetcher{}
+		h, _ := start(t, Options{Fetch: f.fetch, Dispatcher: d})
+		waitFor(t, "agents seed", func() bool { return !h.Snapshot().AgentsAt.IsZero() })
+		waitFor(t, "first fetch", func() bool { return h.Snapshot().Res != nil })
+		time.Sleep(50 * time.Millisecond)
+		base := f.calls.Load()
+
+		// Still running: no fetch.
+		at := h.Snapshot().AgentsAt
+		_ = h.RefreshAgents(context.Background())
+		waitFor(t, "agents refresh", func() bool { return h.Snapshot().AgentsAt.After(at) })
+		time.Sleep(50 * time.Millisecond)
+		if n := f.calls.Load(); n != base {
+			t.Errorf("owner=%v: fetches = %d with no run ended, want %d", owner, n, base)
+		}
+
+		d.mu.Lock()
+		d.runs = []dispatch.Run{{ID: "old", Status: dispatch.RunOK}, {ID: "a", Status: dispatch.RunOK}}
+		d.mu.Unlock()
+		at = h.Snapshot().AgentsAt
+		_ = h.RefreshAgents(context.Background())
+		waitFor(t, "agents refresh", func() bool { return h.Snapshot().AgentsAt.After(at) })
+		if owner {
+			waitFor(t, "fetch after the run ended", func() bool { return f.calls.Load() > base })
+		} else {
+			time.Sleep(50 * time.Millisecond)
+			if n := f.calls.Load(); n != base {
+				t.Errorf("follower: fetches = %d after a run ended, want %d", n, base)
+			}
+		}
+	}
+}
+
 func TestAgentsErrorKeepsLastData(t *testing.T) {
 	d := &fakeDisp{owner: true, sessions: []dispatch.Session{{ID: "s1"}}}
 	h, _ := start(t, Options{Fetch: (&fakeFetcher{}).fetch, Dispatcher: d})

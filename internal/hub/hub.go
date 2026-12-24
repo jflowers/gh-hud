@@ -491,6 +491,9 @@ type Hub struct {
 
 	alertMu sync.Mutex // guards alerter (fetch and agents loops both use it)
 	alerter *Alerter
+	// ended is the runs seen finished, by ID; only the agents loop uses
+	// it (runsEnded).
+	ended   map[string]bool
 	started time.Time // when the hub started (reindex alerts)
 
 	publishMu sync.Mutex // one publish at a time, so Seq order is data order
@@ -807,11 +810,43 @@ func (h *Hub) refreshAgents(ctx context.Context) {
 	if follower != "" {
 		return // the owner alerts; a follower would only repeat it
 	}
+	// A run that just ended has changed its PR on GitHub (a review, a
+	// push, a reply), but the items still read as they were before it
+	// ran: until the next fetch its stage says "ran, nothing changed" and
+	// the next step looks not due. Fetch now instead of up to
+	// refresh_secs later; pokes coalesce, so runs ending together cost
+	// one fetch.
+	if h.runsEnded(runs) {
+		poke(h.fetchReq)
+	}
 	h.alertMu.Lock()
 	alerts := h.alerter.Sessions(sessions, h.opts.Now())
 	alerts = append(alerts, h.alerter.Runs(runs)...)
 	h.alertMu.Unlock()
 	h.post(alerts)
+}
+
+// runsEnded says whether a run finished since the previous call. The
+// first call only seeds, so runs that ended before the hub started don't
+// cost a fetch.
+func (h *Hub) runsEnded(runs []dispatch.Run) bool {
+	seen := map[string]bool{}
+	for _, r := range runs {
+		if r.Status != dispatch.RunRunning && r.Status != dispatch.RunBlocked {
+			seen[r.ID] = true
+		}
+	}
+	prev := h.ended
+	h.ended = seen
+	if prev == nil {
+		return false
+	}
+	for id := range seen {
+		if !prev[id] {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Hub) refreshWorkspaces(ctx context.Context) {
