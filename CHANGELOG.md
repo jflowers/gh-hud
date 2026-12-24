@@ -312,6 +312,9 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- `issue@claude` starts on worker machines. herdr prints nothing when
+  `pane run` works, which gh-hud took for a failure, so it closed the pane
+  a second after Claude started and tried the next checkout.
 - A GitHub app's review threads count as a bot's even when `known_bots`
   doesn't name it. CodeRabbit's counted as a person's and opened a "review
   threads" case that needed you, though no reply could be drafted for it.

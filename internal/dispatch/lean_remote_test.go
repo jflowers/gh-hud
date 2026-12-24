@@ -44,7 +44,7 @@ case "$1 $2" in
   # bash put the job in its own process group.
   case "$4" in
   "sh "*)
-    [ "$fail" = run ] && { echo boom >&2; exit 1; }
+    [ "$fail" = run ] && { echo '{"error":{"code":"pane_not_found","message":"pane w1:p1 not found"},"id":"cli:request"}' >&2; exit 1; }
     [ -n "$LEAN_PANE_IGNORES" ] || {
     if command -v setsid >/dev/null 2>&1; then
       eval "exec setsid $4 >/dev/null 2>&1 </dev/null" &
@@ -52,8 +52,7 @@ case "$1 $2" in
       set -m; eval "exec $4 >/dev/null 2>&1 </dev/null" &
     fi
   } ;;
-  esac
-  echo '{"result":{}}' ;;
+  esac ;; # like the real one, a pane run that worked prints nothing
 *) echo '{"result":{}}' ;;
 esac
 `
@@ -265,7 +264,7 @@ printf '%s\n' '` + leanDone + `'
 		{name: "herdr workspace", knob: "workspace", want: "herdr workspace:"},
 		{name: "herdr tab", knob: "tab", want: "herdr tab:"},
 		{name: "pane ready", knob: "wait", want: "herdr pane ready:", closedPane: true},
-		{name: "pane run", knob: "run", want: "start claude in herdr pane w1:p1:", closedPane: true},
+		{name: "pane run", knob: "run", want: "start claude in herdr pane w1:p1: pane_not_found", closedPane: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, w, co, calls := remoteLean(t, ok)

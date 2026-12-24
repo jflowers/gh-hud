@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -122,6 +123,11 @@ func herdrArgv(m Machine, args []string) []string {
 	return out
 }
 
+// errHerdrSilent is in herdrRun's error when herdr exited 0 and printed no
+// reply. Most commands answer, so it is a failure except to a caller of one
+// that doesn't (herdrPaneRun).
+var errHerdrSilent = errors.New("no reply")
+
 // herdrRun invokes the herdr CLI against m's server and returns the parsed
 // result payload. herdr prints JSON error envelopes sometimes on stdout
 // (exit 0) and sometimes on stderr (non-zero exit); both are accepted.
@@ -146,6 +152,12 @@ func herdrRun(ctx context.Context, m Machine, args ...string) (json.RawMessage, 
 		return nil, e
 	}
 	detail := strings.TrimSpace(errb.String())
+	if runErr == nil && strings.TrimSpace(out.String()) == "" {
+		if detail == "" {
+			return nil, fmt.Errorf("herdr %s: %w", strings.Join(argv, " "), errHerdrSilent)
+		}
+		return nil, fmt.Errorf("herdr %s: %w: %s", strings.Join(argv, " "), errHerdrSilent, detail)
+	}
 	if detail == "" && runErr != nil {
 		detail = runErr.Error()
 	}
@@ -153,6 +165,16 @@ func herdrRun(ctx context.Context, m Machine, args ...string) (json.RawMessage, 
 		detail = "unparseable response"
 	}
 	return nil, fmt.Errorf("herdr %s: %s", strings.Join(argv, " "), detail)
+}
+
+// herdrPaneRun types line into a pane's shell. `pane run` prints nothing
+// when it worked, and an error envelope (non-zero exit) when it didn't.
+func herdrPaneRun(ctx context.Context, m Machine, paneID, line string) error {
+	_, err := herdrRun(ctx, m, "pane", "run", paneID, line)
+	if errors.Is(err, errHerdrSilent) {
+		return nil
+	}
+	return err
 }
 
 func herdrServerUp(ctx context.Context, m Machine) bool {
@@ -296,7 +318,7 @@ const dispatchPermission = `{"external_directory":{"*":"deny","/tmp/**":"allow",
 // switches to the bot account, and answers errBotToken when it can't.
 // With rules set it points opencode at the org-names rule (orgrules.go).
 func herdrPaneReady(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup) error {
-	_, _ = herdrRun(ctx, m, "pane", "run", paneID, paneSetup(bot, setup))
+	_ = herdrPaneRun(ctx, m, paneID, paneSetup(bot, setup)) // wait-output below tells
 	raw, err := herdrRun(ctx, m, "pane", "wait-output", paneID, "--regex", "ghhud-[0-9]+-(ready|notoken)", "--timeout", "15000")
 	if err != nil {
 		return err
