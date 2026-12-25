@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/ciruns"
 	"gopkg.in/yaml.v3"
 )
 
@@ -468,6 +469,8 @@ func (w *Watcher) releaseWorkflow(ctx context.Context, repo string) (string, err
 }
 
 // notFound says a REST call failed with 404 (gh's error text).
+// internal/ciruns reads the same signal for the check-run side of
+// the walk and owns the shape.
 func notFound(err error) bool {
-	return strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "Not Found")
+	return ciruns.NotFound(err)
 }

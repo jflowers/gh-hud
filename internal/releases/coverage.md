@@ -34,7 +34,7 @@ or accepted with its reason.
 
 - `make ci` — tidy, proto-check, lint, `go test -race -shuffle=on ./...`, vuln. The Go layers above run under `-race` and shuffle order; a regression in any pinned branch fails this gate.
 - `make mac-check` — `swift run GHHudChecks` from `macos/`. The sheet's checks run here.
-- GitHub CI additionally runs the ubuntu leg of `go test`; a macOS leg GitHub cancels before a runner takes it doesn't block the cut — `unacquiredMacOS` (gate.go) encodes the same call for the CI check, and `TestNewPlan_FailedChecks` pins both its tolerated and refused readings.
+- GitHub CI additionally runs the ubuntu leg of `go test`; a macOS leg GitHub cancels before a runner takes it doesn't block the cut — `ciruns.UnacquiredMacOS` (internal/ciruns) encodes the same call for the CI check, and `TestNewPlan_FailedChecks` pins both its tolerated and refused readings.
 
 ## Traceability (#549 scope → tests)
 
@@ -92,7 +92,7 @@ than changed in that PR, except where a row says it's accepted:
   cancellation (`WithoutCancel`), fromConnect error
   mapping, unguarded `<-gh.posting`/`<-done` receives.
 - `findRun`: ctx.Done.
-- `unacquiredMacOS` remaining branches: steps-non-empty with empty
+- `ciruns.UnacquiredMacOS` remaining branches: steps-non-empty with empty
   runner_name.
 - `printPlan` display branches and ErrRefused/ErrAgentRelease stderr
   assertions; `-json` on `gh-hud release` (Constitution III).

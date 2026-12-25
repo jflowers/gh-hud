@@ -38,6 +38,7 @@ Run one package while you work: `go test -race ./internal/dispatch`. Run
 | `internal/api`, `proto/` | The hub's API and its clients' generated code |
 | `internal/ui` | The TUI |
 | `internal/epic`, `internal/releases` | Epics as graphs of work; releases through jflowers/ship |
+| `internal/ciruns` | The check runs and job lookups behind the releases CI gate |
 | `internal/fleet`, `internal/toolkit` | Machine rollouts; re-scaffolding repos |
 | `internal/nameguard` | Keeps this tool's name out of the bot orgs |
 | `internal/shellquote` | Quoting strings for POSIX shells so lean, dispatch, slacknotify and the CLI share one escaper |
