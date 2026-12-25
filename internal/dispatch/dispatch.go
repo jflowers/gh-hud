@@ -367,6 +367,10 @@ type Options struct {
 	// one vault's reindex may run on its machine (0 = the
 	// default, config.DefaultDeweyReindexTimeout).
 	DeweyReindexTimeout time.Duration
+	// LeanMaxRun is [dispatch] lean_max_run: how long a lean run may
+	// take before it is stopped (0 = the default,
+	// config.DefaultLeanMaxRun).
+	LeanMaxRun time.Duration
 	// Upkeep is what the idle fleet checkouts' upkeep does (upkeep.go):
 	// "report" (default) records what it would do, "auto" does it,
 	// "off" skips it.
@@ -729,6 +733,9 @@ func normalizeOptions(opts *Options) error {
 	}
 	if opts.DeweyReindexTimeout <= 0 {
 		opts.DeweyReindexTimeout = config.DefaultDeweyReindexTimeout
+	}
+	if opts.LeanMaxRun <= 0 {
+		opts.LeanMaxRun = config.DefaultLeanMaxRun
 	}
 	if opts.StateDir == "" {
 		home, err := os.UserHomeDir()

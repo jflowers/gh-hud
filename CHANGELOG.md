@@ -8,6 +8,10 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- `[dispatch] lean_max_run` (default `"4h"`) sets how long a lean agent run
+  may take before gh-hud stops it (#682). The cap used to be fixed at four
+  hours. A run it stops names the cap it hit (`stopped after 2h0m0s`), and a
+  config reload applies a new one to runs still going.
 - MCP agents can enroll an epic (#916): `hud_epic_enroll` takes an epic
   ref, `owner/repo#N` or its issue or PR URL, and enrolls it through the
   hub as `gh-hud epic` does. A repeat enrollment changes nothing

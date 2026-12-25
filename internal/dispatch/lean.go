@@ -297,11 +297,20 @@ func leanRemove(ctx context.Context, m Machine, log string) {
 	_, _ = m.Run(ctx, "", "sh", "-c", "rm -f "+strings.Join(paths, " "))
 }
 
-// reapLeanLocked stops lean runs past lean.MaxRun, and finishes the ones
-// whose process ended with nobody waiting for it: on the hub, because the
-// hub that started them has restarted since; on a worker, always (a probe
-// over ssh asks). d.mu is held.
+// leanMaxRun is the configured cap on how long a lean run may take.
+func (d *Dispatcher) leanMaxRun() time.Duration {
+	if m := d.o().LeanMaxRun; m > 0 {
+		return m
+	}
+	return config.DefaultLeanMaxRun
+}
+
+// reapLeanLocked stops lean runs past the configured cap (leanMaxRun),
+// and finishes the ones whose process ended with nobody waiting for it:
+// on the hub, because the hub that started them has restarted since; on
+// a worker, always (a probe over ssh asks). d.mu is held.
 func (d *Dispatcher) reapLeanLocked(now time.Time) {
+	maxRun := d.leanMaxRun()
 	for _, r := range d.records {
 		if r.Agent == "" || finished(r) {
 			continue
@@ -315,12 +324,12 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 				d.leanProbing, d.leanProbed = map[string]bool{}, map[string]time.Time{}
 			}
 			d.leanProbing[id], d.leanProbed[id] = true, now
-			go d.probeLean(r, now.Sub(r.StartedAt) > lean.MaxRun)
+			go d.probeLean(r, now.Sub(r.StartedAt) > maxRun)
 			continue
 		}
 		// A pid of 1 or less is state corruption, not a child: never
 		// signal it.
-		if now.Sub(r.StartedAt) > lean.MaxRun && r.PID > 1 {
+		if now.Sub(r.StartedAt) > maxRun && r.PID > 1 {
 			_ = syscall.Kill(-r.PID, syscall.SIGTERM)
 		}
 		if d.leanOwned[id] {
@@ -422,10 +431,11 @@ func leanFailed(summary, reason string) outcome {
 	return outcome{code: &one, summary: summary, reason: truncateRunes(reason, 300)}
 }
 
-// readLean is a finished lean run's outcome; file reads the run's files
+// readLean is a finished lean run's outcome; maxRun is the cap the run
+// was stopped under (Options.LeanMaxRun). file reads the run's files
 // where it ran. read overrides how the pull request a run claims is
 // checked; nil uses GitHub.
-func readLean(ctx context.Context, r Record, file func(context.Context, string) ([]byte, error), read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
+func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(context.Context, string) ([]byte, error), read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
 	log, err := file(ctx, r.Log)
 	if err != nil {
 		return outcome{reason: "read the run's log: " + err.Error()}
@@ -439,8 +449,8 @@ func readLean(ctx context.Context, r Record, file func(context.Context, string) 
 	v, pr := lean.Judge(log, exit)
 	o := outcome{code: v.Code, summary: truncateRunes(v.Summary, summaryMax), reason: truncateRunes(v.Reason, 300)}
 	stopped := exit == nil || *exit == 128+int(syscall.SIGTERM)
-	if stopped && time.Since(r.StartedAt) > lean.MaxRun {
-		return leanFailed(o.summary, "stopped after "+lean.MaxRun.String())
+	if stopped && time.Since(r.StartedAt) > maxRun {
+		return leanFailed(o.summary, "stopped after "+maxRun.String())
 	}
 	if pr == 0 {
 		return o

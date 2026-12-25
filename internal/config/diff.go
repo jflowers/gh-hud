@@ -23,6 +23,9 @@ func Changes(a, b *Config) []string {
 	if a.DeweyReindexTimeout != b.DeweyReindexTimeout {
 		out = append(out, fmt.Sprintf("dispatch.dewey_reindex_timeout %s→%s", a.DeweyReindexTimeout, b.DeweyReindexTimeout))
 	}
+	if a.LeanMaxRun != b.LeanMaxRun {
+		out = append(out, fmt.Sprintf("dispatch.lean_max_run %s→%s", a.LeanMaxRun, b.LeanMaxRun))
+	}
 	return out
 }
 

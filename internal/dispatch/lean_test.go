@@ -261,6 +261,45 @@ func TestLean_StopsRunsPastFourHours(t *testing.T) {
 	}
 }
 
+// A cap below the default stops a run at the configured age, and the
+// reason names the configured cap, not the four-hour default (#682).
+func TestLean_StopsRunsPastTheConfiguredMaxRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, co := leanDispatcher(t, "")
+	d.opts.LeanMaxRun = 2 * time.Hour
+	dir := t.TempDir()
+	trap, ready := filepath.Join(dir, "termed"), filepath.Join(dir, "ready")
+	log := filepath.Join(dir, "run.jsonl")
+	writeFile(t, log, leanDone+"\n") // no .exit file: the supervisor's stop is the story
+	script := "trap 'echo termed >" + trap + "; exit 143' TERM\necho ready >" + ready + "\nwhile :; do sleep 1; done"
+	pid, err := syscall.ForkExec("/bin/sh", []string{"sh", "-c", script}, &syscall.ProcAttr{Sys: &syscall.SysProcAttr{Setpgid: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) { // let sh install its TERM trap first
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the child never started")
+		}
+	}
+	d.records = []Record{{Task: TaskIssue, Agent: "claude", Ref: "acme/r#7", Repo: "acme/r", Num: 7, Dir: co.Dir, PID: pid, Log: log, Runner: "local", StartedAt: time.Now().UTC().Add(-3 * time.Hour)}}
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !finished(d.snapshot()[0]); time.Sleep(50 * time.Millisecond) {
+		d.observeAgents(nil)
+	}
+	got := waitRun(t, d)
+	if got.FailReason != "stopped after 2h0m0s" {
+		t.Errorf("reason = %q, want the two-hour stop", got.FailReason)
+	}
+	if _, err := os.Stat(trap); err != nil {
+		t.Errorf("the child never saw the TERM: %v", err)
+	}
+}
+
 // judgeLean's rows live in internal/lean (TestJudgeLean), next to the
 // protocol code they exercise.
 
@@ -293,7 +332,7 @@ func TestReadLean_ChecksThePull(t *testing.T) {
 		log := filepath.Join(t.TempDir(), "log")
 		writeFile(t, log, leanDone)
 		writeFile(t, lean.ExitFile(log), "0")
-		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, readLocal, d.leanPull)
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanMaxRun(), readLocal, d.leanPull)
 		got := -1
 		if o.code != nil {
 			got = *o.code
@@ -321,7 +360,7 @@ func TestReadLean_StopsRunsPastFourHours(t *testing.T) {
 		if tc.exit != "" {
 			writeFile(t, lean.ExitFile(log), tc.exit)
 		}
-		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, readLocal, d.leanPull)
+		o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: start}, d.leanMaxRun(), readLocal, d.leanPull)
 		got := -1
 		if o.code != nil {
 			got = *o.code
@@ -329,6 +368,23 @@ func TestReadLean_StopsRunsPastFourHours(t *testing.T) {
 		if got != tc.code || o.reason != tc.reason {
 			t.Errorf("%s: code %d (%s), want %d (%s)", tc.name, got, o.reason, tc.code, tc.reason)
 		}
+	}
+}
+
+// The "stopped after" verdict names the configured cap, not the
+// four-hour default (#682).
+func TestReadLean_StopsRunsPastTheConfiguredMaxRun(t *testing.T) {
+	d, _ := leanDispatcher(t, "")
+	d.opts.LeanMaxRun = 2 * time.Hour
+	log := filepath.Join(t.TempDir(), "log")
+	writeFile(t, log, leanDone) // no .exit file: a stop leaves none
+	o := readLean(context.Background(), Record{Repo: "acme/r", Log: log, StartedAt: time.Now().Add(-3 * time.Hour)}, d.leanMaxRun(), readLocal, d.leanPull)
+	got := -1
+	if o.code != nil {
+		got = *o.code
+	}
+	if got != 1 || o.reason != "stopped after 2h0m0s" {
+		t.Errorf("outcome = %d (%s), want the two-hour stop", got, o.reason)
 	}
 }
 

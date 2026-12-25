@@ -40,8 +40,6 @@ var issuePrompt string
 const (
 	// resultLine starts the line a lean agent ends its run with.
 	resultLine = "run-result:"
-	// MaxRun is how long a lean run may take before it is stopped.
-	MaxRun = 4 * time.Hour
 	// Script runs "$@" and leaves its exit status in the file $1. Its
 	// stopTrap has it outlive a cancel's SIGTERM until the agent is
 	// gone, so nothing is still writing when the checkout is cleaned up,

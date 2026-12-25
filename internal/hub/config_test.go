@@ -165,6 +165,18 @@ func TestCheckConfigReloads(t *testing.T) {
 		t.Error("no notice for a dewey_reindex_timeout change")
 	}
 
+	// The lean cap reloads the same way.
+	writeConfig(t, path, "max_concurrent = 4\nrefresh_secs = 300\nnotify = false\n\n[dispatch]\ndewey_reindex_timeout = \"4h\"\nlean_max_run = \"2h\"\n")
+	h.checkConfig(ctx)
+	select {
+	case e := <-events:
+		if e.Text != "config reloaded: dispatch.lean_max_run 4h0m0s→2h0m0s" {
+			t.Errorf("notice for the lean cap %q", e.Text)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no notice for a lean_max_run change")
+	}
+
 	// A file that disappears keeps the config too.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
