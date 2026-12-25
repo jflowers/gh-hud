@@ -10,22 +10,19 @@ package releases
 // outage.
 
 import (
-	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/jflowers/gh-hud/internal/ciruns"
 )
 
 // errInput reports a value that failed shape validation before it
 // reached a REST path: the walk stopped on malformed input — a
 // corrupted GitHub response or a bad caller argument — not on a
-// GitHub failure (release-planning FR-005).
-var errInput = errors.New("input error")
-
-// shaShape is a full commit SHA as GitHub returns it: exactly 40
-// lowercase hex characters. Uppercase hex is never what GitHub sent,
-// and a plan's head goes into the compare and check-runs paths as it
-// is, so anything but this shape fails as an input error.
-var shaShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
+// GitHub failure (release-planning FR-005). internal/ciruns guards
+// the check-run side of the walk with the same error and owns the
+// value.
+var errInput = ciruns.ErrInput
 
 // ownerShape is a GitHub owner — a user or org: alphanumerics and hyphens
 // only (GitHub allows neither underscore nor dot there), so no slash or
@@ -42,14 +39,9 @@ var nameShape = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // validSHA says s is a full commit SHA: 40 hex characters. GitHub
 // response fields are untrusted — a malformed value must fail the
 // walk as an input error before it reaches a REST path
-// (release-planning FR-005).
-func validSHA(s string) bool { return shaShape.MatchString(s) }
-
-// validJobID says id renders as a plain integer (fmt %d output, no
-// signs or separators) and could be a GitHub job ID: positive. Zero
-// is what a missing or non-numeric id field parses to, and a
-// negative id renders with a sign; neither is a job ID.
-func validJobID(id int64) bool { return id > 0 }
+// (release-planning FR-005). The shape itself lives in internal/ciruns,
+// which guards the check-run side of the walk with it too.
+func validSHA(s string) bool { return ciruns.ValidSHA(s) }
 
 // validRepo says repo is "owner/name" with GitHub-shaped segments: the
 // owner alphanumerics and hyphens, the name those plus underscore and dot

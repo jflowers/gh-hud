@@ -5,9 +5,9 @@ package releases
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
+	"github.com/jflowers/gh-hud/internal/ciruns"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -27,7 +27,7 @@ import (
 //
 // A failed check's Detail is "<short sha>: <why>".
 func ciCheck(ctx context.Context, api API, repo, sha string, required []string) (Check, error) {
-	runs, err := checkRuns(ctx, api, repo, sha)
+	runs, err := ciruns.Fetch(ctx, api, repo, sha)
 	if err != nil {
 		return Check{}, err
 	}
@@ -39,9 +39,9 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 		return Check{Name: CheckCI, Detail: short + ": no check runs"}, nil
 	}
 	var failed, running, skipped []string
-	var cancelled []checkRun
+	var cancelled []ciruns.Run
 	for _, r := range runs {
-		if r.unfinished() {
+		if r.Unfinished() {
 			running = append(running, r.Name)
 			continue
 		}
@@ -67,7 +67,7 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 		unacquired := make([]bool, len(cancelled))
 		for i, r := range cancelled {
 			g.Go(func() error {
-				u, err := unacquiredMacOS(gctx, api, repo, r.ID)
+				u, err := ciruns.UnacquiredMacOS(gctx, api, repo, r.ID)
 				if err != nil {
 					return err
 				}
@@ -109,7 +109,7 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 // GitHub says completed but gives no conclusion is "completed with no
 // conclusion": GitHub has produced such runs, and a bare "completed" reads
 // as a pass.
-func requiredCheck(runs []checkRun, short string, required []string) Check {
+func requiredCheck(runs []ciruns.Run, short string, required []string) Check {
 	var bad []string
 	for _, name := range required {
 		state := "not run"
@@ -117,7 +117,7 @@ func requiredCheck(runs []checkRun, short string, required []string) Check {
 			if r.Name != name {
 				continue
 			}
-			state = runState(r)
+			state = r.State()
 			break
 		}
 		if state != "success" {
@@ -130,103 +130,10 @@ func requiredCheck(runs []checkRun, short string, required []string) Check {
 	return Check{Name: CheckCI, OK: true, Detail: "ci_checks passed on " + short + ": " + strings.Join(required, ", ")}
 }
 
-// runState is how requiredCheck names a run's state: its conclusion, else
-// its status, else "not finished".
-func runState(r checkRun) string {
-	switch {
-	case r.Conclusion != "":
-		return r.Conclusion
-	case r.Status == "completed":
-		return "completed with no conclusion"
-	case r.Status != "":
-		return r.Status
-	}
-	return "not finished"
-}
-
 // shortSHA is a commit's first seven characters.
 func shortSHA(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]
 	}
 	return sha
-}
-
-// checkRun is one check run on a commit.
-type checkRun struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-}
-
-// unfinished says the run hasn't completed: it is queued, waiting or in
-// progress. GitHub gives no conclusion until a run completes.
-func (r checkRun) unfinished() bool {
-	return r.Conclusion == "" || (r.Status != "" && r.Status != "completed")
-}
-
-// checkRuns reads every page of sha's check runs: a failure on a page left
-// unread would let a release through. A page that can't be read is an
-// error, never a shorter list.
-func checkRuns(ctx context.Context, api API, repo, sha string) ([]checkRun, error) {
-	// sha is an untrusted response field about to be interpolated into a
-	// REST path: the walk validates the parent SHAs it reads (walkBack),
-	// and this guards the other source — the listed commit's own SHA —
-	// the same way, at the last point before a request carries it
-	// (release-planning FR-005).
-	if !validSHA(sha) {
-		return nil, fmt.Errorf("malformed SHA %q from %s: %w", sha, repo, errInput)
-	}
-	const perPage = 100
-	path := fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", repo, sha, perPage)
-	var all []checkRun
-	for page := 1; ; page++ {
-		p := path
-		if page > 1 {
-			p = fmt.Sprintf("%s&page=%d", path, page)
-		}
-		var runs struct {
-			CheckRuns []checkRun `json:"check_runs"`
-		}
-		if err := api.REST(ctx, p, &runs); err != nil {
-			return nil, fmt.Errorf("read %s's checks: %w", repo, err)
-		}
-		all = append(all, runs.CheckRuns...)
-		if len(runs.CheckRuns) < perPage {
-			return all, nil
-		}
-	}
-}
-
-// unacquiredMacOS says an Actions job never got a hosted macOS runner: no
-// runner, no steps, a macos label.
-func unacquiredMacOS(ctx context.Context, api API, repo string, id int64) (bool, error) {
-	// The job ID is an untrusted response field about to be
-	// interpolated into a path: a value that isn't a plain job ID
-	// fails the walk as an input error before the request is built
-	// (release-planning FR-005).
-	if !validJobID(id) {
-		return false, fmt.Errorf("malformed job ID %d from %s's check runs: %w", id, repo, errInput)
-	}
-	var job struct {
-		RunnerName string     `json:"runner_name"`
-		Steps      []struct{} `json:"steps"`
-		Labels     []string   `json:"labels"`
-	}
-	if err := api.REST(ctx, fmt.Sprintf("repos/%s/actions/jobs/%d", repo, id), &job); err != nil {
-		if notFound(err) {
-			return false, nil // not an Actions job: a cancelled check counts
-		}
-		return false, fmt.Errorf("read %s's job %d: %w", repo, id, err)
-	}
-	if job.RunnerName != "" || len(job.Steps) > 0 {
-		return false, nil
-	}
-	for _, l := range job.Labels {
-		if strings.HasPrefix(l, "macos") {
-			return true, nil
-		}
-	}
-	return false, nil
 }
