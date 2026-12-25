@@ -3337,7 +3337,8 @@ on a drifted repo in the toolkit view, **Fix…** in the Mac's Tools pane,
 **Fix** on the phone, or `gh-hud toolkit fix <repo>` (an overlay by its
 name without the note, such as `fullsend-ai/agents`). That runs `gh-hud
 toolkit scaffold` for that repo at the pins: a PR (held when it touches
-`hold_paths` or refreshes stale files), or an overlay commit, as a rollout would. The agent
+`hold_paths` or refreshes stale files), or an overlay commit, as a rollout would. A fix
+stops after 45 minutes, which leaves room for an init that runs a model. The agent
 token can't. `X` (**Check Drift**, **Drift** on the phone) checks now, and a
 repo that newly drifts notifies.
 

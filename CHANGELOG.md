@@ -320,6 +320,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A drift fix (`gh-hud toolkit fix`) may take 45 minutes, up from 10. The
+  next `uf` release refreshes a repo's Speckit and OpenSpec files with a
+  model at the end of `uf init`, which takes 6 to 9 minutes and may take
+  30, so a fix could be cut off partway.
+
 - Planning a release logs the walk back on the hub as it goes (#859),
   one line per passed-over commit (index, short SHA, why CI failed,
   elapsed), so a long walk no longer reads as a hang. The Go client's
