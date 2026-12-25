@@ -195,7 +195,7 @@ func (c *Coordinator) doneBodyLocked(current int, skipped, held []string) string
 		fmt.Fprintf(&b, " Skipped, unreachable: %s; they get it once they're back.", strings.Join(skipped, ", "))
 	}
 	if len(held) > 0 {
-		fmt.Fprintf(&b, " Held for you, a static IP change: %s; move it by hand, then press r.", strings.Join(held, ", "))
+		fmt.Fprintf(&b, " Held for you, a static IP change: %s; move it by hand, then press r twice.", strings.Join(held, ", "))
 	}
 	return b.String()
 }

@@ -8,7 +8,8 @@ package fleet
 // So the probe holds such a machine instead of draining it. The rest of
 // the fleet goes on; the held machine waits for a person, who moves it by
 // hand (a second address first, or from the console; jflowers/dotfiles#171)
-// and then presses r (Retry), which lets the same change through.
+// and then presses r twice in the fleet view, or runs `gh-hud rollout
+// retry-held` (RetryHeld), which lets the same change through.
 
 import (
 	"context"
@@ -133,6 +134,15 @@ func (c *Coordinator) holdReason(ctx context.Context, name, applied, target, ans
 	if !c.staticIPCheckNeeded(applied, ansibleWhy, cmp, cmpErr) {
 		return ""
 	}
+	// applied comes from the machine's fleet-apply --status: only a full
+	// commit SHA goes to GitHub as a ref. A target that isn't one fails the
+	// machine in doAnsible before anything runs (SC-002), so leave it there.
+	if !fullSHA(target) {
+		return ""
+	}
+	if !fullSHA(applied) {
+		return "can't check its static IP: " + applied + " is not a full commit SHA"
+	}
 	before, err := c.staticsAt(ctx, applied)
 	if err != nil {
 		return "can't read " + inventoryPath + " at " + shortSHA(applied) + " to check its static IP: " + err.Error()
@@ -162,7 +172,7 @@ func (c *Coordinator) holdLocked(ms *machineState, why string) {
 		title := "fleet: " + ms.Name + " needs you"
 		body := fmt.Sprintf("%s: %s. Applying it over ssh would cut the connection partway, so %s is held "+
 			"and the rest of the fleet goes on. Move it by hand (a second address first, or from the console; "+
-			"jflowers/dotfiles#171), then press r twice in the fleet view (or run `gh-hud rollout retry`).",
+			"jflowers/dotfiles#171), then press r twice in the fleet view (or run `gh-hud rollout retry-held`).",
 			ms.Name, why, ms.Name)
 		c.notifyLocked(title, body)
 		c.announceLocked("held", ms.Name, title, body)

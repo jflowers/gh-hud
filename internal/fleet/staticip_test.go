@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -80,7 +82,7 @@ func TestStaticIP_HoldsTheMovedMachine(t *testing.T) {
 	}
 	notes := heldNotes(h)
 	if len(notes) != 1 || !strings.HasPrefix(notes[0], "fleet: lap1 needs you | lap1: static IP 192.168.1.223/24 → 192.168.1.31/24.") ||
-		!strings.Contains(notes[0], "gh-hud rollout retry") {
+		!strings.Contains(notes[0], "press r twice in the fleet view (or run `gh-hud rollout retry-held`).") {
 		t.Errorf("held notices = %q, want one for lap1 saying how to go on", notes)
 	}
 	if d := h.notes.done(); len(d) != 1 || !strings.Contains(d[0], "(1 held)") || !strings.Contains(d[0], "Held for you, a static IP change: lap1") {
@@ -94,7 +96,25 @@ func TestStaticIP_HoldsTheMovedMachine(t *testing.T) {
 	}
 
 	// The person moved it: RetryHeld lets it through like any other machine.
+	h.coord.SetPaused(true)
 	h.coord.RetryHeld()
+	if st := stateOf(t, h.coord.Snapshot(), "lap1"); st.State != StatePending || st.LastErr != "" || h.coord.Paused() {
+		t.Errorf("right after RetryHeld lap1 = %s %q, paused %v; want pending, no error, unpaused", st.State, st.LastErr, h.coord.Paused())
+	}
+	if snap := h.coord.Snapshot(); len(snap.Held) != 0 {
+		t.Errorf("snapshot held = %v right after RetryHeld, want none", snap.Held)
+	}
+	data, err := os.ReadFile(filepath.Join(h.coord.opts.StateDir, "fleet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved persistedState
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if pm := saved.Machines["lap1"]; pm.State != "" || pm.Held != "" || pm.HoldOK != "static IP 192.168.1.223/24 → 192.168.1.31/24" {
+		t.Errorf("saved lap1 = %+v, want not held, with the change let through", pm)
+	}
 	h.coord.poll(context.Background())
 	if st := stateOf(t, h.coord.Snapshot(), "lap1").State; st != StateCurrent {
 		t.Fatalf("lap1 after RetryHeld = %s, want current", st)
@@ -333,6 +353,7 @@ func TestStaticChange(t *testing.T) {
 		{nil, nil, ""},
 		{map[string]staticIPv4{"h": a}, map[string]staticIPv4{"h": a}, ""},
 		{nil, map[string]staticIPv4{"h": a}, "static IP set to 10.0.0.2/24"},
+		{map[string]staticIPv4{"h": a}, map[string]staticIPv4{"h": {Interface: "e0", MAC: "aa", Address: "10.0.0.3/24"}}, "static IP 10.0.0.2/24 → 10.0.0.3/24"},
 		{map[string]staticIPv4{"h": a}, nil, "static IP removed (was 10.0.0.2/24)"},
 		{map[string]staticIPv4{"h": a}, map[string]staticIPv4{"h": {Interface: "e1", MAC: "aa", Address: a.Address}}, "static IP interface e0 → e1"},
 		{map[string]staticIPv4{"h": a}, map[string]staticIPv4{"h": {Interface: "e0", MAC: "bb", Address: a.Address}}, "static IP MAC aa → bb"},
@@ -340,5 +361,34 @@ func TestStaticChange(t *testing.T) {
 		if got := staticChange(tc.old, tc.new, "h"); got != tc.want {
 			t.Errorf("staticChange(%v, %v) = %q, want %q", tc.old, tc.new, got, tc.want)
 		}
+	}
+}
+
+// A round with one machine skipped and another held says both, in the
+// title and the body.
+func TestStaticIP_DoneNoticeSkippedAndHeld(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
+	moveLap1(h.gh)
+	h.run.statusErr["lap2"] = errors.New("ssh lap2: no route to host")
+	h.coord.poll(context.Background())
+
+	d := h.notes.done()
+	want := "fleet rollout done: " + shortSHA(targetSHA) + " (1 skipped, 1 held) | 1/3 machines current; applied on hub." +
+		" Skipped, unreachable: lap2; they get it once they're back." +
+		" Held for you, a static IP change: lap1; move it by hand, then press r twice."
+	if len(d) != 1 || d[0] != want {
+		t.Errorf("completion notices = %q\nwant [%q]", d, want)
+	}
+}
+
+// An applied commit that isn't a full SHA never goes to GitHub as a ref:
+// the machine is held, saying why.
+func TestStaticIP_AppliedNotASHAHolds(t *testing.T) {
+	h := newHarness(t, t.TempDir(), map[string]string{"lap1": "--output=x", "lap2": targetSHA, "hub": targetSHA})
+	h.gh.compare = map[string]Comparison{}
+	h.coord.poll(context.Background())
+	st := stateOf(t, h.coord.Snapshot(), "lap1")
+	if st.State != StateHeld || st.LastErr != "can't check its static IP: --output=x is not a full commit SHA" {
+		t.Errorf("lap1 = %s %q, want held for the bad ref", st.State, st.LastErr)
 	}
 }
