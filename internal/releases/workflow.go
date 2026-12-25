@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -128,11 +129,27 @@ func ciChecksOf(raw []byte) ([]string, string) {
 		}
 		var names []string
 		if err := json.Unmarshal([]byte(job.With.CIChecks), &names); err != nil {
-			return nil, "ci_checks isn't a JSON array of check names: " + err.Error()
+			return nil, "ci_checks isn't a JSON array of check names: " + oneLine(err.Error())
 		}
 		return names, ""
 	}
 	return nil, ""
+}
+
+// oneLine makes untrusted text safe for one check detail line, the way
+// shortSHA bounds a repo-controlled SHA (#851). Quote folds control
+// characters — newlines, carriage returns, tabs, ANSI escapes, and the
+// non-printable Unicode ones, NEL and the line and paragraph separators
+// included — into backslash escapes, so a crafted workflow can't split
+// or pad the CLI or Mac line the detail lands in, and the quotes mark
+// where gh-hud's words end and the foreign error begins. Past 120 runes
+// it cuts with an ellipsis, so the width stays bounded too.
+func oneLine(s string) string {
+	q := strconv.Quote(s)
+	if r := []rune(q); len(r) > 120 {
+		return string(r[:119]) + "…"
+	}
+	return q
 }
 
 // callsShipWithTag says a workflow has a workflow_dispatch tag input and
