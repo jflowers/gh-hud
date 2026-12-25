@@ -202,15 +202,9 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 			}
 		}()
 	}
-	fields := map[string]string{"ref": res.Ref, "inputs[tag]": p.Tag}
-	if p.NonceInput {
-		res.Nonce = o.Nonce
-		if res.Nonce == "" {
-			if res.Nonce, err = NewNonce(); err != nil {
-				return nil, err
-			}
-		}
-		fields["inputs["+NonceInput+"]"] = res.Nonce
+	var fields map[string]string
+	if fields, res.Nonce, err = dispatchInputs(p, res.Ref, o.Nonce); err != nil {
+		return nil, err
 	}
 	since := o.Now().Add(-10 * time.Second) // GitHub's clock and ours
 	path := "repos/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow) + "/dispatches"
@@ -223,6 +217,25 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 		res.RunErr = runErr.Error() // the release is dispatched: not Cut's error
 	}
 	return res, nil
+}
+
+// dispatchInputs is the workflow_dispatch fields that run p's release
+// workflow on ref, and the nonce they send: nonce, or a random one when
+// nonce is "", when the workflow declares NonceInput; "" when it
+// doesn't.
+func dispatchInputs(p *Plan, ref, nonce string) (map[string]string, string, error) {
+	fields := map[string]string{"ref": ref, "inputs[tag]": p.Tag}
+	if !p.NonceInput {
+		return fields, "", nil
+	}
+	if nonce == "" {
+		var err error
+		if nonce, err = NewNonce(); err != nil {
+			return nil, "", err
+		}
+	}
+	fields["inputs["+NonceInput+"]"] = nonce
+	return fields, nonce, nil
 }
 
 // approvedPlan plans the release o was approved for again, and refuses it

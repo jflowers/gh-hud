@@ -357,39 +357,8 @@ func (w *Watcher) repo(ctx context.Context, e entry) Repo {
 	}
 
 	if r.Latest != "" {
-		var info struct {
-			DefaultBranch string `json:"default_branch"`
-		}
-		if err := w.opts.API.REST(ctx, "repos/"+e.repo, &info); err != nil {
-			errs = append(errs, "repo: "+err.Error())
-		} else {
-			var cmp struct {
-				AheadBy int    `json:"ahead_by"`
-				HTMLURL string `json:"html_url"`
-				Commits []struct {
-					SHA    string `json:"sha"`
-					Commit struct {
-						Message string `json:"message"`
-						Author  struct {
-							Date time.Time `json:"date"`
-						} `json:"author"`
-					} `json:"commit"`
-				} `json:"commits"` // oldest first, at most 250
-			}
-			spec := url.PathEscape(r.Latest) + "..." + url.PathEscape(info.DefaultBranch)
-			if err := w.opts.API.REST(ctx, "repos/"+e.repo+"/compare/"+spec, &cmp); err != nil {
-				errs = append(errs, "compare: "+err.Error())
-			} else {
-				r.Ahead, r.CompareURL = cmp.AheadBy, cmp.HTMLURL
-				commits := make([]Commit, 0, len(cmp.Commits))
-				for _, c := range cmp.Commits {
-					commits = append(commits, ParseCommit(c.SHA, c.Commit.Message))
-				}
-				r.Pending = tally(commits)
-				if len(cmp.Commits) > 0 {
-					r.Pending.Oldest = cmp.Commits[0].Commit.Author.Date
-				}
-			}
+		if err := w.unreleased(ctx, &r); err != nil {
+			errs = append(errs, err.Error())
 		}
 	}
 
@@ -421,6 +390,45 @@ func (w *Watcher) repo(ctx context.Context, e entry) Repo {
 	}
 	r.Err = strings.Join(errs, "; ")
 	return r
+}
+
+// unreleased fills in what r's default branch holds since r.Latest: how
+// far ahead it is and the pending commits, oldest first. Its error names
+// the call that failed.
+func (w *Watcher) unreleased(ctx context.Context, r *Repo) error {
+	var info struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := w.opts.API.REST(ctx, "repos/"+r.Repo, &info); err != nil {
+		return fmt.Errorf("repo: %w", err)
+	}
+	var cmp struct {
+		AheadBy int    `json:"ahead_by"`
+		HTMLURL string `json:"html_url"`
+		Commits []struct {
+			SHA    string `json:"sha"`
+			Commit struct {
+				Message string `json:"message"`
+				Author  struct {
+					Date time.Time `json:"date"`
+				} `json:"author"`
+			} `json:"commit"`
+		} `json:"commits"` // oldest first, at most 250
+	}
+	spec := url.PathEscape(r.Latest) + "..." + url.PathEscape(info.DefaultBranch)
+	if err := w.opts.API.REST(ctx, "repos/"+r.Repo+"/compare/"+spec, &cmp); err != nil {
+		return fmt.Errorf("compare: %w", err)
+	}
+	r.Ahead, r.CompareURL = cmp.AheadBy, cmp.HTMLURL
+	commits := make([]Commit, 0, len(cmp.Commits))
+	for _, c := range cmp.Commits {
+		commits = append(commits, ParseCommit(c.SHA, c.Commit.Message))
+	}
+	r.Pending = tally(commits)
+	if len(cmp.Commits) > 0 {
+		r.Pending.Oldest = cmp.Commits[0].Commit.Author.Date
+	}
+	return nil
 }
 
 // releaseWorkflow is the repo's release workflow file: release.yml, else

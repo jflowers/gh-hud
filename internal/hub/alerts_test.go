@@ -369,3 +369,55 @@ func TestReleasesWaitingAlertsOncePerAttempt(t *testing.T) {
 		t.Errorf("a re-run waits again: %q", texts(got))
 	}
 }
+
+// TestAlerter_ReleasesWaiting: each call alerts only the attempts that
+// started waiting since the last, and remembers exactly what waits now.
+func TestAlerter_ReleasesWaiting(t *testing.T) {
+	snap := func(ws ...releases.Waiting) releases.Snapshot {
+		return releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/tool", Waiting: ws}}}
+	}
+	old := releases.Waiting{Repo: "acme/tool", RunID: 1, Attempt: 1, Tag: "v1.0.0", Actor: "jflowers", Reason: "x",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release"}}}
+	fresh := releases.Waiting{Repo: "acme/tool", RunID: 2, Attempt: 1, Actor: "mallory", Reason: "not cut by gh-hud",
+		Environments: []releases.PendingEnv{{ID: 7, Name: "release"}}}
+	cases := []struct {
+		name         string
+		cfg          *config.Config
+		seed         []releases.Snapshot // the calls before; none: this call is the first
+		next         releases.Snapshot
+		wantText     string // "": no alert
+		wantRemember []string
+	}{
+		{"the first call only seeds", on(), nil, snap(old), "", []string{"acme/tool|1|1"}},
+		{"a new run alerts", on(), []releases.Snapshot{snap(old)}, snap(old, fresh),
+			"acme/tool waits on your review (release), started by mallory: not cut by gh-hud", []string{"acme/tool|1|1", "acme/tool|2|1"}},
+		{"a run that stopped waiting is forgotten", on(), []releases.Snapshot{snap(old, fresh)}, snap(fresh), "", []string{"acme/tool|2|1"}},
+		{"alerts off remembers but stays quiet", &config.Config{}, []releases.Snapshot{snap(old)}, snap(old, fresh), "", []string{"acme/tool|1|1", "acme/tool|2|1"}},
+	}
+	for _, c := range cases {
+		a := NewAlerter(c.cfg)
+		for _, s := range c.seed {
+			// Every seed here is the first call, which only seeds.
+			if got := a.ReleasesWaiting(s); got != nil {
+				t.Fatalf("%s: seeding alerted %q", c.name, texts(got))
+			}
+		}
+		t.Run(c.name, func(t *testing.T) {
+			got := a.ReleasesWaiting(c.next)
+			switch {
+			case c.wantText == "" && got != nil:
+				t.Errorf("alerts = %q, want none", texts(got))
+			case c.wantText != "" && (len(got) != 1 || got[0].Text != c.wantText || got[0].Type != AlertReleaseWaiting || got[0].Ref != "acme/tool"):
+				t.Errorf("alerts = %+v, want one: %q", got, c.wantText)
+			}
+			if len(a.waiting) != len(c.wantRemember) {
+				t.Errorf("remembered %v, want %v", a.waiting, c.wantRemember)
+			}
+			for _, k := range c.wantRemember {
+				if !a.waiting[k] {
+					t.Errorf("remembered %v, want %s among them", a.waiting, k)
+				}
+			}
+		})
+	}
+}

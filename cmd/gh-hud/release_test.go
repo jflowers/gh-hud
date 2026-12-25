@@ -265,6 +265,25 @@ func TestReviewRelease_DoesntReview(t *testing.T) {
 	}
 }
 
+// TestRunReviewCmd_NoHub: good arguments get as far as the hub, and the
+// error says how to name one elsewhere; a run ID that isn't positive is
+// a usage error.
+func TestRunReviewCmd_NoHub(t *testing.T) {
+	t.Setenv(envHub, "")
+	var out, errb bytes.Buffer
+	code := runRelease([]string{"approve", "acme/tool", "#42", "-y", "-state-dir", t.TempDir()}, &out, &errb)
+	if code != 1 || !strings.HasPrefix(errb.String(), "gh-hud release approve: ") || !strings.Contains(errb.String(), errNoHub.Error()) {
+		t.Errorf("code %d, stderr %q: want 1 and %q", code, errb.String(), errNoHub)
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", out.String())
+	}
+	errb.Reset()
+	if code := runRelease([]string{"reject", "acme/tool", "0", "-state-dir", t.TempDir()}, &out, &errb); code != 2 || !strings.Contains(errb.String(), `"0" isn't a run ID`) {
+		t.Errorf("run 0: code %d, %s", code, errb.String())
+	}
+}
+
 func TestRunReleaseReviewUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runRelease([]string{"approve"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud release approve|reject <owner/repo> [run] [-y]") {
