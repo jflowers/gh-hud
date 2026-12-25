@@ -57,11 +57,31 @@ type Dispatcher interface {
 	Delete(ctx context.Context, path string) error
 }
 
+// maxRefName is the most bytes GitHub takes in a ref name (#812). The
+// ship/release/ prefix is 13 bytes, so a tag has 242 of them.
+const maxRefName = 255
+
 // ReleaseBranch is the branch a release of an older commit than the
 // default branch's HEAD is dispatched from: workflow_dispatch takes a
 // branch, not a commit, and ship's settings job takes this one only when
-// its commit is on the default branch.
-func ReleaseBranch(tag string) string { return "ship/release/" + tag }
+// its commit is on the default branch. It refuses a tag whose branch
+// would run past maxRefName: GitHub would reject that ref only when
+// pushBranch tried to make it, an opaque API error after the cut was
+// already underway (#812).
+//
+// The cap lives here rather than as a length check in Cut, so no caller
+// can hold a ref GitHub will reject; Cut wraps the error in ErrRefused
+// with the repo and tag, the way approvedPlan wraps its refusals. A
+// guard in approvedPlan instead would wrongly refuse a cut of HEAD,
+// which dispatches on the default branch and never builds a ref from the
+// tag.
+func ReleaseBranch(tag string) (string, error) {
+	b := "ship/release/" + tag
+	if len(b) > maxRefName {
+		return "", fmt.Errorf("the ship/release branch would be %d bytes, over GitHub's %d-byte ref-name limit", len(b), maxRefName)
+	}
+	return b, nil
+}
 
 // CutOptions says which release to cut. Head is the commit the go-ahead
 // was for (the plan's SHA): Cut releases that commit, and refuses unless
@@ -167,7 +187,11 @@ func Cut(ctx context.Context, api Dispatcher, o CutOptions) (_ *CutResult, err e
 	}
 	res := &CutResult{Plan: p, Ref: p.Branch, WorkflowURL: "https://github.com/" + o.Repo + "/actions/workflows/" + url.PathEscape(p.Workflow)}
 	if p.SHA != p.Head {
-		res.Ref = ReleaseBranch(p.Tag)
+		ref, rerr := ReleaseBranch(p.Tag)
+		if rerr != nil {
+			return nil, fmt.Errorf("%w: cut %s %s: %w", ErrRefused, o.Repo, o.Tag, rerr)
+		}
+		res.Ref = ref
 		if perr := pushBranch(ctx, api, o.Repo, res.Ref, p.SHA); perr != nil {
 			return nil, perr
 		}

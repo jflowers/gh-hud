@@ -489,6 +489,72 @@ func TestCut_ReleaseBranchCleanup(t *testing.T) {
 	})
 }
 
+// TestCut_TakesATagUpToTheRefLimit: a tag whose ship/release branch is
+// GitHub's 255-byte ref-name limit exactly still cuts (#812): the branch
+// is made, dispatched on and deleted as for any tag. The byte counts are
+// literal on purpose — deriving them from maxRefName would move the
+// boundary with the constant and hide an off-by-one.
+func TestCut_TakesATagUpToTheRefLimit(t *testing.T) {
+	f := walkable()
+	// "v2.0.0-" is 7 bytes: 235 more make the tag 242, and with the
+	// 13-byte ship/release/ prefix the branch 255, the limit exactly.
+	tag := "v2.0.0-" + strings.Repeat("a", 235)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	runs := "repos/acme/tool/actions/workflows/release.yml/runs?event=workflow_dispatch&per_page=5"
+	f.resp[runs] = `{"workflow_runs": []}`
+	f.onPost = func() {
+		f.fakeAPI.mu.Lock()
+		f.resp[runs] = `{"workflow_runs": [
+			{"head_sha": "` + green + `", "html_url": "https://x/runs/green", "created_at": "2026-12-23T12:00:01Z"}]}`
+		f.fakeAPI.mu.Unlock()
+	}
+	res, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: tag, Head: green,
+		Now: func() time.Time { return now }, Poll: time.Millisecond, Tries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := "ship/release/" + tag
+	if res.Ref != branch || len(branch) != 255 || res.RunURL != "https://x/runs/green" || res.CleanupErr != "" {
+		t.Errorf("ref %q (%d bytes), run %q, cleanup %q; want the 255-byte branch, the run, no cleanup error",
+			res.Ref, len(res.Ref), res.RunURL, res.CleanupErr)
+	}
+	if want := []string{
+		"POST repos/acme/tool/git/refs",
+		"POST repos/acme/tool/actions/workflows/release.yml/dispatches",
+		"DELETE repos/acme/tool/git/refs/heads/" + branch,
+	}; !slices.Equal(f.writes, want) {
+		t.Errorf("writes = %q, want %q", f.writes, want)
+	}
+	wantPosts := []string{
+		`repos/acme/tool/git/refs {"ref":"refs/heads/` + branch + `","sha":"` + green + `"}`,
+		`repos/acme/tool/actions/workflows/release.yml/dispatches {"inputs[tag]":"` + tag + `","ref":"` + branch + `"}`,
+	}
+	if !slices.Equal(f.posts, wantPosts) {
+		t.Errorf("posts = %q, want %q", f.posts, wantPosts)
+	}
+}
+
+// TestCut_RefusesATagPastTheRefLimit: a tag whose ship/release branch
+// would run past GitHub's 255-byte ref-name limit is refused before any
+// branch-creating call (#812) — pushBranch would otherwise surface
+// GitHub's opaque rejection mid-cut.
+func TestCut_RefusesATagPastTheRefLimit(t *testing.T) {
+	f := walkable()
+	// One byte past the fitting tag: 236 a's make the tag 243 and the
+	// branch 256.
+	tag := "v2.0.0-" + strings.Repeat("a", 236)
+	_, err := Cut(t.Context(), f, CutOptions{Repo: "acme/tool", Tag: tag, Head: green, Poll: time.Millisecond, Tries: 1})
+	want := "release refused: cut acme/tool " + tag + ": the ship/release branch would be 256 bytes, over GitHub's 255-byte ref-name limit"
+	if !errors.Is(err, ErrRefused) || err.Error() != want {
+		t.Errorf("err = %v, want ErrRefused with %q", err, want)
+	}
+	// The refusal came before any write: no branch was pushed, forced,
+	// dispatched on or deleted.
+	if len(f.writes) != 0 {
+		t.Errorf("wrote %q despite refusing", f.writes)
+	}
+}
+
 // TestCut_OldPinRefusesAnOlderCommit: no branch, no dispatch.
 func TestCut_OldPinRefusesAnOlderCommit(t *testing.T) {
 	f := walkable()

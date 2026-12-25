@@ -328,6 +328,10 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A cut whose `ship/release/<tag>` branch would run past GitHub's
+  255-byte ref-name limit — a tag with a long enough pre-release suffix —
+  is refused up front with a clear error, before any branch is pushed; it
+  used to fail mid-cut with an opaque GitHub API error (#812).
 - A drift fix (`gh-hud toolkit fix`) may take 45 minutes, up from 10. The
   next `uf` release refreshes a repo's Speckit and OpenSpec files with a
   model at the end of `uf init`, which takes 6 to 9 minutes and may take

@@ -501,9 +501,12 @@ release workflow on the default branch. When it's older, the hub pushes a
 `ship/release/<tag>` branch at it, runs the workflow there (ship's
 settings job takes that branch only when its commit is on the default
 branch), and deletes the branch once the run shows up, or once it gives
-up looking for the run or the dispatch fails. If it can't
-delete it, the sheet and the hub's notices say so, to delete by hand. It
-links to the run, and ship's preflight checks once more inside it.
+up looking for the run or the dispatch fails. A tag whose
+`ship/release/<tag>` branch would run past GitHub's 255-byte ref-name
+limit — a long enough pre-release suffix can do it — refuses the cut
+before anything is pushed (#812). If it can't delete it, the sheet and
+the hub's notices say so, to delete by hand. It links to the run, and
+ship's preflight checks once more inside it.
 
 Only one cut runs at a time per repo. The agent token can plan a release
 but never cut one, and MCP has no tool for it.
