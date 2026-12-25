@@ -51,6 +51,7 @@ func TestDrain_WaitsForLaunchToBeRecorded(t *testing.T) {
 	if err := <-launched; err != nil {
 		t.Fatalf("launch: %v", err)
 	}
+	waitRun(t, d) // until it ends, the run writes to the directories cleanup deletes
 
 	next, err := New(Options{StateDir: d.o().StateDir})
 	if err != nil {
@@ -234,6 +235,7 @@ func TestDrainAndClose_OutOfTimeLeavesTheStragglerUnrecorded(t *testing.T) {
 	if err := <-launched; err != nil {
 		t.Fatalf("launch: %v", err)
 	}
+	waitRun(t, d) // until it ends, the run writes to the directories cleanup deletes
 	if recs := next.snapshot(); len(recs) != 0 {
 		t.Errorf("the next gh-hud's records = %+v, want none: the straggler saved after the handover", recs)
 	}
