@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -144,6 +145,344 @@ func TestAutoDispatchStartsQueueFirst(t *testing.T) {
 		if strings.HasPrefix(m, "queued") {
 			t.Errorf("refusal repeated: %s", m)
 		}
+	}
+}
+
+// newAutoPassDispatcher returns a dispatcher whose AutoDispatch passes run:
+// tasks configured, an empty local index, so the pass executes in full but
+// no queued entry can start (every start is refused, as in
+// TestAutoDispatchStartsQueueFirst).
+func newAutoPassDispatcher(t *testing.T) *Dispatcher {
+	t.Helper()
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.LocalIndex = ix
+	return d
+}
+
+// A queued entry whose ref the latest refresh didn't carry logs exactly one
+// line, on the transition into missing (FR-003, scenario "First pass without
+// the item"): the exact line, and still one line after a second pass — the
+// edge fires once, not once per pass.
+func TestAutoDispatch_QueuedMissingLogsOnce(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The refresh carried another PR, but not the queued one.
+	missing := []model.Item{trainPR(2)}
+	d.AutoDispatch(context.Background(), missing)
+	want := "queued review acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+	d.AutoDispatch(context.Background(), missing)
+	if len(logs) != 1 {
+		t.Errorf("second pass left %d lines %q, want the one line once", len(logs), logs)
+	}
+}
+
+// Two queued entries, only the absent one logs (FR-003, scenario "Two queued
+// entries, one missing"): the refresh carried review acme/r#1 but not issue
+// acme/r#2, so exactly one missing line appears — for #2, never for #1.
+func TestAutoDispatch_QueuedMissingOnlyMissingEntry(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	d.opts.Tasks["issue"] = config.TaskConfig{Command: "/i {num}"}
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	present := trainPR(1)
+	present.UpdatedAt = time.Now()
+	absent := model.Item{Kind: model.KindIssue, Repo: "acme/r", Num: 2, Cats: model.CatMy}
+	if err := d.Enqueue(TaskReview, present); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Enqueue(TaskIssue, absent); err != nil {
+		t.Fatal(err)
+	}
+	// The refresh carries #1 but not #2.
+	refresh := []model.Item{present}
+	d.AutoDispatch(context.Background(), refresh)
+	want := "queued issue acme/r#2 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+	n := len(logs)
+	d.AutoDispatch(context.Background(), refresh)
+	if len(logs) != n {
+		t.Errorf("second pass added %d lines %q, want none", len(logs)-n, logs[n:])
+	}
+}
+
+// A start you asked for (StartByHand, Expires set) whose ref the latest
+// refresh didn't carry logs the same missing line, once (FR-003, design
+// D4): the owner explicitly asked to start it, so silence is confusing.
+// The pass still leaves the start to the hub — the Expires arm skips
+// startQueued, so the queueRefused log never fires either; the missing
+// edge and the once-per-reason refusal are distinct mechanisms — and the
+// second pass over the still-missing entry adds no line: one line in all.
+func TestAutoDispatch_QueuedMissing_HandStarted(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	expires := time.Now().Add(time.Hour)
+	// The entry a hand start creates: front of the queue, Expires set.
+	if err := d.StartByHand(TaskReview, trainPR(1), expires); err != nil {
+		t.Fatal(err)
+	}
+	if q := d.Queue(); len(q) != 1 || !q[0].Expires.Equal(expires) {
+		t.Fatalf("hand start left %+v, want one entry expiring at %v", q, expires)
+	}
+	// The refresh carried another PR, but not the hand-started one.
+	missing := []model.Item{trainPR(2)}
+	d.AutoDispatch(context.Background(), missing)
+	want := "queued review acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+	d.AutoDispatch(context.Background(), missing)
+	if len(logs) != 1 {
+		t.Errorf("second pass left %d lines %q, want the one line once", len(logs), logs)
+	}
+	// The pass left the start to the hub: still queued with its expiry and
+	// no refusal reason, so startQueued never ran and queueRefused had
+	// nothing to record (design D4: the two mechanisms don't interfere).
+	if q := d.Queue(); len(q) != 1 || !q[0].Expires.Equal(expires) || q[0].LastErr != "" {
+		t.Errorf("queue after two passes = %+v, want the hand start untried", q)
+	}
+}
+
+// A queued entry that was missing and comes back logs exactly one
+// back-in line, on the first pass that sees it again (FR-004, scenario
+// "Missing item comes back"), and the edge deletes the key, so a later
+// pass over the still-queued entry adds nothing. The start still fails
+// (no checkout), so the entry stays queued through the third pass.
+func TestAutoDispatch_QueuedMissing_BackInRefresh(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The refresh carried another PR, but not the queued one.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	wantMissing := "queued review acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != wantMissing {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, wantMissing)
+	}
+	// The item comes back: exactly one back-in line, nothing else.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(1)})
+	wantBack := "queued review acme/r#1 back in refresh"
+	if len(logs) != 2 || logs[1] != wantBack {
+		t.Fatalf("second pass logged %q, want exactly one back-in line %q", logs[1:], wantBack)
+	}
+	// The edge deleted the key: a later pass over the present entry adds
+	// nothing.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(1)})
+	if len(logs) != 2 {
+		t.Errorf("third pass added %d lines %q, want none", len(logs)-2, logs[2:])
+	}
+}
+
+// The back-in line is one transition, and the start that follows is not a
+// second one (FR-004): the back-in edge already deleted the key, so when
+// the entry then leaves the queue through queueStarted — startQueued's
+// success in a pass, or TryQueued's after a hand try — the removal check
+// finds nothing and emits no line.
+func TestAutoDispatch_QueuedMissing_BackThenStartsSilent(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)}) // missing
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(1)}) // back in
+	want := []string{
+		"queued review acme/r#1 missing: not in the latest refresh",
+		"queued review acme/r#1 back in refresh",
+	}
+	if !slices.Equal(logs, want) {
+		t.Fatalf("two passes logged %q, want %q", logs, want)
+	}
+	// The entry starts and leaves the queue: no third line.
+	d.queueStarted(QueueEntry{Task: TaskReview, Ref: "acme/r#1"})
+	if len(logs) != 2 {
+		t.Errorf("start after back-in logged %q, want no new line", logs[2:])
+	}
+	if q := d.Queue(); len(q) != 0 {
+		t.Errorf("queue after start = %s, want empty", queueKeys(q))
+	}
+}
+
+// A missing entry that leaves the queue by starting logs the removal line
+// once (FR-004): queueStarted is the funnel every start-through-the-queue
+// path drops an entry through — startQueued's success in an auto pass,
+// TryQueued's success after a hand try (queue.go) — so the removal check
+// sits there, and the line names what the site knows: the task started.
+func TestQueueStarted_MissingEntryLogsLeftOnce(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The missing transition puts the key in the map.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	// The start drops the entry: exactly one removal line after the
+	// missing one.
+	d.queueStarted(QueueEntry{Task: TaskReview, Ref: "acme/r#1"})
+	want := "queued review acme/r#1 left the queue: started"
+	if len(logs) != 2 || logs[1] != want {
+		t.Fatalf("start after missing logged %q, want exactly one line %q", logs[1:], want)
+	}
+	if q := d.Queue(); len(q) != 0 {
+		t.Errorf("queue after start = %s, want empty", queueKeys(q))
+	}
+}
+
+// A missing entry the owner unqueues logs the removal line once (FR-004,
+// scenario "Missing entry unqueued"): Unqueue is also the hand-start
+// expiry route — Hub.giveUp drops a start whose hour ran out through it
+// (internal/hub/start.go) — and the site says only what it knows,
+// "unqueued", since it cannot tell an owner's request from an expiry.
+func TestUnqueue_MissingEntryLogsLeftOnce(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The missing transition puts the key in the map.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	if err := d.Unqueue(TaskReview, "acme/r#1"); err != nil {
+		t.Fatal(err)
+	}
+	want := "queued review acme/r#1 left the queue: unqueued"
+	if len(logs) != 2 || logs[1] != want {
+		t.Fatalf("unqueue after missing logged %q, want exactly one line %q", logs[1:], want)
+	}
+	// The entry is gone: a second unqueue refuses and logs nothing.
+	if err := d.Unqueue(TaskReview, "acme/r#1"); err == nil {
+		t.Error("unqueued an entry that isn't queued")
+	}
+	if len(logs) != 2 {
+		t.Errorf("second unqueue added %d lines %q, want none", len(logs)-2, logs[2:])
+	}
+}
+
+// Entries never logged missing stay silent on the way out (FR-004,
+// scenario "Item never missing stays silent"): a present entry's pass
+// logs no back-in line, and unqueue or start logs no removal line — the
+// removal lines are edge-gated on having been missing.
+func TestQueueRemoval_NeverMissingStaysSilent(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	a, b := trainPR(1), trainPR(2)
+	if err := d.Enqueue(TaskReview, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Enqueue(TaskReview, b); err != nil {
+		t.Fatal(err)
+	}
+	// Both refs were always in the refresh: no missing line, no back-in
+	// line, on this pass or a later one.
+	d.AutoDispatch(context.Background(), []model.Item{a, b})
+	d.AutoDispatch(context.Background(), []model.Item{a, b})
+	if len(logs) != 0 {
+		t.Fatalf("passes over present entries logged %q, want nothing", logs)
+	}
+	// One leaves by unqueue, one by start: neither logs.
+	if err := d.Unqueue(TaskReview, a.Ref()); err != nil {
+		t.Fatal(err)
+	}
+	d.queueStarted(QueueEntry{Task: TaskReview, Ref: b.Ref()})
+	if len(logs) != 0 {
+		t.Errorf("removals of never-missing entries logged %q, want nothing", logs)
+	}
+	if q := d.Queue(); len(q) != 0 {
+		t.Errorf("queue after removals = %s, want empty", queueKeys(q))
+	}
+}
+
+// A hostile task in queue state reaches the missing line sanitized and
+// single-line (FR-001, FR-003: defense in depth beyond the menu-validated
+// task). Enqueue would never accept this entry — it is seeded straight
+// into the queue, because state on disk is external to the process that
+// reads it — carrying an embedded newline, a carriage return, an ANSI
+// escape, and a >512-byte run: the controls become spaces and the run is
+// cut at model.LogSafeText's 512-byte cap with its visible marker, so
+// the one line the pass emits can forge neither a second line nor its
+// own length.
+func TestAutoDispatch_QueuedMissing_HostileTaskSanitized(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	// "re view  " is 9 bytes once \n, \r and ESC have each become a
+	// space, so the cap leaves room for 512-9 t's.
+	task := Task("re\nview\r\x1b" + strings.Repeat("t", 600))
+	d.mu.Lock()
+	d.queue = []QueueEntry{{Task: task, Ref: "acme/r#1", Added: time.Now()}}
+	d.mu.Unlock()
+	// The refresh carried another PR, but not the hostile entry's.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	want := "queued re view  " + strings.Repeat("t", 512-9) + "…[truncated] acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one sanitized line %q", logs, want)
+	}
+}
+
+// A hostile ref in queue state reaches the left line sanitized and
+// single-line (FR-001, FR-004) — the same defense in depth on the removal
+// edge. The entry is seeded straight into the queue and the
+// missing-logged map together: a pass cannot put a hostile ref on record
+// (it re-keys by the reconstructed owner/repo#N), but state on disk can,
+// and Unqueue is the funnel every hand-start expiry drops through
+// (internal/hub/start.go).
+func TestUnqueue_HostileRefSanitizedAndTruncated(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	// "acme/r#1" plus three spaces (the \n, \r and ESC) is 11 bytes, so
+	// the cap leaves room for 512-11 f's.
+	ref := "acme/r#1\n\r\x1b" + strings.Repeat("f", 600)
+	e := QueueEntry{Task: TaskReview, Ref: ref, Added: time.Now()}
+	d.mu.Lock()
+	d.queue = []QueueEntry{e}
+	d.queueMissingLogged = map[string]bool{e.key(): true}
+	d.mu.Unlock()
+	if err := d.Unqueue(TaskReview, ref); err != nil {
+		t.Fatal(err)
+	}
+	want := "queued review acme/r#1   " + strings.Repeat("f", 512-11) + "…[truncated] left the queue: unqueued"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("unqueue logged %q, want exactly one sanitized line %q", logs, want)
 	}
 }
 

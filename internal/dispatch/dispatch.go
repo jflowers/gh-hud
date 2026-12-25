@@ -382,6 +382,13 @@ type Options struct {
 	// sessions after their last update (upkeep_opencode.go); 0 keeps
 	// them all.
 	KeepSessions time.Duration
+	// Logf writes the dispatcher's log lines (log.Printf when nil): a
+	// seam for callers outside this package, which cannot reach the
+	// unexported logf field, to supply the log destination — the hub's
+	// end-to-end test captures lines through it instead of swapping the
+	// process-wide standard logger. Unset, the dispatcher logs through
+	// the standard logger exactly as before.
+	Logf func(format string, args ...any)
 }
 
 // Dispatcher launches and tracks agent sessions.
@@ -495,6 +502,25 @@ type Dispatcher struct {
 	baseBroke map[string]map[string]bool
 	queue     []QueueEntry // guarded by mu: tasks you queued (queue.go)
 	queueMod  time.Time    // queue.json mtime at the last load or save
+
+	// Refresh diagnostics and the queued-missing edge state
+	// (log-queued-item-missing-from-refresh), guarded by mu.
+	// lastRefreshErrors and lastRefreshCutShort are a defensive copy of
+	// the last fetch's FetchResult.Errors / CutShort
+	// (RecordRefreshDiagnostics), kept so a queued item missing from that
+	// refresh can name that refresh's incompleteness as context.
+	// queueMissingLogged holds the QueueEntry.key() values (task|ref)
+	// already logged missing — once per edge, not every pass — and is
+	// created lazily at its first write, like autoFails. The string key
+	// cannot collide: task names are menu-validated and refs are validated
+	// owner/repo#N, so neither side contains |; any future entry-creation
+	// path must keep that true, or key this map by a struct instead. All
+	// of it is memory-only, like autoFails: a restart re-logs a
+	// still-missing entry once, which the design accepts.
+	lastRefreshErrors   []model.SectionError
+	lastRefreshCutShort []model.SectionCut
+	queueMissingLogged  map[string]bool
+
 	// skips are the auto steps you skipped (cancel.go), guarded by mu;
 	// skipsMod is skips.json's mtime.
 	skips    []SkipEntry
@@ -557,7 +583,8 @@ type Dispatcher struct {
 	// relSrc is where release_due cases come from (release_due.go);
 	// releaseAsk stands in for askAgent on them in tests. snoozesBad is why
 	// the snoozes file last couldn't be read, already logged; logf stands
-	// in for log.Printf in tests.
+	// in for log.Printf in tests — set directly in this package, or
+	// through Options.Logf at New from outside it.
 	relSrc       ReleaseSource
 	snoozesBad   string
 	logf         func(format string, args ...any)
@@ -802,6 +829,7 @@ func New(opts Options) (*Dispatcher, error) {
 	opts.Dirs = dirs
 	d := &Dispatcher{
 		opts:         opts,
+		logf:         opts.Logf,
 		local:        indexEntry{ix: opts.LocalIndex, at: time.Now()},
 		indexCache:   map[string]indexEntry{},
 		indexLoading: map[string]bool{},
@@ -1530,8 +1558,28 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			continue
 		}
 		if row.Queued > 0 {
+			// A queued row that was missing and is back says so once, on
+			// its first pass back (FR-004) — whether it starts this pass,
+			// waits for a slot, or is a hand start the hub still owns.
+			// queuedBackLine composes under mu and has returned by the
+			// time the logger runs, so no log call happens under the
+			// lock (FR-006). It also deletes the key, so a row that goes
+			// on to start leaves nothing for queueStarted's removal
+			// check to say.
+			if line := d.queuedBackLine(row); line != "" {
+				d.logger()("%s", line)
+			}
 			// A start you asked for is the hub's to try (StartByHand).
 			if !row.Starts() || !row.Expires.IsZero() {
+				// A queued row missing from the latest refresh says so
+				// once, here, whichever arm caught it: !row.Starts()
+				// for a missing row, Expires for a hand-started one
+				// (design D4). queuedMissingLine composes under mu and
+				// has returned by the time the logger runs, so no log
+				// call happens under the lock (FR-006).
+				if line := d.queuedMissingLine(row); line != "" {
+					d.logger()("%s", line)
+				}
 				continue
 			}
 			msg, ok := d.startQueued(ctx, row)
@@ -1599,6 +1647,85 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		msgs = append(msgs, fmt.Sprintf("auto %s %s → %s", st.Task, ref, recordTarget(rec)))
 	}
 	return msgs
+}
+
+// RecordRefreshDiagnostics stores a defensive copy of the last refresh's
+// diagnostics — errs, the sections whose fetch failed, and cutShort, the
+// sections that showed fewer items than they matched — so a later auto pass
+// can append them as correlational context when a queued item turns out to
+// be missing from that refresh. The hub stores each fetch's result right
+// after the fetch, before the snapshot is published and before
+// AutoDispatch runs. It only copies state under mu (FR-006): nothing here
+// logs, so the mutex never spans a logger call, and a clean fetch clears
+// both slices, so no cause is invented from a stale one.
+func (d *Dispatcher) RecordRefreshDiagnostics(errs []model.SectionError, cutShort []model.SectionCut) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lastRefreshErrors = slices.Clone(errs)
+	d.lastRefreshCutShort = slices.Clone(cutShort)
+}
+
+// queuedMissingLine is the once-per-edge log line for a queued row whose
+// PR or issue the latest refresh didn't carry (FR-003):
+// "queued <task> <ref> missing: not in the latest refresh", with the last
+// fetch's diagnostics appended as correlational context when the hub
+// recorded any (FR-005) — the Cause from model.FormatDiagnostics, the one
+// renderer the hub's own fetch lines use (design D6), appended verbatim.
+// It returns "" once the row's QueueEntry.key() (task|ref) is in
+// queueMissingLogged, and for any row that isn't Missing, so later passes
+// over a still-missing row stay quiet. Task and ref reach the line through
+// model.LogSafeText — defense in depth beyond the menu-validated task and
+// the validated owner/repo#N (FR-001) — and the cause arrives already
+// sanitized. The whole transition — edge test, mark, cause copy — happens
+// under mu, and the mutex is released before the caller logs the line
+// (FR-006): another path touching the same key can't race past the mark,
+// and the best-effort logger never runs under the lock. Like capNoted, the
+// map is born at its first write: reading a nil map is safe, writing one
+// is not.
+func (d *Dispatcher) queuedMissingLine(row PlanRow) string {
+	if !row.Missing {
+		return ""
+	}
+	e := QueueEntry{Ref: row.Item.Ref(), Task: row.Task}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.queueMissingLogged[e.key()] {
+		return ""
+	}
+	if d.queueMissingLogged == nil {
+		d.queueMissingLogged = map[string]bool{}
+	}
+	d.queueMissingLogged[e.key()] = true
+	return fmt.Sprintf("queued %s %s missing: not in the latest refresh%s",
+		model.LogSafeText(string(e.Task)), model.LogSafeText(e.Ref),
+		model.FormatDiagnostics(d.lastRefreshErrors, d.lastRefreshCutShort).Cause)
+}
+
+// queuedBackLine is the once-per-edge return log line for a queued row
+// whose PR or issue the latest refresh carries again (FR-004):
+// "queued <task> <ref> back in refresh". It returns "" for a row that is
+// still Missing (that edge is queuedMissingLine's) and once the row's
+// QueueEntry.key() (task|ref) has left queueMissingLogged — so a later
+// pass over a present row stays quiet, and a row that goes on to start
+// leaves nothing for the removal checks to say. Task and ref reach the
+// line through model.LogSafeText — defense in depth beyond the
+// menu-validated task and the validated owner/repo#N (FR-001). The edge
+// test and delete both happen under mu, and the mutex is released before
+// the caller logs the line (FR-006): a removal path racing this pass
+// can't see the key again. Reading a nil map is safe (queuedMissingLine).
+func (d *Dispatcher) queuedBackLine(row PlanRow) string {
+	if row.Missing {
+		return ""
+	}
+	e := QueueEntry{Ref: row.Item.Ref(), Task: row.Task}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.queueMissingLogged[e.key()] {
+		return ""
+	}
+	delete(d.queueMissingLogged, e.key())
+	return fmt.Sprintf("queued %s %s back in refresh",
+		model.LogSafeText(string(e.Task)), model.LogSafeText(e.Ref))
 }
 
 // MenuChoice is one dispatchable task for a dashboard row with its best
@@ -2506,8 +2633,9 @@ func (d *Dispatcher) loadState() {
 	d.records = recs
 }
 
-// logger returns d.logf, or the standard logger when it is unset: tests
-// set logf to capture lines.
+// logger returns d.logf, or the standard logger when it is unset: New
+// copies Options.Logf into logf, and tests set it — directly in this
+// package, or through the option from outside it — to capture lines.
 func (d *Dispatcher) logger() func(format string, args ...any) {
 	if d.logf == nil {
 		return log.Printf

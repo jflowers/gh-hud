@@ -148,19 +148,23 @@ func (d *Dispatcher) queuedRef(ref string) bool {
 	return slices.ContainsFunc(d.queue, func(q QueueEntry) bool { return q.Ref == ref })
 }
 
-// Unqueue removes a task from your queue.
+// Unqueue removes a task from your queue. An entry that was logged
+// missing says so in the log once, as it leaves (FR-004) — this is also
+// the hand-start expiry route: Hub.giveUp drops a start whose hour ran
+// out through it (internal/hub/start.go). The locked mutation lives in
+// takeQueued, which defers its unlock, and the line it returns is logged
+// after it returns, outside the lock (FR-006).
 func (d *Dispatcher) Unqueue(task Task, ref string) error {
 	if !d.owns() {
 		return d.followerErr()
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	i := d.queueIndexLocked(task, ref)
-	if i < 0 {
+	line, ok := d.takeQueued(task, ref, "unqueued")
+	if !ok {
 		return fmt.Errorf("%s %s isn't queued", task, ref)
 	}
-	d.queue = slices.Delete(d.queue, i, i+1)
-	d.saveQueueLocked()
+	if line != "" {
+		d.logger()("%s", line)
+	}
 	return nil
 }
 
@@ -190,13 +194,58 @@ func (d *Dispatcher) queueIndexLocked(task Task, ref string) int {
 	return slices.IndexFunc(d.queue, func(q QueueEntry) bool { return q.Task == task && q.Ref == ref })
 }
 
-// queueStarted drops an entry once its task has started.
-func (d *Dispatcher) queueStarted(e QueueEntry) {
+// queueLeftLineLocked is the once-per-edge removal log line for a queued
+// entry that left the queue (FR-004): "queued <task> <ref> left the
+// queue: <how>", with how naming what the removal site did — "started"
+// (queueStarted, the auto pass's startQueued or a hand try's TryQueued)
+// or "unqueued" (Unqueue, an owner's request or a hand start's expiry;
+// that site cannot tell the two apart, so it says only what it knows).
+// It returns "" once the entry's QueueEntry.key() (task|ref) has left
+// queueMissingLogged, so an entry that was never missing — or whose
+// return the pass already logged — leaves nothing to say, and a second
+// removal path racing the first sees the key gone and stays quiet. Task
+// and ref reach the line through model.LogSafeText (FR-001). Caller
+// holds mu: the check and delete happen inside the removal's own
+// critical section, and the caller logs the line only after releasing
+// it (FR-006).
+func (d *Dispatcher) queueLeftLineLocked(task Task, ref, how string) string {
+	e := QueueEntry{Ref: ref, Task: task}
+	if !d.queueMissingLogged[e.key()] {
+		return ""
+	}
+	delete(d.queueMissingLogged, e.key())
+	return fmt.Sprintf("queued %s %s left the queue: %s",
+		model.LogSafeText(string(e.Task)), model.LogSafeText(e.Ref), how)
+}
+
+// takeQueued removes one task|ref entry from the queue and returns the
+// removal log line for it (FR-004), "" when no such entry is queued —
+// the caller decides what a missing entry means. how names what the
+// removal site did, the word queueLeftLineLocked puts in the line. The
+// helper owns mu for the whole mutation and defers its unlock, so a
+// panic inside the critical section (a save that goes wrong) releases
+// the mutex on the way out instead of leaving it held and stalling all
+// dispatch; the line it returns is logged by the caller after the lock
+// is gone, so the mutex never spans a logger call (FR-006).
+func (d *Dispatcher) takeQueued(task Task, ref, how string) (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if i := d.queueIndexLocked(e.Task, e.Ref); i >= 0 {
-		d.queue = slices.Delete(d.queue, i, i+1)
-		d.saveQueueLocked()
+	i := d.queueIndexLocked(task, ref)
+	if i < 0 {
+		return "", false
+	}
+	d.queue = slices.Delete(d.queue, i, i+1)
+	line := d.queueLeftLineLocked(task, ref, how)
+	d.saveQueueLocked()
+	return line, true
+}
+
+// queueStarted drops an entry once its task has started. An entry that
+// was logged missing says so in the log once, as it leaves (FR-004).
+func (d *Dispatcher) queueStarted(e QueueEntry) {
+	line, _ := d.takeQueued(e.Task, e.Ref, "started")
+	if line != "" {
+		d.logger()("%s", line)
 	}
 }
 

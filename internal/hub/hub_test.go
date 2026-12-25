@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/fleet"
+	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
 	"github.com/jflowers/gh-hud/internal/notify"
 	"github.com/jflowers/gh-hud/internal/releases"
@@ -70,6 +72,9 @@ type fakeDisp struct {
 	autoDispat  int
 	autoGate    chan struct{}
 	autoMsgs    []string
+	diagRecs    int                  // RecordRefreshDiagnostics calls
+	diagErrs    []model.SectionError // what the last call carried
+	diagCuts    []model.SectionCut
 	wsReads     int
 	upkeeps     int
 	calls       []string // commands, as "Dispatch ci acme/r#1"
@@ -127,6 +132,14 @@ func (d *fakeDisp) AutoMerge(context.Context, []model.Item) []string {
 		<-gate
 	}
 	return nil
+}
+
+func (d *fakeDisp) RecordRefreshDiagnostics(errs []model.SectionError, cutShort []model.SectionCut) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.diagRecs++
+	d.diagErrs = errs
+	d.diagCuts = cutShort
 }
 
 func (d *fakeDisp) AutoDispatch(context.Context, []model.Item) []string {
@@ -289,6 +302,129 @@ func TestAutoPassSkipsWhileOneRuns(t *testing.T) {
 	waitFor(t, "first pass done", func() bool { return d.get(func(d *fakeDisp) int { return d.autoDispat }) == 1 })
 	if n := d.get(func(d *fakeDisp) int { return d.autoMerges }); n != 1 {
 		t.Errorf("auto passes = %d, want 1 (the second fetch's pass is skipped)", n)
+	}
+}
+
+// approvedPR is one of my PRs in acme/r, approved and green — the shape the
+// dispatch package's queue tests build with their trainPR, restated here
+// because that helper lives in their test files. No auto task has anything
+// to do on it, so a queued entry for it is a pass's only business.
+func approvedPR(num int) model.Item {
+	return model.Item{
+		Kind: model.KindPR, Cats: model.CatMy, Repo: "acme/r", Num: num, Merge: " ",
+		CI: model.CIOK, ReviewDecision: "APPROVED", RequiredReviews: 1,
+		NodeID: "N" + strings.Repeat("x", num), HeadOID: "h" + strings.Repeat("x", num),
+		CreatedAt: time.Date(2026, 11, 1, 0, 0, num, 0, time.UTC),
+	}
+}
+
+// TestQueuedMissing_EndToEnd runs the whole chain across the hub/dispatcher
+// seam (task 4.3, FR-003/FR-004/FR-005): a real dispatcher behind the hub,
+// one fetch whose assigned-prs section failed, and a queued review that
+// fetch didn't carry. The pass after that fetch logs exactly one missing
+// line carrying that failure as its cause — the fetch's Errors reaching the
+// pass through RecordRefreshDiagnostics, end to end — the next two passes
+// without the item add nothing, and the pass that carries the item again
+// logs exactly one back-in line. The hub itself logs exactly one
+// diagnostics line for the failed fetch: clean fetches say nothing, and no
+// line repeats.
+func TestQueuedMissing_EndToEnd(t *testing.T) {
+	// A real dispatcher, as in production: fresh state dirs, so this one
+	// owns dispatch; the review task configured; an empty local index, so
+	// the back-in pass's start finds no checkout and the entry stays
+	// queued — its refusal is a notice, not a log line. The dispatcher's
+	// log destination is the test's own logLines capture, injected
+	// through dispatch.Options.Logf: no process-wide standard logger to
+	// swap and restore, and nothing another test can leak.
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispLog := &logLines{}
+	d, err := dispatch.New(dispatch.Options{
+		Root:       t.TempDir(),
+		StateDir:   t.TempDir(),
+		Tasks:      map[string]config.TaskConfig{"review": {Command: "/v {num}", Auto: true}},
+		LocalIndex: ix,
+		Logf:       dispLog.logf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	queued, other := approvedPR(1), approvedPR(2)
+	absent := []model.Item{other}
+	present := []model.Item{other, queued}
+	if err := d.Enqueue(dispatch.TaskReview, queued); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fetch 1 is incomplete and misses the queued PR; fetches 2 and 3 are
+	// clean but still miss it; fetch 4 carries it. None carries a User, so
+	// fetch spawns no pass of its own: the test drives each pass right
+	// after its fetch, the way the hub would, and the two stay one
+	// synchronous step.
+	f := &fakeFetcher{res: func(n int32) *model.FetchResult {
+		switch n {
+		case 1:
+			return &model.FetchResult{
+				Errors: []model.SectionError{{Section: "assigned-prs", Err: errors.New("rate limited")}},
+				Items:  absent,
+			}
+		case 2, 3:
+			return &model.FetchResult{Items: absent}
+		default:
+			return &model.FetchResult{Items: present}
+		}
+	}}
+	h, hubLog := fetchHub(t, f, d)
+	ctx := t.Context()
+
+	// Fetch 1 and its pass: one hub line for the failed section, one
+	// missing line with that failure as its cause.
+	h.fetch(ctx)
+	h.autoPass(ctx, absent)
+	hubWant := []string{`refresh section "assigned-prs" failed: rate limited`}
+	if got := hubLog.logged(); !slices.Equal(got, hubWant) {
+		t.Fatalf("hub log after the failed fetch = %q, want %q", got, hubWant)
+	}
+	missing := "queued review acme/r#1 missing: not in the latest refresh (refresh: assigned-prs failed)"
+	if got := dispLog.logged(); !slices.Equal(got, []string{missing}) {
+		t.Fatalf("first pass logged %q, want exactly one line %q", got, missing)
+	}
+
+	// Fetches 2 and 3 with their passes: the entry is still missing, but
+	// the edge has fired and a clean fetch has nothing to say — the
+	// dispatcher's log still holds exactly the one line from the first
+	// pass.
+	for range 2 {
+		h.fetch(ctx)
+		h.autoPass(ctx, absent)
+	}
+	if got := hubLog.logged(); !slices.Equal(got, hubWant) {
+		t.Errorf("hub log after the clean fetches = %q, want it still %q", got, hubWant)
+	}
+	if got := dispLog.logged(); !slices.Equal(got, []string{missing}) {
+		t.Errorf("dispatcher log after the quiet passes = %q, want it still %q", got, missing)
+	}
+
+	// Fetch 4 and its pass: the queued PR is back — one back-in line, and
+	// the hub log still holds only the failed fetch's line.
+	h.fetch(ctx)
+	h.autoPass(ctx, present)
+	if got := hubLog.logged(); !slices.Equal(got, hubWant) {
+		t.Errorf("hub log at the end = %q, want it still %q", got, hubWant)
+	}
+	backIn := "queued review acme/r#1 back in refresh"
+	if got := dispLog.logged(); !slices.Equal(got, []string{missing, backIn}) {
+		t.Fatalf("dispatcher log at the end = %q, want %q", got, []string{missing, backIn})
+	}
+	// The back-in pass tried the start and found no checkout, so the entry
+	// is still the one queued review, waiting for its turn.
+	q := d.Queue()
+	if len(q) != 1 || q[0].Task != dispatch.TaskReview || q[0].Ref != "acme/r#1" {
+		t.Errorf("queue after the back-in pass = %+v, want the one queued review acme/r#1", q)
 	}
 }
 
