@@ -8,6 +8,10 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- `gh-hud release` and `gh-hud release approve|reject` take `-json`
+  (#581), like the other subcommands. It never asks: without `-y` it
+  prints the release plan or the waiting run, for a program to read; with
+  `-y` it cuts, approves or rejects too and adds what came of it.
 - `[dispatch] lean_max_run` (default `"4h"`) sets how long a lean agent run
   may take before gh-hud stops it (#682). The cap used to be fixed at four
   hours. A run it stops names the cap it hit (`stopped after 2h0m0s`), and a
@@ -342,6 +346,9 @@ under [Unreleased] until a release tags them.
   delegate to it — no behavior change, byte-for-byte identical output.
 
 ### Fixed
+
+- `gh-hud release reject` said `rejectd` when it rejected a run's review;
+  it says `rejected`.
 
 - A Claude run on a worker machine shows as working until it ends. It
   showed herdr's guess from the log in its pane, usually "idle", and could

@@ -209,8 +209,8 @@ gh-hud pane <run|ref>             # the screen of a run's live pane
 gh-hud rollout [-all]             # how far the fleet and toolkit rollouts have got (-all: every finished one too)
 gh-hud rollout pause|resume|apply-now|skip-wait|retry|retry-held   # steer the fleet rollout (the F pane)
 gh-hud rollout retry|cancel <tool@version>              # steer a toolkit rollout (the T pane)
-gh-hud release acme/app [tag] [-y]   # plan a release, ask, then cut it (see "Cut Release…")
-gh-hud release approve|reject acme/app [run] [-y]   # give the review a release run waits on (see "The release gate")
+gh-hud release acme/app [tag] [-y] [-json]   # plan a release, ask, then cut it (see "Cut Release…")
+gh-hud release approve|reject acme/app [run] [-y] [-json]   # give the review a release run waits on (see "The release gate")
 gh-hud restart [-now]             # restart the hub in place, once no rollout step runs
 gh-hud dewey reindex [-force] <machine>|-all   # reindex the Dewey vaults there that need it now (see "Reindex the vaults now")
 gh-hud workspaces [-machine M] [-problems]     # every fleet checkout: problem, uncommitted, local-only commits, last upkeep and reindex
@@ -515,6 +515,11 @@ but never cut one, and MCP has no tool for it.
 
 `gh-hud release <owner/repo> [tag] [-y]` does the same from a terminal: it
 prints the plan, asks, then cuts. Without `-y` it needs a terminal.
+With `-json` it prints one JSON document for a program and never asks:
+`{"plan": …}` alone without `-y` (a read, which exits 0 whether or not the
+plan's `ready`), and with `-y` the cut too, as `"cut"` with its `ref`,
+`run_url`, `run_id` and `workflow_url`. When it doesn't cut, `"cut"` is
+absent, the exit code is 1 and why is on stderr.
 
 **The release gate** (#829). When a release workflow's job runs in a
 protected environment with a required reviewer, a release you cut through
@@ -560,7 +565,9 @@ Releases pane and the menu bar list it with who started it and why the hub
 left it to you, a notification says when one starts waiting, and
 **Approve…** and **Reject…** give the review as you.
 `gh-hud release approve|reject <owner/repo> [run] [-y]` does the same from
-a terminal. `hud_attention` lists them under `releases`; the agent token
+a terminal; with `-json` it prints `{"run": …}`, the run it found, without
+asking, and with `-y` also gives the review and adds `"done": "approved"`
+or `"rejected"`. `hud_attention` lists them under `releases`; the agent token
 and MCP can't approve or reject one. The cuts are kept in
 `release-cuts.json` in the state dir for 7 days, so an approval still
 comes after a hub restart.
