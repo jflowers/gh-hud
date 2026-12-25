@@ -14,8 +14,9 @@ package dispatch
 // dispatch) and none of the machine's model API keys, which would bill the
 // run to the key instead of the CLI's login. A small shell wrapper writes
 // the exit status beside the log, so a hub that restarted mid-run can
-// still finish the record (reapLeanLocked). herdr doesn't see a headless
-// agent, so a remote run's liveness and stop go by its process group.
+// still finish the record (reapLeanLocked). herdr can only guess at a
+// headless agent's state from its pane, which shows the log, so a remote
+// run's liveness and stop go by its process group.
 //
 // The agent ends with a run-result line. "done" is checked against GitHub:
 // the run succeeded only if the pull request it names is there.

@@ -2439,8 +2439,9 @@ never starts itself.
   `claude` and log in on each first (`claude auth login`); a dispatch is
   refused on a machine where `claude` is missing or logged out.
 - **On a worker** the run gets a tab in that machine's herdr, which shows
-  its log as it goes. herdr doesn't see a headless agent, so gh-hud
-  checks the run over ssh about every 30 seconds instead. The run's log,
+  its log as it goes. herdr can only guess at a headless agent's state, so
+  gh-hud ignores its status (the run shows as working) and checks the run
+  over ssh about every 30 seconds instead. The run's log,
   launcher and exit status stay in `~/.local/state/gh-hud/lean` on the
   worker. Its transcript opens there (`claude --resume`) over ssh.
 - **Billing:** the run doesn't see `ANTHROPIC_*` variables, so it uses the
