@@ -8,6 +8,14 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- MCP agents can enroll an epic (#916): `hud_epic_enroll` takes an epic
+  ref, `owner/repo#N` or its issue or PR URL, and enrolls it through the
+  hub as `gh-hud epic` does. A repeat enrollment changes nothing
+  (`already_enrolled` says so); the answer carries the epic's state and
+  its plan id once a plan exists, and `hud_status` shows the epic from
+  then on. Read-only servers leave the tool out. Enrolling only starts
+  planning: approving the plan and clearing its gates stay with you;
+  there is no MCP tool for either.
 - A fleet rollout holds a machine whose commit range moves its static IP
   (#603): applying it over ssh would cut the connection partway through.
   The machine reads `held` with the change under its row, the header chip

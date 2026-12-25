@@ -258,10 +258,11 @@ says `no hub is running here` until one answers.
 | `hud_cancel_run` | stop a running run |
 | `hud_reinspect_run` | re-check a run's checkout after its leftovers are dealt with |
 | `hud_rollout_control` | pause, resume, apply-now, skip-wait or retry the fleet rollout; retry or cancel a toolkit rollout (`id`) |
+| `hud_epic_enroll` | enroll a GitHub issue as an epic, as `gh-hud epic` does (`ref`: `owner/repo#N` or its issue or PR URL) — [contract](openspec/changes/add-hud-epic-enroll-tool/specs/mcp-epic-enroll/spec.md) |
 | `hud_case_action` | run one action a case's decision carries (`case_id` from `hud_cases` and the action's 0-based `action_index`) |
 | `hud_cancel_action` | cancel that action inside its ~5 s undo window (the same `case_id` and `action_index`) |
 
-`-read-only` leaves out the last nine. Starting a toolkit rollout and
+`-read-only` leaves out the last ten. Starting a toolkit rollout and
 declining a proposed one stay in the T pane. No tool approves epic plans or
 supervisor proposals, clears gates or merges: those stay with you, whether
 the server reaches the hub on the socket or with the `agent-token` (which the

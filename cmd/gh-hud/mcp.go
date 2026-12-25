@@ -23,11 +23,14 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -50,7 +53,7 @@ const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatch
 
 Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
 
-The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions) change real work: dispatch starts an agent that may push to a PR; rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates, approve or reject a release's deployment review, or merge. When something needs one, say so and leave it to him.
+The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions, epic enroll) change real work: dispatch starts an agent that may push to a PR; epic enroll enrolls an issue as an epic the hub then plans (hud_epic_enroll); rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates, approve or reject a release's deployment review, or merge. When something needs one, say so and leave it to him.
 
 Refs are owner/repo#N or an issue or PR URL.`
 
@@ -75,6 +78,13 @@ type hubCaller interface {
 	// two case-action tools below are thin delegations to them (FR-013).
 	ExecuteCaseAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
 	CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	// EnrollEpic adds an epic (a URL or owner/repo#N) and starts the
+	// supervisor reading it; it answers with the epic's canonical ref,
+	// and the "already enrolled" refusal carries that ref alongside the
+	// error (#916). Approving the plan it grows, and clearing its gates,
+	// stay with Jay: ApproveEpic and ClearEpicGate are deliberately
+	// absent here.
+	EnrollEpic(ctx context.Context, target string) (string, error)
 	rolloutCaller
 }
 
@@ -347,6 +357,27 @@ type rolloutControlArgs struct {
 
 type doneOut struct {
 	Done string `json:"done"`
+}
+
+// epicEnrollArgs is what hud_epic_enroll takes (#916): the epic, as
+// `gh-hud epic` takes it — owner/repo#N or its GitHub issue or PR URL.
+type epicEnrollArgs struct {
+	Ref string `json:"ref" jsonschema:"the epic: owner/repo#N or its issue URL"`
+}
+
+// enrollOut is hud_epic_enroll's one answer shape, the same for a new
+// and a repeat enrollment (mcp-epic-enroll-FR-005): the canonical ref,
+// whether the epic was already enrolled, its current state, the plan id
+// and the error detail when either exists, and a human-readable summary.
+// plan_id and error are pointers so a missing plan or error reads as
+// absent, never as "".
+type enrollOut struct {
+	Ref             string  `json:"ref"`
+	AlreadyEnrolled bool    `json:"already_enrolled"`
+	State           string  `json:"state"`
+	PlanID          *string `json:"plan_id"`
+	Error           *string `json:"error"`
+	Message         string  `json:"message"`
 }
 
 // --- the server ---
@@ -670,6 +701,46 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 			return nil, out, err
 		})
 
+	// hud_epic_enroll is the MCP analogue of `gh-hud epic <url>` (#916):
+	// the dispatcher owns enrollment — duplicate checks, the follower
+	// guard, state transitions — and the tool validates the ask, forwards
+	// the canonical ref, and resolves the answer. The hub's duplicate
+	// refusal ("… is already enrolled") is success here with
+	// already_enrolled set (mcp-epic-enroll-FR-002); every other refusal
+	// comes back as a tool error naming the ref
+	// (mcp-epic-enroll-FR-004). The state is read once from the snapshot
+	// the enrollment just published, never by waiting on the supervisor;
+	// a state that can't be read is an error, not a partial answer
+	// (mcp-epic-enroll-FR-005).
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_epic_enroll", Annotations: acts(false),
+		Description: "Enroll a GitHub issue as an epic, as `gh-hud epic <url>` does: owner/repo#N or its issue or PR URL. Enrolling only starts planning — the hub reads the issue and grows a plan over the next few minutes; this answers the epic's state now, and hud_status carries it after. Enrolling an already-enrolled epic changes nothing (already_enrolled says so). Approving the plan and clearing its gates stay with Jay: there is no MCP tool for either; tell him and leave them to him."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in epicEnrollArgs) (*mcp.CallToolResult, enrollOut, error) {
+			target, err := enrollTarget(in.Ref)
+			if err != nil {
+				return nil, enrollOut{}, err
+			}
+			var out enrollOut
+			err = call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+				if _, err := c.EnrollEpic(ctx, target); err != nil {
+					if !strings.Contains(err.Error(), "is already enrolled") {
+						return fmt.Errorf("enrolling %s: %w", target, err)
+					}
+					out.AlreadyEnrolled = true
+				}
+				snap, ferr := c.Fetch(ctx)
+				if ferr != nil {
+					return fmt.Errorf("%s: the enrollment succeeded but its state could not be read: %w", target, ferr)
+				}
+				i := slices.IndexFunc(snap.Epics, func(e epic.Epic) bool { return e.Ref == target })
+				if i < 0 {
+					return fmt.Errorf("%s: the enrollment succeeded but its state could not be read: the hub's snapshot doesn't list it", target)
+				}
+				out = enrollState(target, out.AlreadyEnrolled, snap.Epics[i])
+				return nil
+			})
+			return nil, out, err
+		})
+
 	// caseAction is both case-action tools' shared delegation (FR-013,
 	// contracts/mcp-tools.md): the ask is validated once — the two
 	// contracts are one — then run on the hub, and the hub's result and
@@ -735,6 +806,67 @@ func checkCaseActionArgs(in caseActionArgs) error {
 		return fmt.Errorf("action_index must be 0-based (hud_cases lists the case's actions in order); got %d", in.ActionIndex)
 	}
 	return nil
+}
+
+// maxEpicRef is the longest ref hud_epic_enroll takes, mirroring the
+// case-action bound (specs/001-supervisor-case-actions): a ref past it
+// is junk, not an epic, and refusing it here keeps it from ever
+// becoming a hub call.
+const maxEpicRef = 512
+
+// enrollTarget validates hud_epic_enroll's ref and answers the canonical
+// owner/repo#N the hub takes. The bounds — non-empty, at most maxEpicRef
+// characters, no control characters — run before any parsing, so the
+// error names the defect rather than the parser's complaint, and all of
+// it runs before any hub call (mcp-epic-enroll-FR-003). epic.ParseRef is
+// the same parser `gh-hud epic` and the dispatcher's EnrollEpic rely on;
+// its full-match rule already refuses other hosts, embedded credentials
+// and trailing junk, so what's left is canonical.
+func enrollTarget(ref string) (string, error) {
+	switch {
+	case ref == "":
+		return "", errors.New("ref is empty: pass owner/repo#N or its issue URL")
+	case utf8.RuneCountInString(ref) > maxEpicRef:
+		return "", fmt.Errorf("ref is %d characters long; the bound is %d", utf8.RuneCountInString(ref), maxEpicRef)
+	case strings.ContainsFunc(ref, unicode.IsControl):
+		return "", errors.New("ref has control characters in it")
+	}
+	repo, num, ok := epic.ParseRef(ref)
+	if !ok {
+		return "", fmt.Errorf("%q isn't owner/repo#N or an issue URL", ref)
+	}
+	return epic.Ref(repo, num), nil
+}
+
+// enrollState resolves hud_epic_enroll's answer from the epic the
+// snapshot carries (mcp-epic-enroll-FR-005): state and plan id as they
+// are, the error detail when the epic's state is error, and the summary
+// a person reads. The tool never waits for the supervisor to finish
+// planning; callers poll hud_status for the plan.
+func enrollState(ref string, already bool, e epic.Epic) enrollOut {
+	out := enrollOut{Ref: ref, AlreadyEnrolled: already, State: string(e.State)}
+	if e.Plan != nil && e.Plan.ID != "" {
+		id := e.Plan.ID
+		out.PlanID = &id
+	}
+	if e.Error != "" {
+		why := e.Error
+		out.Error = &why
+	}
+	switch {
+	case e.State == epic.StateError:
+		// The epic's own reason, where a person reads it
+		// (mcp-epic-enroll-FR-004).
+		out.Message = ref + "'s last read failed"
+		if e.Error != "" {
+			out.Message += ": " + e.Error
+		}
+	case already:
+		out.Message = ref + " is already enrolled"
+	default:
+		out.Message = ref + " enrolled; reading its plan takes a few minutes (hud_status carries the plan once it's ready)"
+	}
+	return out
 }
 
 // sections maps hud_attention's section names to dashboard sections.
