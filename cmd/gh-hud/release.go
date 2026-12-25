@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,14 +15,15 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
 
-const releaseUsage = `usage: gh-hud release <owner/repo> [tag] [-y]
-       gh-hud release approve|reject <owner/repo> [run] [-y]
+const releaseUsage = `usage: gh-hud release <owner/repo> [tag] [-y] [-json]
+       gh-hud release approve|reject <owner/repo> [run] [-y] [-json]
 
 Shows what releasing the repo would be: the tag (the suggested one when
 you give none), the commits since the latest tag and the checks
@@ -34,6 +36,10 @@ approve and reject give the review a release run waits on that the hub
 didn't approve itself (one started by gh ship release, the Actions tab
 or someone else): the run by its ID, or the only one waiting in the repo.
 It shows the run and why the hub left it to you, then asks (-y skips).
+
+-json prints JSON for a program to read, and never asks: without -y it
+only shows the plan or the waiting run, with -y it releases, approves or
+rejects too and adds what came of it. Messages still go to stderr.
 
 -hub/-token-file reach a hub on another machine (see gh-hud status -h).
 `
@@ -48,6 +54,9 @@ type releaser interface {
 type releaseParams struct {
 	Repo, Tag string
 	Yes       bool
+	// JSON prints JSON and never asks: the plan alone without Yes, the
+	// plan and the cut with it.
+	JSON bool
 	// Terminal says In is one a person answers at.
 	Terminal bool
 	In       io.Reader
@@ -55,35 +64,76 @@ type releaseParams struct {
 }
 
 func runRelease(args []string, stdout, stderr io.Writer) int {
+	rc, code := parseRelease(args, os.Stdin, stdout, stderr)
+	if code != 0 {
+		return code
+	}
+	name := "release"
+	if rc.review != nil {
+		name += " " + rc.review.verb()
+	}
+	c, err := dialHub(rc.hf)
+	if err != nil {
+		fmt.Fprintf(stderr, "gh-hud %s: %v\n", name, err)
+		return 1
+	}
+	if rc.review != nil {
+		return reviewRelease(context.Background(), c, *rc.review)
+	}
+	return runCut(c, rc.cut)
+}
+
+// releaseCmd is one gh-hud release command line, parsed.
+type releaseCmd struct {
+	hf     hubFlags
+	cut    releaseParams
+	review *reviewParams // approve|reject; cut is unset
+}
+
+// parseRelease parses gh-hud release's arguments, before it dials, so a
+// typo fails fast. A non-zero code is the exit code, with why on
+// stderr.
+func parseRelease(args []string, stdin *os.File, stdout, stderr io.Writer) (releaseCmd, int) {
 	fs := flag.NewFlagSet("release", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	hf := addHubFlags(fs)
+	rc := releaseCmd{hf: addHubFlags(fs)}
 	yes := fs.Bool("y", false, "release without asking")
+	asJSON := fs.Bool("json", false, "print JSON; without -y, only the plan or the waiting run")
 	fs.Usage = func() { fmt.Fprint(stderr, releaseUsage) }
 	args, err := parseInterleaved(fs, args)
 	if err != nil {
-		return 2
+		return rc, 2
+	}
+	terminal := false
+	if st, err := stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+		terminal = true
 	}
 	if len(args) > 0 && (args[0] == "approve" || args[0] == "reject") {
-		return runReviewCmd(args, *yes, hf, fs, stdout, stderr)
+		if len(args) < 2 || len(args) > 3 {
+			fs.Usage()
+			return rc, 2
+		}
+		p := reviewParams{Approve: args[0] == "approve", Repo: args[1], Yes: *yes, JSON: *asJSON, Terminal: terminal, In: stdin, Out: stdout, Err: stderr}
+		if len(args) == 3 {
+			id, err := strconv.ParseInt(strings.TrimPrefix(args[2], "#"), 10, 64)
+			if err != nil || id <= 0 {
+				fmt.Fprintf(stderr, "gh-hud release %s: %q isn't a run ID\n", args[0], args[2])
+				return rc, 2
+			}
+			p.RunID = id
+		}
+		rc.review = &p
+		return rc, 0
 	}
 	if len(args) < 1 || len(args) > 2 {
 		fs.Usage()
-		return 2
+		return rc, 2
 	}
-	c, err := dialHub(hf)
-	if err != nil {
-		fmt.Fprintf(stderr, "gh-hud release: %v\n", err)
-		return 1
-	}
-	p := releaseParams{Repo: args[0], Yes: *yes, In: os.Stdin, Out: stdout, Err: stderr}
+	rc.cut = releaseParams{Repo: args[0], Yes: *yes, JSON: *asJSON, Terminal: terminal, In: stdin, Out: stdout, Err: stderr}
 	if len(args) == 2 {
-		p.Tag = args[1]
+		rc.cut.Tag = args[1]
 	}
-	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
-		p.Terminal = true
-	}
-	return runCut(c, p)
+	return rc, 0
 }
 
 // runCut is cutRelease with no deadline: the client bounds each call
@@ -99,6 +149,9 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	if err != nil {
 		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
 		return 1
+	}
+	if p.JSON {
+		return cutReleaseJSON(ctx, b, p, plan)
 	}
 	printPlan(p.Out, plan)
 	if !plan.Ready() {
@@ -117,19 +170,8 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 			return 1
 		}
 	}
-	// The hub plans again, dispatches and looks for the run: up to a
-	// couple of minutes with nothing else to show.
-	fmt.Fprintf(p.Err, "gh-hud release: releasing %s %s: the hub runs %s and looks for its run…\n", plan.Repo, plan.Tag, plan.Workflow)
-	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head, plan.SHA)
-	if errors.Is(err, api.ErrNoAnswer) || errors.Is(err, context.DeadlineExceeded) {
-		// The hub finishes a cut its caller gave up on or lost touch
-		// with, so this isn't "not released" (#587).
-		fmt.Fprintf(p.Err, "gh-hud release: %v; %s %s may still be releasing. Look before you try again: https://github.com/%s/actions/workflows/%s\n",
-			err, plan.Repo, plan.Tag, plan.Repo, url.PathEscape(plan.Workflow))
-		return 1
-	}
-	if err != nil {
-		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
+	res := cut(ctx, b, p, plan)
+	if res == nil {
 		return 1
 	}
 	if res.CleanupErr != "" {
@@ -141,6 +183,140 @@ func cutRelease(ctx context.Context, b releaser, p releaseParams) int {
 	}
 	fmt.Fprintln(p.Out, res.RunURL)
 	return 0
+}
+
+// cut has the hub cut plan, saying so on stderr; nil when it didn't
+// say it did, with why on stderr.
+func cut(ctx context.Context, b releaser, p releaseParams, plan *releases.Plan) *releases.CutResult {
+	// The hub plans again, dispatches and looks for the run: up to a
+	// couple of minutes with nothing else to show.
+	fmt.Fprintf(p.Err, "gh-hud release: releasing %s %s: the hub runs %s and looks for its run…\n", plan.Repo, plan.Tag, plan.Workflow)
+	res, err := b.CutRelease(ctx, plan.Repo, plan.Tag, plan.Head, plan.SHA)
+	if errors.Is(err, api.ErrNoAnswer) || errors.Is(err, context.DeadlineExceeded) {
+		// The hub finishes a cut its caller gave up on or lost touch
+		// with, so this isn't "not released" (#587).
+		fmt.Fprintf(p.Err, "gh-hud release: %v; %s %s may still be releasing. Look before you try again: https://github.com/%s/actions/workflows/%s\n",
+			err, plan.Repo, plan.Tag, plan.Repo, url.PathEscape(plan.Workflow))
+		return nil
+	}
+	if err != nil {
+		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
+		return nil
+	}
+	return res
+}
+
+// cutReleaseJSON is cutRelease for -json: one JSON document on stdout,
+// the plan and, with -y, the cut. It never asks; without -y the plan is
+// all it does.
+func cutReleaseJSON(ctx context.Context, b releaser, p releaseParams, plan *releases.Plan) int {
+	v := releaseView{Plan: releasePlanViewOf(plan)}
+	code := 0
+	switch {
+	case !p.Yes:
+	case !plan.Ready():
+		fmt.Fprintf(p.Err, "gh-hud release: not releasing %s %s: %s\n", plan.Repo, plan.Tag, strings.Join(plan.Failed(), "; "))
+		code = 1
+	default:
+		res := cut(ctx, b, p, plan)
+		if res == nil {
+			code = 1
+			break
+		}
+		if res.CleanupErr != "" {
+			fmt.Fprintf(p.Err, "gh-hud release: %s\n", res.CleanupErr)
+		}
+		v.Cut = cutViewOf(res)
+	}
+	if err := writeJSON(p.Out, v); err != nil {
+		fmt.Fprintf(p.Err, "gh-hud release: %v\n", err)
+		return 1
+	}
+	return code
+}
+
+// writeJSON prints v indented, the way the other -json commands do.
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// releaseView is what gh-hud release -json prints.
+type releaseView struct {
+	Plan releasePlanView `json:"plan"`
+	// Cut is what came of the cut: absent without -y, or when it
+	// didn't happen (the reason is on stderr and the exit code is 1).
+	Cut *cutView `json:"cut,omitempty"`
+}
+
+// releasePlanView is a releases.Plan with stable JSON names.
+type releasePlanView struct {
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+	Head   string `json:"head"`
+	// SHA is the commit released, "" when no commit's CI passed.
+	SHA        string   `json:"sha"`
+	PassedOver []string `json:"passed_over"`
+	Latest     string   `json:"latest"` // "" for no tag yet
+	Tag        string   `json:"tag"`
+	Suggested  string   `json:"suggested"`
+	Workflow   string   `json:"workflow"` // "" for no release workflow
+	Ahead      int      `json:"ahead"`
+	// Commits is the newest of the Ahead commits, newest first.
+	Commits []releaseCommitView `json:"commits"`
+	Checks  []releaseCheckView  `json:"checks"`
+	// Ready says every check passed: -y would release.
+	Ready bool `json:"ready"`
+}
+
+type releaseCommitView struct {
+	SHA      string `json:"sha"`
+	Subject  string `json:"subject"`
+	Type     string `json:"type,omitempty"`
+	Breaking bool   `json:"breaking,omitempty"`
+}
+
+type releaseCheckView struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+func releasePlanViewOf(p *releases.Plan) releasePlanView {
+	v := releasePlanView{Repo: p.Repo, Branch: p.Branch, Head: p.Head, SHA: p.SHA, PassedOver: p.PassedOver,
+		Latest: p.Latest, Tag: p.Tag, Suggested: p.Suggested, Workflow: p.Workflow, Ahead: p.Ahead,
+		Commits: make([]releaseCommitView, len(p.Commits)), Checks: make([]releaseCheckView, len(p.Checks)), Ready: p.Ready()}
+	if v.PassedOver == nil {
+		v.PassedOver = []string{}
+	}
+	for i, c := range p.Commits {
+		v.Commits[i] = releaseCommitView{SHA: c.SHA, Subject: c.Subject, Type: c.Type, Breaking: c.Breaking}
+	}
+	for i, c := range p.Checks {
+		v.Checks[i] = releaseCheckView{Name: c.Name, OK: c.OK, Detail: c.Detail}
+	}
+	return v
+}
+
+// cutView is a releases.CutResult with stable JSON names.
+type cutView struct {
+	// Ref is the branch the workflow ran on.
+	Ref string `json:"ref"`
+	// RunURL and RunID are the run the dispatch started, absent when
+	// none showed up in time: WorkflowURL lists the runs, and RunError
+	// says why the last look failed, if it did.
+	RunURL      string `json:"run_url,omitempty"`
+	RunID       int64  `json:"run_id,omitempty"`
+	WorkflowURL string `json:"workflow_url"`
+	RunError    string `json:"run_error,omitempty"`
+	// CleanupError says the ship/release/<tag> branch is left to delete
+	// by hand.
+	CleanupError string `json:"cleanup_error,omitempty"`
+}
+
+func cutViewOf(r *releases.CutResult) *cutView {
+	return &cutView{Ref: r.Ref, RunURL: r.RunURL, RunID: r.RunID, WorkflowURL: r.WorkflowURL, RunError: r.RunErr, CleanupError: r.CleanupErr}
 }
 
 // planCommits is how many commits printPlan lists.
@@ -201,46 +377,35 @@ type reviewParams struct {
 	Repo    string
 	RunID   int64 // 0: the only run waiting in Repo
 	Yes     bool
+	// JSON prints JSON and never asks: the run alone without Yes, the
+	// run and what was done with it.
+	JSON bool
 	// Terminal says In is one a person answers at.
 	Terminal bool
 	In       io.Reader
 	Out, Err io.Writer
 }
 
-// runReviewCmd parses gh-hud release approve|reject's arguments and runs
-// it on the hub.
-func runReviewCmd(args []string, yes bool, hf hubFlags, fs *flag.FlagSet, stdout, stderr io.Writer) int {
-	if len(args) < 2 || len(args) > 3 {
-		fs.Usage()
-		return 2
+// verb is "approve" or "reject".
+func (p reviewParams) verb() string {
+	if p.Approve {
+		return "approve"
 	}
-	p := reviewParams{Approve: args[0] == "approve", Repo: args[1], Yes: yes, In: os.Stdin, Out: stdout, Err: stderr}
-	if len(args) == 3 {
-		id, err := strconv.ParseInt(strings.TrimPrefix(args[2], "#"), 10, 64)
-		if err != nil || id <= 0 {
-			fmt.Fprintf(stderr, "gh-hud release %s: %q isn't a run ID\n", args[0], args[2])
-			return 2
-		}
-		p.RunID = id
+	return "reject"
+}
+
+// done is verb's past tense: "approved" or "rejected".
+func (p reviewParams) done() string {
+	if p.Approve {
+		return "approved"
 	}
-	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
-		p.Terminal = true
-	}
-	c, err := dialHub(hf)
-	if err != nil {
-		fmt.Fprintf(stderr, "gh-hud release %s: %v\n", args[0], err)
-		return 1
-	}
-	return reviewRelease(context.Background(), c, p)
+	return "rejected"
 }
 
 // reviewRelease finds the run, shows it, asks, then approves or rejects
 // its review.
 func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
-	verb := "reject"
-	if p.Approve {
-		verb = "approve"
-	}
+	verb := p.verb()
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(p.Err, "gh-hud release %s: %s\n", verb, fmt.Sprintf(format, a...))
 		return 1
@@ -272,6 +437,9 @@ func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
 		}
 		return fail("%d runs of %s wait on your review: name one by its ID", len(waiting), p.Repo)
 	}
+	if p.JSON {
+		return reviewReleaseJSON(ctx, b, p, w, fail)
+	}
 	printWaiting(p.Out, w)
 	if !p.Yes {
 		if !p.Terminal {
@@ -287,8 +455,66 @@ func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	fmt.Fprintf(p.Out, "%sd %s\n", verb, firstNonEmpty(got.URL, w.URL, fmt.Sprintf("run %d", w.RunID)))
+	fmt.Fprintf(p.Out, "%s %s\n", p.done(), firstNonEmpty(got.URL, w.URL, fmt.Sprintf("run %d", w.RunID)))
 	return 0
+}
+
+// reviewReleaseJSON is reviewRelease for -json, once it has found the
+// run: one JSON document on stdout. It never asks; without -y it only
+// shows the run.
+func reviewReleaseJSON(ctx context.Context, b reviewer, p reviewParams, w releases.Waiting, fail func(string, ...any) int) int {
+	v := reviewView{Run: waitingViewOf(w)}
+	if p.Yes {
+		got, err := b.ReviewRelease(ctx, p.Repo, w.RunID, p.Approve)
+		if err != nil {
+			return fail("%v", err)
+		}
+		if got.RunID != 0 { // the hub's fresh read of the run
+			v.Run = waitingViewOf(got)
+		}
+		v.Done = p.done()
+	}
+	if err := writeJSON(p.Out, v); err != nil {
+		return fail("%v", err)
+	}
+	return 0
+}
+
+// reviewView is what gh-hud release approve|reject -json prints.
+type reviewView struct {
+	Run waitingView `json:"run"`
+	// Done is "approved" or "rejected"; absent without -y.
+	Done string `json:"done,omitempty"`
+}
+
+// waitingView is a releases.Waiting with stable JSON names.
+type waitingView struct {
+	Repo     string `json:"repo"`
+	RunID    int64  `json:"run_id"`
+	Attempt  int    `json:"attempt,omitempty"`
+	Workflow string `json:"workflow,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Head     string `json:"head,omitempty"`
+	// Actor is absent when the run isn't in the hub's last read of the
+	// waiting runs.
+	Actor        string     `json:"actor,omitempty"`
+	TriggeredBy  string     `json:"triggered_by,omitempty"`
+	URL          string     `json:"url,omitempty"`
+	CreatedAt    *time.Time `json:"created_at,omitempty"`
+	Environments []string   `json:"environments"`
+	// Reason is why the hub didn't approve it itself.
+	Reason string `json:"reason,omitempty"`
+}
+
+func waitingViewOf(w releases.Waiting) waitingView {
+	v := waitingView{Repo: w.Repo, RunID: w.RunID, Attempt: w.Attempt, Workflow: w.Workflow, Title: w.Title, Tag: w.Tag, Head: w.Head,
+		Actor: w.Actor, TriggeredBy: w.TriggeredBy, URL: w.URL, Environments: w.EnvNames(), Reason: w.Reason}
+	if !w.CreatedAt.IsZero() {
+		t := w.CreatedAt
+		v.CreatedAt = &t
+	}
+	return v
 }
 
 // printWaiting prints a run waiting on a review: what, who, why.

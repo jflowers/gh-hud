@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/hub"
@@ -229,7 +230,8 @@ func TestReviewRelease_RejectsByID(t *testing.T) {
 	f := waitingHub(waitingRun, other)
 	var out, errb bytes.Buffer
 	code := reviewRelease(t.Context(), f, reviewParams{Repo: "acme/tool", RunID: 43, Yes: true, Out: &out, Err: &errb})
-	if code != 0 || f.Called("ReviewRelease acme/tool 43 false") != 1 || !strings.Contains(out.String(), "started by jflowers, re-run by mallory") {
+	if code != 0 || f.Called("ReviewRelease acme/tool 43 false") != 1 || !strings.Contains(out.String(), "started by jflowers, re-run by mallory") ||
+		!strings.Contains(out.String(), "\nrejected https://github.com/acme/tool/actions/runs/43\n") {
 		t.Errorf("code %d, calls %q, out %s %s", code, f.Calls, out.String(), errb.String())
 	}
 }
@@ -272,4 +274,225 @@ func TestRunReleaseReviewUsage(t *testing.T) {
 	if code := runRelease([]string{"reject", "acme/tool", "abc"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), `"abc" isn't a run ID`) {
 		t.Errorf("code %d: %s", code, errb.String())
 	}
+}
+
+// readyPlanJSON is readyPlan as gh-hud release -json prints it.
+const readyPlanJSON = `"plan": {
+    "repo": "acme/tool",
+    "branch": "main",
+    "head": "1111111aaaa",
+    "sha": "1111111aaaa",
+    "passed_over": [],
+    "latest": "v1.2.3",
+    "tag": "v1.3.0",
+    "suggested": "v1.3.0",
+    "workflow": "release.yml",
+    "ahead": 2,
+    "commits": [
+      {
+        "sha": "a2aaaaaaa",
+        "subject": "feat!: --json",
+        "type": "feat",
+        "breaking": true
+      },
+      {
+        "sha": "a1aaaaaaa",
+        "subject": "fix: x",
+        "type": "fix"
+      }
+    ],
+    "checks": [
+      {
+        "name": "tag",
+        "ok": true,
+        "detail": "v1.3.0 after v1.2.3"
+      },
+      {
+        "name": "ci",
+        "ok": true,
+        "detail": "nothing failed"
+      }
+    ],
+    "ready": true
+  }`
+
+func TestCutRelease_JSON(t *testing.T) {
+	cutJSON := `,
+  "cut": {
+    "ref": "main",
+    "run_url": "https://x/runs/1",
+    "run_id": 1,
+    "workflow_url": "https://x/workflows/release.yml",
+    "cleanup_error": "delete ship/release/v1.3.0 by hand"
+  }`
+	notReady := readyPlan()
+	notReady.Checks[1] = releases.Check{Name: "ci", Detail: "failed on 1111111: test"}
+	notReadyJSON := strings.Replace(strings.Replace(readyPlanJSON, `"ok": true,
+        "detail": "nothing failed"`, `"ok": false,
+        "detail": "failed on 1111111: test"`, 1), `"ready": true`, `"ready": false`, 1)
+	cases := []struct {
+		name    string
+		plan    *releases.Plan
+		p       releaseParams
+		cutErr  error
+		code    int
+		out     string
+		stderr  string
+		cutCall int
+	}{
+		// Without -y it's a read: no question, even at a terminal, and no cut.
+		{name: "plan only", plan: readyPlan(), p: releaseParams{Terminal: true, In: strings.NewReader("y\n")}, out: "{\n  " + readyPlanJSON + "\n}\n"},
+		{name: "not ready, plan only", plan: notReady, out: "{\n  " + notReadyJSON + "\n}\n"},
+		{name: "cut", plan: readyPlan(), p: releaseParams{Yes: true}, out: "{\n  " + readyPlanJSON + cutJSON + "\n}\n", cutCall: 1,
+			stderr: "gh-hud release: releasing acme/tool v1.3.0: the hub runs release.yml and looks for its run…\ngh-hud release: delete ship/release/v1.3.0 by hand\n"},
+		{name: "not ready with -y", plan: notReady, p: releaseParams{Yes: true}, code: 1, out: "{\n  " + notReadyJSON + "\n}\n",
+			stderr: "gh-hud release: not releasing acme/tool v1.3.0: ci: failed on 1111111: test\n"},
+		{name: "cut refused", plan: readyPlan(), p: releaseParams{Yes: true}, cutErr: errors.New("release refused: the branch moved"), code: 1,
+			out: "{\n  " + readyPlanJSON + "\n}\n", cutCall: 1,
+			stderr: "gh-hud release: releasing acme/tool v1.3.0: the hub runs release.yml and looks for its run…\ngh-hud release: release refused: the branch moved\n"},
+		{name: "no answer", plan: readyPlan(), p: releaseParams{Yes: true}, cutErr: fmt.Errorf("cut: %w", api.ErrNoAnswer), code: 1,
+			out: "{\n  " + readyPlanJSON + "\n}\n", cutCall: 1,
+			stderr: "gh-hud release: releasing acme/tool v1.3.0: the hub runs release.yml and looks for its run…\n" +
+				"gh-hud release: cut: no answer from the hub; acme/tool v1.3.0 may still be releasing. Look before you try again: https://github.com/acme/tool/actions/workflows/release.yml\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &hubtest.Fake{Release: &releases.CutResult{Plan: c.plan, Ref: "main", RunURL: "https://x/runs/1", RunID: 1,
+				WorkflowURL: "https://x/workflows/release.yml", CleanupErr: "delete ship/release/v1.3.0 by hand"}}
+			var out, errb bytes.Buffer
+			c.p.Repo, c.p.JSON, c.p.Out, c.p.Err = "acme/tool", true, &out, &errb
+			if code := cutRelease(t.Context(), cutErrReleaser{f, c.cutErr}, c.p); code != c.code {
+				t.Errorf("code %d, want %d", code, c.code)
+			}
+			if out.String() != c.out {
+				t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), c.out)
+			}
+			if errb.String() != c.stderr {
+				t.Errorf("stderr %q, want %q", errb.String(), c.stderr)
+			}
+			if f.Called("CutRelease acme/tool v1.3.0 1111111aaaa 1111111aaaa") != c.cutCall {
+				t.Errorf("calls = %q", f.Calls)
+			}
+		})
+	}
+}
+
+// cutErrReleaser is f with CutRelease failing with err, when it's set.
+type cutErrReleaser struct {
+	*hubtest.Fake
+	err error
+}
+
+func (c cutErrReleaser) CutRelease(ctx context.Context, repo, tag, head, sha string) (*releases.CutResult, error) {
+	res, err := c.Fake.CutRelease(ctx, repo, tag, head, sha)
+	if c.err != nil {
+		return nil, c.err
+	}
+	return res, err
+}
+
+func TestParseRelease(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		args   []string
+		cut    releaseParams
+		review *reviewParams
+	}{
+		{"cut", []string{"acme/tool"}, releaseParams{Repo: "acme/tool"}, nil},
+		{"cut a tag, -json -y", []string{"acme/tool", "-json", "v1.3.0", "-y"}, releaseParams{Repo: "acme/tool", Tag: "v1.3.0", Yes: true, JSON: true}, nil},
+		{"approve -json", []string{"approve", "-json", "acme/tool"}, releaseParams{}, &reviewParams{Approve: true, Repo: "acme/tool", JSON: true}},
+		{"reject a run, -y", []string{"reject", "acme/tool", "#43", "-y"}, releaseParams{}, &reviewParams{Repo: "acme/tool", RunID: 43, Yes: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			rc, code := parseRelease(c.args, nil, &out, &errb)
+			if code != 0 {
+				t.Fatalf("code %d: %s", code, errb.String())
+			}
+			got := rc.cut
+			got.In, got.Out, got.Err = nil, nil, nil
+			if got != c.cut {
+				t.Errorf("cut = %+v, want %+v", got, c.cut)
+			}
+			switch {
+			case c.review == nil && rc.review != nil:
+				t.Errorf("review = %+v, want none", *rc.review)
+			case c.review != nil && rc.review == nil:
+				t.Errorf("no review, want %+v", *c.review)
+			case c.review != nil:
+				r := *rc.review
+				r.In, r.Out, r.Err = nil, nil, nil
+				if r != *c.review {
+					t.Errorf("review = %+v, want %+v", r, *c.review)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewRelease_JSON(t *testing.T) {
+	full := waitingRun
+	full.Attempt, full.Workflow, full.Title = 2, "release.yml", "release v1.3.0"
+	full.CreatedAt = time.Date(2026, 12, 24, 9, 30, 0, 0, time.UTC)
+	run := `"run": {
+    "repo": "acme/tool",
+    "run_id": 42,
+    "attempt": 2,
+    "workflow": "release.yml",
+    "title": "release v1.3.0",
+    "tag": "v1.3.0",
+    "head": "5c2bad0aaaa",
+    "actor": "jflowers",
+    "triggered_by": "jflowers",
+    "url": "https://github.com/acme/tool/actions/runs/42",
+    "created_at": "2026-12-24T09:30:00Z",
+    "environments": [
+      "release"
+    ],
+    "reason": "not cut by gh-hud"
+  }`
+	// The fake hub's answer: its fresh read of the run.
+	reviewed := `"run": {
+    "repo": "acme/tool",
+    "run_id": 42,
+    "tag": "v1.2.4",
+    "url": "https://github.com/acme/tool/actions/runs/42",
+    "environments": [
+      "release"
+    ]
+  }`
+	for _, c := range []struct {
+		name string
+		p    reviewParams
+		out  string
+		call string
+	}{
+		{"show only", reviewParams{Approve: true, Terminal: true, In: strings.NewReader("y\n")}, "{\n  " + run + "\n}\n", ""},
+		{"approve", reviewParams{Approve: true, Yes: true}, "{\n  " + reviewed + ",\n  \"done\": \"approved\"\n}\n", "ReviewRelease acme/tool 42 true"},
+		{"reject", reviewParams{Yes: true}, "{\n  " + reviewed + ",\n  \"done\": \"rejected\"\n}\n", "ReviewRelease acme/tool 42 false"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := waitingHub(full)
+			var out, errb bytes.Buffer
+			c.p.Repo, c.p.JSON, c.p.Out, c.p.Err = "acme/tool", true, &out, &errb
+			if code := reviewRelease(t.Context(), f, c.p); code != 0 {
+				t.Fatalf("code %d: %s", code, errb.String())
+			}
+			if out.String() != c.out {
+				t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), c.out)
+			}
+			if got := f.Called("ReviewRelease"); (c.call == "" && got != 0) || (c.call != "" && (got != 1 || f.Called(c.call) != 1)) {
+				t.Errorf("calls = %q, want %q", f.Calls, c.call)
+			}
+		})
+	}
+	t.Run("hub refused", func(t *testing.T) {
+		f := waitingHub(waitingRun)
+		f.Err = errors.New("the agent token can't cut, approve or reject a release")
+		var out, errb bytes.Buffer
+		code := reviewRelease(t.Context(), f, reviewParams{Approve: true, Repo: "acme/tool", Yes: true, JSON: true, Out: &out, Err: &errb})
+		if code != 1 || out.String() != "" || errb.String() != "gh-hud release approve: the agent token can't cut, approve or reject a release\n" {
+			t.Errorf("code %d, stdout %q, stderr %q", code, out.String(), errb.String())
+		}
+	})
 }
