@@ -43,6 +43,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/atomicfile"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -477,13 +478,10 @@ func (d *Dispatcher) saveDecisionsLocked() {
 	}
 }
 
-// writeAtomic writes a file through a temp file and a rename.
+// writeAtomic writes a file through a temp file and a rename, and
+// reports whether it landed.
 func writeAtomic(path string, data []byte) bool {
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) != nil { //nolint:gosec // G703: a fixed name in the state dir
-		return false
-	}
-	return os.Rename(tmp, path) == nil
+	return atomicfile.Write(path, data) == nil
 }
 
 // superviseAndRebuild runs supervise and, when it accepted a decision,
