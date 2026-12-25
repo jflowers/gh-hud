@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
@@ -554,6 +555,250 @@ func TestMCPCaseToolDescriptions_MentionExecutableActions(t *testing.T) {
 	for _, want := range []string{"case actions", "executable actions", "hud_case_action", "hud_cancel_action"} {
 		if !strings.Contains(mcpInstructions, want) {
 			t.Errorf("server instructions lack %q", want)
+		}
+	}
+}
+
+// epicEnrollOut is the wire shape hud_epic_enroll answers with
+// (mcp-epic-enroll-FR-005): the canonical ref, whether the epic was
+// already enrolled, its state, the plan id and the error detail when
+// either exists, and a human-readable message. A test-local type, not
+// the implementation's, so the test holds the contract a model sees
+// rather than the struct that produces it — plan_id and error are
+// pointers so a missing plan or error reads as absent, never as "".
+type epicEnrollOut struct {
+	Ref             string  `json:"ref"`
+	AlreadyEnrolled bool    `json:"already_enrolled"`
+	State           string  `json:"state"`
+	PlanID          *string `json:"plan_id"`
+	Error           *string `json:"error"`
+	Message         string  `json:"message"`
+}
+
+// TestMCP_Enroll_EnrollsANewEpic holds FR-001's URL half and FR-005's
+// new-enrollment half: the tool takes an issue URL, forwards the
+// canonical owner/repo#N to the hub (the hub never sees the URL), and
+// answers the one response shape with the epic's state — reading, no
+// plan yet — resolved from the snapshot the enrollment produced.
+func TestMCP_Enroll_EnrollsANewEpic(t *testing.T) {
+	f := fakeHub()
+	snap := f.Snapshot()
+	snap.Epics = append(snap.Epics, epic.Epic{Ref: "acme/app#43", State: epic.StateReading})
+	f.SetSnap(snap)
+	cs := mcpOverLAN(t, f, false)
+
+	var out epicEnrollOut
+	if msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "https://github.com/acme/app/issues/43"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	// The hub was asked once, by the canonical ref — never the URL.
+	if f.Called("EnrollEpic") != 1 || f.Called("EnrollEpic acme/app#43") != 1 {
+		t.Errorf("the hub saw %v, want one EnrollEpic acme/app#43", f.Calls)
+	}
+	if out.Ref != "acme/app#43" || out.AlreadyEnrolled || out.State != "reading" || out.PlanID != nil || out.Error != nil {
+		t.Errorf("hud_epic_enroll = %+v, want acme/app#43, new, reading, no plan, no error", out)
+	}
+	if strings.TrimSpace(out.Message) == "" {
+		t.Errorf("hud_epic_enroll answered no message: %+v", out)
+	}
+}
+
+// TestMCP_Enroll_RepeatEnrollmentIsAlreadyEnrolled holds FR-002: asking
+// for an epic the hub already tracks is success — already_enrolled true,
+// the epic's current state and plan id — never a tool error. The hub's
+// duplicate refusal ("%s is already enrolled", internal/dispatch/
+// epics.go) is what the tool recognizes to say so.
+func TestMCP_Enroll_RepeatEnrollmentIsAlreadyEnrolled(t *testing.T) {
+	f := fakeHub()
+	snap := f.Snapshot()
+	snap.Epics = append(snap.Epics, epic.Epic{Ref: "acme/app#42", State: epic.StatePlanned,
+		Plan: &epic.Plan{ID: "plan-abc"}})
+	f.SetSnap(snap)
+	f.Err = errors.New("acme/app#42 is already enrolled")
+	cs := mcpOverLAN(t, f, false)
+
+	var out epicEnrollOut
+	if msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "acme/app#42"}, &out); msg != "" {
+		t.Fatalf("a repeat enrollment came back as a tool error: %q", msg)
+	}
+	if !out.AlreadyEnrolled || out.Ref != "acme/app#42" || out.State != "planned" || out.PlanID == nil || *out.PlanID != "plan-abc" || out.Error != nil {
+		t.Errorf("hud_epic_enroll = %+v, want already enrolled, planned, plan-abc", out)
+	}
+	if strings.TrimSpace(out.Message) == "" {
+		t.Errorf("hud_epic_enroll answered no message: %+v", out)
+	}
+	if got := f.Called("EnrollEpic acme/app#42"); got != 1 {
+		t.Errorf("the hub saw %d enroll calls, want the one repeat ask: %v", got, f.Calls)
+	}
+}
+
+// TestMCP_Enroll_RepeatEnrollmentOnAnErroredEpicIsStillSuccess holds
+// FR-005's already-enrolled half (its "Already-enrolled success is still
+// success" scenario): an epic whose planning previously errored is still
+// an enrolled epic, so asking for it again is success — already_enrolled
+// true, its current state and the error detail it carries — never a tool
+// error, and no plan id to misread as progress. This pins the error
+// branch of enrollState (mcp.go), where the epic's own reason wins.
+func TestMCP_Enroll_RepeatEnrollmentOnAnErroredEpicIsStillSuccess(t *testing.T) {
+	f := fakeHub()
+	snap := f.Snapshot()
+	snap.Epics = append(snap.Epics, epic.Epic{Ref: "acme/app#44", State: epic.StateError,
+		Error: "the epic mentions no issues or PRs"})
+	f.SetSnap(snap)
+	f.Err = errors.New("acme/app#44 is already enrolled")
+	cs := mcpOverLAN(t, f, false)
+
+	var out epicEnrollOut
+	if msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "acme/app#44"}, &out); msg != "" {
+		t.Fatalf("a repeat enrollment on an errored epic came back as a tool error: %q", msg)
+	}
+	if !out.AlreadyEnrolled || out.Ref != "acme/app#44" || out.State != "error" || out.PlanID != nil || out.Error == nil || *out.Error != "the epic mentions no issues or PRs" {
+		t.Errorf("hud_epic_enroll = %+v, want already enrolled, error, its detail, no plan", out)
+	}
+	if strings.TrimSpace(out.Message) == "" {
+		t.Errorf("hud_epic_enroll answered no message: %+v", out)
+	}
+	if got := f.Called("EnrollEpic acme/app#44"); got != 1 {
+		t.Errorf("the hub saw %d enroll calls, want the one repeat ask: %v", got, f.Calls)
+	}
+}
+
+// TestMCP_Enroll_RejectsBadRefsBeforeAnyHubCall holds FR-003: the ref
+// must be owner/repo#N or an issue/PR URL epic.ParseRef accepts, inside
+// the case-action bounds (non-empty, at most 512 characters, no control
+// characters — specs/001-supervisor-case-actions), and every failure
+// answers as a tool error before any hub call, naming the defect or
+// quoting the value and stating the expected form. The foot of the
+// table holds the proof: not one ask reached the hub.
+func TestMCP_Enroll_RejectsBadRefsBeforeAnyHubCall(t *testing.T) {
+	f := fakeHub()
+	cs := mcpOverLAN(t, f, false)
+
+	runs := []struct {
+		ref  string
+		want []string
+	}{
+		{"", []string{"empty", "owner/repo#N"}},
+		{"not-a-ref", []string{`"not-a-ref"`, "owner/repo#N"}},
+		// A URL, but not an issue or PR one: ParseRef refuses a commit
+		// URL as clearly as it refuses prose.
+		{"https://github.com/acme/app/commit/deadbeef", []string{`"https://github.com/acme/app/commit/deadbeef"`, "owner/repo#N"}},
+		// The bounds weigh in before any parsing, so the length is the
+		// named defect, not "isn't owner/repo#N".
+		{strings.Repeat("a", 513), []string{"512"}},
+		{"acme/app#4\n2", []string{"control character"}},
+	}
+	for _, r := range runs {
+		msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": r.ref}, nil)
+		if msg == "" {
+			t.Errorf("hud_epic_enroll(%q) answered success, want a tool error", r.ref)
+			continue
+		}
+		for _, want := range r.want {
+			if !strings.Contains(msg, want) {
+				t.Errorf("hud_epic_enroll(%q): tool error %q lacks %q", r.ref, msg, want)
+			}
+		}
+	}
+	if got := f.Called("EnrollEpic"); got != 0 {
+		t.Errorf("EnrollEpic reached the hub %d times behind a malformed ref, want 0", got)
+	}
+}
+
+// TestMCP_Enroll_SurfacesTheHubsRefusal holds FR-004's follower half: a
+// hub that refuses synchronously — here the follower guard, "another
+// gh-hud owns dispatch" (internal/dispatch/coord.go) — comes back as a
+// tool error that names the ref and carries the hub's reason; nothing is
+// enrolled, and the refusal is never dressed up as success.
+func TestMCP_Enroll_SurfacesTheHubsRefusal(t *testing.T) {
+	f := fakeHub()
+	f.Err = errors.New("another gh-hud owns dispatch")
+	cs := mcpOverLAN(t, f, false)
+
+	var out epicEnrollOut
+	msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "acme/app#42"}, &out)
+	if msg == "" {
+		t.Fatalf("hud_epic_enroll answered %+v, want the hub's refusal as a tool error", out)
+	}
+	for _, want := range []string{"acme/app#42", "another gh-hud owns dispatch"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("tool error %q lacks %q", msg, want)
+		}
+	}
+	if got := f.Called("EnrollEpic acme/app#42"); got != 1 {
+		t.Errorf("the hub saw %d enroll calls, want the one refused ask", got)
+	}
+}
+
+// fetchFailer serves f's commands but fails every snapshot read — the
+// leg hud_epic_enroll resolves its answer through once the hub has
+// enrolled, so a successful enrollment cannot find the epic's state.
+type fetchFailer struct{ *hubtest.Fake }
+
+func (c fetchFailer) Fetch(context.Context) (hub.Snapshot, error) {
+	return hub.Snapshot{}, errors.New("hub snapshot unreadable")
+}
+
+// TestMCP_Enroll_FailsClosedWhenTheStateCannotBeRead holds FR-005's
+// fail-closed half: when the snapshot fetch after a successful
+// enrollment fails, the tool answers an error that names the ref and
+// says the enrollment succeeded but its state could not be read — never
+// a partial success.
+func TestMCP_Enroll_FailsClosedWhenTheStateCannotBeRead(t *testing.T) {
+	f := fakeHub()
+	lh := &lazyHub{dial: func() (hubCaller, error) { return fetchFailer{f}, nil }}
+	cs := mcpClient(t, lh, false)
+
+	var out epicEnrollOut
+	msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "acme/app#43"}, &out)
+	if msg == "" {
+		t.Fatalf("hud_epic_enroll answered %+v, want a tool error", out)
+	}
+	for _, want := range []string{"acme/app#43", "enroll", "state"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("tool error %q lacks %q", msg, want)
+		}
+	}
+	if got := f.Called("EnrollEpic acme/app#43"); got != 1 {
+		t.Errorf("the hub saw %d enroll calls, want the one that succeeded", got)
+	}
+}
+
+// TestMCP_Enroll_ShowsTheEpicInStatus holds FR-007: an epic enrolled
+// through the tool is visible in hud_status's epics in the same call the
+// already-enrolled ones are — no extra step, no second surface.
+func TestMCP_Enroll_ShowsTheEpicInStatus(t *testing.T) {
+	f := fakeHub()
+	snap := f.Snapshot()
+	snap.Epics = append(snap.Epics, epic.Epic{Ref: "acme/app#43", State: epic.StateReading})
+	f.SetSnap(snap)
+	cs := mcpOverLAN(t, f, false)
+
+	var out epicEnrollOut
+	if msg := callTool(t, cs, "hud_epic_enroll", map[string]any{"ref": "acme/app#43"}, &out); msg != "" || out.Ref != "acme/app#43" {
+		t.Fatalf("hud_epic_enroll = %+v %s", out, msg)
+	}
+	var st statusView
+	if msg := callTool(t, cs, "hud_status", nil, &st); msg != "" {
+		t.Fatal(msg)
+	}
+	if !slices.ContainsFunc(st.Epics, func(e epicSummary) bool { return e.Ref == "acme/app#43" }) {
+		t.Errorf("hud_status epics = %+v, want acme/app#43 among them", st.Epics)
+	}
+}
+
+// TestMCP_Enroll_ReadOnlyOmitsTheTool holds FR-001's read-only half:
+// hud_epic_enroll changes real work, so a server started -read-only must
+// not advertise it — while the writable server must.
+func TestMCP_Enroll_ReadOnlyOmitsTheTool(t *testing.T) {
+	f := fakeHub()
+	for _, r := range []struct {
+		readOnly bool
+		want     bool
+	}{{true, false}, {false, true}} {
+		got := slices.Contains(toolNames(t, mcpOverLAN(t, f, r.readOnly)), "hud_epic_enroll")
+		if got != r.want {
+			t.Errorf("readOnly=%v: hud_epic_enroll advertised=%v, want %v", r.readOnly, got, r.want)
 		}
 	}
 }
