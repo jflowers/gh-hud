@@ -840,8 +840,9 @@ func (c *Coordinator) Retry() {
 }
 
 // RetryHeld lets a held machine's change through: the person has moved it
-// by hand and confirmed the release. The hold reason moves to HoldOK so
-// the move is visible while the rollout proceeds.
+// by hand and confirmed the release. The hold reason moves to HoldOK, kept
+// in fleet.json, so a later probe (also after a restart) lets that same
+// change through instead of holding the machine again.
 func (c *Coordinator) RetryHeld() {
 	c.mu.Lock()
 	for _, ms := range c.machines {
