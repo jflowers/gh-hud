@@ -2,6 +2,7 @@ package lean
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -403,8 +404,19 @@ func TestLauncher_Missing(t *testing.T) {
 
 func TestProbe_Gone(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "run.jsonl")
-	// A process group nobody is in: this test's own pid isn't a group.
-	out, err := LocalShell(context.Background(), ProbeScript(log, 999999, false))
+	// A process group nobody is in. A fixed id such as 999999 can belong
+	// to a live group on a busy machine, so make one: a child that leads
+	// its own group, exits and is reaped leaves that group empty.
+	child := exec.Command("sh", "-c", "exit 0")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := child.Run(); err != nil {
+		t.Fatal(err)
+	}
+	pgid := child.Process.Pid
+	if err := syscall.Kill(-pgid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("kill -0 -%d = %v, want ESRCH: the group must be empty", pgid, err)
+	}
+	out, err := LocalShell(context.Background(), ProbeScript(log, pgid, false))
 	if err != nil || strings.TrimSpace(out) != ProbeGone {
 		t.Errorf("probe = %q, %v; want %q", out, err, ProbeGone)
 	}
