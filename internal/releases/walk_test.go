@@ -159,12 +159,63 @@ func TestReleaseWorkflow_ReadsCIChecksAndPin(t *testing.T) {
 	}
 
 	for src, want := range map[string]string{
-		"jobs:\n  r:\n    with:\n      ci_checks: 'Lint'\n": "isn't a JSON array",
+		"jobs:\n  r:\n    with:\n      ci_checks: 'Lint'\n": `ci_checks isn't a JSON array of check names: "invalid character 'L' looking for beginning of value"`,
 		"jobs:\n  r:\n    with:\n      tag: x\n":            "",
 	} {
-		if checks, why := ciChecksOf([]byte(src)); checks != nil || !strings.Contains(why, want) || (want == "" && why != "") {
+		if checks, why := ciChecksOf([]byte(src)); checks != nil || why != want {
 			t.Errorf("ciChecksOf(%q) = %q, %q; want none, %q", src, checks, why, want)
 		}
+	}
+}
+
+// TestCIChecksOf_ParseErrorIsOneLine: the ci_checks parse error text is
+// repo-controlled — whatever the workflow file made json say — so it
+// reaches a check detail quoted and bounded, never able to split or
+// flood the CLI or Mac line it lands in (#851).
+func TestCIChecksOf_ParseErrorIsOneLine(t *testing.T) {
+	t.Run("a newline inside a ci_checks string", func(t *testing.T) {
+		// The double-quoted YAML scalar turns \n into a real newline in
+		// the value json sees; the error it raises still can't break the
+		// line that carries it.
+		src := "jobs:\n  r:\n    with:\n      ci_checks: \"[\\\"Li\\nnt\\\"]\"\n"
+		want := `ci_checks isn't a JSON array of check names: "invalid character '\\n' in string"`
+		if checks, why := ciChecksOf([]byte(src)); checks != nil || why != want {
+			t.Errorf("ciChecksOf(%q) = %q, %q; want none, %q", src, checks, why, want)
+		}
+	})
+	t.Run("a tab inside a ci_checks string", func(t *testing.T) {
+		src := "jobs:\n  r:\n    with:\n      ci_checks: \"[\\\"a\\tb\\\"]\"\n"
+		want := `ci_checks isn't a JSON array of check names: "invalid character '\\t' in string"`
+		if checks, why := ciChecksOf([]byte(src)); checks != nil || why != want {
+			t.Errorf("ciChecksOf(%q) = %q, %q; want none, %q", src, checks, why, want)
+		}
+	})
+}
+
+// TestOneLine_FoldsControlsAndBoundsWidth pins the folds and the cut,
+// including the controls an ASCII-only predicate (r < 0x20 || r == 0x7f)
+// misses — NEL and the line and paragraph separators — so the boundary
+// can't silently narrow to that.
+func TestOneLine_FoldsControlsAndBoundsWidth(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"newlines, returns, tabs", "two\nlines\r\tmore", `"two\nlines\r\tmore"`},
+		{"NUL, DEL and an ANSI escape", "a\x00\x7f\x1b[2J", `"a\x00\x7f\x1b[2J"`},
+		{"NEL", "a\u0085b", `"a\u0085b"`},
+		{"line and paragraph separators", "a\u2028\u2029b", `"a\u2028\u2029b"`},
+		{"clean text only gains its quotes", "plain text", `"plain text"`},
+		{"at the bound it keeps its closing quote", strings.Repeat("x", 118), `"` + strings.Repeat("x", 118) + `"`},
+		{"past the bound it is cut with an ellipsis", strings.Repeat("x", 130), `"` + strings.Repeat("x", 118) + `…`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := oneLine(c.in); got != c.want {
+				t.Errorf("oneLine(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
 	}
 }
 
@@ -302,8 +353,9 @@ func TestNewPlan_WalkStops(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c := checkOf(p, CheckCI); c.OK || !strings.Contains(c.Detail, "release.yml: ci_checks isn't a JSON array") {
-			t.Errorf("ci = %+v", c)
+		want := `release.yml: ci_checks isn't a JSON array of check names: "invalid character 'L' looking for beginning of value"`
+		if c := checkOf(p, CheckCI); c.OK || c.Detail != want {
+			t.Errorf("ci = %+v, want %q", c, want)
 		}
 	})
 }

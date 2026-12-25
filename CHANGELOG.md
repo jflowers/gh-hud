@@ -387,3 +387,7 @@ under [Unreleased] until a release tags them.
   starting, 2 slots)`.
 - The explain view's failed chore rule says `it's a chore` (#456), rather
   than reading as if the PR isn't one.
+- A malformed `ci_checks` in a repo's release workflow shows its parse
+  error quoted and trimmed in the release check (#851): the workflow
+  file is repo-controlled, and its error text could have pushed
+  newlines or other control characters into the CLI or Mac line.
