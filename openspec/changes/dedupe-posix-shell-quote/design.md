@@ -55,8 +55,11 @@ internal API.
 
 ### D1: New stdlib-only package for the escaper
 
-**Choice**: Create `internal/shellquote` (or
-`internal/posixquote`) containing only stdlib code:
+**Choice**: Create `internal/shellquote` containing
+only stdlib code (name locked per spec review: the
+Go package is `shellquote` — package names carry no
+hyphen — and the openspec capability is
+`shell-quote`):
 
 ```go
 func Quote(s string) string
@@ -174,10 +177,10 @@ call-site assertions. No timing-dependent tests.
 
 ## Risks / Trade-offs
 
-- [Name bikeshed on new package] → Choose the
-  shortest clear name (`shellquote`) and document
-  alternatives in this section; the PR can rename the
-  directory before merge without changing logic.
+- [Name bikeshed on new package] → Resolved per
+  spec review: `internal/shellquote` is locked
+  across proposal, design, spec and tasks; the
+  capability keeps the kebab-case `shell-quote`.
 - [Import cycle accidentally introduced] → Shared
   package imports only `strings`; verify with
   `go list -f '{{.Deps}}' ./internal/shellquote`.

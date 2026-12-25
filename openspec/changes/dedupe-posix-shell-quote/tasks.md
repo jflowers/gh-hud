@@ -11,8 +11,11 @@
   shows only stdlib.
 - [ ] 1.2 Add `internal/shellquote/quote_test.go`
   with table for `Quote` (`plain`, `a b`, `a'b`,
-  `EVIL') ;; *) echo pwned`) and injection check
-  via `bash -c printf`, plus table for
+  `EVIL') ;; *) echo pwned`, the empty string,
+  `two\nlines`) and injection check via
+  `bash -c printf` that skips (not fails) when
+  bash is absent (`exec.LookPath`) or
+  `testing.Short()` is set, plus table for
   `QuoteTilde` (`~`, `~/a b`, `~/it's`,
   `/abs`, `~user/x`); verify
   `go test -race ./internal/shellquote` passes.
@@ -74,10 +77,11 @@
   -race -shuffle=on ./...`, vuln); verify no
   formatting drift (`gofmt -l` and `goimports -l`
   list nothing) and coverage floor holds.
-- [ ] 4.2 Update `README.md` only if the new package
-  warrants developer documentation (one sentence
-  under Where things live); otherwise leave it
-  untouched and note why in the PR.
+- [ ] 4.2 Add `internal/shellquote` to the
+  Where-things-live table in `AGENTS.md` (the
+  canonical structure doc, made non-optional per
+  spec review); `README.md` needs no behavior
+  section because the change is not user-visible.
 - [ ] 4.3 Add `[Unreleased]` entry to `CHANGELOG.md`
   describing the refactor with no behavior change
   and link to issue #755.
