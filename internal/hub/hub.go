@@ -28,6 +28,12 @@ type Dispatcher interface {
 	Workspaces(ctx context.Context) []dispatch.CheckoutHealth
 	StartUpkeep(ws []dispatch.CheckoutHealth)
 	AutoMerge(ctx context.Context, items []model.Item) []string
+	// RecordRefreshDiagnostics hands the dispatcher the last refresh's
+	// failed and cut-short sections, so a later auto pass can name them
+	// when a queued item turns out to be missing from that refresh. fetch
+	// records every completed fetch before publishing; a clean fetch
+	// clears both, so no cause is invented from a stale one.
+	RecordRefreshDiagnostics(errs []model.SectionError, cutShort []model.SectionCut)
 	AutoDispatch(ctx context.Context, items []model.Item) []string
 	Stage(it model.Item, runs []dispatch.Run) dispatch.Stage
 	Plan(items []model.Item, runs []dispatch.Run) []dispatch.PlanRow
@@ -724,6 +730,33 @@ func (h *Hub) fetch(ctx context.Context) {
 	res := h.opts.Fetch(ctx)
 	if ctx.Err() != nil {
 		return
+	}
+	// A Fetch that returns nil (tests do; the real FetchAll never does)
+	// has no result to read, and both blocks below dereference one: fetch
+	// stops here the way the cancelled-context guard above does — no
+	// diagnostics handed off, nothing logged — instead of panicking in
+	// the handoff and taking the fetch loop down with it.
+	if res == nil {
+		return
+	}
+	// Hand this fetch's diagnostics to the dispatcher before the snapshot
+	// publishes and before the auto pass reads them. Every completed fetch
+	// records — a pass the autoRunning guard skips would otherwise leave a
+	// stale cause on record — and a clean fetch clears both slices. The
+	// setter only copies state, so it cannot fail the fetch.
+	if h.opts.Dispatcher != nil {
+		h.opts.Dispatcher.RecordRefreshDiagnostics(res.Errors, res.CutShort)
+	}
+	// The refresh's own report, once per fetch before the snapshot
+	// publishes (FR-001, FR-002): one line per failed or cut-short
+	// section — none when the refresh was complete — rendered from what
+	// the fetch already returned, so no new GitHub calls. FormatDiagnostics
+	// owns the sanitization and the byte cap; each line reaches Logf as an
+	// argument, never as the format, so external text can't forge verbs.
+	// Logging is best-effort (FR-006): it writes and returns, and cannot
+	// change fetch's flow.
+	for _, line := range model.FormatDiagnostics(res.Errors, res.CutShort).Lines {
+		h.opts.Logf("%s", line)
 	}
 	h.update(func(s *Snapshot) {
 		s.Res = res

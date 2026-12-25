@@ -409,6 +409,128 @@ func TestAutoDispatchSkips(t *testing.T) {
 	}
 }
 
+// A still-missing queued entry stays quiet on the passes after the one that
+// logged it (FR-003, scenario "Second pass still missing"): the missing line
+// is edge-triggered, so a long gap in the refresh reads as one line, not one
+// per auto pass. The first pass pins the line the second must not repeat.
+func TestAutoDispatch_QueuedMissingNotEveryPass(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.LocalIndex = ix
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// Both passes see a refresh without the queued ref.
+	missing := []model.Item{trainPR(2)}
+	d.AutoDispatch(context.Background(), missing)
+	want := "queued review acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+	n := len(logs)
+	d.AutoDispatch(context.Background(), missing)
+	if len(logs) != n {
+		t.Errorf("second pass added %d lines %q, want none", len(logs)-n, logs[n:])
+	}
+}
+
+// A missing transition whose hub last fetch was incomplete carries that
+// fetch's diagnostics as correlational context (FR-005, scenario "Missing
+// with known rate limit"): one failed section and one cut-short section,
+// seeded the way the hub seeds them after a fetch, render through the
+// shared formatter (design D6) and append to the same line — exactly the
+// spec's example wording, ending with the cut-short counts. The cause is
+// the last fetch's context, not a per-item proof: the queued ref plays no
+// part in it.
+func TestAutoDispatch_QueuedMissing_WithCause(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The hub's last fetch: one section failed, one section cut short.
+	d.RecordRefreshDiagnostics(
+		[]model.SectionError{{Section: "assigned-prs", Err: errors.New("rate limited")}},
+		[]model.SectionCut{{Section: "queue-sweep", Shown: 50, Total: 87}},
+	)
+	// The refresh carried another PR, but not the queued one.
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	want := "queued review acme/r#1 missing: not in the latest refresh (refresh: assigned-prs failed, queue-sweep cut short 50/87)"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+}
+
+// A missing transition whose hub last fetch was complete carries no cause
+// (FR-005, scenario "Missing with no cause on record"): the line is exactly
+// the bare form — no parenthesised suffix, none invented — and the second
+// pass over the still-missing entry adds nothing (FR-003's edge).
+func TestAutoDispatch_QueuedMissing_NoCause(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	// The hub's last fetch was clean: no errors, nothing cut short.
+	d.RecordRefreshDiagnostics(nil, nil)
+	missing := []model.Item{trainPR(2)}
+	d.AutoDispatch(context.Background(), missing)
+	want := "queued review acme/r#1 missing: not in the latest refresh"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("first pass logged %q, want exactly one line %q", logs, want)
+	}
+	n := len(logs)
+	d.AutoDispatch(context.Background(), missing)
+	if len(logs) != n {
+		t.Errorf("second pass added %d lines %q, want none", len(logs)-n, logs[n:])
+	}
+}
+
+// RecordRefreshDiagnostics stores a defensive copy (FR-006): the slices a
+// fetch hands it belong to that fetch, so a caller that mutates them
+// afterwards — reusing the buffers, or a later edit racing the pass —
+// cannot change what the next pass appends as the cause. The test seeds a
+// fetch's diagnostics, rewrites the caller's slices, then drives the
+// missing edge whose line carries the stored cause verbatim: the line
+// names the fetch's sections, never the mutation.
+func TestRecordRefreshDiagnostics_DefensiveCopy(t *testing.T) {
+	d := newAutoPassDispatcher(t)
+	var logs []string
+	d.logf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+	if err := d.Enqueue(TaskReview, trainPR(1)); err != nil {
+		t.Fatal(err)
+	}
+	errs := []model.SectionError{{Section: "assigned-prs", Err: errors.New("rate limited")}}
+	cuts := []model.SectionCut{{Section: "queue-sweep", Shown: 50, Total: 87}}
+	d.RecordRefreshDiagnostics(errs, cuts)
+	// The caller's slices are the caller's again: the stored copy must
+	// see none of this.
+	errs[0].Section = "mutated-prs"
+	errs[0].Err = errors.New("caller edit")
+	cuts[0] = model.SectionCut{Section: "mutated-sweep", Shown: 1, Total: 2}
+	d.AutoDispatch(context.Background(), []model.Item{trainPR(2)})
+	want := "queued review acme/r#1 missing: not in the latest refresh (refresh: assigned-prs failed, queue-sweep cut short 50/87)"
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("missing line = %q, want exactly one line carrying the fetch's cause %q", logs, want)
+	}
+}
+
 func TestAutoWantsMine(t *testing.T) {
 	tc := config.TaskConfig{Auto: true, Mine: true, Orgs: []string{"acme"}}
 	minePR := model.Item{Kind: model.KindPR, Repo: "acme/r", Cats: model.CatMy}

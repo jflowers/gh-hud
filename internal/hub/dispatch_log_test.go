@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +42,15 @@ func (l *logLines) all() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return strings.Join(l.lines, "\n")
+}
+
+// logged returns the lines logged so far, in order, as a fresh slice: tests
+// that assert exact lines and exact counts read it after the call under
+// test.
+func (l *logLines) logged() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.lines)
 }
 
 func dispatchHub(t *testing.T, d Dispatcher) (*Hub, *logLines) {

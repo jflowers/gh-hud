@@ -148,6 +148,14 @@ can open it).
   session scan, preflight, overlays, PR checkout, toolchain, launch), how
   each try ended, and a give-up or a removal from the queue (see
   [Starting by hand](#starting-by-hand)).
+- A refresh that came back incomplete is in that log too, one line per
+  section: `refresh section "assigned-prs" failed: rate limited` for a
+  section whose fetch failed, `refresh section "queue-sweep" cut short:
+  shown 50 total 87` for one that matched more items than it read (what
+  the footer counts as `⚠ 1 cut short`). A complete refresh logs
+  nothing. GitHub's text in these lines is flattened to one line and
+  capped at 512 bytes with a visible `…[truncated]`, so one huge error
+  can't flood the log.
 - Apps that can't open a unix socket (the Mac app) reach the hub on
   loopback TCP instead: the hub picks a free port, makes a new random
   token each time it starts, and writes both to `hub.json` in the state
@@ -1528,6 +1536,19 @@ the selected task instead of starting it now). Queue as many as you like:
   started.
 - **Persistence:** the queue is saved in `queue.json` in the state dir, so it
   survives a restart. Only the gh-hud that owns dispatch edits it.
+- **Missing from the refresh:** a queued item whose PR or issue the latest
+  refresh doesn't carry can't start; its plan row says `not in the latest
+  refresh`, and the hub log names it once per missing stretch —
+  `queued <task> <ref> missing: not in the latest refresh`, not again on
+  every pass while it stays missing. When the last fetch reported failed
+  or cut-short sections, they ride along as context —
+  ` (refresh: assigned-prs failed, queue-sweep cut short 50/87)` — what
+  that refresh got wrong, not proof of why this item is missing. Its
+  return logs `queued <task> <ref> back in refresh` once, and an entry
+  that leaves the queue while missing logs `queued <task> <ref> left the
+  queue: started` or `left the queue: unqueued`. A hand start waiting its
+  turn takes the missing line too, and a hub restart may log a
+  still-missing entry once more.
 
 ### Supervisor cases and decisions
 

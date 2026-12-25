@@ -347,6 +347,22 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A queued item missing from the refresh is no longer silent (#902): it
+  was skipped on every pass with nothing in the log. The hub now logs
+  each refresh that came back incomplete, one line per section
+  (`refresh section "assigned-prs" failed: rate limited`, `refresh
+  section "queue-sweep" cut short: shown 50 total 87`), and a queued
+  entry whose item the refresh doesn't carry — a hand start waiting its
+  turn included — logs
+  `queued <task> <ref> missing: not in the latest refresh` once, with the
+  last fetch's failed and cut-short sections appended as context when it
+  had any (` (refresh: assigned-prs failed, queue-sweep cut short
+  50/87)`). The item's return logs `queued <task> <ref> back in
+  refresh`, and an entry that leaves the queue while missing logs
+  `queued <task> <ref> left the queue: started` or `left the queue:
+  unqueued`. The dispatcher's lines are logged once per edge, never per
+  pass; a hub restart may log a still-missing entry once more.
+
 - `gh-hud release reject` said `rejectd` when it rejected a run's review;
   it says `rejected`.
 
