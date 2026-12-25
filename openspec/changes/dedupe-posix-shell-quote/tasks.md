@@ -81,17 +81,17 @@
 
 ## 4. Verification and polish
 
-- [ ] 4.1 Run the full suite as CI does:
+- [x] 4.1 Run the full suite as CI does:
   `make ci` (tidy, proto-check, lint, `go test
   -race -shuffle=on ./...`, vuln); verify no
   formatting drift (`gofmt -l` and `goimports -l`
   list nothing) and coverage floor holds.
-- [ ] 4.2 Add `internal/shellquote` to the
+- [x] 4.2 Add `internal/shellquote` to the
   Where-things-live table in `AGENTS.md` (the
   canonical structure doc, made non-optional per
   spec review); `README.md` needs no behavior
   section because the change is not user-visible.
-- [ ] 4.3 Add `[Unreleased]` entry to `CHANGELOG.md`
+- [x] 4.3 Add `[Unreleased]` entry to `CHANGELOG.md`
   describing the refactor with no behavior change
   and link to issue #755.
 
