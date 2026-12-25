@@ -325,6 +325,9 @@ under [Unreleased] until a release tags them.
   (#481). The trigger comment starts it again.
 - The explain view lists only the `[comments.*]` commands whose `orgs` or
   `repos` cover the item's repo (#423).
+- POSIX shell quoting now has one implementation, `internal/shellquote`
+  (#755): `lean.Quote`, dispatch, slacknotify and the CLI's `shellWord`
+  delegate to it — no behavior change, byte-for-byte identical output.
 
 ### Fixed
 

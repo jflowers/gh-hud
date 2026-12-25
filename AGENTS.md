@@ -40,6 +40,7 @@ Run one package while you work: `go test -race ./internal/dispatch`. Run
 | `internal/epic`, `internal/releases` | Epics as graphs of work; releases through jflowers/ship |
 | `internal/fleet`, `internal/toolkit` | Machine rollouts; re-scaffolding repos |
 | `internal/nameguard` | Keeps this tool's name out of the bot orgs |
+| `internal/shellquote` | Quoting strings for POSIX shells so lean, dispatch, slacknotify and the CLI share one escaper |
 | `macos/`, `android/` | The apps, both clients of the hub |
 
 `README.md` describes behavior and is long: search it, don't read it whole.
