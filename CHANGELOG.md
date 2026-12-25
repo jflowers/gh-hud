@@ -350,6 +350,13 @@ under [Unreleased] until a release tags them.
 - `gh-hud release reject` said `rejectd` when it rejected a run's review;
   it says `rejected`.
 
+- After a hub restart, `gh-hud choices`, `gh-hud dispatch`, the menus and
+  Explain no longer report every remote machine as unreachable until some
+  dispatch fills the reachability cache (#899). The hub's agents poll now
+  checks reachability, so a machine that comes back is offered again without
+  a dispatch attempt. Until the first check, no machine reads as unreachable.
+  A check cut short by its deadline is no longer cached as "all unreachable".
+
 - A Claude run on a worker machine shows as working until it ends. It
   showed herdr's guess from the log in its pane, usually "idle", and could
   have shown as blocked.

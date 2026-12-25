@@ -25,6 +25,7 @@ type machineView struct {
 	local           Machine                          // hub machine, Max = local slot count
 	remotes         []Machine                        // enabled remotes, config order
 	reach           map[string]bool                  // remote name → herdr-reachable
+	reachUnknown    bool                             // reach was never probed: no remote reads as unreachable
 	live            map[string]int                   // record machine key → live count
 	liveRefMachines map[string]map[string]bool       // ref → machine keys running it
 	liveRef         map[string]Record                // ref → a live record on it
@@ -103,7 +104,7 @@ func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
 		return "off"
 	case m.Max == 0:
 		return "no slots (max_concurrent = 0)"
-	case !m.Local && !v.reach[m.Name]:
+	case !m.Local && !v.reachUnknown && !v.reach[m.Name]:
 		return "unreachable"
 	case !m.AllowsTask(TaskBase(task)):
 		return "doesn't take " + string(TaskBase(task))

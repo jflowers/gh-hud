@@ -1212,7 +1212,10 @@ free slot (`max_concurrent`), and has a matching idle
 checkout under its `ghws_root`. Machines are ranked by fewest running
 agents (ties: `dispatch_first`'s machines in its order, then the hub, then
 config order, so list workers in the order you want them filled) and busy or unreachable candidates
-are skipped in favor of the next one. Checkouts are tried in rounds:
+are skipped in favor of the next one. The hub checks reachability on its
+agents poll (every 30s by default), and the menus, `gh-hud choices` and
+`gh-hud dispatch` read that result. Until the first check after a hub start,
+no machine counts as unreachable: the dispatch checks for itself. Checkouts are tried in rounds:
 every machine's best checkout, then every machine's second, and so on.
 Each candidate but the last gets at most a minute, so one stalled
 machine can't use up the dispatch's time and leave the rest untried. A PR/issue is never live on two
