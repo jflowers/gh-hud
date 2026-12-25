@@ -1,17 +1,24 @@
-# Dependabot PRs for our own orgs' packages merge themselves, by rebase,
-# once main's required checks pass: patch and minor only. That includes
-# the bumps to jflowers/ship's pins in release.yml, so gh-hud picks up each
-# ship release by itself. Third-party updates wait for a person. See
-# jflowers/ship's README, "deps-automerge.yml".
+# Dependabot PRs merge themselves, by rebase, once main's required checks
+# pass: patch and minor only. Our own orgs' updates merge at once. That
+# includes the bumps to jflowers/ship's pins in release.yml, so gh-hud picks
+# up each ship release by itself. Third-party updates merge once
+# jflowers-bump-bot[bot] approves the PR's head commit; it reviews them
+# hourly from jflowers/dependency-ops. Majors, and anything it rejects, wait
+# for a person. See jflowers/ship's README, "deps-automerge.yml".
 name: Dependabot auto-merge
 
-on: pull_request
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions: {}
 
 jobs:
   automerge:
     uses: jflowers/ship/.github/workflows/deps-automerge.yml@bd62c0986c2bd9a614ed5499cb28ea748117afff # v0.14.1
+    with:
+      trusted_reviewers: jflowers-bump-bot[bot]
     permissions:
       contents: write
       pull-requests: write
