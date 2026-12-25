@@ -34,3 +34,12 @@ under [Unreleased] until a release tags them.
   `actions` array that old snapshots never carried. The supervisor prompt's
   third answer format (escalate with `actions`) is additive too: decisions
   without actions parse as before.
+
+### Fixed
+
+- After a hub restart, `gh-hud choices`, `gh-hud dispatch`, the menus and
+  Explain no longer report every remote machine as unreachable until some
+  dispatch fills the reachability cache (#899). The hub's agents poll now
+  checks reachability, so a machine that comes back is offered again without
+  a dispatch attempt. Until the first check, no machine reads as unreachable.
+  A check cut short by its deadline is no longer cached as "all unreachable".

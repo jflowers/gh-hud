@@ -99,6 +99,26 @@ func (d *Dispatcher) reachability(ctx context.Context) map[string]bool {
 	}
 	d.cacheMu.Unlock()
 
+	probe := d.reachProbe
+	if probe == nil {
+		probe = herdrReachability
+	}
+	out, ok := probe(ctx)
+	if !ok {
+		// The caller's deadline cut herdr short: that says nothing about
+		// the machines, so don't cache every one as unreachable.
+		return out
+	}
+
+	d.cacheMu.Lock()
+	d.reachCache, d.reachAt = out, time.Now()
+	d.cacheMu.Unlock()
+	return out
+}
+
+// herdrReachability reads `herdr machine status --json`. ok is false when
+// ctx ended first.
+func herdrReachability(ctx context.Context) (map[string]bool, bool) {
 	// herdr exits 1 when any saved machine is in error (mini1 with a stale
 	// herdr), yet still prints every machine's status. Read the JSON
 	// whatever the exit code, so one broken machine can't hide the rest.
@@ -113,11 +133,7 @@ func (d *Dispatcher) reachability(ctx context.Context) map[string]bool {
 			out[e.Label] = e.Status == "reachable"
 		}
 	}
-
-	d.cacheMu.Lock()
-	d.reachCache, d.reachAt = out, time.Now()
-	d.cacheMu.Unlock()
-	return out
+	return out, ctx.Err() == nil
 }
 
 // remoteIndex returns the machine's cached ghws index. A stale index is

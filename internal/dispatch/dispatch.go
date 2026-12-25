@@ -364,11 +364,15 @@ type Dispatcher struct {
 	mu      sync.Mutex
 	records []Record
 
-	cacheMu      sync.Mutex
-	agentsCache  map[string]agentSnapshot // machine key → live agents
-	agentsAt     time.Time
-	reachCache   map[string]bool // machine label → herdr-reachable
-	reachAt      time.Time
+	cacheMu     sync.Mutex
+	agentsCache map[string]agentSnapshot // machine key → live agents
+	agentsAt    time.Time
+	reachCache  map[string]bool // machine label → herdr-reachable; nil until probed
+	reachAt     time.Time
+	// reachProbe runs `herdr machine status --json` for reachability (a
+	// hook for tests; nil runs herdr). ok = false: the probe said nothing
+	// about the machines (the caller's deadline cut it short).
+	reachProbe   func(ctx context.Context) (reach map[string]bool, ok bool)
 	indexCache   map[string]indexEntry // machine label → ghws index
 	indexLoading map[string]bool
 	// local is the hub's own ghws index (localindex.go), refreshed
@@ -1578,6 +1582,10 @@ func (u MachineUsage) Services() bool { return u.Role == RoleServices }
 // then config order).
 func (d *Dispatcher) MachineUsage(ctx context.Context) []MachineUsage {
 	snaps := d.agentsSnapshot(ctx)
+	// The hub's agents poll lands here: refresh reachability too, so the
+	// cached view the menus, choices and Explain read is filled soon after
+	// a start and stays current without a dispatch attempt (#899).
+	d.reachability(ctx)
 	live := map[string]int{}
 	for _, r := range d.snapshot() {
 		if recordLive(r, snaps[r.Machine].agents) {
@@ -1665,10 +1673,14 @@ func (d *Dispatcher) cachedView() machineView {
 	if snaps == nil {
 		snaps = map[string]agentSnapshot{}
 	}
-	if reach == nil {
+	unprobed := reach == nil
+	if unprobed {
 		reach = map[string]bool{}
 	}
 	v := d.cachedViewBase(snaps, reach)
+	// Not probed yet is not unreachable: until the first probe, remotes
+	// are offered and Dispatch, which probes, has the last word (#899).
+	v.reachUnknown = unprobed
 	for name, ix := range indexes {
 		v.index[name] = ix
 	}
