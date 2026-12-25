@@ -44,8 +44,10 @@ const (
 	CaseReleaseDue CaseKind = "release_due"
 
 	releaseSnoozesName = "release-snoozes.json"
+	// MaxSnoozeDays is the longest a release can be snoozed for, in days.
+	MaxSnoozeDays = 90
 	// maxSnooze is the longest a release can be snoozed for.
-	maxSnooze = 90 * 24 * time.Hour
+	maxSnooze = MaxSnoozeDays * 24 * time.Hour
 )
 
 // ErrReleaseAction refuses running a release action as a case action: a

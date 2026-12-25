@@ -339,6 +339,9 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Snoozing a release refuses more than 90 days (#559). A large `days`
+  wrapped the snooze's duration negative, which the hub then took as a
+  lift: one call could clear a repo's snooze instead of being refused.
 - A cut whose `ship/release/<tag>` branch would run past GitHub's
   255-byte ref-name limit — a tag with a long enough pre-release suffix —
   is refused up front with a clear error, before any branch is pushed; it

@@ -57,7 +57,10 @@ func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
 	return slices.Clone(d.history)
 }
 
-func (d *fakeDisp) SnoozeRelease(repo string, _ time.Duration, _ time.Time) (dispatch.ReleaseSnooze, error) {
+func (d *fakeDisp) SnoozeRelease(repo string, dur time.Duration, _ time.Time) (dispatch.ReleaseSnooze, error) {
+	d.mu.Lock()
+	d.snoozes = append(d.snoozes, dur)
+	d.mu.Unlock()
 	return dispatch.ReleaseSnooze{Repo: repo}, nil
 }
 
