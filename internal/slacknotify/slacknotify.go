@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/shellquote"
 )
 
 // Status is `gh-slack-notify nudge --status --json`: what the notifier
@@ -112,15 +113,15 @@ func (c *Client) Nudge(ctx context.Context, ref string) (Result, error) {
 }
 
 func (c *Client) call(ctx context.Context, out any, args ...string) error {
-	line := shellQuote(c.Command)
+	line := shellquote.Quote(c.Command)
 	for _, a := range args {
-		line += " " + shellQuote(a)
+		line += " " + shellquote.Quote(a)
 	}
 	// A login shell, so mise's shims are on the PATH (as the service has).
 	name, argv := "bash", []string{"-lc", line}
 	if c.SSH != "" {
 		name = "ssh"
-		argv = []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", c.SSH, "bash -lc " + shellQuote(line)}
+		argv = []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", c.SSH, "bash -lc " + shellquote.Quote(line)}
 	}
 	run := c.Run
 	if run == nil {
@@ -162,10 +163,6 @@ func lastLine(s string) string {
 		return s[i+1:]
 	}
 	return s
-}
-
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // ErrOff is the error for nudging when [slack_notify] is off.
