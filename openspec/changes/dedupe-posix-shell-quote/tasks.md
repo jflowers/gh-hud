@@ -62,19 +62,19 @@
 
 ## 3. Close the uncovered '\'' branch
 
-- [ ] 3.1 Add a `'`-containing case to
+- [x] 3.1 Add a `'`-containing case to
   `internal/slacknotify/slacknotify_test.go`
   (for example ref containing `it's` or command
   containing `'`) that asserts the built shell line
   contains `'it'\''s'` through the fake Runner;
   verify the new test fails if the shared call is
   reverted to a naive quote.
-- [ ] 3.2 Confirm lean and dispatch wrapper tables
+- [x] 3.2 Confirm lean and dispatch wrapper tables
   still assert exact quoted output for `it's` and
   hostile inputs, proving every call site remains
   covered; verify with `go test -race ./...` that
   no test suite lost its `'` path coverage.
-- [ ] 3.3 Run checkpoint: `go test -race -shuffle=on
+- [x] 3.3 Run checkpoint: `go test -race -shuffle=on
   -cover ./internal/shellquote ./internal/lean
   ./internal/dispatch ./internal/slacknotify` shows
   the `'\''` branch covered in all three consumers.

@@ -69,6 +69,26 @@ func TestNudgeOnHub(t *testing.T) {
 	}
 }
 
+// TestNudgeOnHub_EscapesApostrophe covers the quoting branch no
+// slacknotify test had reached: every ref the suite used was free of
+// shell metacharacters, so the apostrophe escape never ran through
+// this consumer (issue #755). A ref carrying an apostrophe must still
+// reach the shell as exactly one word, so the whole built line is
+// asserted, not a substring of it.
+func TestNudgeOnHub_EscapesApostrophe(t *testing.T) {
+	var calls []call
+	c := New(config.SlackNotifyConfig{Machine: "hub", Command: "/opt/gsn"})
+	c.Run = fakeRun(`{"ref":"it's","state":"sent"}`, "", nil, &calls)
+	r, err := c.Nudge(context.Background(), "it's")
+	if err != nil || r.State != Sent || r.Ref != "it's" {
+		t.Fatalf("nudge: %+v %v", r, err)
+	}
+	if len(calls) != 1 || calls[0].name != "bash" || calls[0].args[0] != "-lc" ||
+		calls[0].args[1] != `'/opt/gsn' 'nudge' '--json' '--wait' '1m30s' 'it'\''s'` {
+		t.Fatalf("local: %+v", calls)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := []struct{ stderr, want string }{
 		{"Usage: …\ngh-slack-notify: unknown command \"nudge\"", "too old"},
