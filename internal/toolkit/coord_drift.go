@@ -17,8 +17,9 @@ const (
 	// driftStartDelay keeps a pass that's due from starting the moment
 	// the hub does: a restart shouldn't wait on mise and ten inits.
 	driftStartDelay = 2 * time.Minute
-	// fixTimeout bounds one fix: resolving the pins, then a scaffold.
-	fixTimeout = 10 * time.Minute
+	// fixTimeout bounds one fix: resolving the pins, then a scaffold. It
+	// leaves room for uf init, which can run a model for up to 30 minutes.
+	fixTimeout = 45 * time.Minute
 )
 
 // ErrCantFix means FixDrift won't act: no such target, a fix is running
