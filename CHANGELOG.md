@@ -343,6 +343,10 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A Claude run on a worker machine shows as working until it ends. It
+  showed herdr's guess from the log in its pane, usually "idle", and could
+  have shown as blocked.
+
 - A release plan names a `ci_checks` check that GitHub marked completed
   without a conclusion as `<name> completed with no conclusion` (#813). It
   read `<name> completed`, which looks like a pass; it still blocks the

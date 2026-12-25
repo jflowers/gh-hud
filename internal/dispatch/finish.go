@@ -147,7 +147,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 		agents := snaps[r.Machine].agents
 		live := recordLive(r, agents)
 		blocked := false
-		if live && r.Runner == "herdr" {
+		if live && r.Runner == "herdr" && r.Agent == "" { // a lean run asks nothing
 			for _, a := range agents {
 				if a.PaneID == r.PaneID {
 					blocked = a.Status == "blocked"

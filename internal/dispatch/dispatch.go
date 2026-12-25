@@ -265,7 +265,7 @@ type Session struct {
 	Workspace string
 	Ref       string
 	Machine   string // herdr machine label ("" = local hub)
-	State     string // herdr agent_status for live agents
+	State     string // herdr agent_status for live agents; "working" for a live lean run
 	PaneID    string // herdr pane hosting the agent
 	WSID      string // herdr workspace
 	Blocked   bool   // herdr agent is waiting for input (approval/question)
@@ -1045,8 +1045,8 @@ func recordLive(r Record, agents []herdrAgent) bool {
 		return false
 	}
 	if r.Agent != "" && r.Machine != "" {
-		// herdr doesn't see a headless agent: a remote lean run is live
-		// until its probe finishes it (reapLeanLocked).
+		// herdr can't tell a headless agent's state: a remote lean run is
+		// live until its probe finishes it (reapLeanLocked).
 		return true
 	}
 	if r.Runner == "herdr" && r.Mode == modeTUI {
@@ -2234,15 +2234,19 @@ func (d *Dispatcher) Sessions(ctx context.Context) ([]Session, error) {
 				WSID:      rec.WSID,
 				RunID:     runID(rec),
 			}
-			if a, ok := agentByPane[rec.PaneID]; ok && live {
-				used[a.PaneID] = true
+			a, listed := agentByPane[rec.PaneID]
+			if listed {
+				used[a.PaneID] = true // live, or a finished TUI still closing
+			}
+			switch {
+			case live && rec.Agent != "":
+				// herdr's status for a headless agent is a guess from a
+				// pane that shows only its log.
+				s.State, s.Running = "working", true
+			case live && listed:
 				s.State = a.Status
 				s.Running = true
 				s.Blocked = a.Status == "blocked"
-			} else if live && rec.Agent != "" {
-				s.Running = true
-			} else if ok {
-				used[a.PaneID] = true // finished TUI still closing
 			}
 			if !live && rec.ExitCode != nil {
 				s.Failed = *rec.ExitCode != 0

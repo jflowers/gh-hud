@@ -16,8 +16,8 @@ import (
 
 // fakeLeanHerdr is a herdr whose panes run what they're given here, in a
 // process group of their own as a pane's shell has it, and that sees no
-// agents (it doesn't recognize a headless claude). Its calls go to the
-// returned file.
+// agent unless LEAN_HERDR_STATUS gives the one in w1:p1 a status. Its calls
+// go to the returned file.
 func fakeLeanHerdr(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -33,7 +33,10 @@ case "$1 $2" in
 "workspace list") [ "$fail" = workspace ] && { echo boom >&2; exit 1; }; echo '{"result":{"workspaces":[]}}' ;;
 "workspace create") [ "$fail" = workspace ] && { echo boom >&2; exit 1; }; echo '{"result":{"workspace":{"workspace_id":"w1"}}}' ;;
 "tab create") [ "$fail" = tab ] && { echo boom >&2; exit 1; }; echo '{"result":{"root_pane":{"pane_id":"w1:p1"}}}' ;;
-"agent list") echo '{"result":{"agents":[]}}' ;;
+"agent list")
+  agents=
+  [ -z "$LEAN_HERDR_STATUS" ] || agents='{"agent":"claude","agent_status":"'$LEAN_HERDR_STATUS'","pane_id":"w1:p1","workspace_id":"w1"}'
+  echo '{"result":{"agents":['"$agents"']}}' ;;
 "pane wait-output") [ "$fail" = wait ] && { echo boom >&2; exit 1; }; echo '{"result":{"matched_line":"ghhud-1-ready"}}' ;;
 "pane run")
   # A real pane runs the command detached, in its own process group,
@@ -442,4 +445,59 @@ echo started; sleep 60
 		}
 	}
 	t.Fatal("the run never finished after cancel")
+}
+
+// herdr guesses a headless agent's status from its pane, which shows only a
+// log: "idle" while it works, and "blocked" could come of any line. A live
+// lean run is working whatever herdr says, or if it doesn't list the pane.
+func TestLeanRemote_StatusIgnoresHerdrsGuess(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, w, co, _ := remoteLean(t, `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+echo started; sleep 60
+`)
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := d.CancelRun(context.Background(), runID(rec)); err != nil {
+			t.Error(err)
+		}
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if recs := d.snapshot(); len(recs) == 1 && finished(recs[0]) {
+				return
+			}
+		}
+		t.Error("the run never finished after cancel")
+	})
+	for _, status := range []string{"", "unknown", "idle", "done", "blocked", "working"} {
+		t.Run("herdr says "+status, func(t *testing.T) {
+			t.Setenv("LEAN_HERDR_STATUS", status)
+			d.invalidateAgents()
+			sessions, err := d.Sessions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for i := range sessions {
+				s := &sessions[i]
+				if s.Machine != "fakew" || s.PaneID != rec.PaneID {
+					continue
+				}
+				n++
+				if !s.Running || s.State != "working" || s.Blocked {
+					t.Errorf("session running=%v state=%q blocked=%v, want working", s.Running, s.State, s.Blocked)
+				}
+			}
+			if n != 1 {
+				t.Errorf("the run is listed %d times, want once", n)
+			}
+			runs := d.Runs(context.Background())
+			if len(runs) != 1 || runs[0].Status != RunRunning {
+				t.Errorf("Runs = %+v, want one running", runs)
+			}
+		})
+	}
 }
