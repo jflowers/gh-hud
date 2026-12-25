@@ -20,6 +20,15 @@ remaining duplicate. Verified on `main` at commit
   `internal/gh`, `internal/model` and the Claude
   protocol layer. Importing `lean` from slacknotify
   would pull that graph into a lightweight notifier.
+- A fourth verbatim copy, found by the D3 grep
+  proof during implementation: `shellWord` in
+  `cmd/gh-hud/toolkit_hub.go` quotes-if-needed and
+  otherwise carries the identical `'\''` escape
+  (from 70bb9bd, 2026-11-30). The original
+  inventory above, taken at `main` @ 3eec57f,
+  scanned only `internal/`; task 2.4 folds this
+  copy's escape arm into the shared package, guard
+  intact.
 
 Constraints: behavior MUST NOT change; tests MUST keep
 covering every call site. Clients and hubs upgrade

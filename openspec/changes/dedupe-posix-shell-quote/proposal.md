@@ -39,6 +39,11 @@ finding.
   `lean.Quote`. `lean.Quote` MUST remain exported as
   an alias or delegate for compatibility, since
   `dispatch` currently imports `lean` for it.
+  Also `shellWord`'s escape arm in
+  `cmd/gh-hud/toolkit_hub.go` — a fourth verbatim
+  copy the original inventory missed, found by the
+  D3 grep proof; its quote-if-needed guard stays,
+  the escape arm delegates.
 - **Local naming survives where ergonomic**:
   `dispatch` MAY keep `shellQuote` /
   `shellQuoteTilde` as thin wrappers around the shared
@@ -77,8 +82,10 @@ an existing spec's requirements.
 - **Code**: New package `internal/shellquote`
   (or equivalent stdlib-only name); edits to
   `internal/lean/remote.go`, `internal/dispatch/machine.go`,
-  `internal/slacknotify/slacknotify.go`; import
-  adjustments only, no logic change.
+  `internal/slacknotify/slacknotify.go`, and
+  `cmd/gh-hud/toolkit_hub.go` (escape arm of
+  `shellWord` only); import adjustments only, no
+  logic change.
 - **Tests**: New direct tests for the shared package
   (migrated tables from `lean.TestQuote` and
   `dispatch.TestShellQuote`); slacknotify gains a

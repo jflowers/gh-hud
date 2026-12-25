@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/hub"
+	"github.com/jflowers/gh-hud/internal/shellquote"
 	"github.com/jflowers/gh-hud/internal/toolkit"
 )
 
@@ -242,10 +243,13 @@ func orDash(s string) string {
 	return s
 }
 
-// shellWord quotes s for a shell when it needs it.
+// shellWord quotes s for a shell when it needs it: a word with none of the
+// metacharacters the guard rejects passes through unquoted, and anything
+// else is quoted by shellquote.Quote, the codebase's single implementation
+// of the single-quote escape (issue #755).
 func shellWord(s string) string {
 	if s != "" && !strings.ContainsAny(s, " \t'\"$`\\!*?[](){};&|<>#~") {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return shellquote.Quote(s)
 }

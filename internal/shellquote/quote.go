@@ -3,11 +3,11 @@
 //
 // It is the codebase's single implementation of the single-quote escape
 // (issue #755, openspec change dedupe-posix-shell-quote): internal/lean's
-// Quote, internal/dispatch's shellQuote and shellQuoteTilde, and
-// internal/slacknotify all quote through this package rather than carrying
-// private copies of the escape, and nothing else may reimplement it. Only
-// strings is imported, so any package can depend on this one without
-// dragging a heavier graph behind it.
+// Quote, internal/dispatch's shellQuote and shellQuoteTilde,
+// internal/slacknotify, and cmd/gh-hud's shellWord all quote through this
+// package rather than carrying private copies of the escape, and nothing
+// else may reimplement it. Only strings is imported, so any package can
+// depend on this one without dragging a heavier graph behind it.
 package shellquote
 
 import "strings"

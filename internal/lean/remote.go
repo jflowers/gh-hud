@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/jflowers/gh-hud/internal/shellquote"
 )
 
 // RemoteDir is where a worker keeps its lean runs' logs and launchers.
@@ -24,10 +26,11 @@ const RemoteDir = "$HOME/.local/state/gh-hud/lean"
 // PgidFile is where a remote lean run's process group is written.
 func PgidFile(log string) string { return log + ".pgid" }
 
-// Quote quotes s so a POSIX shell reads it as exactly one word.
-func Quote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
+// Quote quotes s so a POSIX shell reads it as exactly one word. It
+// delegates to shellquote.Quote, the codebase's single implementation of
+// the single-quote escape (issue #755); the exported name survives so
+// existing callers keep their import.
+func Quote(s string) string { return shellquote.Quote(s) }
 
 // caseTokenSafe reports whether t can sit in a shell case pattern
 // verbatim: identifier characters plus the pattern's own wildcards.

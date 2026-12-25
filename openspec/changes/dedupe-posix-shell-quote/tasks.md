@@ -24,11 +24,11 @@
 
 ## 2. Migrate duplicates to the shared source
 
-- [ ] 2.1 Rewire `internal/lean/remote.go` so
+- [x] 2.1 Rewire `internal/lean/remote.go` so
   `Quote` delegates to `shellquote.Quote`; verify
   `go test -run TestQuote ./internal/lean` still
   passes.
-- [ ] 2.2 Rewire `internal/dispatch/machine.go`
+- [x] 2.2 Rewire `internal/dispatch/machine.go`
   so `shellQuote` delegates to `shellquote.Quote`
   and `shellQuoteTilde` to
   `shellquote.QuoteTilde`; keep local wrapper names;
@@ -36,18 +36,27 @@
   ./internal/dispatch` and full dispatch call-site
   suites (`finish_test.go`, `procgroup_test.go`,
   `deweyreindex_test.go`) pass.
-- [ ] 2.3 Remove `shellQuote` from
+- [x] 2.3 Remove `shellQuote` from
   `internal/slacknotify/slacknotify.go` and import
   `shellquote`; update `call` to use
   `shellquote.Quote`; verify
   `go test -run TestStatusOverSSH|TestNudgeOnHub
   ./internal/slacknotify` passes.
-- [ ] 2.4 Verify deduplication proof: `grep -rn
+- [x] 2.4 Rewire `cmd/gh-hud/toolkit_hub.go`'s
+  `shellWord` escape arm to delegate to
+  `shellquote.Quote`, keeping the quote-if-needed
+  guard (a fourth verbatim copy the design
+  inventory missed, found by the proof below);
+  verify `go build ./...` and `go vet ./cmd/...`
+  pass.
+- [x] 2.5 Verify deduplication proof: `grep -rn
   "ReplaceAll.*'\\\\''" --include="*.go"
   internal/` returns only
-  `internal/shellquote/quote.go`; fail the task if
+  `internal/shellquote/quote.go`, and a repo-wide
+  sweep over tracked non-test Go files finds no
+  other `'\''` reimplementation; fail the task if
   any other hit remains.
-- [ ] 2.5 Run checkpoint: `go test -race -shuffle=on
+- [x] 2.6 Run checkpoint: `go test -race -shuffle=on
   ./internal/lean ./internal/dispatch
   ./internal/slacknotify` and `go vet ./...` pass.
 

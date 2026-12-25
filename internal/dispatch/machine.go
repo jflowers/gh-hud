@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/jflowers/gh-hud/internal/ghws"
-	"github.com/jflowers/gh-hud/internal/lean"
+	"github.com/jflowers/gh-hud/internal/shellquote"
 )
 
 // Machine is a dispatch execution target: the hub itself (Local) or a
@@ -173,22 +173,17 @@ func (e unreachableError) Error() string        { return string(e) }
 func (e unreachableError) Is(target error) bool { return target == errUnreachable }
 
 // shellQuote quotes s so a POSIX shell reads it as exactly one word
-// (lean.Quote; dispatch's call sites keep the local name).
+// (shellquote.Quote; dispatch's call sites keep the local name).
 func shellQuote(s string) string {
-	return lean.Quote(s)
+	return shellquote.Quote(s)
 }
 
 // shellQuoteTilde quotes a path like shellQuote, but keeps a leading ~ or
 // ~/ unquoted so the (remote) shell expands it to the home directory;
-// `cd -- ~/'a b'` expands the tilde while quoting the rest.
+// `cd -- ~/'a b'` expands the tilde while quoting the rest
+// (shellquote.QuoteTilde).
 func shellQuoteTilde(p string) string {
-	if p == "~" {
-		return "~"
-	}
-	if strings.HasPrefix(p, "~/") {
-		return "~/" + shellQuote(p[2:])
-	}
-	return shellQuote(p)
+	return shellquote.QuoteTilde(p)
 }
 
 // scanRemoteMachine builds a ghws index of a remote machine's workspaces
