@@ -2,14 +2,14 @@
 
 ## 1. Shared stdlib-only escaper package
 
-- [ ] 1.1 Create `internal/shellquote/quote.go`
+- [x] 1.1 Create `internal/shellquote/quote.go`
   with `Quote` and `QuoteTilde` as the verbatim
   `'\''` logic plus GoDoc citing POSIX and the
   deduplication, importing only `strings`; verify
   with `go vet ./internal/shellquote` and
   `go list -f '{{.Deps}}' ./internal/shellquote`
   shows only stdlib.
-- [ ] 1.2 Add `internal/shellquote/quote_test.go`
+- [x] 1.2 Add `internal/shellquote/quote_test.go`
   with table for `Quote` (`plain`, `a b`, `a'b`,
   `EVIL') ;; *) echo pwned`, the empty string,
   `two\nlines`) and injection check via
@@ -19,7 +19,7 @@
   `QuoteTilde` (`~`, `~/a b`, `~/it's`,
   `/abs`, `~user/x`); verify
   `go test -race ./internal/shellquote` passes.
-- [ ] 1.3 Run checkpoint: `go test -race -shuffle=on
+- [x] 1.3 Run checkpoint: `go test -race -shuffle=on
   ./internal/shellquote` green before next phase.
 
 ## 2. Migrate duplicates to the shared source
