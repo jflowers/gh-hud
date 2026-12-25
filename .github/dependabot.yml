@@ -5,8 +5,9 @@ updates:
     schedule:
       interval: weekly
     # No PR for a third-party release younger than a day (org-infra's
-    # release-age check); our own orgs' releases come at once and merge
-    # themselves (dependabot-automerge.yml).
+    # release-age check); our own orgs' releases come at once. Both merge
+    # themselves (dependabot-automerge.yml): ours at once, third-party ones
+    # once jflowers-bump-bot approves them.
     cooldown:
       default-days: 1
       exclude: ["github.com/jflowers/*", "github.com/unbound-force/*", "github.com/zero-dot-force/*"]
