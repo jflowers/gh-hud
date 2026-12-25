@@ -656,7 +656,8 @@ func humanGated(it model.Item, label string) bool {
 }
 
 // Holds reports whether a PR has an agent step running or still to come,
-// so a merge waits for it.
+// so a merge waits for it. Arming auto-merge may go ahead of a review
+// (armsAheadOfReview).
 func (s Stage) Holds() bool {
 	return s.Kind == StageRunning || s.Kind == StageNext || s.Kind == StageWait
 }

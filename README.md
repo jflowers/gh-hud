@@ -2793,13 +2793,24 @@ PR only when all of these hold:
 - the base branch's protection or rulesets require at least one approval,
   or the PR is stacked on another of your open PRs (**Stacked PRs** below)
 - no agent is working on it and no agent step is due (merge is the
-  [pipeline's](#coordination) last step; turning auto-merge off is never held)
+  [pipeline's](#coordination) last step; turning auto-merge off is never
+  held), except its review (**Armed ahead of the review** below)
 - its last gh-hud run didn't fail or leave work behind (unpushed commits,
   uncommitted changes); a later clean run or a re-inspection clears that
 
 The last check is the safety net: on a branch with no such rule, auto-merge
 has nothing to wait for. gh-hud also doesn't use `gh pr merge --auto`, which
 merges on the spot when nothing is pending.
+
+**Armed ahead of the review.** Your own PR gets auto-merge while its review
+is still due or running, as long as no other step is due and it isn't
+approved yet. GitHub then merges it on the approval, once the required
+checks pass. An approval that comes with advisories merges too, with no
+feedback run to answer them, unless the branch rules require resolved
+threads. Changes requested still block the merge, and a rebase, ci or
+feedback step still holds the arming. A PR approved before gh-hud could arm
+it (a review shorter than a refresh, say) waits for its feedback run as
+before.
 
 **Learnings PRs** (gh-hud's own `chore/dewey-learnings-…` branches) are
 chores, so no agent reviews them and nothing would approve them. In any

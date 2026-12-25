@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -522,6 +523,89 @@ func TestAutoMergeWaitsOnALeftWorkRun(t *testing.T) {
 	}
 	if len(calls) != 1 || calls[0] != disableAutoMergeMutation {
 		t.Errorf("calls = %v", calls)
+	}
+}
+
+// A PR of mine is armed while its review is due or running, so GitHub
+// merges it on the approval. Nothing else gets ahead of a step.
+func TestAutoMerge_ArmsAheadOfReview(t *testing.T) {
+	const armed = "auto-merge on for unbound-force/dewey#7"
+	ready := func(i *model.Item) { i.ReviewDecision, i.MergeState, i.CI = "APPROVED", "CLEAN", model.CIOK }
+	cases := []struct {
+		name    string
+		mod     func(*model.Item)
+		running Task
+		want    string // the one message, "" for no call at all
+	}{
+		{"review due", nil, "", armed},
+		{"review running", nil, TaskReview, armed},
+		{"changes requested, review due", func(i *model.Item) { i.ReviewDecision = "CHANGES_REQUESTED" }, "", armed},
+		{"feedback due too", func(i *model.Item) { i.ThreadOpen = 1 }, "", ""},
+		{"feedback due under a running review", func(i *model.Item) { i.ThreadOpen = 1 }, TaskReview, ""},
+		{"feedback running", nil, TaskFeedback, ""},
+		{"approved, checks pending, another review running", func(i *model.Item) { i.ReviewDecision = "APPROVED" }, TaskReview, ""},
+		{"ready to merge, another review running", ready, TaskReview, ""},
+		{"held", func(i *model.Item) { i.Labels = []string{"hold"} }, TaskReview, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.opts.AutoMerge = testMergeConfig
+			d.opts.Tasks = map[string]config.TaskConfig{
+				"feedback": {Command: "/f {num}", Auto: true},
+				"review":   {Command: "/v {num}", Auto: true},
+			}
+			var calls []string
+			d.graphql = func(_ context.Context, query string, _ map[string]any) error {
+				calls = append(calls, query)
+				return nil
+			}
+			it := mergeablePR()
+			it.Cats |= model.CatQueue
+			if tc.mod != nil {
+				tc.mod(&it)
+			}
+			if tc.running != "" {
+				// Not finished yet, so the stage counts it as running.
+				d.records = []Record{{
+					Task: tc.running, Ref: it.Ref(), Repo: it.Repo, Num: it.Num, Dir: t.TempDir(),
+					StartedAt: time.Now().Add(-time.Minute),
+				}}
+				if st := d.Stage(it, d.Runs(context.Background())); st != (Stage{Kind: StageRunning, Task: tc.running}) {
+					t.Fatalf("stage = %+v, want %s running", st, tc.running)
+				}
+			}
+			got := d.AutoMerge(context.Background(), []model.Item{it})
+			if tc.want == "" {
+				if len(got) != 0 || len(calls) != 0 {
+					t.Fatalf("msgs = %q, calls = %q; want neither", got, calls)
+				}
+				return
+			}
+			if !slices.Equal(got, []string{tc.want}) || !slices.Equal(calls, []string{enableAutoMergeMutation}) {
+				t.Errorf("msgs = %q, calls = %q; want %q and one enable", got, calls, tc.want)
+			}
+		})
+	}
+}
+
+// Only arming, and only of my own PRs, goes ahead of a review: a direct
+// merge or an enqueue never does, and a PR auto-merge may act on for another
+// reason (fullsend's, past the gate) waits for it.
+func TestArmsAheadOfReview_OnlyArmsMine(t *testing.T) {
+	st := Stage{Kind: StageRunning, Task: TaskReview}
+	it := mergeablePR()
+	if !armsAheadOfReview(mergeEnable, it, st, nil) {
+		t.Error("my PR waits for its review")
+	}
+	for _, action := range []mergeAction{mergeNow, mergeEnqueue} {
+		if armsAheadOfReview(action, it, st, nil) {
+			t.Errorf("%s went ahead of the review", action)
+		}
+	}
+	it.Cats = model.CatQueue
+	if armsAheadOfReview(mergeEnable, it, st, nil) {
+		t.Error("someone else's PR was armed ahead of its review")
 	}
 }
 
