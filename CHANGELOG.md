@@ -339,6 +339,14 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Auto-merge is turned on for your PR while its review is still due or
+  running, so GitHub merges it on the approval. It used to wait for the
+  review to end. Where CI is quick, the review started before gh-hud could
+  arm the PR, and its low-severity advisories then started a feedback run
+  that held an approved PR for a median of 18 minutes. An approval with
+  advisories now merges without that run, unless the branch rules require
+  resolved threads.
+
 - Snoozing a release refuses more than 90 days (#559). A large `days`
   wrapped the snooze's duration negative, which the hub then took as a
   lift: one call could clear a repo's snooze instead of being refused.

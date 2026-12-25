@@ -268,19 +268,20 @@ func TestStageOf(t *testing.T) {
 func TestAutoMergeWaitsForPipeline(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
-	d.opts.Tasks = map[string]config.TaskConfig{"review": {Command: "/v {num}", Auto: true}}
+	d.opts.Tasks = map[string]config.TaskConfig{"feedback": {Command: "/f {num}", Auto: true}}
 	var calls int
 	d.graphql = func(context.Context, string, map[string]any) error { calls++; return nil }
 	it := model.Item{
-		Kind: model.KindPR, Cats: model.CatMy | model.CatQueue, Repo: "acme/r", Num: 3, NodeID: "N", HeadOID: "abc",
+		Kind: model.KindPR, Cats: model.CatMy, Repo: "acme/r", Num: 3, NodeID: "N", HeadOID: "abc",
 		AutoMergeAllowed: true, RequiredReviews: 1, Merge: " ", UpdatedAt: time.Now(),
 	}
+	it.ThreadOpen = 1
 	if msgs := d.AutoMerge(context.Background(), []model.Item{it}); len(msgs) != 0 || calls != 0 {
-		t.Fatalf("armed with a review still due: msgs=%v calls=%d", msgs, calls)
+		t.Fatalf("armed with feedback still due: msgs=%v calls=%d", msgs, calls)
 	}
-	it.Cats = model.CatMy
+	it.ThreadOpen = 0
 	if msgs := d.AutoMerge(context.Background(), []model.Item{it}); len(msgs) != 1 || calls != 1 {
-		t.Errorf("review done: msgs=%v calls=%d", msgs, calls)
+		t.Errorf("feedback done: msgs=%v calls=%d", msgs, calls)
 	}
 }
 

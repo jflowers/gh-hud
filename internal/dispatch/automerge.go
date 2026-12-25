@@ -260,9 +260,14 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 			continue
 		}
 		// Merge is the pipeline's last step: while an agent is on the PR or
-		// another step is due, don't arm or merge it. Stopping is never held.
+		// another step is due, don't arm or merge it, except to arm it ahead
+		// of its review (armsAheadOfReview). Stopping is never held.
 		if !action.stopping() {
-			if d.reserved(ref) || d.queuedRef(ref) || d.Stage(it, allRuns()).Holds() {
+			if d.reserved(ref) || d.queuedRef(ref) {
+				continue
+			}
+			st := d.Stage(it, allRuns())
+			if st.Holds() && !armsAheadOfReview(action, it, st, d.o().Tasks) {
 				continue
 			}
 		}
@@ -316,6 +321,21 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 	msgs = append(msgs, d.rebaseDependabot(ctx, items, allRuns)...)
 	msgs = append(msgs, d.rerunCancelled(ctx, items, allRuns)...)
 	return append(msgs, d.rearmBranches(ctx, allRuns)...)
+}
+
+// armsAheadOfReview reports whether auto-merge can be armed while a PR's
+// stage holds it: the stage is its review, no other step is due, and the
+// approval that review can give is still missing. GitHub then merges on the
+// approval itself, whatever advisories come with it. Waiting for the review
+// to end instead let its advisories start a feedback run on an approved PR,
+// so whether a PR merged at once hung on its CI outlasting a refresh.
+//
+// Only arming goes ahead: a direct merge or an enqueue doesn't wait for
+// GitHub's rules. An approved PR under another review waits for it, since
+// arming could merge it before that review ends.
+func armsAheadOfReview(action mergeAction, it model.Item, st Stage, tasks map[string]config.TaskConfig) bool {
+	return action == mergeEnable && mine(it) && it.ReviewDecision != "APPROVED" && st.Task == TaskReview &&
+		!slices.ContainsFunc(pipelineTasks(it, tasks), func(t Task) bool { return t != TaskReview })
 }
 
 // runHold is why a PR's latest finished gh-hud run keeps auto-merge off
