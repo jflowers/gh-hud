@@ -214,8 +214,9 @@ sleep 60
 	if _, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false); err != nil {
 		t.Fatal(err)
 	}
+	aged := time.Now().Add(-d.leanMaxRun() - time.Minute)
 	d.mu.Lock()
-	d.records[0].StartedAt = time.Now().Add(-lean.MaxRun - time.Minute)
+	d.records[0].StartedAt = aged
 	d.mu.Unlock()
 	got := reapUntilFinished(t, d)
 	if got.ExitCode == nil || *got.ExitCode != 1 || !strings.Contains(got.FailReason, "stopped after 4h0m0s") {

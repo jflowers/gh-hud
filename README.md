@@ -2449,7 +2449,8 @@ never starts itself.
   prompt: an action the permission mode doesn't allow is denied.
 - **Outcome:** the agent ends with a `run-result:` line. A run is ok only if
   the PR it names is on GitHub, yours, and opened or updated by the run. One
-  that takes over 4 hours is stopped.
+  that takes over 4 hours is stopped. `[dispatch] lean_max_run` (default
+  `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
   A worker's run never depended on the hub's process.
 
@@ -3464,6 +3465,7 @@ max_concurrent = 2
 [dispatch]
 dewey_reindex = "report"   # after a clean run, a Dewey index that needs a reindex: report | auto (reindex when idle) | off (also refuses `gh-hud dewey reindex`)
 dewey_reindex_timeout = "2h"  # one vault's reindex; the machine kills dewey past it (CPU-only embedding is slow)
+lean_max_run = "4h"           # how long a lean agent run may take; gh-hud stops it past this
 
 # dispatchable tasks, one table each (see "Configuring dispatch" above).
 # All five are built in with these commands; a table only needs the keys

@@ -711,6 +711,7 @@ func dispatchOptionsWith(cfg *config.Config, stateDir string, wsDirs []string, i
 		HumanGate:           cfg.HumanGateLabel,
 		DeweyReindex:        cfg.DeweyReindex,
 		DeweyReindexTimeout: cfg.DeweyReindexTimeout,
+		LeanMaxRun:          cfg.LeanMaxRun,
 	}
 }
 

@@ -197,6 +197,33 @@ func TestLoadDeweyReindexTimeout(t *testing.T) {
 	}
 }
 
+func TestLoadLeanMaxRun(t *testing.T) {
+	load := func(body string) (*Config, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	if d := Default(); d.LeanMaxRun != 4*time.Hour || DefaultLeanMaxRun != 4*time.Hour {
+		t.Errorf("default lean_max_run = %s, want 4h", d.LeanMaxRun)
+	}
+	if c, err := load("max_concurrent = 3\n"); err != nil || c.LeanMaxRun != DefaultLeanMaxRun {
+		t.Errorf("unset: %+v %v", c, err)
+	}
+	c, err := load("[dispatch]\nlean_max_run = \"3h30m\"\ndewey_reindex = \"auto\"\n\n[dispatch.review]\nauto = true\n")
+	if err != nil || c.LeanMaxRun != 3*time.Hour+30*time.Minute || c.DeweyReindex != "auto" ||
+		!c.Dispatch["review"].Auto || len(c.Dispatch) != 5 || len(c.Warnings) > 0 {
+		t.Errorf("set: %+v %v", c, err)
+	}
+	for _, bad := range []string{`"forever"`, `"0s"`, `"-1h"`, `"500ms"`, `7200`} {
+		if _, err := load("[dispatch]\nlean_max_run = " + bad + "\n"); err == nil ||
+			!strings.Contains(err.Error(), "lean_max_run") {
+			t.Errorf("%s: %v, want an error", bad, err)
+		}
+	}
+}
+
 func TestLoadDispatchAutoOnlyKeepsCommand(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")

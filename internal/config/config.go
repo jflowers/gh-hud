@@ -124,6 +124,11 @@ type Config struct {
 	// stops it. Every reindex uses it: the automatic one, a rollout's, a
 	// requested pass.
 	DeweyReindexTimeout time.Duration `toml:"-"`
+	// LeanMaxRun is [dispatch] lean_max_run (a duration, default
+	// DefaultLeanMaxRun): how long a lean run may take before it is
+	// stopped, on the hub or a worker. A run it stops says so in its
+	// reason: "stopped after <it>".
+	LeanMaxRun time.Duration `toml:"-"`
 	// Agents are the lean agents: other coding CLIs that take a short
 	// prompt instead of a uf command ([agents.<name>], agents.go).
 	Agents map[string]AgentConfig `toml:"agents"`
@@ -226,6 +231,7 @@ func Default() *Config {
 		Dispatch:            DefaultDispatch(),
 		DeweyReindex:        DeweyReindexReport,
 		DeweyReindexTimeout: DefaultDeweyReindexTimeout,
+		LeanMaxRun:          DefaultLeanMaxRun,
 		Upkeep:              UpkeepConfig{Mode: UpkeepReport, KeepBackups: 14, KeepSessions: 14},
 		Fleet:               DefaultFleet(),
 		Hub:                 HubConfig{Listen: "127.0.0.1:0"},
@@ -782,11 +788,21 @@ const (
 // hours four piled-up reindexes once ran.
 const DefaultDeweyReindexTimeout = 2 * time.Hour
 
+// DefaultLeanMaxRun is the default [dispatch] lean_max_run: how long a
+// lean run may take before it is stopped. It was lean.MaxRun, a fixed
+// four hours, before the cap became configurable (#682); the default
+// keeps the README's promise. The default lives here, not in
+// internal/lean, for two reasons: lean imports config (its agents are
+// configured by the [agents] tables), so config referencing lean back
+// would be an import cycle; and the cap is dispatch's operational
+// policy, not part of the claude protocol the lean package holds.
+const DefaultLeanMaxRun = 4 * time.Hour
+
 // dispatchScalars are the [dispatch] keys that are settings, not tasks.
-var dispatchScalars = map[string]bool{"dewey_reindex": true, "dewey_reindex_timeout": true}
+var dispatchScalars = map[string]bool{"dewey_reindex": true, "dewey_reindex_timeout": true, "lean_max_run": true}
 
 // decodeDispatch reads the [dispatch] table: its task tables into
-// cfg.Dispatch and its scalar settings (dewey_reindex) into their fields.
+// cfg.Dispatch and its scalar settings (dispatchScalars) into their fields.
 // The main decode skips the table, since one Go type can't hold both a
 // task table and a string. It returns the table's keys nothing read.
 func decodeDispatch(data string, cfg *Config) ([]toml.Key, error) {
@@ -837,7 +853,12 @@ func decodeDispatchScalar(md toml.MetaData, name string, prim toml.Primitive, cf
 	if err != nil || d < time.Second {
 		return fmt.Errorf("%q: want a duration of at least 1s, like \"2h\"", v)
 	}
-	cfg.DeweyReindexTimeout = d
+	switch name {
+	case "dewey_reindex_timeout":
+		cfg.DeweyReindexTimeout = d
+	case "lean_max_run":
+		cfg.LeanMaxRun = d
+	}
 	return nil
 }
 
