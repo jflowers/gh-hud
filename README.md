@@ -2886,8 +2886,13 @@ wait for. gh-hud merges it into the PR below by `method` once it's
 approved, has no open threads, GitHub calls it `CLEAN`, and its checks ran
 and all passed (none still running or cancelled; a head with no checks yet
 waits). The other conditions above still apply: hold label, draft,
-conflict, agents and run holds. This only moves its commits into the PR
-below, which still has to pass its own base's rules. A stacked PR from a
+conflict, agents and run holds. So does the PR below's own state (#610):
+the merge pushes a commit onto its head branch, which would take a parent
+sitting in a merge queue out mid-run, and a held, human-gated or draft
+parent is a person's to move — the child waits until the parent is past
+all of those, the same rule that keeps agents off a queued PR. This only
+moves its commits into the PR below, which still has to pass its own
+base's rules. A stacked PR from a
 fork, or on someone else's PR, is left alone; a base with its own review
 rule goes the usual way. Once the PR below merges, GitHub retargets the one
 on top to its base, and auto-merge treats it like any other.

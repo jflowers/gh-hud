@@ -93,20 +93,22 @@ func mergeOwned(it model.Item) bool {
 // require no approval leaves auto-merge nothing to wait for, so those PRs
 // are skipped, unless they're stacked (stackedMerge).
 func autoMergeAction(it model.Item, cfg config.AutoMergeConfig) mergeAction {
-	return autoMergeActionFor(it, cfg, mergeOwned(it), false)
+	return autoMergeActionFor(it, cfg, mergeOwned(it), model.Item{}, false, "")
 }
 
-// autoMergeActionFor is autoMergeAction with two things decided by the
+// autoMergeActionFor is autoMergeAction with three things decided by the
 // caller: whether auto-merge may act on the PR (fullsend's PRs that passed
-// the uf review gate count as yours, fullsend_gate.go), and whether the
-// PR is stacked on another of mine (stackedOn).
-func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacked bool) mergeAction {
+// the uf review gate count as yours, fullsend_gate.go), the PR it is
+// stacked on, if any (stackedOn), and the human-gate label. Merging a
+// stacked child lands a commit on its parent's head branch — a push for
+// every purpose GitHub enforces — so the parent's own state gates every
+// direct merge (stackParentSettled); arming GitHub's auto-merge pushes
+// nothing, so it waits on no parent.
+func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned bool, parent model.Item, stacked bool, humanGate string) mergeAction {
 	if it.Kind != model.KindPR || !owned || !cfg.Covers(it.Repo) || it.NodeID == "" {
 		return mergeNone
 	}
-	held := it.Draft || slices.ContainsFunc(it.Labels, func(l string) bool {
-		return strings.EqualFold(l, cfg.HoldLabel)
-	})
+	held := it.Draft || holdLabelled(it, cfg)
 	if it.InMergeQueue {
 		if held {
 			return mergeDequeue
@@ -126,7 +128,7 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacke
 		return mergeNone
 	}
 	if it.RequiredReviews < 1 {
-		if stacked && stackedMerge(it) {
+		if stacked && stackedMerge(it) && stackParentSettled(parent, cfg, humanGate) {
 			return mergeNow
 		}
 		return mergeNone
@@ -143,7 +145,10 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacke
 		if it.MergeQueue {
 			return mergeEnqueue
 		}
-		return mergeNow
+		if !stacked || stackParentSettled(parent, cfg, humanGate) {
+			return mergeNow
+		}
+		return mergeNone
 	}
 	return mergeEnable
 }
@@ -152,7 +157,9 @@ func autoMergeActionFor(it model.Item, cfg config.AutoMergeConfig, owned, stacke
 // that requires no approval, can merge into it now. With no rules on the
 // base, this stands in for them: approved, no open threads, and checks
 // that ran and all passed. A head with no checks yet (just pushed) waits,
-// since CLEAN alone can't tell that from a repo without CI.
+// since CLEAN alone can't tell that from a repo without CI. It says the
+// child is ready, not that the PR below can take the merge:
+// stackParentSettled decides that.
 func stackedMerge(it model.Item) bool {
 	return !it.MergeQueue && it.ReviewDecision == "APPROVED" &&
 		it.Thread == 0 && it.BotThread == 0 && !it.ThreadsMore &&
@@ -160,13 +167,16 @@ func stackedMerge(it model.Item) bool {
 		len(it.CancelledChecks) == 0
 }
 
-// stackedOn is the set of branches that are the head of one of my open
-// PRs, keyed by stackKey: a PR whose base is in it is stacked on that PR.
-func stackedOn(items []model.Item) map[string]bool {
-	heads := map[string]bool{}
+// stackedOn indexes the head branch of each of my open PRs by stackKey,
+// carrying the PR itself: a child whose base is one of those branches is
+// stacked on that PR, and its merge decision must see the parent's state
+// (stackParentSettled), not just its branch name — merging the child
+// pushes a commit onto the parent's branch.
+func stackedOn(items []model.Item) map[string]model.Item {
+	heads := map[string]model.Item{}
 	for _, it := range items {
 		if it.Kind == model.KindPR && mine(it) && !it.Fork && it.HeadBranch != "" {
-			heads[stackKey(it.Repo, it.HeadBranch)] = true
+			heads[stackKey(it.Repo, it.HeadBranch)] = it
 		}
 	}
 	return heads
@@ -175,11 +185,32 @@ func stackedOn(items []model.Item) map[string]bool {
 // stackKey names a branch of a repo for stackedOn.
 func stackKey(repo, branch string) string { return repo + "\x00" + branch }
 
-// stacked reports whether the PR's base is the head of another of my open
-// PRs in its repo.
-func stacked(it model.Item, heads map[string]bool) bool {
-	return it.Kind == model.KindPR && !it.Fork && it.BaseBranch != "" && it.BaseBranch != it.HeadBranch &&
-		heads[stackKey(it.Repo, it.BaseBranch)]
+// stacked reports the PR the item is stacked on — its base is the head
+// branch of another of my open PRs in its repo — and whether there is one.
+func stacked(it model.Item, heads map[string]model.Item) (model.Item, bool) {
+	if it.Kind != model.KindPR || it.Fork || it.BaseBranch == "" || it.BaseBranch == it.HeadBranch {
+		return model.Item{}, false
+	}
+	parent, ok := heads[stackKey(it.Repo, it.BaseBranch)]
+	return parent, ok
+}
+
+// stackParentSettled reports whether the PR a stacked child merges into
+// can take the commit that lands on its head branch: the merge is a push
+// for every purpose GitHub enforces, so a parent sitting in the merge
+// queue waits — the push would take it out mid-run, burning the queue's
+// work (the rule coord.go applies to every step) — and a held,
+// human-gated or draft parent is a person's to move, so its branch stays
+// as they left it.
+func stackParentSettled(parent model.Item, cfg config.AutoMergeConfig, humanGate string) bool {
+	return !parent.InMergeQueue && !parent.Draft && !holdLabelled(parent, cfg) && !humanGated(parent, humanGate)
+}
+
+// holdLabelled reports whether the item carries the auto-merge hold label.
+func holdLabelled(it model.Item, cfg config.AutoMergeConfig) bool {
+	return slices.ContainsFunc(it.Labels, func(l string) bool {
+		return strings.EqualFold(l, cfg.HoldLabel)
+	})
 }
 
 // cleanRefusal reports GitHub refusing to arm auto-merge because the PR
@@ -247,7 +278,8 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 			// that approval, so count it here rather than wait a refresh.
 			it.ReviewDecision = "APPROVED"
 		}
-		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), stacked(it, heads))
+		parent, stacked := stacked(it, heads)
+		action := autoMergeActionFor(it, cfg, mergeOwned(it) || d.gatePassed(it), parent, stacked, d.o().HumanGate)
 		why := ""
 		if humanGated(it, d.o().HumanGate) {
 			why = "it has the " + d.o().HumanGate + " label"
@@ -282,10 +314,12 @@ func (d *Dispatcher) AutoMerge(ctx context.Context, items []model.Item) []string
 			continue
 		}
 		err := d.applyMerge(ctx, action, it, cfg)
-		if err != nil && action == mergeEnable && cleanRefusal(err) && mergeReadyButState(it) {
+		if err != nil && action == mergeEnable && cleanRefusal(err) && mergeReadyButState(it) &&
+			(!stacked || stackParentSettled(parent, cfg, d.o().HumanGate)) {
 			// GitHub won't arm a PR that is already mergeable (the data said
 			// BLOCKED, but the approval it lacked has since landed): land it
-			// now, as mergeNow would on the next refresh.
+			// now, as mergeNow would on the next refresh — and, like
+			// mergeNow, only when a stacked parent can take the push.
 			action = mergeNow
 			if it.MergeQueue {
 				action = mergeEnqueue

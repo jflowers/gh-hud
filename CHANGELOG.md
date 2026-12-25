@@ -367,6 +367,14 @@ under [Unreleased] until a release tags them.
   255-byte ref-name limit — a tag with a long enough pre-release suffix —
   is refused up front with a clear error, before any branch is pushed; it
   used to fail mid-cut with an opaque GitHub API error (#812).
+
+- Auto-merge waits for the PR below before merging a stacked PR (#610).
+  The merge lands a commit on the parent's head branch, which is a push
+  for every purpose GitHub enforces: it took a parent sitting in a merge
+  queue out mid-run, burning the queue's work, and mutated the branch of
+  a held, human-gated or draft parent. The child now merges only once the
+  parent is past all of those.
+
 - A drift fix (`gh-hud toolkit fix`) may take 45 minutes, up from 10. The
   next `uf` release refreshes a repo's Speckit and OpenSpec files with a
   model at the end of `uf init`, which takes 6 to 9 minutes and may take
