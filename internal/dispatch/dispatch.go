@@ -453,6 +453,9 @@ type Dispatcher struct {
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions (a hook for tests).
 	listSessions func(ctx context.Context, m Machine, dir string) ([]rawSession, error)
+	// sessionTree lists every session under a run's (sessionTree in
+	// usage.go; stubbed in tests).
+	sessionTree func(ctx context.Context, m Machine, dir, id string) ([]string, error)
 	// usageBudget caps the usage walk's time inside the finish envelope
 	// (usage.go); 0 means maxUsageBudget.
 	usageBudget time.Duration
@@ -793,6 +796,7 @@ func New(opts Options) (*Dispatcher, error) {
 		indexLoading: map[string]bool{},
 		export:       exportSession,
 		listSessions: listSessions,
+		sessionTree:  sessionTree,
 		graphql: func(ctx context.Context, query string, vars map[string]any) error {
 			return gh.New().Graphql(ctx, query, vars, nil)
 		},

@@ -1,8 +1,8 @@
 package dispatch
 
 // Run usage: what a finished opencode run spent, read from its session
-// export and those of every subagent it started (the review councils,
-// the work the ripwire workflow tells an agent to delegate), so a run that
+// export and those of every session under it (the task tool's subagents,
+// and the ones a plugin creates, like uf's review councils), so a run that
 // hands its work to subagents isn't counted as cheap. The ripwire trial
 // (ripwire.go, #626) compares arms on it.
 
@@ -146,28 +146,89 @@ func (u *RunUsage) add(out string) ([]string, error) {
 	return children, nil
 }
 
-// readUsage sums the usage of a run whose session exported as out, and of
-// every subagent session under it. Best effort: a subagent that can't be
-// read marks the usage partial; nil when out itself doesn't parse.
-func (d *Dispatcher) readUsage(ctx context.Context, m Machine, dir, out string) *RunUsage {
+// sessionID is the shape of an opencode session id, checked before one
+// goes into sessionTree's SQL.
+var sessionID = regexp.MustCompile(`^ses_[A-Za-z0-9]+$`)
+
+// sessionTree lists every session under id, at any depth, oldest first,
+// from opencode's own database (`opencode db`). The task tool's subagents
+// show in an export as task calls, but sessions a plugin creates — uf's
+// review councils, from dispatch_review_runs — show nowhere in it: only
+// their parent_id ties them to the run.
+func sessionTree(ctx context.Context, m Machine, dir, id string) ([]string, error) {
+	if !sessionID.MatchString(id) {
+		return nil, fmt.Errorf("session tree: bad session id %q", id)
+	}
+	bin := "opencode"
+	if m.Local {
+		bin = opencodeBinary()
+	}
+	q := "with recursive t(id) as (select id from session where parent_id = '" + id + "'" +
+		" union select s.id from session s join t on s.parent_id = t.id)" +
+		" select s.id from session s join t on s.id = t.id order by s.time_created"
+	out, err := m.Run(ctx, dir, bin, "db", q, "--format", "json")
+	if err != nil {
+		return nil, fmt.Errorf("opencode db: %w", err)
+	}
+	return parseSessionTree(out)
+}
+
+// parseSessionTree reads sessionTree's `opencode db --format json` rows;
+// no rows may print nothing at all.
+func parseSessionTree(out string) ([]string, error) {
+	i := strings.Index(out, "[")
+	if i < 0 {
+		if strings.TrimSpace(out) == "" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("opencode db: no JSON rows in %q", firstLine(out))
+	}
+	var rows []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(out[i:]), &rows); err != nil {
+		return nil, fmt.Errorf("opencode db: %w", err)
+	}
+	ids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.ID != "" {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids, nil
+}
+
+// readUsage sums the usage of the run whose session id exported as out,
+// and of every session under it: the ones sessionTree finds and the task
+// tool's subagents (and theirs) the exports name, each read once. Best
+// effort: a session that can't be read, or a tree that can't be listed,
+// marks the usage partial; nil when out itself doesn't parse.
+func (d *Dispatcher) readUsage(ctx context.Context, m Machine, dir, id, out string) *RunUsage {
 	u := &RunUsage{}
 	queue, err := u.add(out)
 	if err != nil {
 		return nil
 	}
-	seen := map[string]bool{}
+	if d.sessionTree != nil {
+		tree, err := d.sessionTree(ctx, m, dir, id)
+		if err != nil {
+			u.Partial = true
+		}
+		queue = append(queue, tree...)
+	}
+	seen := map[string]bool{id: true}
 	for len(queue) > 0 {
-		id := queue[0]
+		sid := queue[0]
 		queue = queue[1:]
-		if seen[id] {
+		if seen[sid] {
 			continue
 		}
-		if len(seen)+1 >= maxUsageSessions || ctx.Err() != nil {
+		if u.Sessions >= maxUsageSessions || ctx.Err() != nil {
 			u.Partial = true
 			break
 		}
-		seen[id] = true
-		raw, err := d.export(ctx, m, dir, id)
+		seen[sid] = true
+		raw, err := d.export(ctx, m, dir, sid)
 		if err != nil {
 			u.Partial = true
 			continue

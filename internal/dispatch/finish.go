@@ -422,7 +422,7 @@ func (d *Dispatcher) readOutcome(ctx context.Context, m Machine, dir, id string)
 				// need.
 				uctx, ucancel := d.usageContext(ctx)
 				defer ucancel()
-				o.usage = d.readUsage(uctx, m, dir, out)
+				o.usage = d.readUsage(uctx, m, dir, id, out)
 				return o
 			}
 		}

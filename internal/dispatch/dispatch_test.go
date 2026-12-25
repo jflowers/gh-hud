@@ -194,6 +194,9 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	d.busyAgents = func(context.Context, Machine) ([]herdrAgent, map[string]string, error) { return nil, nil, nil }
 	// Nor the real home: the org-names rule is written by its own tests.
 	d.prepareRules = func(context.Context, Machine) error { return nil }
+	// Nor the host's opencode database: a test that wants a run's session
+	// tree sets its own.
+	d.sessionTree = func(context.Context, Machine, string, string) ([]string, error) { return nil, nil }
 	// Cleanups run last-in first-out: wait for background epic work (a
 	// reread a test's body change set off) before the temp dirs go.
 	t.Cleanup(d.epicWork.Wait)

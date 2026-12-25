@@ -72,7 +72,7 @@ func TestReadUsage(t *testing.T) {
 		return "", errors.New("no session " + id)
 	}
 	root := usageExport([][5]int64{{100, 10, 5, 1000, 50}, {1, 1, 0, 0, 0}}, []string{"ripwire .", "git status"}, "c1", "bg:c2")
-	u := d.readUsage(context.Background(), d.localMachine(), "/w", root)
+	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root)
 	want := RunUsage{
 		Input: 161, Output: 17, Reasoning: 6, CacheRead: 1600, CacheWrite: 55, Cost: 2.5,
 		Steps: 9, ToolCalls: 12, RipwireCalls: 2, Sessions: 4,
@@ -88,11 +88,84 @@ func TestReadUsage(t *testing.T) {
 	}
 
 	delete(sessions, "c3")
-	if u := d.readUsage(context.Background(), d.localMachine(), "/w", root); u == nil || !u.Partial || u.Sessions != 3 {
+	if u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root); u == nil || !u.Partial || u.Sessions != 3 {
 		t.Fatalf("unreadable subagent: usage = %+v, want partial over 3 sessions", u)
 	}
-	if u := d.readUsage(context.Background(), d.localMachine(), "/w", "not json"); u != nil {
+	if u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", "not json"); u != nil {
 		t.Fatalf("unparsable root: usage = %+v, want nil", u)
+	}
+}
+
+// TestReadUsageSessionTree: sessions a plugin creates (uf's review
+// council, #626) show in no export, only in opencode's database, so the
+// walk takes sessionTree's list too: each session once, whether the tree,
+// a task call or both name it, never the run's own again.
+func TestReadUsageSessionTree(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	sessions := map[string]string{
+		"t1":  usageExport([][5]int64{{10, 1, 0, 0, 0}}, []string{"ripwire . --for=x"}),
+		"t2":  usageExport([][5]int64{{20, 2, 0, 0, 0}}, nil, "t2a"),
+		"t2a": usageExport([][5]int64{{30, 3, 0, 0, 0}}, nil),
+		"c1":  usageExport([][5]int64{{40, 4, 0, 0, 0}}, nil),
+	}
+	var read []string
+	d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
+		read = append(read, id)
+		return sessions[id], nil
+	}
+	var treeOf string
+	d.sessionTree = func(_ context.Context, _ Machine, _, id string) ([]string, error) {
+		treeOf = id
+		return []string{"ses_root", "t1", "t2", "t2a"}, nil
+	}
+	root := usageExport([][5]int64{{100, 10, 0, 0, 0}}, nil, "c1", "t2")
+	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root)
+	if treeOf != "ses_root" {
+		t.Errorf("tree listed under %q, want the run's own session", treeOf)
+	}
+	if u == nil || u.Input != 200 || u.Sessions != 5 || u.RipwireCalls != 1 || u.Partial {
+		t.Fatalf("usage = %+v, want 200 input over 5 sessions, 1 ripwire call, not partial", u)
+	}
+	if got := strings.Join(read, ","); got != "c1,t2,t1,t2a" {
+		t.Errorf("sessions read %s, want c1,t2,t1,t2a once each", got)
+	}
+
+	// A tree that can't be listed still sums what the exports name.
+	d.sessionTree = func(context.Context, Machine, string, string) ([]string, error) {
+		return nil, errors.New("opencode db: no such command")
+	}
+	if u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root); u == nil || !u.Partial || u.Sessions != 4 {
+		t.Fatalf("unlisted tree: usage = %+v, want partial over 4 sessions", u)
+	}
+}
+
+func TestParseSessionTree(t *testing.T) {
+	for _, tc := range []struct {
+		out     string
+		want    string
+		wantErr bool
+	}{
+		{out: "", want: ""},
+		{out: "\n", want: ""},
+		{out: "[]", want: ""},
+		{out: "noise\n[{\"id\":\"ses_a\"},{\"id\":\"ses_b\"},{\"id\":\"\"}]", want: "ses_a,ses_b"},
+		{out: "Error: no such table: session", wantErr: true},
+		{out: "[{\"id\":", wantErr: true},
+	} {
+		got, err := parseSessionTree(tc.out)
+		if (err != nil) != tc.wantErr || strings.Join(got, ",") != tc.want {
+			t.Errorf("parseSessionTree(%q) = %v, %v; want %q (error %v)", tc.out, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+// TestSessionTreeRejectsBadID: the id goes into SQL, so anything but a
+// session id's shape is refused before opencode runs.
+func TestSessionTreeRejectsBadID(t *testing.T) {
+	for _, id := range []string{"", "ses_x' or 1=1 --", "ses_a b", "abc"} {
+		if _, err := sessionTree(context.Background(), Machine{Local: true}, t.TempDir(), id); err == nil || !strings.Contains(err.Error(), "bad session id") {
+			t.Errorf("sessionTree(%q) error = %v, want a bad session id", id, err)
+		}
 	}
 }
 
@@ -104,7 +177,7 @@ func TestReadUsageCap(t *testing.T) {
 		n++
 		return usageExport([][5]int64{{1, 0, 0, 0, 0}}, nil, id+"a", id+"b"), nil
 	}
-	u := d.readUsage(context.Background(), d.localMachine(), "/w", usageExport(nil, nil, "x"))
+	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", usageExport(nil, nil, "x"))
 	if u == nil || !u.Partial || u.Sessions != maxUsageSessions || n != maxUsageSessions-1 {
 		t.Fatalf("usage = %+v after %d exports; want partial at %d sessions", u, n, maxUsageSessions)
 	}
