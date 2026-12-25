@@ -170,45 +170,70 @@ func TestMergeReadyButState(t *testing.T) {
 
 // A PR stacked on another of mine has a base with no rules: gh-hud merges
 // it into the PR below once it's approved and every check has passed, and
-// otherwise leaves it alone (GitHub can't arm auto-merge there).
+// otherwise leaves it alone (GitHub can't arm auto-merge there). The merge
+// also waits for the PR below: it pushes a commit onto the parent's head
+// branch, so a queued, held, human-gated or draft parent blocks it (#610).
 func TestAutoMergeActionStacked(t *testing.T) {
 	ready := func(i *model.Item) {
 		i.RequiredReviews, i.ReviewDecision, i.MergeState, i.CI = 0, "APPROVED", "CLEAN", model.CIOK
 	}
+	// below builds the PR the child is stacked on; nil leaves it unstacked.
+	below := func(change func(*model.Item)) *model.Item {
+		p := mergeablePR()
+		if change != nil {
+			change(&p)
+		}
+		return &p
+	}
+	settled := below(nil)
 	cases := []struct {
-		name    string
-		change  func(*model.Item)
-		stacked bool
-		want    mergeAction
+		name   string
+		change func(*model.Item)
+		below  *model.Item
+		want   mergeAction
 	}{
-		{"approved and green", ready, true, mergeNow},
-		{"not stacked", ready, false, mergeNone},
-		{"not approved", func(i *model.Item) { ready(i); i.ReviewDecision = "" }, true, mergeNone},
-		{"changes requested", func(i *model.Item) { ready(i); i.ReviewDecision = "CHANGES_REQUESTED" }, true, mergeNone},
-		{"no checks yet", func(i *model.Item) { ready(i); i.CI = model.CINone }, true, mergeNone},
-		{"checks pending", func(i *model.Item) { ready(i); i.CI = model.CIPending }, true, mergeNone},
-		{"a check failing", func(i *model.Item) { ready(i); i.CI, i.MergeState = model.CIFail, "UNSTABLE" }, true, mergeNone},
-		{"a check still running", func(i *model.Item) { ready(i); i.ChecksRunning = 1 }, true, mergeNone},
-		{"a check cancelled", func(i *model.Item) { ready(i); i.CancelledChecks = []string{"Test"} }, true, mergeNone},
-		{"not clean", func(i *model.Item) { ready(i); i.MergeState = "BEHIND" }, true, mergeNone},
-		{"open thread", func(i *model.Item) { ready(i); i.Thread = 1 }, true, mergeNone},
-		{"open bot thread", func(i *model.Item) { ready(i); i.BotThread = 1 }, true, mergeNone},
-		{"threads past what's read", func(i *model.Item) { ready(i); i.ThreadsMore = true }, true, mergeNone},
-		{"open thread the rules hold on", func(i *model.Item) { ready(i); i.Thread, i.ThreadsRequired = 1, true }, true, mergeNone},
-		{"conflict", func(i *model.Item) { ready(i); i.Merge = "⚠️" }, true, mergeNone},
-		{"held", func(i *model.Item) { ready(i); i.Labels = []string{"hold"} }, true, mergeNone},
-		{"draft", func(i *model.Item) { ready(i); i.Draft = true }, true, mergeNone},
-		{"repo disallows auto-merge", func(i *model.Item) { ready(i); i.AutoMergeAllowed = false }, true, mergeNone},
-		{"merge-queue base", func(i *model.Item) { ready(i); i.MergeQueue = true }, true, mergeNone},
-		{"someone else's pr", func(i *model.Item) { ready(i); i.Cats = model.CatQueue }, true, mergeNone},
+		{"approved and green", ready, settled, mergeNow},
+		{"not stacked", ready, nil, mergeNone},
+		{"not approved", func(i *model.Item) { ready(i); i.ReviewDecision = "" }, settled, mergeNone},
+		{"changes requested", func(i *model.Item) { ready(i); i.ReviewDecision = "CHANGES_REQUESTED" }, settled, mergeNone},
+		{"no checks yet", func(i *model.Item) { ready(i); i.CI = model.CINone }, settled, mergeNone},
+		{"checks pending", func(i *model.Item) { ready(i); i.CI = model.CIPending }, settled, mergeNone},
+		{"a check failing", func(i *model.Item) { ready(i); i.CI, i.MergeState = model.CIFail, "UNSTABLE" }, settled, mergeNone},
+		{"a check still running", func(i *model.Item) { ready(i); i.ChecksRunning = 1 }, settled, mergeNone},
+		{"a check cancelled", func(i *model.Item) { ready(i); i.CancelledChecks = []string{"Test"} }, settled, mergeNone},
+		{"not clean", func(i *model.Item) { ready(i); i.MergeState = "BEHIND" }, settled, mergeNone},
+		{"open thread", func(i *model.Item) { ready(i); i.Thread = 1 }, settled, mergeNone},
+		{"open bot thread", func(i *model.Item) { ready(i); i.BotThread = 1 }, settled, mergeNone},
+		{"threads past what's read", func(i *model.Item) { ready(i); i.ThreadsMore = true }, settled, mergeNone},
+		{"open thread the rules hold on", func(i *model.Item) { ready(i); i.Thread, i.ThreadsRequired = 1, true }, settled, mergeNone},
+		{"conflict", func(i *model.Item) { ready(i); i.Merge = "⚠️" }, settled, mergeNone},
+		{"held", func(i *model.Item) { ready(i); i.Labels = []string{"hold"} }, settled, mergeNone},
+		{"draft", func(i *model.Item) { ready(i); i.Draft = true }, settled, mergeNone},
+		{"repo disallows auto-merge", func(i *model.Item) { ready(i); i.AutoMergeAllowed = false }, settled, mergeNone},
+		{"merge-queue base", func(i *model.Item) { ready(i); i.MergeQueue = true }, settled, mergeNone},
+		{"someone else's pr", func(i *model.Item) { ready(i); i.Cats = model.CatQueue }, settled, mergeNone},
 		// A base with its own review rule goes the usual way.
-		{"base requires review", func(i *model.Item) { ready(i); i.RequiredReviews = 1 }, true, mergeNow},
-		{"base requires review, waiting", func(*model.Item) {}, true, mergeEnable},
+		{"base requires review", func(i *model.Item) { ready(i); i.RequiredReviews = 1 }, settled, mergeNow},
+		{"base requires review, waiting", func(*model.Item) {}, settled, mergeEnable},
+		// The PR below's state gates the merge: merging the child pushes a
+		// commit onto its head branch (#610).
+		{"parent in the merge queue", ready, below(func(p *model.Item) { p.InMergeQueue = true }), mergeNone},
+		{"parent held", ready, below(func(p *model.Item) { p.Labels = []string{"hold"} }), mergeNone},
+		{"parent human-gated", ready, below(func(p *model.Item) { p.Labels = []string{"human-gate"} }), mergeNone},
+		{"parent draft", ready, below(func(p *model.Item) { p.Draft = true }), mergeNone},
+		{"base requires review, parent in the merge queue", func(i *model.Item) { ready(i); i.RequiredReviews = 1 }, below(func(p *model.Item) { p.InMergeQueue = true }), mergeNone},
+		// Arming pushes nothing, so it waits on no parent.
+		{"base requires review, parent held, waiting", func(*model.Item) {}, below(func(p *model.Item) { p.Labels = []string{"hold"} }), mergeEnable},
 	}
 	for _, tc := range cases {
 		it := mergeablePR()
 		tc.change(&it)
-		if got := autoMergeActionFor(it, testMergeConfig, mergeOwned(it), tc.stacked); got != tc.want {
+		var parent model.Item
+		stacked := tc.below != nil
+		if stacked {
+			parent = *tc.below
+		}
+		if got := autoMergeActionFor(it, testMergeConfig, mergeOwned(it), parent, stacked, "human-gate"); got != tc.want {
 			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
 		}
 	}
@@ -233,36 +258,46 @@ func TestStacked(t *testing.T) {
 	}
 	heads := stackedOn(items)
 	cases := []struct {
-		name string
-		it   model.Item
-		want bool
+		name   string
+		it     model.Item
+		want   bool
+		parent model.Item
 	}{
-		{"on my open PR", pr(10, "release-due", "release-cut", nil), true},
-		{"on the default branch", pr(11, "feature", "master", nil), false},
-		{"on someone else's PR", pr(12, "mine", "someone-else", nil), false},
-		{"on a fork's branch name", pr(13, "mine", "from-fork", nil), false},
-		{"on a PR in another repo", pr(14, "mine", "elsewhere", nil), false},
-		{"on an issue's branch", pr(15, "mine", "issue-branch", nil), false},
-		{"from a fork", pr(16, "x", "release-cut", func(i *model.Item) { i.Fork = true }), false},
-		{"base unknown", pr(17, "x", "", nil), false},
-		{"its own head", parent, false},
+		{"on my open PR", pr(10, "release-due", "release-cut", nil), true, parent},
+		{"on the default branch", pr(11, "feature", "master", nil), false, model.Item{}},
+		{"on someone else's PR", pr(12, "mine", "someone-else", nil), false, model.Item{}},
+		{"on a fork's branch name", pr(13, "mine", "from-fork", nil), false, model.Item{}},
+		{"on a PR in another repo", pr(14, "mine", "elsewhere", nil), false, model.Item{}},
+		{"on an issue's branch", pr(15, "mine", "issue-branch", nil), false, model.Item{}},
+		{"from a fork", pr(16, "x", "release-cut", func(i *model.Item) { i.Fork = true }), false, model.Item{}},
+		{"base unknown", pr(17, "x", "", nil), false, model.Item{}},
+		{"its own head", parent, false, model.Item{}},
 	}
 	for _, tc := range cases {
-		if got := stacked(tc.it, heads); got != tc.want {
-			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		got, ok := stacked(tc.it, heads)
+		if ok != tc.want {
+			t.Errorf("%s: stacked = %v, want %v", tc.name, ok, tc.want)
+			continue
+		}
+		if ok && got.Ref() != tc.parent.Ref() {
+			t.Errorf("%s: parent = %s, want %s", tc.name, got.Ref(), tc.parent.Ref())
 		}
 	}
 }
 
 // AutoMerge finds the stack from the refresh itself and merges the PR on
-// top directly, never arming GitHub's auto-merge for it.
+// top directly, never arming GitHub's auto-merge for it — but only once
+// the PR below can take the push: a parent in the merge queue (#610) or
+// carrying the human-gate label holds the child's merge.
 func TestAutoMergeStackedCalls(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.opts.AutoMerge = testMergeConfig
 	var calls []string
 	d.graphql = func(_ context.Context, query string, vars map[string]any) error {
 		calls = append(calls, query)
-		if vars["id"] != "PR_2" || vars["head"] != "def" || vars["method"] != "SQUASH" {
+		id, _ := vars["id"].(string)
+		head := map[string]string{"PR_2": "def", "PR_3": "ghi"}[id]
+		if head == "" || vars["head"] != head || vars["method"] != "SQUASH" {
 			t.Errorf("vars = %v", vars)
 		}
 		return nil
@@ -278,10 +313,82 @@ func TestAutoMergeStackedCalls(t *testing.T) {
 	if got := d.AutoMerge(ctx, []model.Item{child}); len(got) != 0 || len(calls) != 0 {
 		t.Fatalf("merged without the PR below in the refresh: msgs %v, calls %v", got, calls)
 	}
+	// The PR below is in the merge queue: merging the child would land a
+	// commit on its head branch, taking it out mid-run, so the child waits.
+	parent.InMergeQueue = true
+	if got := d.AutoMerge(ctx, []model.Item{parent, child}); len(got) != 0 || len(calls) != 0 {
+		t.Fatalf("merged under a queued parent: msgs %v, calls %v", got, calls)
+	}
+	// Out of the queue, the child merges.
+	parent.InMergeQueue = false
 	if got := d.AutoMerge(ctx, []model.Item{parent, child}); len(got) != 1 || got[0] != "merged unbound-force/dewey#8" {
 		t.Fatalf("msgs = %v", got)
 	}
 	if len(calls) != 1 || calls[0] != mergeNowMutation {
+		t.Errorf("calls = %v", calls)
+	}
+	// A human-gated parent (the dispatcher's own HumanGate option) holds
+	// the next child the same way.
+	d.opts.HumanGate = "human-gate"
+	child.Num, child.NodeID, child.HeadOID = 9, "PR_3", "ghi"
+	parent.AutoMergeOn, parent.Labels = false, []string{"human-gate"}
+	if got := d.AutoMerge(ctx, []model.Item{parent, child}); len(got) != 0 || len(calls) != 1 {
+		t.Fatalf("merged under a human-gated parent: msgs %v, calls %v", got, calls)
+	}
+	// The label off, the child merges.
+	parent.AutoMergeOn, parent.Labels = true, nil
+	if got := d.AutoMerge(ctx, []model.Item{parent, child}); len(got) != 1 || got[0] != "merged unbound-force/dewey#9" {
+		t.Fatalf("msgs = %v", got)
+	}
+	if len(calls) != 2 || calls[1] != mergeNowMutation {
+		t.Errorf("calls = %v", calls)
+	}
+}
+
+// The clean-status fallback (GitHub refuses to arm a mergeable PR) lands a
+// ready stacked PR directly — but not while the PR below can't take the
+// push: a queued parent would leave the queue mid-run (#610).
+func TestAutoMergeStackedCleanRefusalWaitsForParent(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.AutoMerge = testMergeConfig
+	var calls []string
+	d.graphql = func(_ context.Context, query string, vars map[string]any) error {
+		calls = append(calls, query)
+		if query == enableAutoMergeMutation {
+			return errors.New("gh graphql: gh: Pull request Pull request is in clean status: exit status 1")
+		}
+		if vars["id"] != "PR_2" || vars["head"] != "def" || vars["method"] != "SQUASH" {
+			t.Errorf("vars = %v", vars)
+		}
+		return nil
+	}
+	parent := mergeablePR()
+	parent.HeadBranch, parent.BaseBranch, parent.AutoMergeOn, parent.InMergeQueue = "release-cut", "master", true, true
+	child := mergeablePR()
+	child.Num, child.NodeID, child.HeadOID = 8, "PR_2", "def"
+	child.HeadBranch, child.BaseBranch = "release-due", "release-cut"
+	// The base (the parent's head branch) has its own review rule, and the
+	// refresh data predates the approval that cleared it.
+	child.RequiredReviews, child.ReviewDecision, child.MergeState, child.CI = 1, "APPROVED", "BLOCKED", model.CIOK
+
+	ctx := context.Background()
+	msgs := d.AutoMerge(ctx, []model.Item{parent, child})
+	want := "auto-merge unbound-force/dewey#8 failed: gh graphql: gh: Pull request Pull request is in clean status: exit status 1"
+	if len(msgs) != 1 || msgs[0] != want {
+		t.Fatalf("msgs = %q", msgs)
+	}
+	if len(calls) != 1 || calls[0] != enableAutoMergeMutation {
+		t.Fatalf("calls = %v", calls)
+	}
+	// The parent out of the queue and the refresh showing the PR clean, it
+	// merges, as mergeNow would have.
+	parent.InMergeQueue = false
+	child.MergeState = "CLEAN"
+	msgs = d.AutoMerge(ctx, []model.Item{parent, child})
+	if len(msgs) != 1 || msgs[0] != "merged unbound-force/dewey#8" {
+		t.Fatalf("msgs = %q", msgs)
+	}
+	if len(calls) != 2 || calls[1] != mergeNowMutation {
 		t.Errorf("calls = %v", calls)
 	}
 }
