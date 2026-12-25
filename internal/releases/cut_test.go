@@ -229,6 +229,41 @@ func TestRunStateActive(t *testing.T) {
 	}
 }
 
+// TestReleaseBranch: the branch is ship/release/<tag>, capped at GitHub's
+// ref-name limit (#812): a tag that fits the limit exactly is taken, and
+// one byte more is refused. The byte counts are literal on purpose —
+// deriving them from maxRefName would move the boundary with the constant
+// and hide an off-by-one.
+func TestReleaseBranch(t *testing.T) {
+	// "v2.0.0-" is 7 bytes: 235 more make the tag 242, and with the
+	// 13-byte ship/release/ prefix the branch 255, the limit exactly.
+	fits := "v2.0.0-" + strings.Repeat("a", 235)
+	if len(fits) != 242 {
+		t.Fatalf("the fitting tag is %d bytes, want 242", len(fits))
+	}
+	cases := []struct {
+		tag     string
+		want    string
+		wantErr string
+	}{
+		{"v1.10.0", "ship/release/v1.10.0", ""},
+		{fits, "ship/release/" + fits, ""},
+		{fits + "a", "", "the ship/release branch would be 256 bytes, over GitHub's 255-byte ref-name limit"},
+	}
+	for _, c := range cases {
+		got, err := ReleaseBranch(c.tag)
+		if c.wantErr == "" {
+			if err != nil || got != c.want {
+				t.Errorf("ReleaseBranch(%d bytes) = %q, %v; want %q, no error", len(c.tag), got, err, c.want)
+			}
+			continue
+		}
+		if err == nil || got != "" || err.Error() != c.wantErr {
+			t.Errorf("ReleaseBranch(%d bytes) = %q, %v; want the error %q and no branch", len(c.tag), got, err, c.wantErr)
+		}
+	}
+}
+
 func TestNewPlan_FirstRelease(t *testing.T) {
 	f := releasable()
 	f.resp["repos/acme/tool/git/matching-refs/tags/v"] = `[]`

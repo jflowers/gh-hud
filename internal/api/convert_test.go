@@ -277,7 +277,11 @@ func TestReleasePlanAndCutResultKeepPlacement(t *testing.T) {
 	if back := ReleasePlanFromPB(ReleasePlanToPB(&p)); !reflect.DeepEqual(back, &p) {
 		t.Errorf("plan = %+v, want %+v", back, &p)
 	}
-	r := releases.CutResult{Plan: &p, Ref: releases.ReleaseBranch("v1.3.0"),
+	srb, err := releases.ReleaseBranch("v1.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := releases.CutResult{Plan: &p, Ref: srb,
 		CleanupErr: "couldn't delete ship/release/v1.3.0 in acme/tool (HTTP 502); delete it by hand",
 		RunURL:     "https://x/runs/1", WorkflowURL: "https://x/workflows/release.yml", RunErr: "HTTP 502"}
 	if back := CutResultFromPB(CutResultToPB(&r)); !reflect.DeepEqual(back, &r) {
