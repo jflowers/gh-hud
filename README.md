@@ -596,7 +596,8 @@ opens the release sheet with the tag it named: every check and your
 confirmation still stand between it and a release. The hub never runs a
 release action itself; the TUI, MCP and Android get a refusal or no
 button. **Snooze** holds the case for a day, a week, or until the next
-release. The agent token can snooze, because snoozing only holds work.
+release, and refuses more than 90 days. The agent token can snooze,
+because snoozing only holds work.
 
 **Wrap Up First…** (#558) appears when the answer is to wrap up first.
 After you confirm, gh-hud does the following as you:

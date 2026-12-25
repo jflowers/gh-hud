@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/releases"
 )
@@ -238,14 +241,42 @@ func TestReleasePlan_LogsWalkBrackets(t *testing.T) {
 }
 
 func TestSnoozeRelease_Days(t *testing.T) {
-	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: &fakeDisp{}, Logf: func(string, ...any) {}})
-	for _, days := range []int{-1, 0, 7} {
-		if s, err := h.SnoozeRelease(t.Context(), "acme/tool", days); err != nil || s.Repo != "acme/tool" {
-			t.Errorf("days %d: %+v, %v", days, s, err)
-		}
+	for _, tc := range []struct {
+		days int
+		want time.Duration
+	}{
+		{-1, -1},
+		{0, 0},
+		{7, 7 * 24 * time.Hour},
+		{90, 90 * 24 * time.Hour},
+	} {
+		t.Run(fmt.Sprintf("days %d", tc.days), func(t *testing.T) {
+			d := &fakeDisp{}
+			h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d, Logf: func(string, ...any) {}})
+			if s, err := h.SnoozeRelease(t.Context(), "acme/tool", tc.days); err != nil || s.Repo != "acme/tool" {
+				t.Fatalf("%+v, %v", s, err)
+			}
+			if !slices.Equal(d.snoozes, []time.Duration{tc.want}) {
+				t.Errorf("dispatcher got %v, want [%v]", d.snoozes, tc.want)
+			}
+		})
 	}
-	if _, err := h.SnoozeRelease(t.Context(), "acme/tool", -2); !errors.Is(err, releases.ErrRefused) {
-		t.Errorf("days -2: %v", err)
+	// Out of range is refused before the dispatcher sees it. 106752 days is
+	// the smallest that wraps time.Duration negative, which the dispatcher
+	// would read as a lift (#559); 106751992 wraps to under a day, which it
+	// would accept; math.MaxInt32 is the most the RPC's int32 carries.
+	for _, days := range []int{-2, 91, 106752, 106751992, math.MaxInt32, math.MinInt32} {
+		t.Run(fmt.Sprintf("refuses %d", days), func(t *testing.T) {
+			d := &fakeDisp{}
+			h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d, Logf: func(string, ...any) {}})
+			want := "release refused: days is -1 (lift), 0 (until the next release) or 1 to 90"
+			if _, err := h.SnoozeRelease(t.Context(), "acme/tool", days); !errors.Is(err, releases.ErrRefused) || err.Error() != want {
+				t.Errorf("err %v, want %q", err, want)
+			}
+			if len(d.snoozes) != 0 {
+				t.Errorf("dispatcher reached with %v", d.snoozes)
+			}
+		})
 	}
 	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).SnoozeRelease(t.Context(), "acme/tool", 1); !errors.Is(err, ErrNoDispatch) {
 		t.Errorf("no dispatcher: %v", err)

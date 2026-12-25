@@ -65,6 +65,7 @@ type fakeDisp struct {
 	runs        []dispatch.Run
 	history     []dispatch.CheckoutEvent
 	cases       []dispatch.Case // what Cases() serves (the train's open cases)
+	snoozes     []time.Duration // the durations SnoozeRelease was handed
 	autoMerges  int
 	autoDispat  int
 	autoGate    chan struct{}

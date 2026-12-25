@@ -95,8 +95,11 @@ func (h *Hub) SnoozeRelease(ctx context.Context, repo string, days int) (dispatc
 	}
 	var dur time.Duration
 	switch {
-	case days < -1:
-		return dispatch.ReleaseSnooze{}, fmt.Errorf("%w: days is -1 (lift), 0 (until the next release) or 1 to 90", releases.ErrRefused)
+	case days < -1 || days > dispatch.MaxSnoozeDays:
+		// Bound days before converting it: a large value wraps
+		// time.Duration negative, which the dispatcher reads as a lift
+		// (#559).
+		return dispatch.ReleaseSnooze{}, fmt.Errorf("%w: days is -1 (lift), 0 (until the next release) or 1 to %d", releases.ErrRefused, dispatch.MaxSnoozeDays)
 	case days == -1:
 		dur = -1
 	case days > 0:
