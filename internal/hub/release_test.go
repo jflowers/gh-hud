@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -419,5 +420,45 @@ func TestReviewRelease(t *testing.T) {
 	off, _ := releaseHub(releasableGitHub())
 	if _, err := off.ReviewRelease(owner, "acme/tool", 7, true); !errors.Is(err, ErrNoReleases) {
 		t.Errorf("no gate: %v", err)
+	}
+}
+
+// TestReviewRelease_ReturnsTheRun: each way ReviewRelease ends returns
+// exactly the run it reviewed, or no run and the error that says why.
+func TestReviewRelease_ReturnsTheRun(t *testing.T) {
+	reviewed := releases.Waiting{Repo: "acme/tool", RunID: 7, Attempt: 1, Workflow: "release.yml", Title: "release v1.2.4", Tag: "v1.2.4",
+		Head: relHead, Actor: "mallory", TriggeredBy: "mallory", Environments: []releases.PendingEnv{{ID: 3, Name: "release", CanApprove: true}}}
+	cases := []struct {
+		name    string
+		caller  string
+		repo    string
+		runID   int64
+		wantRun releases.Waiting
+		wantErr error
+	}{
+		{"the owner rejects", CallerOwner, "acme/tool", 7, reviewed, nil},
+		{"a local caller approves", "", "acme/tool", 7, reviewed, nil},
+		{"no run", CallerOwner, "acme/tool", 0, releases.Waiting{}, releases.ErrRefused},
+		{"not in repos.yaml", CallerOwner, "acme/other", 7, releases.Waiting{}, releases.ErrRefused},
+		{"the agent token", CallerAgent, "acme/tool", 7, releases.Waiting{}, ErrAgentRelease},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, _, _ := gatedHub(t)
+			ctx := t.Context()
+			if c.caller != "" {
+				ctx = WithCaller(ctx, c.caller)
+			}
+			got, err := h.ReviewRelease(ctx, c.repo, c.runID, c.caller == "")
+			if !errors.Is(err, c.wantErr) || (c.wantErr == nil && err != nil) {
+				t.Fatalf("err = %v, want %v", err, c.wantErr)
+			}
+			if got.RunID != c.wantRun.RunID || got.Tag != c.wantRun.Tag || got.Actor != c.wantRun.Actor || got.Head != c.wantRun.Head {
+				t.Errorf("run = %+v, want %+v", got, c.wantRun)
+			}
+			if !reflect.DeepEqual(got, c.wantRun) {
+				t.Errorf("run = %+v, want exactly %+v", got, c.wantRun)
+			}
+		})
 	}
 }

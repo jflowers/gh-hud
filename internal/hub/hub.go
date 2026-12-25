@@ -916,6 +916,28 @@ func (h *Hub) post(alerts []Alert) {
 	}
 }
 
+// ownedAlerts is what a publish alerts, on the hub that owns dispatch
+// only, in the order it posts: release_due answers, release runs waiting
+// on you, then toolkit drift.
+func (h *Hub) ownedAlerts(ts *toolkit.Snapshot, rs *releases.Snapshot, cases []dispatch.Case) []Alert {
+	if !h.ownsDispatch() {
+		return nil
+	}
+	h.alertMu.Lock()
+	defer h.alertMu.Unlock()
+	var out []Alert
+	if h.opts.Dispatcher != nil {
+		out = append(out, h.alerter.ReleaseDue(cases)...)
+	}
+	if rs != nil {
+		out = append(out, h.alerter.ReleasesWaiting(*rs)...)
+	}
+	if ts != nil {
+		out = append(out, h.alerter.Toolkit(*ts)...)
+	}
+	return out
+}
+
 // Snapshot returns the current state.
 func (h *Hub) Snapshot() Snapshot {
 	h.mu.Lock()
@@ -977,24 +999,7 @@ func (h *Hub) publish() {
 	snap := h.snap
 	h.mu.Unlock()
 
-	if ts != nil && h.ownsDispatch() {
-		h.alertMu.Lock()
-		alerts := h.alerter.Toolkit(*ts)
-		h.alertMu.Unlock()
-		defer h.post(alerts) // after the snapshot that shows them
-	}
-	if rs != nil && h.ownsDispatch() {
-		h.alertMu.Lock()
-		alerts := h.alerter.ReleasesWaiting(*rs)
-		h.alertMu.Unlock()
-		defer h.post(alerts)
-	}
-	if h.opts.Dispatcher != nil && h.ownsDispatch() {
-		h.alertMu.Lock()
-		alerts := h.alerter.ReleaseDue(cases)
-		h.alertMu.Unlock()
-		defer h.post(alerts)
-	}
+	defer h.post(h.ownedAlerts(ts, rs, cases)) // after the snapshot that shows them
 
 	h.subsMu.Lock()
 	defer h.subsMu.Unlock()

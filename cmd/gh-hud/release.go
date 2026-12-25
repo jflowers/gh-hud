@@ -410,45 +410,17 @@ func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
 		fmt.Fprintf(p.Err, "gh-hud release %s: %s\n", verb, fmt.Sprintf(format, a...))
 		return 1
 	}
-	var waiting []releases.Waiting
-	if rs := b.Snapshot().Releases; rs != nil {
-		for _, r := range rs.Repos {
-			if r.Repo == p.Repo {
-				waiting = r.Waiting
-			}
-		}
-	}
-	var w releases.Waiting
-	switch {
-	case p.RunID > 0:
-		w = releases.Waiting{Repo: p.Repo, RunID: p.RunID}
-		for _, x := range waiting {
-			if x.RunID == p.RunID {
-				w = x
-			}
-		}
-	case len(waiting) == 1:
-		w = waiting[0]
-	case len(waiting) == 0:
-		return fail("no release run of %s waits on your review (as the hub last read it)", p.Repo)
-	default:
-		for _, x := range waiting {
-			printWaiting(p.Err, x)
-		}
-		return fail("%d runs of %s wait on your review: name one by its ID", len(waiting), p.Repo)
+	w, why := pickWaiting(b, p)
+	if why != "" {
+		return fail("%s", why)
 	}
 	if p.JSON {
 		return reviewReleaseJSON(ctx, b, p, w, fail)
 	}
 	printWaiting(p.Out, w)
 	if !p.Yes {
-		if !p.Terminal {
-			return fail("not a terminal: pass -y to %s", verb)
-		}
-		fmt.Fprintf(p.Out, "%s run %d of %s? [y/N] ", strings.ToUpper(verb[:1])+verb[1:], w.RunID, p.Repo)
-		answer, _ := bufio.NewReader(p.In).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			return fail("left waiting")
+		if why := confirmReview(p, w, verb); why != "" {
+			return fail("%s", why)
 		}
 	}
 	got, err := b.ReviewRelease(ctx, p.Repo, w.RunID, p.Approve)
@@ -457,6 +429,53 @@ func reviewRelease(ctx context.Context, b reviewer, p reviewParams) int {
 	}
 	fmt.Fprintf(p.Out, "%s %s\n", p.done(), firstNonEmpty(got.URL, w.URL, fmt.Sprintf("run %d", w.RunID)))
 	return 0
+}
+
+// pickWaiting is the run p names, as the hub last read p.Repo: the one
+// with p.RunID, or the only one waiting. Without one it says why, and
+// prints the runs to choose from when more than one waits.
+func pickWaiting(b reviewer, p reviewParams) (releases.Waiting, string) {
+	var waiting []releases.Waiting
+	if rs := b.Snapshot().Releases; rs != nil {
+		for _, r := range rs.Repos {
+			if r.Repo == p.Repo {
+				waiting = r.Waiting
+			}
+		}
+	}
+	switch {
+	case p.RunID > 0:
+		w := releases.Waiting{Repo: p.Repo, RunID: p.RunID}
+		for _, x := range waiting {
+			if x.RunID == p.RunID {
+				w = x
+			}
+		}
+		return w, ""
+	case len(waiting) == 1:
+		return waiting[0], ""
+	case len(waiting) == 0:
+		return releases.Waiting{}, fmt.Sprintf("no release run of %s waits on your review (as the hub last read it)", p.Repo)
+	default:
+		for _, x := range waiting {
+			printWaiting(p.Err, x)
+		}
+		return releases.Waiting{}, fmt.Sprintf("%d runs of %s wait on your review: name one by its ID", len(waiting), p.Repo)
+	}
+}
+
+// confirmReview asks whether to verb run w, and says why not when the
+// answer isn't yes or no one can answer.
+func confirmReview(p reviewParams, w releases.Waiting, verb string) string {
+	if !p.Terminal {
+		return "not a terminal: pass -y to " + verb
+	}
+	fmt.Fprintf(p.Out, "%s run %d of %s? [y/N] ", strings.ToUpper(verb[:1])+verb[1:], w.RunID, p.Repo)
+	answer, _ := bufio.NewReader(p.In).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return "left waiting"
+	}
+	return ""
 }
 
 // reviewReleaseJSON is reviewRelease for -json, once it has found the
