@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/atomicfile"
 )
 
 // Stage is where a rollout stands.
@@ -308,10 +310,7 @@ func (c *Coordinator) save() {
 	if err != nil {
 		return
 	}
-	tmp := c.statePath() + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) == nil {
-		_ = os.Rename(tmp, c.statePath())
-	}
+	_ = atomicfile.Write(c.statePath(), data)
 }
 
 // Snapshot returns the current state; slices are copies.

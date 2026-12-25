@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/atomicfile"
 	"github.com/jflowers/gh-hud/internal/config"
 )
 
@@ -162,8 +163,5 @@ func (c *Coordinator) persistLocked() {
 	}
 	// Through a rename: a quit part way through a write in place would
 	// leave a file that doesn't parse, and the rollout forgotten.
-	tmp := c.statePath() + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) == nil {
-		_ = os.Rename(tmp, c.statePath())
-	}
+	_ = atomicfile.Write(c.statePath(), data)
 }

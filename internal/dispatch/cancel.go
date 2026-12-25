@@ -276,8 +276,7 @@ func (d *Dispatcher) saveSkipsLocked() {
 		return
 	}
 	path := filepath.Join(d.o().StateDir, skipsName)
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) != nil || os.Rename(tmp, path) != nil {
+	if !writeAtomic(path, data) {
 		return
 	}
 	if st, err := os.Stat(path); err == nil {
