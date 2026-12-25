@@ -92,54 +92,68 @@ an existing spec's requirements.
 
 ## Constitution Alignment
 
-Assessed against the org constitution
-(`.specify/memory/constitution.md`).
+Assessed against gh-hud's own constitution
+(`.specify/memory/constitution.md`, principles
+I-VI). Corrected per spec review: this table
+originally cited the org template's principles,
+which do not govern this repo.
 
-### I. Autonomous Collaboration
-
-**Assessment**: PASS
-
-The change keeps cross-package quoting autonomous:
-no new coordination surface, no runtime dependency
-on a heavy package from a lightweight one, outcomes
-remain self-describing through the same return
-values.
-
-### II. Composability First
+### I. The Owner Decides
 
 **Assessment**: PASS
 
-Extracts a composable, stdlib-only primitive
-instead of coupling slacknotify to lean's graph.
-The shared package has no dependencies beyond
-stdlib and is open to reuse without layering
-violation.
+The change is a prepared-and-proposed refactor:
+it merges nothing, cuts nothing and clears no
+gate on its own. It lands through a pull request
+with CI passing and an approving review.
 
-### III. Observable Quality
-
-**Assessment**: PASS
-
-Behavior is observable through exact string
-comparisons. Existing call-site tests that assert
-command lines (for example slacknotify's fake Runner
-asserting `'/opt/gsn' 'nudge' …`) continue to
-prove the contract without timing or subprocess
-dependence.
-
-### IV. Testability
+### II. Never Lose Work
 
 **Assessment**: PASS
 
-The shared escaper is a pure function with table
-coverage including the `'\''` path; call-site
-tests remain independent with fresh state and
-assert exact results.
+Pure delegation refactor: no state files, no
+resets, no discards of uncommitted work. Rollback
+is reverting the PR, and quoting output is
+identical either way.
 
-### V. Security by Default
+### III. Fail Closed, and Say Why
 
 **Assessment**: PASS
 
-Quoting is a security boundary for shell
-injection; centralizing the single correct
-implementation reduces drift risk. No inputs
-bypass validation and no new privilege is added.
+No new failure paths: quoting output is
+byte-for-byte identical for every input, and every
+existing error message is unchanged. The
+deduplication is provable (the grep proof in
+design D3) rather than assumed.
+
+### IV. One Hub, Many Clients
+
+**Assessment**: PASS
+
+No proto field, API or snapshot changes: the hub
+and its clients keep their contract untouched.
+The refactor is internal Go code only, additive
+at the package level.
+
+### V. Least Access
+
+**Assessment**: PASS
+
+Quoting is the validation that keeps text from
+GitHub, agents and clients inert before it reaches
+a command. Centralizing one correct implementation
+strengthens that boundary; no new GitHub access,
+token or privilege is added.
+
+### VI. Tests Prove Behavior
+
+**Assessment**: PASS
+
+No behavior change to assert as a user-visible
+delta, but every call site stays under exact-output
+tests (lean, dispatch, slacknotify command lines),
+the shared escaper gains a byte-for-byte table
+including the `'\''` path, and the bash injection
+check skips where bash is unavailable rather than
+failing. Tests stay offline, unordered and
+timing-free.

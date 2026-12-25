@@ -49,6 +49,25 @@ behavior change from the current verbatim form.
   `'EVIL'\'') ;; *) echo pwned'` and a shell that
   evaluates `printf %s quoted` prints the input
   verbatim without executing `echo pwned`
+  (checked where a POSIX shell is available; the
+  check skips, rather than fails, under Go's
+  short-test mode or where none is found)
+
+#### Scenario: Empty string quotes as an empty argument
+
+- **GIVEN** the empty string
+- **WHEN** the escaper quotes it
+- **THEN** it returns `''` — a quoted empty
+  argument, never a bare empty word
+
+#### Scenario: Newlines and control characters stay inert
+
+- **GIVEN** an input embedding a newline, such as
+  `two\nlines`
+- **WHEN** the escaper quotes it
+- **THEN** it returns `'two\nlines'` with the
+  newline inert inside the single quotes, so a
+  shell reads one word rather than two commands
 
 ### Requirement: Tilde-aware quoting preserves leading tilde
 
