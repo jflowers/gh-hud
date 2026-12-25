@@ -105,7 +105,10 @@ func ciCheck(ctx context.Context, api API, repo, sha string, required []string) 
 
 // requiredCheck judges runs by the ci_checks names alone: each one's
 // first run (GitHub lists the newest first) must have concluded success.
-// A name with no run is "not run"; one still going names its status.
+// A name with no run is "not run"; one still going names its status. One
+// GitHub says completed but gives no conclusion is "completed with no
+// conclusion": GitHub has produced such runs, and a bare "completed" reads
+// as a pass.
 func requiredCheck(runs []checkRun, short string, required []string) Check {
 	var bad []string
 	for _, name := range required {
@@ -114,13 +117,7 @@ func requiredCheck(runs []checkRun, short string, required []string) Check {
 			if r.Name != name {
 				continue
 			}
-			state = r.Conclusion
-			if state == "" {
-				state = r.Status
-			}
-			if state == "" {
-				state = "not finished"
-			}
+			state = runState(r)
 			break
 		}
 		if state != "success" {
@@ -131,6 +128,20 @@ func requiredCheck(runs []checkRun, short string, required []string) Check {
 		return Check{Name: CheckCI, Detail: short + ": ci_checks not passed: " + strings.Join(bad, ", ")}
 	}
 	return Check{Name: CheckCI, OK: true, Detail: "ci_checks passed on " + short + ": " + strings.Join(required, ", ")}
+}
+
+// runState is how requiredCheck names a run's state: its conclusion, else
+// its status, else "not finished".
+func runState(r checkRun) string {
+	switch {
+	case r.Conclusion != "":
+		return r.Conclusion
+	case r.Status == "completed":
+		return "completed with no conclusion"
+	case r.Status != "":
+		return r.Status
+	}
+	return "not finished"
 }
 
 // shortSHA is a commit's first seven characters.

@@ -101,6 +101,13 @@ func TestCICheck_CIChecks(t *testing.T) {
 			{"name": "Lint", "status": "completed", "conclusion": "failure"}`,
 			true, "ci_checks passed"},
 		{"no check runs at all", ``, false, "Lint not run, Test (ubuntu-latest) not run, Vulnerabilities not run"},
+		// GitHub has given completed runs a null conclusion: that is not
+		// a pass, and must not read as one.
+		{"completed with a null conclusion", `{"name": "Lint", "status": "completed", "conclusion": null},
+			` + required("success", "success", "success"), false,
+			"1111111: ci_checks not passed: Lint completed with no conclusion"},
+		{"no status or conclusion", `{"name": "Lint", "conclusion": null}`, false,
+			"1111111: ci_checks not passed: Lint not finished, Test (ubuntu-latest) not run, Vulnerabilities not run"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

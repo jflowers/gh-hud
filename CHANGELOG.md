@@ -339,6 +339,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A release plan names a `ci_checks` check that GitHub marked completed
+  without a conclusion as `<name> completed with no conclusion` (#813). It
+  read `<name> completed`, which looks like a pass; it still blocks the
+  release, as it did.
+
 - Auto-merge is turned on for your PR while its review is still due or
   running, so GitHub merges it on the approval. It used to wait for the
   review to end. Where CI is quick, the review started before gh-hud could

@@ -476,7 +476,8 @@ sheet shows:
   - there are commits since the latest tag;
   - CI passed on the commit. When the release workflow passes ship a
     `ci_checks` list, only those checks count, and each must have
-    concluded success, exactly as ship's preflight checks them; other
+    concluded success, exactly as ship's preflight checks them (one
+    GitHub marked completed with no conclusion fails, and says so); other
     check runs, finished or not, don't count. Without `ci_checks`, every
     check run on the commit must have finished and none failed, where a
     macOS job that never got a runner doesn't count; a check still queued
