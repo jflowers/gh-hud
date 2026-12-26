@@ -37,7 +37,8 @@ func reasonOf(e model.SectionError) string {
 //
 // A section that didn't get to report keeps its state, since nothing says
 // it recovered: every other section when the user lookup fails (FetchAll
-// stops there), and whether a section is cut short while it is failing.
+// stops there), a check the refresh skipped, and whether a section is cut
+// short while it is failing.
 func (l *refreshLog) lines(res *model.FetchResult) []string {
 	failed := map[string]map[string]bool{}
 	var newErrs []model.SectionError
@@ -57,7 +58,7 @@ func (l *refreshLog) lines(res *model.FetchResult) []string {
 	}
 	stopped := failed["user"] != nil
 	for s, reasons := range l.failed {
-		if stopped && failed[s] == nil {
+		if failed[s] == nil && (stopped || res.Skipped(s)) {
 			failed[s] = reasons
 		}
 	}

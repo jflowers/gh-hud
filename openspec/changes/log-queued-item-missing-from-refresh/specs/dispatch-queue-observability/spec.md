@@ -32,10 +32,12 @@ the reason holds; a different request ID or time of day in the
 error is not a new reason. When a failing section reports
 without an error, the hub MUST log once that it is no longer
 failing. A failed `user` lookup stops the refresh before the
-other sections run, so it MUST NOT count as their recovery.
-Section names and error text are
-external data: each log line MUST be single-line, with control
-characters and line breaks replaced by spaces (the hub's
+other sections run, so it MUST NOT count as their recovery. Nor
+does a refresh that skipped a check because it had nothing to ask
+about (`FetchResult.Skipped`: `notification-states`,
+`base-checks`). Section names and error text are external data:
+each log line MUST be single-line, with control characters
+and line breaks replaced by spaces (the hub's
 existing `logSafe` pattern) before the text reaches the log,
 and any external text longer than a fixed cap (512 bytes) MUST
 be truncated with a visible marker so one huge error cannot
@@ -63,6 +65,13 @@ flood the log.
 - **WHEN** `Hub.fetch` publishes all three
 - **THEN** the log holds one line for the failure and one saying
   `my-prs` is no longer failing
+
+#### Scenario: A failing check is skipped
+
+- **GIVEN** a fetch whose `Errors` hold `base-checks: rate limited`,
+  then one that skipped `base-checks`
+- **WHEN** `Hub.fetch` publishes both
+- **THEN** the log does not say `base-checks` is no longer failing
 
 #### Scenario: Two failures in one fetch
 

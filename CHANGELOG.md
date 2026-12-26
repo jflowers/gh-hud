@@ -380,8 +380,10 @@ under [Unreleased] until a release tags them.
   (`refresh section "assigned-prs" failed: rate limited`,
   `refresh section "queue-sweep" cut short: shown 50 total 87`), when
   its error changes, and when it recovers, not on every refresh in
-  between. A queued entry whose item the refresh doesn't carry — a hand start waiting its
-  turn included — logs
+  between. A check the refresh had nothing to ask about (`base-checks`
+  when your PR searches failed, say) keeps its state; it used to be
+  logged as recovered. A queued entry whose item the refresh doesn't
+  carry — a hand start waiting its turn included — logs
   `queued <task> <ref> missing: not in the latest refresh` once, with the
   last fetch's failed and cut-short sections appended as context when it
   had any (` (refresh: assigned-prs failed, queue-sweep cut short
