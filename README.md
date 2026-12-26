@@ -101,8 +101,9 @@ Your own sections (Mine, Review, Issues and the `by_label` issues) read
 every match, page by page, up to 300 each: auto-merge, the merge train,
 learnings approval and auto-dispatch act only on items the dashboard has.
 The queue sweep, others' PRs in the agent review window, reads up to
-`limit` (default 100), since it's the costly search: a page of 15 PRs is
-about 17 GraphQL points. A section whose search matched more than it
+`limit` (default 100). A page of 15 PRs is about 2 GraphQL points, plus
+about 1 for every 50 unresolved review threads: only those have their
+comments read. A section whose search matched more than it
 read says so (`⚠ 1 cut short` in the footer, the count in the legend,
 and `queue-sweep: 100 of 140 shown` on the apps' status line).
 

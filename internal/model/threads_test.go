@@ -96,8 +96,8 @@ func TestBotThreadResolvedByBot(t *testing.T) {
 
 // The query reads the last comment's body, for the review-resolve marker.
 func TestThreadsQueryReadsLastBody(t *testing.T) {
-	if !strings.Contains(prFields, "last: comments(last: 1) { nodes { author { login __typename } body } }") {
-		t.Error("prFields doesn't read the last thread comment's body")
+	if !strings.Contains(threadCommentsQuery, "last: comments(last: 1) { nodes { author { login __typename } body } }") {
+		t.Error("threadCommentsQuery doesn't read the last thread comment's body")
 	}
 }
 
@@ -317,7 +317,7 @@ func TestThreadsByAppNotInKnownBots(t *testing.T) {
 		t.Errorf("Thread %d, ThreadOpen %d, BotThread %d, BotThreadOpen %d; want 1, 1, 2, 1",
 			it.Thread, it.ThreadOpen, it.BotThread, it.BotThreadOpen)
 	}
-	if !strings.Contains(threadFields, "login __typename") {
+	if !strings.Contains(threadCommentsQuery, "comments(first: 1) { nodes { author { login __typename } } }") {
 		t.Error("the query doesn't ask for the author's type")
 	}
 }

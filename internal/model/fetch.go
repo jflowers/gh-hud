@@ -150,6 +150,9 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 				return err
 			}
 			olderThreads(ctx, c, nodes, timeout)
+			if err := readThreadComments(ctx, c, nodes, timeout); err != nil {
+				return err
+			}
 			mu.Lock()
 			cut(name, len(nodes), total)
 			for _, n := range nodes {
@@ -202,9 +205,12 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 	// updated, the ones most likely stuck (#184, #198).
 	prSection("review-requested", orgs+"review-requested:@me", CatRQ, MyPRsCap)
 	prSection("assigned-prs", orgs+"assignee:@me", CatRQ, MyPRsCap)
-	prSection("my-prs", orgs+"author:@me", CatMy, MyPRsCap)
-	if cfg.MyPRsEverywhere && len(cfg.Orgs) > 0 { // with no orgs, my-prs already is everywhere
+	// my_prs_everywhere widens the search, so the one in orgs would only
+	// read the same PRs again. With no orgs, my-prs already is everywhere.
+	if cfg.MyPRsEverywhere && len(cfg.Orgs) > 0 {
 		prSection("my-prs-everywhere", "author:@me", CatMy, MyPRsCap)
+	} else {
+		prSection("my-prs", orgs+"author:@me", CatMy, MyPRsCap)
 	}
 	// chore_repos outside orgs (private uf overlays): gh-hud merges its own
 	// learnings and toolkit PRs there, so it must see them.
@@ -215,8 +221,9 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 	// candidates for agent review. Requires orgs; without them the sweep
 	// would cover all of GitHub. The search date is day-granular, so
 	// ReviewQueueReady re-checks the window against UpdatedAt exactly.
-	// Others' PRs are the costly search (a page of 15 is ~17 GraphQL
-	// points), so it reads up to limit, not MyPRsCap.
+	// Others' PRs can be many (a page of 15 is ~2 GraphQL points, and the
+	// comments on their open threads ~1 per 50), so it reads up to limit,
+	// not MyPRsCap.
 	if len(cfg.Orgs) > 0 {
 		cutoff := start.Add(-time.Duration(cfg.QueueWindowHours) * time.Hour)
 		prSection("queue-sweep", orgs+"-author:@me updated:>"+cutoff.Format("2006-01-02"), 0, cfg.Limit)

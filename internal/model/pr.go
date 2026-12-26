@@ -554,11 +554,11 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	// Unresolved threads, split by who opened them: review bots (qodo,
 	// fullsend-ai-review, ...) leave many threads that shouldn't look as
 	// urgent as a human reviewer's.
-	// The query reads the newest 50 threads (100 cost twice the GraphQL
-	// points on every refresh): open ones are almost always the recent ones,
-	// so a long-lived PR's fresh findings aren't hidden behind its resolved
-	// history. A PR with more is read back further (olderThreads); one
-	// that couldn't be read all the way stays ThreadsMore.
+	// The query reads the newest 50 threads: open ones are almost always the
+	// recent ones, so a long-lived PR's fresh findings aren't hidden behind
+	// its resolved history. A PR with more is read back further
+	// (olderThreads); one that couldn't be read all the way stays
+	// ThreadsMore. Only unresolved ones have comments (readThreadComments).
 	it.ThreadsMore = n.Threads.PageInfo.HasPreviousPage
 	it.ThreadsRequired = threadsRequired(n)
 	for _, t := range n.Threads.Nodes {

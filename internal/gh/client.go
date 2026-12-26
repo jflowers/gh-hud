@@ -78,7 +78,7 @@ type graphqlEnvelope struct {
 	} `json:"errors"`
 }
 
-// Graphql runs a GraphQL query with string/int variables and decodes
+// Graphql runs a GraphQL query with string, int or []string variables and decodes
 // response.data into out.
 func (c *Client) Graphql(ctx context.Context, query string, vars map[string]any, out any) error {
 	args := []string{"api", "graphql", "-f", "query=" + query}
@@ -88,6 +88,10 @@ func (c *Client) Graphql(ctx context.Context, query string, vars map[string]any,
 			args = append(args, "-f", k+"="+val)
 		case int:
 			args = append(args, "-F", fmt.Sprintf("%s=%d", k, val))
+		case []string:
+			for _, s := range val {
+				args = append(args, "-f", k+"[]="+s)
+			}
 		default:
 			return fmt.Errorf("unsupported variable type %T for %s", v, k)
 		}

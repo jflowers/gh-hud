@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,7 +12,28 @@ import (
 
 // threadFields are the ReviewThread fields an Item reads, shared by the PR
 // query's newest threads and the older ones olderThreads pages back to.
-const threadFields = `id isResolved isOutdated comments(first: 1) { nodes { author { login __typename } } } last: comments(last: 1) { nodes { author { login __typename } body } }`
+// They leave the comments out: GitHub charges for what a query could
+// return, so asking for them on up to 50 threads a PR was most of a
+// refresh's cost, and only an unresolved thread's are used
+// (readThreadComments).
+const threadFields = `id isResolved isOutdated`
+
+// threadCommentsQuery reads the comments an Item needs from review threads:
+// who opened each one, and its last word.
+const threadCommentsQuery = `
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on PullRequestReviewThread {
+      id
+      comments(first: 1) { nodes { author { login __typename } } }
+      last: comments(last: 1) { nodes { author { login __typename } body } }
+    }
+  }
+}`
+
+// threadCommentsBatch is how many threads one threadCommentsQuery reads:
+// about one GraphQL point, and half of the 100 ids GitHub takes.
+const threadCommentsBatch = 50
 
 // threadPage is a page of a PR's review threads, newest last.
 type threadPage struct {
@@ -129,4 +152,52 @@ func readOlderThreads(nodes []prNode, page func(owner, name string, num int, bef
 		n.Threads.PageInfo.HasPreviousPage = false
 		n.Threads.PageInfo.StartCursor = ""
 	}
+}
+
+// readThreadComments fills in the comments of every unresolved thread in
+// nodes. Run it after olderThreads, so the older ones are read too. A
+// thread without its comments would count as a person's, still to answer,
+// so any that can't be read is an error, not a gap. A pageTimeout of 0
+// bounds the reads by ctx alone.
+func readThreadComments(ctx context.Context, c *gh.Client, nodes []prNode, pageTimeout time.Duration) error {
+	open := map[string]*threadNode{}
+	var ids []string
+	for i := range nodes {
+		threads := nodes[i].Threads.Nodes
+		for k := range threads {
+			if t := &threads[k]; !t.IsResolved {
+				open[t.ID] = t
+				ids = append(ids, t.ID)
+			}
+		}
+	}
+	for batch := range slices.Chunk(ids, threadCommentsBatch) {
+		var res struct {
+			Nodes []*threadNode `json:"nodes"`
+		}
+		pctx, cancel := ctx, context.CancelFunc(func() {})
+		if pageTimeout > 0 {
+			pctx, cancel = context.WithTimeout(ctx, pageTimeout)
+		}
+		err := c.Graphql(pctx, threadCommentsQuery, map[string]any{"ids": batch}, &res)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("read review thread comments: %w", err)
+		}
+		for _, got := range res.Nodes {
+			if got == nil {
+				continue
+			}
+			if t := open[got.ID]; t != nil {
+				t.Comments, t.Last = got.Comments, got.Last
+				delete(open, got.ID)
+			}
+		}
+		for _, id := range batch {
+			if open[id] != nil {
+				return fmt.Errorf("read review thread comments: GitHub left out thread %q", id)
+			}
+		}
+	}
+	return nil
 }
