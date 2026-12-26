@@ -147,22 +147,41 @@ func TestReleaseWorkflow_ReadsCIChecksAndPin(t *testing.T) {
 	if want := []string{"Lint", "Test (ubuntu-latest)", "Vulnerabilities"}; !slices.Equal(checks, want) || why != "" {
 		t.Errorf("ci_checks = %q (%s), want %q", checks, why, want)
 	}
-	if w := (releaseWorkflow{Pin: pinOf(raw)}); w.Pin == "" || w.OldPin() != "" {
-		t.Errorf("pin %q, old %q: want v0.14.0 or later, not old", w.Pin, w.OldPin())
+	w := releaseWorkflow{}
+	w.Pin, w.PinUnreadable = pinOf(raw)
+	if w.Pin == "" || w.OldPin() != "" || w.PinUnreadable {
+		t.Errorf("pin %q, unreadable %v, old %q: want v0.14.0 or later, readable", w.Pin, w.PinUnreadable, w.OldPin())
 	}
 
-	for src, want := range map[string]string{
-		"uses: jflowers/ship/.github/workflows/tag-release.yml@abc # v0.13.0\n":                                                           "v0.13.0",
-		"uses: jflowers/ship/.github/workflows/npm-release.yml@v0.12.1\n":                                                                 "v0.12.1",
-		"uses: jflowers/ship/.github/workflows/cue-release.yml@abc #v0.14.0\n":                                                            "",
-		"uses: jflowers/ship/.github/workflows/tag-release.yml@abc # v1.0.0\n":                                                            "",
-		"uses: jflowers/ship/.github/workflows/tag-release.yml@abc\n":                                                                     "", // no version to read
-		"uses: jflowers/ship/.github/workflows/go-release.yml@abc # v0.10.0\n":                                                            "", // takes any branch
-		"a: jflowers/ship/.github/workflows/tag-release.yml@x # v0.14.0\nb: jflowers/ship/.github/workflows/npm-release.yml@y # v0.9.0\n": "v0.9.0",
+	// pin, unreadable and old pin: an unreadable pin — a bare SHA without
+	// the comment, a prerelease or branch ref — is no pin, but flagged, so
+	// the plan can say so instead of reading as new enough (#853).
+	for _, c := range []struct {
+		name       string
+		src        string
+		pin        string
+		unreadable bool
+		old        string
+	}{
+		{"a pin comment below an old ref", "uses: jflowers/ship/.github/workflows/tag-release.yml@abc # v0.13.0\n", "v0.13.0", false, "v0.13.0"},
+		{"a version ref", "uses: jflowers/ship/.github/workflows/npm-release.yml@v0.12.1\n", "v0.12.1", false, "v0.12.1"},
+		{"a new-enough pin comment", "uses: jflowers/ship/.github/workflows/cue-release.yml@abc #v0.14.0\n", "v0.14.0", false, ""},
+		{"a newer pin comment", "uses: jflowers/ship/.github/workflows/tag-release.yml@abc # v1.0.0\n", "v1.0.0", false, ""},
+		{"a bare SHA without the comment", "uses: jflowers/ship/.github/workflows/tag-release.yml@abc\n", "", true, ""},
+		{"a prerelease ref", "uses: jflowers/ship/.github/workflows/tag-release.yml@v0.13.0-rc1\n", "", true, ""},
+		{"a branch ref", "uses: jflowers/ship/.github/workflows/tag-release.yml@main\n", "", true, ""},
+		{"a readable pin beside an unreadable one", "a: jflowers/ship/.github/workflows/tag-release.yml@x # v0.14.0\nb: jflowers/ship/.github/workflows/npm-release.yml@abc\n", "v0.14.0", true, ""},
+		{"the lowest of two pins", "a: jflowers/ship/.github/workflows/tag-release.yml@x # v0.14.0\nb: jflowers/ship/.github/workflows/npm-release.yml@y # v0.9.0\n", "v0.9.0", false, "v0.9.0"},
+		{"go-release takes any branch", "uses: jflowers/ship/.github/workflows/go-release.yml@abc # v0.10.0\n", "", false, ""},
 	} {
-		if got := (releaseWorkflow{Pin: pinOf([]byte(src))}).OldPin(); got != want {
-			t.Errorf("old pin of %q = %q, want %q", src, got, want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			w := releaseWorkflow{}
+			w.Pin, w.PinUnreadable = pinOf([]byte(c.src))
+			if w.Pin != c.pin || w.PinUnreadable != c.unreadable || w.OldPin() != c.old {
+				t.Errorf("pinOf(%q): pin %q unreadable %v old %q, want %q %v %q",
+					c.src, w.Pin, w.PinUnreadable, w.OldPin(), c.pin, c.unreadable, c.old)
+			}
+		})
 	}
 
 	for src, want := range map[string]string{
@@ -387,6 +406,48 @@ func TestNewPlan_OldPinRefusesAnOlderCommit(t *testing.T) {
 	if p, err = NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"}); err != nil || !p.Ready() {
 		t.Errorf("green HEAD on an old pin: %v, %v", err, p.Failed())
 	}
+}
+
+// TestNewPlan_UnreadablePinPassesSayingSo: a pin gh-hud can't read a
+// version from can be any age, so the plan passes an older commit instead
+// of refusing it — ship's settings job decides in the run — but the check
+// says the pin is unreadable, so that refusal isn't a surprise (#853).
+func TestNewPlan_UnreadablePinPassesSayingSo(t *testing.T) {
+	want := "release.yml; its ship pin is unreadable, so gh-hud can't tell how old it is: ship's settings job decides"
+	for _, tc := range []struct{ name, yml string }{
+		{"a bare SHA without the pin comment", strings.Replace(gatedYML, " # v0.14.0", "", 1)},
+		{"a prerelease ref", strings.Replace(gatedYML, "b75cdbd500b23b273160103997dee113492e6a96 # v0.14.0", "v0.13.0-rc1", 1)},
+		{"a branch ref", strings.Replace(gatedYML, "b75cdbd500b23b273160103997dee113492e6a96 # v0.14.0", "main", 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := walkable()
+			f.resp["repos/acme/tool/contents/.github/workflows/release.yml"] = `{"content": "` + b64(tc.yml) + `"}`
+			p, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := checkOf(p, CheckWorkflow)
+			if !p.Ready() || !c.OK || c.Detail != want {
+				t.Errorf("workflow = %+v, ready %v: want ok with %q", c, p.Ready(), want)
+			}
+		})
+	}
+	// The note is the workflow's, not the commit's: a green HEAD, which no
+	// pin refuses, shows it too.
+	t.Run("a HEAD release", func(t *testing.T) {
+		f := walkable()
+		f.resp["repos/acme/tool/contents/.github/workflows/release.yml"] = `{"content": "` +
+			b64(strings.Replace(gatedYML, " # v0.14.0", "", 1)) + `"}`
+		f.resp[runsPath(head)] = `{"check_runs": [` + required("success", "success", "success") + `]}`
+		p, err := NewPlan(t.Context(), f, PlanOptions{Repo: "acme/tool"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := checkOf(p, CheckWorkflow)
+		if !p.Ready() || !c.OK || c.Detail != want || p.SHA != head {
+			t.Errorf("workflow = %+v, ready %v: want ok with %q", c, p.Ready(), want)
+		}
+	})
 }
 
 // cutGreen cuts v1.10.0 of walkable()'s green commit; the dispatch makes

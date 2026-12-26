@@ -311,6 +311,10 @@ under [Unreleased] until a release tags them.
     dispatch fails; a branch it can't delete is reported. A `tag-`,
     `npm-` or `cue-release.yml` caller pinning ship older than v0.14.0 can
     release only HEAD.
+  - A pin gh-hud can't read — a bare SHA without the `# vX.Y.Z` comment,
+    a prerelease or branch ref — passes the check with a note saying so:
+    gh-hud can't tell how old it is, and ship's preflight decides in the
+    run.
   - New commits on the branch after you plan no longer refuse the cut;
     the planned commit leaving the branch does.
   - `CutReleaseRequest` gains `sha` (jflowers/ship#74); `head` keeps its

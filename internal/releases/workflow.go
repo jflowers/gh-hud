@@ -31,6 +31,15 @@ type releaseWorkflow struct {
 	// a version ref) the caller pins tag-release.yml, npm-release.yml or
 	// cue-release.yml to; "" for none read.
 	Pin string
+	// PinUnreadable says the caller pins one of those workflows to a ref
+	// no version reads out of: a bare SHA without the pin comment, a
+	// prerelease or branch ref. Pin is "" then, so without this flag an
+	// unreadable pin would read as new enough. The release still isn't
+	// refused — ship re-checks the pin in its own preflight, which is why
+	// gh-hud fails open — but the plan's workflow check says the pin is
+	// unreadable. A bool, not a CIChecksErr-style message, because the
+	// reason never varies; the wording lives in workflowCheck (#853).
+	PinUnreadable bool
 	// Nonce says the workflow declares a nonce workflow_dispatch input
 	// (#829): a cut sends one, and the run name carries it.
 	Nonce bool
@@ -43,7 +52,8 @@ type releaseWorkflow struct {
 const releaseBranchSince = "v0.14.0"
 
 // OldPin is the pin when it's older than releaseBranchSince, "" when it
-// isn't (or isn't known).
+// isn't (or isn't known — PinUnreadable tells an unreadable pin from no
+// pin at all).
 func (w releaseWorkflow) OldPin() string {
 	if w.Pin != "" && semver.Compare(w.Pin, releaseBranchSince) < 0 {
 		return w.Pin
@@ -59,16 +69,22 @@ var (
 )
 
 // pinOf is the lowest ship version raw pins those workflows to, as ship's
-// old_pin reads it.
-func pinOf(raw []byte) string {
-	low := ""
+// old_pin reads it. unreadable says a pin is present that no version
+// reads out of — a bare SHA without the comment, a prerelease or branch
+// ref. It isn't refused: ship re-checks the pin in its own preflight, so
+// gh-hud discloses it in the plan's check detail instead (#853).
+func pinOf(raw []byte) (pin string, unreadable bool) {
 	for _, m := range shipPin.FindAll(raw, -1) {
 		v := string(trailingVer.Find(m))
-		if v != "" && (low == "" || semver.Compare(v, low) < 0) {
-			low = v
+		if v == "" {
+			unreadable = true
+			continue
+		}
+		if pin == "" || semver.Compare(v, pin) < 0 {
+			pin = v
 		}
 	}
-	return low
+	return pin, unreadable
 }
 
 // shipWorkflow is the repo's release workflow the way `gh ship` finds it:
@@ -101,7 +117,8 @@ func shipWorkflow(ctx context.Context, api API, repo string) (releaseWorkflow, e
 			return releaseWorkflow{}, fmt.Errorf("decode %s's %s: %w", repo, f.Name, err)
 		}
 		if ok, nonce := callsShipWithTag(raw); ok {
-			w := releaseWorkflow{File: f.Name, Pin: pinOf(raw), Nonce: nonce}
+			w := releaseWorkflow{File: f.Name, Nonce: nonce}
+			w.Pin, w.PinUnreadable = pinOf(raw)
 			w.CIChecks, w.CIChecksErr = ciChecksOf(raw)
 			return w, nil
 		}
