@@ -326,8 +326,8 @@ func approvedPR(num int) model.Item {
 // pass through RecordRefreshDiagnostics, end to end — the next two passes
 // without the item add nothing, and the pass that carries the item again
 // logs exactly one back-in line. The hub itself logs exactly one
-// diagnostics line for the failed fetch: clean fetches say nothing, and no
-// line repeats.
+// line for the failed fetch and one when the section recovers; no line
+// repeats.
 func TestQueuedMissing_EndToEnd(t *testing.T) {
 	// A real dispatcher, as in production: fresh state dirs, so this one
 	// owns dispatch; the review task configured; an empty local index, so
@@ -395,22 +395,23 @@ func TestQueuedMissing_EndToEnd(t *testing.T) {
 	}
 
 	// Fetches 2 and 3 with their passes: the entry is still missing, but
-	// the edge has fired and a clean fetch has nothing to say — the
-	// dispatcher's log still holds exactly the one line from the first
-	// pass.
+	// the edge has fired — the dispatcher's log still holds exactly the one
+	// line from the first pass. The hub says once that the section
+	// recovered.
+	hubWant = append(hubWant, `refresh section "assigned-prs" no longer failing`)
 	for range 2 {
 		h.fetch(ctx)
 		h.autoPass(ctx, absent)
 	}
 	if got := hubLog.logged(); !slices.Equal(got, hubWant) {
-		t.Errorf("hub log after the clean fetches = %q, want it still %q", got, hubWant)
+		t.Errorf("hub log after the clean fetches = %q, want %q", got, hubWant)
 	}
 	if got := dispLog.logged(); !slices.Equal(got, []string{missing}) {
 		t.Errorf("dispatcher log after the quiet passes = %q, want it still %q", got, missing)
 	}
 
 	// Fetch 4 and its pass: the queued PR is back — one back-in line, and
-	// the hub log still holds only the failed fetch's line.
+	// the hub log gains nothing.
 	h.fetch(ctx)
 	h.autoPass(ctx, present)
 	if got := hubLog.logged(); !slices.Equal(got, hubWant) {

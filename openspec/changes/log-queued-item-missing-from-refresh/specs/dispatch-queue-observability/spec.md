@@ -25,9 +25,15 @@ when the hub knows it, so an owner can explain a silent gap.
 `dispatch-queue-observability-FR-001`
 
 When a refresh completes with one or more `FetchResult.Errors`,
-the hub MUST log each failed section once for that fetch via
-its `Logf` seam, naming the section and its error, and MUST NOT
-log when `Errors` is empty. Section names and error text are
+the hub MUST log each section that starts failing, or fails for
+a new reason, once via its `Logf` seam, naming the section and
+its error. It MUST NOT repeat the line on later refreshes while
+the reason holds; a different request ID or time of day in the
+error is not a new reason. When a failing section reports
+without an error, the hub MUST log once that it is no longer
+failing. A failed `user` lookup stops the refresh before the
+other sections run, so it MUST NOT count as their recovery.
+Section names and error text are
 external data: each log line MUST be single-line, with control
 characters and line breaks replaced by spaces (the hub's
 existing `logSafe` pattern) before the text reaches the log,
@@ -45,9 +51,18 @@ flood the log.
 
 #### Scenario: All sections succeed
 
-- **GIVEN** a fetch result with empty `Errors`
+- **GIVEN** a fetch result with empty `Errors`, and no section
+  failing before it
 - **WHEN** `Hub.fetch` publishes it
 - **THEN** no section-failure log line is emitted for that fetch
+
+#### Scenario: A failure that lasts, then ends
+
+- **GIVEN** two fetches in a row whose `Errors` hold
+  `my-prs: rate limited`, then one with empty `Errors`
+- **WHEN** `Hub.fetch` publishes all three
+- **THEN** the log holds one line for the failure and one saying
+  `my-prs` is no longer failing
 
 #### Scenario: Two failures in one fetch
 
@@ -68,9 +83,12 @@ flood the log.
 `dispatch-queue-observability-FR-002`
 
 When a refresh completes with one or more `FetchResult.CutShort`
-entries, the hub MUST log each cut-short section once for that
-fetch via `Logf`, naming section, shown count and total, and MUST
-NOT log when `CutShort` is empty. Section names MUST be
+entries, the hub MUST log each section that starts being cut
+short once via `Logf`, naming section, shown count and total. It
+MUST NOT log again while the section stays cut short, even when
+the counts move, and MUST log once when it no longer is. A
+refresh in which the section or the `user` lookup failed MUST
+NOT count as that. Section names MUST be
 sanitized to a single line as FR-001 requires.
 
 #### Scenario: Queue sweep cut short
@@ -83,7 +101,8 @@ sanitized to a single line as FR-001 requires.
 
 #### Scenario: Nothing cut short
 
-- **GIVEN** a fetch result with empty `CutShort`
+- **GIVEN** a fetch result with empty `CutShort`, and no section
+  cut short before it
 - **WHEN** `Hub.fetch` publishes it
 - **THEN** no cut-short log line is emitted
 

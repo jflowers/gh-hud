@@ -83,7 +83,7 @@ func logUnsafeRune(r rune) bool {
 type RenderedDiagnostics struct {
 	// Lines is one log line per failed section and per cut-short section
 	// (FR-001, FR-002), failed sections first then cut-short ones, each
-	// logged once per fetch. Empty when the refresh was complete — an
+	// in the order given. Empty when the refresh was complete — an
 	// empty log is the success story.
 	Lines []string
 	// Cause is the compact refresh context a queued-missing line appends
