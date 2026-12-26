@@ -157,10 +157,68 @@ func TestCoordinatorDrift(t *testing.T) {
 		t.Errorf("a second fix: %v", err)
 	}
 
-	// The next pass keeps the fix while the drift lasts.
+	// The next pass keeps the fix while the drift lasts and its PR is open.
+	fx.f.answers["gh pr view https://github.com/acme/app/pull/7"] = `{"state":"OPEN"}`
 	fx.c.checkDrift(context.Background())
-	if d := fx.c.Snapshot().Drift[0]; d.Fix == "" {
+	if d := fx.c.Snapshot().Drift[0]; d.Fix != "https://github.com/acme/app/pull/7" {
 		t.Errorf("the fix went: %+v", d)
+	}
+}
+
+// A fix PR that was closed or merged while the target still drifts stops
+// blocking a new fix; one gh can't answer for still blocks it.
+func TestCoordinatorDriftFixPRDone(t *testing.T) {
+	const pr = "https://github.com/acme/app/pull/7"
+	for _, tc := range []struct {
+		name, answer string
+		fails        bool
+		want         string
+	}{
+		{name: "closed", answer: `{"state":"CLOSED"}`},
+		{name: "merged", answer: `{"state":"MERGED"}`},
+		{name: "gh fails", fails: true, want: pr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := driftCoord(t)
+			// A fix announces itself once it's done: wait on that, not a poll.
+			done := make(chan string, 2)
+			fx.c.opts.Notify = func(_, body string) { done <- body }
+			fx.c.checkDrift(context.Background())
+			if err := fx.c.FixDrift("acme/app"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := <-done, "acme/app: PR opened "+pr; got != want {
+				t.Fatalf("first fix: %q, want %q", got, want)
+			}
+			if d := fx.c.Snapshot().Drift[0]; d.Fix != pr {
+				t.Fatalf("after the fix: %+v", d)
+			}
+			fx.f.answers["gh pr view "+pr] = tc.answer
+			if tc.fails {
+				fx.f.fails = map[string]bool{"gh pr view " + pr: true}
+			}
+			fx.c.checkDrift(context.Background())
+			d := fx.c.Snapshot().Drift[0]
+			if !d.Drifted() || d.Fix != tc.want {
+				t.Fatalf("after the pass: %+v, want fix %q", d, tc.want)
+			}
+			err := fx.c.FixDrift("acme/app")
+			if tc.want != "" {
+				if want := "can't fix: acme/app already has a fix: " + pr; err == nil || err.Error() != want {
+					t.Fatalf("FixDrift = %v, want %q", err, want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("FixDrift = %v", err)
+			}
+			if got, want := <-done, "acme/app: PR opened "+pr; got != want {
+				t.Errorf("second fix: %q, want %q", got, want)
+			}
+			if got := fx.f.ran("gh pr create --repo acme/app"); len(got) != 2 {
+				t.Errorf("fix PRs opened: %d, want 2", len(got))
+			}
+		})
 	}
 }
 

@@ -351,6 +351,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A drift fix PR closed without ending the drift no longer blocks a new
+  fix. The drift check used to keep its link until the drift went, so
+  `gh-hud toolkit fix` refused with "already has a fix" for good. Now a
+  check drops the link of a fix PR that is closed or merged, and the repo
+  can be fixed again. A PR gh can't answer for keeps its link.
+
 - A Claude run on a macOS worker that ended at once could show as running,
   and hold its slot, until its four-hour limit: the launcher's stop could
   miss the `tail` that shows the log, which then ran on.
