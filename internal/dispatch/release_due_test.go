@@ -374,3 +374,64 @@ func TestRunReleaseCase(t *testing.T) {
 		t.Errorf("no answer: %+v", got[0].Decision)
 	}
 }
+
+// SnoozeRelease reads and writes the snoozes file without d.mu, so a slow
+// disk doesn't stall the rest of the dispatcher, but under snoozeMu, which
+// keeps one snooze's read-modify-write whole (#563). The train still takes
+// each snooze at once, and a second snooze keeps the first.
+func TestSnoozeRelease_FileIOOutsideMu(t *testing.T) {
+	other := dueRepo()
+	other.Repo = "acme/other"
+	d, _ := releaseDispatcher(t, dueRepo(), other)
+	var steps []string
+	d.mu.Lock()
+	d.snoozeIO = func(step string) {
+		steps = append(steps, step)
+		if !d.mu.TryLock() {
+			t.Errorf("%s: d.mu is held during the file step", step)
+		} else {
+			d.mu.Unlock()
+		}
+		if d.snoozeMu.TryLock() {
+			d.snoozeMu.Unlock()
+			t.Errorf("%s: snoozeMu isn't held during the file step", step)
+		}
+	}
+	d.mu.Unlock()
+
+	now := time.Now()
+	if _, err := d.SnoozeRelease("acme/tool", time.Hour, now); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"read", "write"}; !reflect.DeepEqual(steps, want) {
+		t.Errorf("file steps = %q, want %q", steps, want)
+	}
+	// The train takes the snooze at once: only acme/other is still due.
+	cs := releaseCases(d)
+	if len(cs) != 1 || cs[0].ID != "release_due|acme/other|v1.2.0" {
+		t.Errorf("cases after the snooze = %+v, want only acme/other's", cs)
+	}
+
+	// The next snooze keeps the first.
+	if _, err := d.SnoozeRelease("acme/other", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if cs := releaseCases(d); len(cs) != 0 {
+		t.Errorf("cases after both snoozes = %+v, want none", cs)
+	}
+	data, err := os.ReadFile(d.releaseSnoozesPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []ReleaseSnooze
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []ReleaseSnooze{
+		{Repo: "acme/other", Latest: "v1.2.0"},
+		{Repo: "acme/tool", Latest: "v1.2.0", Until: now.Add(time.Hour)},
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1].Repo != want[1].Repo || got[1].Latest != want[1].Latest || !got[1].Until.Equal(want[1].Until) {
+		t.Errorf("snoozes file = %+v, want %+v", got, want)
+	}
+}

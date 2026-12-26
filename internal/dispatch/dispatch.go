@@ -587,9 +587,15 @@ type Dispatcher struct {
 	// releaseAsk stands in for askAgent on them in tests. snoozesBad is why
 	// the snoozes file last couldn't be read, already logged; logf stands
 	// in for log.Printf in tests — set directly in this package, or
-	// through Options.Logf at New from outside it.
+	// through Options.Logf at New from outside it. snoozeMu serializes
+	// SnoozeRelease's read and write of the snoozes file, which it does
+	// outside mu (#563); it is taken before mu, never while holding it.
+	// snoozeIO, when set, is called before each of those file steps, so a
+	// test can check what is held during them.
 	relSrc       ReleaseSource
 	snoozesBad   string
+	snoozeMu     sync.Mutex
+	snoozeIO     func(step string)
 	logf         func(format string, args ...any)
 	releaseAsk   func(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error)
 	epicsMod     time.Time
