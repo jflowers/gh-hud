@@ -25,8 +25,8 @@ seam is `Dispatcher.logger()` (`d.logf` or std log).
 **Goals:**
 
 - Make refresh completeness (failed sections, cut-short
-  sections) visible in the hub log once per fetch where it
-  matters.
+  sections) visible in the hub log once when it starts and once
+  when it ends.
 - Make a queued skip visible once on entering missing and once
   on leaving (back in refresh or removed from queue), with cause
   appended when the hub knows it.
@@ -56,9 +56,11 @@ seam is `Dispatcher.logger()` (`d.logf` or std log).
 (`h.opts.Logf`). It logs each
 `res.Errors` entry as `refresh section %q failed: %v` and each
 `res.CutShort` as
-`refresh section %q cut short: shown %d total %d` once per
-fetch where the respective slice is non-empty, before
-`h.update` publishes. Section names and error text are
+`refresh section %q cut short: shown %d total %d` when it
+starts, and one line when it ends (`internal/hub/refreshlog.go`),
+before `h.update` publishes. Logging on every fetch was dropped:
+a search that always matches more than its limit would repeat its
+line on every refresh, all day. Section names and error text are
 external data: each line is single-line, with control
 characters and line breaks mapped to spaces (the hub's
 `logSafe` helper, `internal/hub/release.go`) before
@@ -193,8 +195,8 @@ per D1's single-line rule and cap length per D1.
 
 - **Many queued items missing at once logs many lines** →
   Mitigation: queue length is small (owner-curated); one line
-  per entry on edge is bounded. Hub diagnostics log at most one
-  line per failed/cut-short section per fetch, not per item.
+  per entry on edge is bounded. Hub diagnostics log when a
+  section's state changes, not per fetch or per item.
 - **Hub diagnostics race with dispatcher's read** → Mitigation:
   diagnostics are set by the hub under the dispatcher's `mu`
   before `AutoDispatch` reads them on the same goroutine that
@@ -223,8 +225,8 @@ per D1's single-line rule and cap length per D1.
 3. Verify in staging by queuing an item and running two auto
    passes without its item in the fixture: expect exactly one
    missing line, none on the second pass, one "back in refresh"
-   when reintroduced, and one hub diagnostics line per fetch
-   with errors/cut short. CI asserts the same.
+   when reintroduced, and one hub diagnostics line when a
+   section starts failing or being cut short. CI asserts the same.
 4. No rollout or fleet coordination needed.
 
 ## Open Questions

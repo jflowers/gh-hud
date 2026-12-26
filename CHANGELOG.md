@@ -349,10 +349,11 @@ under [Unreleased] until a release tags them.
 
 - A queued item missing from the refresh is no longer silent (#902): it
   was skipped on every pass with nothing in the log. The hub now logs
-  each refresh that came back incomplete, one line per section
-  (`refresh section "assigned-prs" failed: rate limited`, `refresh
-  section "queue-sweep" cut short: shown 50 total 87`), and a queued
-  entry whose item the refresh doesn't carry — a hand start waiting its
+  when a section of the refresh starts coming back incomplete
+  (`refresh section "assigned-prs" failed: rate limited`,
+  `refresh section "queue-sweep" cut short: shown 50 total 87`), when
+  its error changes, and when it recovers, not on every refresh in
+  between. A queued entry whose item the refresh doesn't carry — a hand start waiting its
   turn included — logs
   `queued <task> <ref> missing: not in the latest refresh` once, with the
   last fetch's failed and cut-short sections appended as context when it

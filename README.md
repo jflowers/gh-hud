@@ -148,12 +148,15 @@ can open it).
   session scan, preflight, overlays, PR checkout, toolchain, launch), how
   each try ended, and a give-up or a removal from the queue (see
   [Starting by hand](#starting-by-hand)).
-- A refresh that came back incomplete is in that log too, one line per
-  section: `refresh section "assigned-prs" failed: rate limited` for a
+- A refresh that came back incomplete is in that log too, one line for
+  each section when it starts: `refresh section "assigned-prs" failed: rate limited` for a
   section whose fetch failed, `refresh section "queue-sweep" cut short:
   shown 50 total 87` for one that matched more items than it read (what
-  the footer counts as `⚠ 1 cut short`). A complete refresh logs
-  nothing. GitHub's text in these lines is flattened to one line and
+  the footer counts as `⚠ 1 cut short`). It isn't
+  repeated while it lasts, except that a section failing for a new reason
+  says so (a new count isn't a reason). When it ends, the log says
+  `no longer failing` or `no longer cut short`. A hub restart may log a
+  lasting one once more. GitHub's text in these lines is flattened to one line and
   capped at 512 bytes with a visible `…[truncated]`, so one huge error
   can't flood the log.
 - Apps that can't open a unix socket (the Mac app) reach the hub on

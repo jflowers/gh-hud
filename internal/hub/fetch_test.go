@@ -77,10 +77,9 @@ func TestHubFetch_LogsCutShort(t *testing.T) {
 }
 
 // TestHubFetch_NoDiagnosticsNoLog pins FR-001's "All sections succeed" and
-// FR-002's "Nothing cut short": a fetch with empty Errors and CutShort logs
-// nothing. The failed fetch before it proves the capture was live — the
-// silence is the fetch's, not a dead seam — and that a clean fetch after a
-// failed one doesn't re-log the old diagnostics.
+// FR-002's "Nothing cut short": a clean fetch after a clean one logs
+// nothing. The failed fetch and the recovery before it prove the capture
+// was live — the silence is the fetch's, not a dead seam.
 func TestHubFetch_NoDiagnosticsNoLog(t *testing.T) {
 	f := &fakeFetcher{res: func(n int32) *model.FetchResult {
 		if n > 1 {
@@ -100,9 +99,17 @@ func TestHubFetch_NoDiagnosticsNoLog(t *testing.T) {
 	if got := l.logged(); !slices.Equal(got, dirty) {
 		t.Fatalf("after the failed fetch, log lines = %q, want %q", got, dirty)
 	}
-	h.fetch(t.Context()) // the clean fetch
-	if got := l.logged(); !slices.Equal(got, dirty) {
-		t.Errorf("log after the clean fetch = %q, want it still %q: a clean fetch logs nothing", got, dirty)
+	recovered := append(slices.Clone(dirty),
+		`refresh section "assigned-prs" no longer failing`,
+		`refresh section "queue-sweep" no longer cut short`,
+	)
+	h.fetch(t.Context()) // the first clean fetch says what recovered
+	if got := l.logged(); !slices.Equal(got, recovered) {
+		t.Fatalf("log after the first clean fetch = %q, want %q", got, recovered)
+	}
+	h.fetch(t.Context()) // the next one has nothing to say
+	if got := l.logged(); !slices.Equal(got, recovered) {
+		t.Errorf("log after the second clean fetch = %q, want it still %q", got, recovered)
 	}
 }
 

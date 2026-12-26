@@ -18,13 +18,14 @@ and `FetchResult.CutShort`) but `Hub.fetch` never logs them.
 
 ## What Changes
 
-- **Hub logs refresh diagnostics once per fetch.** When
+- **Hub logs refresh diagnostics when they change.** When
   `FetchResult.Errors` or `FetchResult.CutShort` is non-empty,
   `Hub.fetch` MUST log them via the hub's log seam
   (`Options.Logf`, reached as `h.opts.Logf`) before publishing
   the snapshot, naming each failed section and each cut-short
   section with shown/total, every line single-line and
-  sanitized (FR-001). An empty diagnostics set MUST NOT log.
+  sanitized (FR-001). A section is logged when it starts, when
+  its error changes and when it ends, never on every fetch.
 - **Dispatcher logs a queued skip once, not every pass.** When a
   queued row has `Missing == true` on an auto pass, the dispatcher
   MUST log `queued <task> <ref> missing: not in the latest

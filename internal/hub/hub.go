@@ -526,6 +526,9 @@ type Hub struct {
 	// regSaid is the last word on each machine's herdr registration
 	// (register.go), so a failure is said once, not every pass.
 	regSaid map[string]string
+	// refreshLog is what the log last said about each refresh section, so
+	// a lasting problem is said once. Only the fetch loop uses it.
+	refreshLog refreshLog
 
 	startMu sync.Mutex
 	starts  map[string]*startTry // starts by hand, by task|ref (start.go)
@@ -747,15 +750,15 @@ func (h *Hub) fetch(ctx context.Context) {
 	if h.opts.Dispatcher != nil {
 		h.opts.Dispatcher.RecordRefreshDiagnostics(res.Errors, res.CutShort)
 	}
-	// The refresh's own report, once per fetch before the snapshot
-	// publishes (FR-001, FR-002): one line per failed or cut-short
-	// section — none when the refresh was complete — rendered from what
+	// The refresh's own report, before the snapshot publishes (FR-001,
+	// FR-002): one line per section that started or stopped failing or
+	// being cut short — none when nothing changed — rendered from what
 	// the fetch already returned, so no new GitHub calls. FormatDiagnostics
 	// owns the sanitization and the byte cap; each line reaches Logf as an
 	// argument, never as the format, so external text can't forge verbs.
 	// Logging is best-effort (FR-006): it writes and returns, and cannot
 	// change fetch's flow.
-	for _, line := range model.FormatDiagnostics(res.Errors, res.CutShort).Lines {
+	for _, line := range h.refreshLog.lines(res) {
 		h.opts.Logf("%s", line)
 	}
 	h.update(func(s *Snapshot) {
