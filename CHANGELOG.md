@@ -347,6 +347,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean run whose `logs` directory under the state dir has vanished
+  since the hub started is refused up front naming the missing directory
+  (`logs directory <path> is missing: …`), instead of failing with an
+  opaque `no such file or directory` that blamed the run's log file
+  (#678).
+
 - A queued item missing from the refresh is no longer silent (#902): it
   was skipped on every pass with nothing in the log. The hub now logs
   when a section of the refresh starts coming back incomplete

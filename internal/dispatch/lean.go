@@ -26,6 +26,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -177,7 +178,14 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 	if err != nil {
 		return Record{}, err
 	}
-	logPath := filepath.Join(d.o().StateDir, "logs", leanLogName(task, it))
+	logsDir := filepath.Join(d.o().StateDir, "logs")
+	if _, err := os.Stat(logsDir); errors.Is(err, os.ErrNotExist) {
+		// logs is created in New; it can vanish before the run. The
+		// open below would only blame the log file's path, so say
+		// what's gone.
+		return Record{}, fmt.Errorf("logs directory %s is missing: %w", logsDir, err)
+	}
+	logPath := filepath.Join(logsDir, leanLogName(task, it))
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return Record{}, fmt.Errorf("create log: %w", err)

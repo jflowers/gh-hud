@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,6 +174,18 @@ func TestLean_LaunchFailures(t *testing.T) {
 		err := launch(t, d, co)
 		if err == nil || !strings.HasPrefix(err.Error(), "create log:") {
 			t.Fatalf("dispatchLean = %v, want the create-log error", err)
+		}
+	})
+	t.Run("logs directory vanished", func(t *testing.T) {
+		d, co := leanDispatcher(t, "")
+		logs := filepath.Join(d.o().StateDir, "logs")
+		if err := os.RemoveAll(logs); err != nil {
+			t.Fatal(err)
+		}
+		err := launch(t, d, co)
+		want := fmt.Sprintf("logs directory %s is missing: stat %s: no such file or directory", logs, logs)
+		if err == nil || err.Error() != want {
+			t.Fatalf("dispatchLean = %v, want %q", err, want)
 		}
 	})
 	t.Run("start", func(t *testing.T) {
