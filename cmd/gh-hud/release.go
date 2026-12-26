@@ -115,8 +115,8 @@ func parseRelease(args []string, stdin *os.File, stdout, stderr io.Writer) (rele
 		}
 		p := reviewParams{Approve: args[0] == "approve", Repo: args[1], Yes: *yes, JSON: *asJSON, Terminal: terminal, In: stdin, Out: stdout, Err: stderr}
 		if len(args) == 3 {
-			id, err := strconv.ParseInt(strings.TrimPrefix(args[2], "#"), 10, 64)
-			if err != nil || id <= 0 {
+			id, ok := parseRunID(args[2])
+			if !ok {
 				fmt.Fprintf(stderr, "gh-hud release %s: %q isn't a run ID\n", args[0], args[2])
 				return rc, 2
 			}
@@ -134,6 +134,13 @@ func parseRelease(args []string, stdin *os.File, stdout, stderr io.Writer) (rele
 		rc.cut.Tag = args[1]
 	}
 	return rc, 0
+}
+
+// parseRunID reads a run ID as gh-hud release approve|reject takes it:
+// a positive integer, with or without a leading #.
+func parseRunID(s string) (int64, bool) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(s, "#"), 10, 64)
+	return id, err == nil && id > 0
 }
 
 // runCut is cutRelease with no deadline: the client bounds each call

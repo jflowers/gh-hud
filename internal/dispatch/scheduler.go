@@ -99,6 +99,19 @@ func pickMachines(v machineView, task Task, it model.Item) []Machine {
 // the passing ones (unreachable, draining, full, the item running
 // elsewhere), except that an unreachable machine says so first.
 func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
+	if b := lastingBlock(v, task, m); b != "" {
+		return b
+	}
+	if b := m.labelBlock(it.Labels); b != "" {
+		return b
+	}
+	return passingBlock(v, it, m)
+}
+
+// lastingBlock is machineBlock's reasons that outlast this pass (off, no
+// slots, the task, the agent), with unreachable among them so it says so
+// first.
+func lastingBlock(v machineView, task Task, m Machine) string {
 	switch {
 	case !m.Enabled:
 		return "off"
@@ -111,9 +124,12 @@ func machineBlock(v machineView, task Task, it model.Item, m Machine) string {
 	case taskAgent(task) != "" && (v.runsOn == nil || !v.runsOn(taskAgent(task), machineLabel(m))):
 		return "doesn't run " + taskAgent(task)
 	}
-	if b := m.labelBlock(it.Labels); b != "" {
-		return b
-	}
+	return ""
+}
+
+// passingBlock is machineBlock's reasons that pass on their own: m is
+// draining or full, or the item runs on another machine.
+func passingBlock(v machineView, it model.Item, m Machine) string {
 	switch {
 	case v.draining[m.key()]:
 		return "draining for a fleet rollout"
