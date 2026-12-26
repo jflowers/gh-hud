@@ -441,3 +441,39 @@ func TestLean_PlacedOnItsMachines(t *testing.T) {
 
 // readLocal reads a lean run's files on the hub.
 func readLocal(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) }
+
+// leanPgid must never hand back a group of 1 or less. The worker writes
+// the pgid file, so a corrupt or planted one can read as 1, and a probe
+// that stops that group sends kill -TERM -1, which reaches every process
+// the worker user owns. With no wait left, the first read decides.
+func TestLeanPgid_RejectsInitGroup(t *testing.T) {
+	m := Machine{Name: "hub", Local: true}
+	for _, tc := range []struct {
+		name, content string
+		want          int // 0: refused
+	}{
+		{"launcher group", "4242\n", 4242},
+		{"init group", "1\n", 0},
+		{"zero", "0\n", 0},
+		{"negative", "-7\n", 0},
+		{"not a number", "abc\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "run.jsonl")
+			if err := os.WriteFile(lean.PgidFile(log), []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := leanPgid(context.Background(), m, log, 0)
+			if tc.want != 0 {
+				if err != nil || got != tc.want {
+					t.Fatalf("leanPgid = %d, %v; want %d", got, err, tc.want)
+				}
+				return
+			}
+			wantErr := "the launcher on hub didn't start (no " + lean.PgidFile(log) + ")"
+			if got != 0 || err == nil || err.Error() != wantErr {
+				t.Fatalf("leanPgid = %d, %v; want 0, %q", got, err, wantErr)
+			}
+		})
+	}
+}
