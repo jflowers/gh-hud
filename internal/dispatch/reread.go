@@ -126,7 +126,7 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 		}
 		applyFinding(rec, o)
 	}
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	if !o.unreachable {
 		d.invalidateAgents()
 	}

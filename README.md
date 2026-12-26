@@ -2501,7 +2501,17 @@ never starts itself.
   that takes over 4 hours is stopped. `[dispatch] lean_max_run` (default
   `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
-  A worker's run never depended on the hub's process.
+  A worker's run never depended on the hub's process. A local run the
+  restarted hub finds past the cap is stopped only when the identity
+  recorded at its launch (the process's start time) still matches the pid —
+  never against one some other process reused. When it can't be verified
+  (mismatched, missing or unreadable), the hub signals nothing, logs
+  `dispatch: lean reap suppressed kill: …` with the reason, and finishes
+  the record (`identity unverified after restart and process gone`)
+  instead of leaving it stalled. Where the platform offers no identity at
+  all, the automatic stop applies only within
+  `min(2 × lean_max_run, 30 minutes)` of the hub's start. Cancels and
+  worker probes are unchanged.
 
 Epics, auto-dispatch and PR tasks stay on opencode.
 

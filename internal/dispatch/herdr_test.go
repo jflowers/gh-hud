@@ -157,7 +157,7 @@ func TestStateRoundtripHerdr(t *testing.T) {
 		Runner: "herdr", WSID: "w3", PaneID: "w3:p2", AgentName: "gh-rebase-12",
 	})
 	d1.mu.Lock()
-	d1.saveStateLocked()
+	_ = d1.saveStateLocked()
 	d1.mu.Unlock()
 
 	d2, err := New(Options{Root: "/tmp/ghws", StateDir: dir})
@@ -207,7 +207,7 @@ func TestStateRoundtripMachine(t *testing.T) {
 		Runner: "herdr", WSID: "w2", PaneID: "w2:p1", AgentName: "gh-review-30",
 	})
 	d1.mu.Lock()
-	d1.saveStateLocked()
+	_ = d1.saveStateLocked()
 	d1.mu.Unlock()
 
 	d2, err := New(Options{Root: "/tmp/ghws", StateDir: dir})

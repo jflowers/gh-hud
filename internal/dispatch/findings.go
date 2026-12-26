@@ -319,7 +319,7 @@ func (d *Dispatcher) findingReviewsLocked() {
 		go d.readFinding(r, id, brief)
 	}
 	if changed {
-		d.saveStateLocked()
+		_ = d.saveStateLocked()
 	}
 }
 
@@ -385,7 +385,7 @@ func (d *Dispatcher) readFinding(rec Record, id, brief string) {
 		r.Finding = &f
 		d.supNotes = append(d.supNotes, fmt.Sprintf("supervisor: %s's ci run found %s", rec.Ref, clip(f.Text(), 200)))
 	}
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 }
 
 // prOpen reports whether gh-hud sees repo#num as an open PR.

@@ -165,7 +165,10 @@ func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, sessio
 }
 
 // dispatchLean starts the agent task names in the checkout, detached, and
-// records the run.
+// records the run. On the hub it also captures the child's process
+// identity with its pid: a failed capture is only logged (FR-003 governs
+// the zero token), while a failed save is the dispatch's error — the
+// record stays in memory either way and is reaped when the child ends.
 func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
 	if !m.Local {
 		return d.dispatchLeanRemote(ctx, task, it, m, co, title, stash, auto)
@@ -202,18 +205,37 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 	}
 	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
 	rec.PID, rec.Runner = cmd.Process.Pid, "local"
+	// Capture the process identity while the pid is live, before the run
+	// is recorded: ProcStart then persists atomically with PID and
+	// StartedAt in the same save (FR-001). A failed capture leaves it
+	// zero and only says why — the run is still recorded, and FR-003's
+	// fail-closed rule governs a zero token when the run is reaped.
+	if start, err := procStartToken(rec.PID); err != nil {
+		d.logger()("dispatch: lean identity capture failed: ref=%s pid=%d: %v", rec.Ref, rec.PID, err)
+	} else {
+		rec.ProcStart = start
+	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
 	if d.leanOwned == nil {
 		d.leanOwned = map[string]bool{}
 	}
 	d.leanOwned[runID(rec)] = true
-	d.saveStateLocked()
+	// A dispatch must not lose its run to a failed save (FR-001): the
+	// error becomes the dispatch's, while the record above stays in
+	// memory for the reaper.
+	saveErr := d.saveStateLocked()
 	d.mu.Unlock()
+	// The child runs on both paths, and the in-memory record must be
+	// reaped when it ends, so exactly one goroutine waits on it whether
+	// the save worked or not.
 	go func() {
 		_ = cmd.Wait() // the status is in lean.ExitFile
 		d.finishRecord(rec, nil, false)
 	}()
+	if saveErr != nil {
+		return Record{}, fmt.Errorf("record the run: %w", saveErr)
+	}
 	return rec, nil
 }
 
@@ -266,7 +288,7 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 	rec.Runner, rec.WSID, rec.PaneID = "herdr", wsID, paneID
 	d.mu.Lock()
 	d.records = append(d.records, rec)
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	d.mu.Unlock()
 	d.invalidateAgents()
 	return rec, nil
@@ -317,7 +339,11 @@ func (d *Dispatcher) leanMaxRun() time.Duration {
 // reapLeanLocked stops lean runs past the configured cap (leanMaxRun),
 // and finishes the ones whose process ended with nobody waiting for it:
 // on the hub, because the hub that started them has restarted since; on
-// a worker, always (a probe over ssh asks). d.mu is held.
+// a worker, always (a probe over ssh asks). A run from before this hub
+// started is killed only once its pid's identity verifies (FR-002) —
+// or, on a platform that cannot supply identity at all, while FR-004's
+// window after the hub's start is still open; one that doesn't finishes
+// unsigalled. d.mu is held.
 func (d *Dispatcher) reapLeanLocked(now time.Time) {
 	maxRun := d.leanMaxRun()
 	for _, r := range d.records {
@@ -339,7 +365,17 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 		// A pid of 1 or less is state corruption, not a child: never
 		// signal it.
 		if now.Sub(r.StartedAt) > maxRun && r.PID > 1 {
-			_ = syscall.Kill(-r.PID, syscall.SIGTERM)
+			// A run this hub started is its own child; one from before
+			// hubStartTime is a previous incarnation's, and its pid may
+			// have been reused by another process since, so identity
+			// gates the kill (FR-002/FR-003) — except where the platform
+			// cannot supply identity at all, where FR-004's bounded window
+			// gates it instead.
+			if reason := d.leanSuppressReason(r, now); reason != "" {
+				d.suppressLeanKillLocked(r, id, reason, now)
+				continue
+			}
+			_ = killLeanGroup(-r.PID, syscall.SIGTERM)
 		}
 		if d.leanOwned[id] {
 			continue
@@ -356,6 +392,84 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 		d.ownLeanLocked(id)
 		go d.finishRecord(r, nil, false)
 	}
+}
+
+// killLeanGroup sends sig to the process group a lean run was started
+// in: pgid arrives already negative, because Setpgid made the child its
+// own group leader, so the group is -pid. A package-level hook following
+// procStartToken: production never overrides it, and tests swap it to
+// observe the exact target and signal without touching a real group.
+var killLeanGroup = syscall.Kill
+
+// leanSuppressReason returns "" when the reaper may send its cap kill to
+// a run past leanMaxRun, and otherwise why it must not (FR-002/FR-003,
+// FR-004). now is the reap time; only the window consults it:
+//
+//   - A run this hub started — StartedAt after hubStartTime — is its own
+//     child, trusted with no identity check.
+//   - On a platform that cannot supply process identity at all (the
+//     proc_other.go build), FR-004's bounded window replaces the gate
+//     for a previous incarnation's run: the cap kill still goes out
+//     while the hub is younger than min(2·leanMaxRun, 30 minutes) — it
+//     started recently enough that a stale pid is unlikely to have been
+//     reused — and past that the run suppresses as window-expiry. The
+//     window is a platform-wide fallback of last resort: it never
+//     applies where identity can be read, and never to one unreadable
+//     pid.
+//   - A previous incarnation's run must verify its pid's identity
+//     first. A record that stored none (FR-003) suppresses without
+//     consulting the platform hook, and an unreadable or mismatched pid
+//     never verifies: never license to kill it.
+func (d *Dispatcher) leanSuppressReason(r Record, now time.Time) string {
+	if r.StartedAt.After(d.hubStartTime) {
+		return ""
+	}
+	if !procIdentitySupported {
+		// FR-004: no pid read can ever verify here, so the hub's own
+		// age decides instead. The window is min(2·leanMaxRun,
+		// 30 minutes), computed at reap time and never one bound alone:
+		// a short cap tightens it below 30 minutes, a long one cannot
+		// stretch it past them.
+		if window := min(2*d.leanMaxRun(), 30*time.Minute); now.Sub(d.hubStartTime) < window {
+			return ""
+		}
+		return "window-expiry"
+	}
+	if r.ProcStart == 0 {
+		return "missing-stored-identity"
+	}
+	ok, err := verifyPID(r.PID, r.ProcStart)
+	if err != nil {
+		// Fail closed: errProcUnsupported and one unreadable pid alike
+		// mean the identity is unknown, and unknown never kills.
+		return "unreadable-identity"
+	}
+	if !ok {
+		return "identity-mismatch"
+	}
+	return ""
+}
+
+// suppressLeanKillLocked ends a run whose cap kill the identity gate
+// refused: without a verified identity the hub can neither signal the
+// process nor claim to know how it ended, so the run finishes here, gone
+// with the hub that started it. It mirrors the dead-run finish in
+// reapLeanLocked — the run is claimed so nothing else finishes it, the
+// record reaches a terminal state, and the state is saved — but inline:
+// d.mu is held, so nothing here may take it again. d.mu is held.
+func (d *Dispatcher) suppressLeanKillLocked(r Record, id, reason string, now time.Time) {
+	d.logger()("dispatch: lean reap suppressed kill: ref=%s runID=%s pid=%d reason=%s", r.Ref, runID(r), r.PID, reason)
+	d.ownLeanLocked(id)
+	for i := range d.records {
+		if !sameRecord(d.records[i], r) {
+			continue
+		}
+		rec := &d.records[i]
+		at := now.UTC()
+		rec.FinishedAt = &at
+		rec.FinishError = "identity unverified after restart and process gone"
+	}
+	_ = d.saveStateLocked()
 }
 
 // ownLeanLocked claims finishing the run: false when another goroutine

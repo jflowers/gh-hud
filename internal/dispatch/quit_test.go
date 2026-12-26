@@ -124,7 +124,7 @@ func TestSaveState_ReplacesTheFile(t *testing.T) {
 		t.Helper()
 		d.mu.Lock()
 		d.records = append(d.records, Record{Task: TaskCI, Ref: ref})
-		d.saveStateLocked()
+		_ = d.saveStateLocked()
 		d.mu.Unlock()
 		fi, err := os.Stat(path)
 		if err != nil {

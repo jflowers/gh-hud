@@ -346,7 +346,7 @@ func TestStateRoundtrip(t *testing.T) {
 		Title: "gh-hud ▸ ci acme/r#9", ExitCode: &code,
 	})
 	d1.mu.Lock()
-	d1.saveStateLocked()
+	_ = d1.saveStateLocked()
 	d1.mu.Unlock()
 
 	d2, err := New(Options{Root: "/tmp/ghws", StateDir: dir})
