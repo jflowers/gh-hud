@@ -5,5 +5,5 @@
   "here": true,
   "integration": "opencode",
   "script": "sh",
-  "speckit_version": "1.4.7"
+  "speckit_version": "1.5.1"
 }

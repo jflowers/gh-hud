@@ -25,6 +25,7 @@ done
 
 # Get script directory and load common functions
 SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/common.sh"
 
 # Get all paths and variables from common functions
@@ -54,7 +55,7 @@ else
         # Fill the literal [DATE] placeholder with today's local date (#4335).
         # The sentinel keeps trailing newlines; parameter expansion keeps the
         # template text literal and the escaped brackets match only the token.
-        plan_content=$(cat "$template_file"; printf x)
+        plan_content=$(cat "$template_file"; status=$?; printf x; exit "$status")
         plan_content=${plan_content%x}
         plan_today=$(date +%Y-%m-%d)
         plan_content=${plan_content//\[DATE\]/$plan_today}

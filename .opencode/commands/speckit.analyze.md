@@ -269,3 +269,20 @@ After reporting, check if `.specify/extensions.yml` exists in the project root.
 ## Context
 
 $ARGUMENTS
+
+**STOP HERE. Do NOT proceed to implementation.**
+
+The steps above are the whole job. Report the results and
+prompt the user. The user will invoke a separate command
+(`/speckit.implement`, `/uf.unleash`, or `/uf.cobalt-crush`)
+when they are ready to implement.
+
+## Guardrails
+
+- **This command is read-only. Do NOT modify any files.**
+  Report the findings and suggest fixes. The user decides
+  which to apply and runs a separate command to do it.
+- Consult the project constitution
+  (`.specify/memory/constitution.md`) and retrieve prior
+  context via Dewey (`dewey_semantic_search`) before
+  reporting findings.
