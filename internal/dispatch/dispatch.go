@@ -435,13 +435,16 @@ type Dispatcher struct {
 	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
 	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
 	leanProbed   map[string]time.Time // run ID → when its last probe went out
+	leanTermed   map[string]time.Time // run ID → when a remote run past its cap was first sent SIGTERM
 
 	// leanStartWait is how long a remote launcher has to write its process
 	// group; leanProbeEvery is how often a remote lean run is asked
-	// whether it's still going (lean.go). Fields, not package vars, so a
-	// test tunes its own dispatcher without racing the reaper.
+	// whether it's still going; leanKillGrace is how long a remote run
+	// has between SIGTERM and SIGKILL (lean.go). Fields, not package
+	// vars, so a test tunes its own dispatcher without racing the reaper.
 	leanStartWait  time.Duration
 	leanProbeEvery time.Duration
+	leanKillGrace  time.Duration
 	// bgctx is the parent of the contexts that outlive a request (a remote
 	// lean probe, the cancel watcher); bgcancel stops it when Close runs.
 	// A zero-value Dispatcher falls back to context.Background (bgCtx).
@@ -845,7 +848,7 @@ func New(opts Options) (*Dispatcher, error) {
 		caseGitHub: gh.New(),
 		mergeTried: map[string]string{},
 	}
-	d.leanStartWait, d.leanProbeEvery = 20*time.Second, 30*time.Second
+	d.leanStartWait, d.leanProbeEvery, d.leanKillGrace = 20*time.Second, 30*time.Second, cancelGone
 	d.bgctx, d.bgcancel = context.WithCancel(context.Background())
 	d.loadState()
 	d.loadQueueLocked()

@@ -2484,6 +2484,10 @@ never starts itself.
   over ssh about every 30 seconds instead. The run's log,
   launcher and exit status stay in `~/.local/state/gh-hud/lean` on the
   worker. Its transcript opens there (`claude --resume`) over ssh.
+  A cancel or the `lean_max_run` cap stops it with SIGTERM. A run still
+  there after a 15-second grace gets SIGKILL (a cancel's right away, the
+  cap's at the next check), so nothing of it keeps running on the worker
+  once its record is finished.
 - **Billing:** the run doesn't see `ANTHROPIC_*` variables, so it uses the
   CLI's login rather than an API key from the machine's environment.
 - **Access:** no MCP servers. Nobody answers a question or a permission

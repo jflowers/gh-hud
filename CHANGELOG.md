@@ -351,6 +351,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean run on a worker that traps or ignores SIGTERM is now killed
+  (#760). A cancel, or the `lean_max_run` cap, sends its process group
+  SIGTERM as before, then SIGKILL once a 15-second grace is over. Before, such
+  a run kept going on the worker after the hub had marked it finished.
+
 - A lean run whose `logs` directory under the state dir has vanished
   since the hub started is refused up front naming the missing directory
   (`logs directory <path> is missing: …`), instead of failing with an

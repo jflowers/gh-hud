@@ -167,17 +167,32 @@ const (
 	ProbeGone   = "gone"   // nothing runs and no exit status: it was killed
 )
 
+// Stop is what a probe sends the run's process group before it looks.
+type Stop int
+
+// Stops a probe can send.
+const (
+	Look Stop = iota // send nothing, only look
+	Term             // SIGTERM: ask the run to stop (the launcher passes it on)
+	Kill             // SIGKILL: end what's left once a Term's grace is over
+)
+
 // ProbeScript prints the run's state (ProbeLive, ProbeExited or
-// ProbeGone), after sending its group SIGTERM when stop is set. The
-// negative-pgid kills carry no "--" separator: dash's kill builtin
+// ProbeGone), after sending its group what stop says. Kill is the
+// escalation for a run that traps or ignores SIGTERM: it takes the
+// launcher too, so no exit status is written and the run reads as gone.
+// The negative-pgid kills carry no "--" separator: dash's kill builtin
 // rejects it, and a worker's /bin/sh may be dash. The pgid guard keeps a
 // corrupt or planted pgid file from ever signalling: 1 and below is
 // init's group (or nobody's), never a launcher's, so it gets no signal
 // and reads as gone or exited.
-func ProbeScript(log string, pgid int, stop bool) string {
+func ProbeScript(log string, pgid int, stop Stop) string {
 	s := "pg=" + strconv.Itoa(pgid) + "; log=" + Quote(log) + "\n"
-	if stop {
+	switch stop {
+	case Term:
 		s += `[ "$pg" -gt 1 ] && kill -TERM -"$pg" 2>/dev/null` + "\n"
+	case Kill:
+		s += `[ "$pg" -gt 1 ] && kill -KILL -"$pg" 2>/dev/null` + "\n"
 	}
 	return s + `if [ "$pg" -gt 1 ] && kill -0 -"$pg" 2>/dev/null; then echo ` + ProbeLive + `
 elif [ -f "$log.exit" ]; then echo ` + ProbeExited + `

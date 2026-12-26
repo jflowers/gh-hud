@@ -333,7 +333,7 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 				d.leanProbing, d.leanProbed = map[string]bool{}, map[string]time.Time{}
 			}
 			d.leanProbing[id], d.leanProbed[id] = true, now
-			go d.probeLean(r, now.Sub(r.StartedAt) > maxRun)
+			go d.probeLean(r, d.leanStopLocked(id, now, now.Sub(r.StartedAt) > maxRun))
 			continue
 		}
 		// A pid of 1 or less is state corruption, not a child: never
@@ -381,16 +381,50 @@ func (d *Dispatcher) bgCtx() context.Context {
 	return context.Background()
 }
 
+// leanGrace is how long a remote lean run has between SIGTERM and
+// SIGKILL: leanKillGrace, or cancelGone on a dispatcher New didn't build.
+func (d *Dispatcher) leanGrace() time.Duration {
+	if d.leanKillGrace > 0 {
+		return d.leanKillGrace
+	}
+	return cancelGone
+}
+
+// leanStopLocked is what the probe of remote run id sends: nothing while
+// the run is under its cap, SIGTERM once it's over, and SIGKILL once the
+// first SIGTERM is leanGrace old, for a run that traps or ignores it. The
+// first SIGTERM is remembered here, so a hub that restarted sends SIGTERM
+// again before it kills. d.mu is held.
+func (d *Dispatcher) leanStopLocked(id string, now time.Time, over bool) lean.Stop {
+	if !over {
+		return lean.Look
+	}
+	if t, ok := d.leanTermed[id]; ok {
+		if now.Sub(t) >= d.leanGrace() {
+			return lean.Kill
+		}
+		return lean.Term
+	}
+	if d.leanTermed == nil {
+		d.leanTermed = map[string]time.Time{}
+	}
+	d.leanTermed[id] = now
+	return lean.Term
+}
+
 // probeLean asks a remote lean run's machine whether it's still going,
-// stopping it first with stop set, and finishes it once it isn't. An
-// unreachable machine leaves it for the next probe.
-func (d *Dispatcher) probeLean(r Record, stop bool) {
+// sending it stop first, and finishes it once it isn't. An unreachable
+// machine leaves it for the next probe.
+func (d *Dispatcher) probeLean(r Record, stop lean.Stop) {
 	ctx, cancel := context.WithTimeout(d.bgCtx(), 30*time.Second)
 	defer cancel()
 	state, err := leanState(ctx, d.machineFor(r.Machine), r, stop)
 	id := runID(r)
 	d.mu.Lock()
 	delete(d.leanProbing, id)
+	if err == nil && state != lean.ProbeLive {
+		delete(d.leanTermed, id)
+	}
 	mine := err == nil && state != lean.ProbeLive && d.ownLeanLocked(id)
 	d.mu.Unlock()
 	if mine {
@@ -399,7 +433,7 @@ func (d *Dispatcher) probeLean(r Record, stop bool) {
 }
 
 // leanState is what a remote lean run's probe answers.
-func leanState(ctx context.Context, m Machine, r Record, stop bool) (string, error) {
+func leanState(ctx context.Context, m Machine, r Record, stop lean.Stop) (string, error) {
 	if r.PID <= 0 {
 		return lean.ProbeGone, nil
 	}
@@ -407,22 +441,33 @@ func leanState(ctx context.Context, m Machine, r Record, stop bool) (string, err
 	return strings.TrimSpace(out), err
 }
 
-// cancelLeanRemote stops a remote lean run's process group, then finishes
-// the record once nothing of it is left, or after cancelGone.
+// cancelLeanRemote stops a remote lean run's process group with SIGTERM,
+// then finishes the record once nothing of it is left. A run still there
+// after leanGrace traps or ignores SIGTERM: its group gets SIGKILL, so it
+// isn't left running on the worker after the record says it's done.
 func (d *Dispatcher) cancelLeanRemote(ctx context.Context, rec Record) error {
 	m := d.machineFor(rec.Machine)
-	if _, err := leanState(ctx, m, rec, true); err != nil {
+	if _, err := leanState(ctx, m, rec, lean.Term); err != nil {
 		return fmt.Errorf("stop %s on %s: %w", rec.Agent, m.Name, err)
 	}
+	grace := d.leanGrace()
 	go func() { //nolint:gosec // G118: finishes after the request, on its own timeout
-		bg, cancel := context.WithTimeout(d.bgCtx(), cancelGone+5*time.Second)
+		bg, cancel := context.WithTimeout(d.bgCtx(), grace+35*time.Second)
 		defer cancel()
-		deadline := time.Now().Add(cancelGone)
-		for time.Now().Before(deadline) {
-			if st, err := leanState(bg, m, rec, false); err == nil && st != lean.ProbeLive {
+		deadline := time.Now().Add(grace)
+		for {
+			if st, err := leanState(bg, m, rec, lean.Look); err == nil && st != lean.ProbeLive {
 				break
 			}
-			time.Sleep(time.Second)
+			if !time.Now().Before(deadline) {
+				kctx, kcancel := context.WithTimeout(bg, 30*time.Second)
+				if _, err := leanState(kctx, m, rec, lean.Kill); err != nil {
+					d.logger()("SIGKILL %s on %s, still there %s after SIGTERM, failed: %v", rec.Agent, m.Name, grace, err)
+				}
+				kcancel()
+				break
+			}
+			time.Sleep(min(time.Second, time.Until(deadline)))
 		}
 		d.mu.Lock()
 		mine := d.ownLeanLocked(runID(rec))

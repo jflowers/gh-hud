@@ -202,7 +202,7 @@ echo started; sleep 60
 	if out := gitRun(t, co.Dir, "status", "--porcelain"); strings.TrimSpace(out) != "" {
 		t.Errorf("the checkout is dirty after the cancel's discard:\n%s", out)
 	}
-	if st, err := leanState(context.Background(), w, got, false); err != nil || st == lean.ProbeLive {
+	if st, err := leanState(context.Background(), w, got, lean.Look); err != nil || st == lean.ProbeLive {
 		t.Errorf("after cancel the run is %q (%v), want it gone", st, err)
 	}
 }
@@ -225,6 +225,138 @@ sleep 60
 	if got.ExitCode == nil || *got.ExitCode != 1 || !strings.Contains(got.FailReason, "stopped after 4h0m0s") {
 		t.Errorf("outcome = %v %q, want stopped after 4h", got.ExitCode, got.FailReason)
 	}
+}
+
+// termProof is a fake claude that ignores SIGTERM, as an agent that
+// traps it and never finishes does; sleep inherits the ignore.
+const termProof = `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+trap '' TERM; echo started; sleep 60
+`
+
+// startedRemote waits until rec's fake claude has logged that it started,
+// so a stop lands after its trap is set.
+func startedRemote(t *testing.T, rec Record) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if b, _ := os.ReadFile(rec.Log); strings.Contains(string(b), "started") {
+			return
+		}
+	}
+	t.Fatal("the fake claude never started")
+}
+
+// remoteGone fails t unless rec's process group on w is empty soon after
+// its record finished: SIGKILL's victims can take a moment to be reaped.
+func remoteGone(t *testing.T, w Machine, rec Record) {
+	t.Helper()
+	st := ""
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var err error
+		if st, err = leanState(context.Background(), w, rec, lean.Look); err == nil && st != lean.ProbeLive {
+			return
+		}
+	}
+	t.Errorf("after the run finished it is still %q on %s, want it gone", st, w.Name)
+}
+
+// A cancelled run that ignores SIGTERM gets SIGKILL once the grace is
+// over, so the hub doesn't mark it finished while it runs on.
+func TestLeanRemote_CancelKillsARunThatIgnoresTerm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, w, co, _ := remoteLean(t, termProof)
+	d.leanKillGrace = 200 * time.Millisecond
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedRemote(t, rec)
+	if err := d.CancelRun(context.Background(), runID(rec)); err != nil {
+		t.Fatal(err)
+	}
+	var got Record
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if recs := d.snapshot(); len(recs) == 1 && finished(recs[0]) {
+			got = recs[0]
+			break
+		}
+	}
+	if !got.Cancelled || got.FailReason != cancelReason {
+		t.Fatalf("after cancel: cancelled %v reason %q, want %q", got.Cancelled, got.FailReason, cancelReason)
+	}
+	remoteGone(t, w, got)
+}
+
+// A run past its cap that ignores SIGTERM gets SIGKILL once the first
+// SIGTERM is leanKillGrace old, and finishes as stopped.
+func TestLeanRemote_KillsRunsPastMaxRunThatIgnoreTerm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, w, co, _ := remoteLean(t, termProof)
+	d.leanKillGrace = 200 * time.Millisecond
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startedRemote(t, rec)
+	d.mu.Lock()
+	d.records[0].StartedAt = time.Now().Add(-d.leanMaxRun() - time.Minute)
+	d.mu.Unlock()
+	got := reapUntilFinished(t, d)
+	if got.ExitCode == nil || *got.ExitCode != 1 || got.FailReason != "stopped after 4h0m0s" {
+		t.Errorf("outcome = %v %q, want stopped after 4h0m0s", got.ExitCode, got.FailReason)
+	}
+	remoteGone(t, w, got)
+	d.mu.Lock()
+	left := len(d.leanTermed)
+	d.mu.Unlock()
+	if left != 0 {
+		t.Errorf("leanTermed keeps %d entries after the run finished, want none", left)
+	}
+}
+
+func TestLeanStopLocked(t *testing.T) {
+	now := time.Now()
+	t.Run("under the cap it only looks", func(t *testing.T) {
+		d := &Dispatcher{leanKillGrace: time.Minute}
+		if got := d.leanStopLocked("r", now, false); got != lean.Look {
+			t.Errorf("stop = %v, want Look", got)
+		}
+		if len(d.leanTermed) != 0 {
+			t.Errorf("leanTermed = %v, want nothing noted", d.leanTermed)
+		}
+	})
+	t.Run("over the cap SIGTERM comes first, then SIGKILL after the grace", func(t *testing.T) {
+		d := &Dispatcher{leanKillGrace: time.Minute}
+		for _, tc := range []struct {
+			at   time.Time
+			want lean.Stop
+		}{
+			{now, lean.Term},
+			{now.Add(59 * time.Second), lean.Term},
+			{now.Add(time.Minute), lean.Kill},
+			{now.Add(2 * time.Minute), lean.Kill},
+		} {
+			if got := d.leanStopLocked("r", tc.at, true); got != tc.want {
+				t.Errorf("at +%s: stop = %v, want %v", tc.at.Sub(now), got, tc.want)
+			}
+		}
+		if got := d.leanStopLocked("other", now.Add(2*time.Minute), true); got != lean.Term {
+			t.Errorf("another run's first stop = %v, want Term", got)
+		}
+	})
+	t.Run("a zero-value dispatcher waits cancelGone", func(t *testing.T) {
+		d := &Dispatcher{}
+		d.leanStopLocked("r", now, true)
+		if got := d.leanStopLocked("r", now.Add(cancelGone-time.Second), true); got != lean.Term {
+			t.Errorf("inside cancelGone: stop = %v, want Term", got)
+		}
+		if got := d.leanStopLocked("r", now.Add(cancelGone), true); got != lean.Kill {
+			t.Errorf("at cancelGone: stop = %v, want Kill", got)
+		}
+	})
 }
 
 func TestLeanRemote_LauncherNeverStarts(t *testing.T) {
