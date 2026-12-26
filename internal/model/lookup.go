@@ -100,6 +100,9 @@ func FetchItem(ctx context.Context, c *gh.Client, cfg *config.Config, ref string
 	if res.Repository.Item.Typename == "PullRequest" {
 		prs := []prNode{res.Repository.Item.PR}
 		olderThreads(ctx, c, prs, 0)
+		if err := readThreadComments(ctx, c, prs, 0); err != nil {
+			return Item{}, fmt.Errorf("%s#%d: %w", repo, num, err)
+		}
 		res.Repository.Item.PR = prs[0]
 	}
 	return res.Repository.Item.item(me, NewBotFilter(cfg.KnownBots), fmt.Sprintf("%s#%d", repo, num))

@@ -297,6 +297,11 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- A dashboard refresh costs far fewer GraphQL points. It read the first and
+  last comment of up to 50 review threads on every PR, resolved or not, which
+  was most of the cost; now it reads them only for unresolved threads. With
+  `my_prs_everywhere` on, it no longer searches your orgs for your PRs a
+  second time. The dashboard shows the same things.
 - Cut Release (the Mac app and `gh-hud release`) releases the newest
   green commit, as `gh ship release` v0.14.0 does (#771), so a repo that
   gets commits faster than its CI finishes still releases.
