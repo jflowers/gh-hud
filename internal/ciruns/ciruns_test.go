@@ -51,6 +51,7 @@ func TestRun_State(t *testing.T) {
 		{Run{Status: "completed", Conclusion: "failure"}, "failure"},
 		{Run{Status: "completed"}, "completed with no conclusion"},
 		{Run{Status: "in_progress"}, "in_progress"},
+		{Run{Status: "queued"}, "queued"},
 		{Run{}, "not finished"},
 	}
 	for _, c := range cases {
