@@ -272,10 +272,36 @@ func approvedPlan(ctx context.Context, api API, o CutOptions) (*Plan, error) {
 // dropBranch deletes a ReleaseBranch, even when ctx has ended: the run
 // pinned its commit when it was created, so the branch has done its work,
 // whatever happened since. It says why it couldn't, "" when it did.
+//
+// gh api passes the escaped path below through untouched, %2F and all
+// (design.md's double-encoding risk). A read-only probe settled it (gh
+// 2.105.0, 2026-12-26): GETs of jflowers/gh-hud's ref
+// opsx%2Flean-verify-process-identity and its literal-slash form both
+// answered 200 with the same ref and sha; GH_DEBUG=api showed the
+// request line carrying %2F, not %252F; and opsx%2F..%2Fmain 404'd
+// though main exists — GitHub decodes %2F but looks the result up as
+// one ref name, so a slash in the tag can't climb out of heads/. Only
+// GETs ran, a DELETE would be destructive; REST and Delete hand gh api
+// the same path argument, so the wire form the probe saw is the one the
+// delete rides. The escaped paths elsewhere in releases never carry a
+// slash in practice (default branches, semver tags, shas), so this
+// probe is the evidence. Should gh api ever double-encode anyway, the
+// delete 404s into the message below — the degradation design.md
+// accepts.
 func dropBranch(ctx context.Context, api Dispatcher, repo, branch string) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := api.Delete(ctx, "repos/"+repo+"/git/refs/heads/"+branch); err != nil {
+	// Escape only the tag-derived suffix and keep the ship/release/
+	// prefix literal: every valid tag escapes to itself, so the DELETE
+	// path is unchanged, while a tag that slips past semver validation
+	// can't add path segments to the ref. A branch without the prefix
+	// (a caller bypassing ReleaseBranch) is escaped whole.
+	escaped := "ship/release/" + url.PathEscape(
+		strings.TrimPrefix(branch, "ship/release/"))
+	if !strings.HasPrefix(branch, "ship/release/") {
+		escaped = url.PathEscape(branch)
+	}
+	if err := api.Delete(ctx, "repos/"+repo+"/git/refs/heads/"+escaped); err != nil {
 		return fmt.Sprintf("couldn't delete %s in %s (%v); delete it by hand", branch, repo, err)
 	}
 	return ""

@@ -469,8 +469,14 @@ func cutGreen(t *testing.T, f *fakeGitHub, tries int) (*CutResult, error) {
 }
 
 const (
-	createRef   = "POST repos/acme/tool/git/refs"
-	dispatchWF  = "POST repos/acme/tool/actions/workflows/release.yml/dispatches"
+	createRef  = "POST repos/acme/tool/git/refs"
+	dispatchWF = "POST repos/acme/tool/actions/workflows/release.yml/dispatches"
+	// deleteRef is the path dropBranch sends: the ship/release/ prefix
+	// literal, the tag url.PathEscape'd. A valid tag like v1.10.0 escapes
+	// to itself, so the literal is the escaped form; the raw prefix fails
+	// a dropBranch that escapes the whole branch. forceRef stays raw —
+	// ForceRef interpolates the branch unescaped (design D4 of
+	// escape-deferred-delete-ref).
 	deleteRef   = "DELETE repos/acme/tool/git/refs/heads/ship/release/v1.10.0"
 	forceRef    = "PATCH repos/acme/tool/git/refs/heads/ship/release/v1.10.0 sha=" + green
 	wantCreate  = `repos/acme/tool/git/refs {"ref":"refs/heads/ship/release/v1.10.0","sha":"` + green + `"}`
@@ -641,6 +647,9 @@ func TestCut_TakesATagUpToTheRefLimit(t *testing.T) {
 	if want := []string{
 		"POST repos/acme/tool/git/refs",
 		"POST repos/acme/tool/actions/workflows/release.yml/dispatches",
+		// The DELETE path carries the tag url.PathEscape'd (dropBranch);
+		// this tag is digits, dots, hyphens and a's — nothing escaping
+		// changes — so the recorded path is the branch itself.
 		"DELETE repos/acme/tool/git/refs/heads/" + branch,
 	}; !slices.Equal(f.writes, want) {
 		t.Errorf("writes = %q, want %q", f.writes, want)

@@ -356,6 +356,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- The deferred cleanup of a cut's `ship/release/<tag>` branch escapes the
+  tag in the delete path (#850), defense in depth: a tag carrying a slash
+  could have injected path segments and steered the delete at another
+  ref. Valid tags are unchanged — `ship/release/v1.10.0` deletes exactly
+  as before.
+
 - A lean dispatch to a worker refuses to write its launcher through a
   symlink in `~/.local/state/gh-hud/lean` (#758), and says so:
   `run.jsonl.sh: is a symlink, not writing through it`. It left that to the
@@ -365,7 +371,7 @@ under [Unreleased] until a release tags them.
 - A drift fix PR closed without ending the drift no longer blocks a new
   fix. The drift check used to keep its link until the drift went, so
   `gh-hud toolkit fix` refused with "already has a fix" for good. Now a
-  check drops the link of a fix PR that is closed or merged, and the repo
+  check drops the link of a PR that is closed or merged, and the repo
   can be fixed again. A PR gh can't answer for keeps its link.
 
 - A Claude run on a macOS worker that ended at once could show as running,
