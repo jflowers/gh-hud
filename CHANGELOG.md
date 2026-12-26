@@ -368,6 +368,12 @@ under [Unreleased] until a release tags them.
   so in the log line. A file that's there but can't be read at all leaves
   nothing to copy, so snoozing refuses until it reads again.
 
+- Snoozing a release no longer stalls the rest of the hub while it reads
+  and writes `release-snoozes.json` (#563). The dispatcher's lock used to
+  be held across both, so case refreshes and train updates waited on the
+  disk. The snooze now does its file work under a lock of its own, which
+  keeps two snoozes from losing each other's write.
+
 - A lean run whose `logs` directory under the state dir has vanished
   since the hub started is refused up front naming the missing directory
   (`logs directory <path> is missing: …`), instead of failing with an

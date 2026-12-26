@@ -96,12 +96,19 @@ func (s ReleaseSnooze) holds(latest string, now time.Time) bool {
 	return s.Until.IsZero() || now.Before(s.Until)
 }
 
-// releaseCasesLocked are the due repos, by case id. Caller holds d.mu.
+// releaseCasesLocked are the due repos, by case id, as the snoozes file
+// holds them. Caller holds d.mu.
 func (d *Dispatcher) releaseCasesLocked(now time.Time) map[string]releaseCase {
 	if d.relSrc == nil {
 		return nil
 	}
 	snaps, _ := d.releaseSnoozesLocked()
+	return d.releaseCasesWithLocked(snaps, now)
+}
+
+// releaseCasesWithLocked are the due repos, by case id, with snaps held.
+// Caller holds d.mu and has checked d.relSrc.
+func (d *Dispatcher) releaseCasesWithLocked(snaps map[string]ReleaseSnooze, now time.Time) map[string]releaseCase {
 	out := map[string]releaseCase{}
 	for _, r := range d.relSrc.Snapshot().Repos {
 		due, why := releases.Due(r, now)
@@ -146,84 +153,147 @@ func (d *Dispatcher) releaseSnoozesPath() string {
 	return filepath.Join(d.o().StateDir, releaseSnoozesName)
 }
 
+// snoozesRead is one read of the snoozes file.
+type snoozesRead struct {
+	snaps map[string]ReleaseSnooze // never nil
+	// err is why the file holds nothing: nil when it read and parsed, or
+	// isn't there.
+	err error
+	// data is the file's bytes when they don't parse; nil when err is a
+	// file that's there but couldn't be read.
+	data []byte
+}
+
+// readReleaseSnoozes reads the snoozes file at path. It touches no
+// dispatcher state, so it runs without d.mu.
+func readReleaseSnoozes(path string) snoozesRead {
+	r := snoozesRead{snaps: map[string]ReleaseSnooze{}}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			r.err = err
+		}
+		return r
+	}
+	var list []ReleaseSnooze
+	if err := json.Unmarshal(data, &list); err != nil {
+		r.err, r.data = err, data
+		return r
+	}
+	for _, s := range list {
+		r.snaps[s.Repo] = s
+	}
+	return r
+}
+
+// unreadable is the error a snooze mustn't write over: a file that's there
+// but couldn't be read. One that doesn't parse is kept in .bad instead.
+func (r snoozesRead) unreadable() error {
+	if r.err != nil && r.data == nil {
+		return r.err
+	}
+	return nil
+}
+
 // releaseSnoozesLocked reads the snoozes. No file means none; one that
 // can't be read or parsed also holds nothing, and the log says so. One
 // that doesn't parse is copied to release-snoozes.json.bad first, since
 // the next snooze replaces it. The error is a file that's there but
 // couldn't be read, which a snooze mustn't write over. Caller holds d.mu.
 func (d *Dispatcher) releaseSnoozesLocked() (map[string]ReleaseSnooze, error) {
-	out := map[string]ReleaseSnooze{}
-	var list []ReleaseSnooze
-	data, err := os.ReadFile(d.releaseSnoozesPath())
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			d.snoozesBad = ""
-			return out, nil
-		}
-		d.noteSnoozesBadLocked(err, nil)
-		return out, err
+	r := readReleaseSnoozes(d.releaseSnoozesPath())
+	if d.noteSnoozesLocked(r) {
+		reportSnoozesBad(d.logger(), d.releaseSnoozesPath(), r)
 	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		d.noteSnoozesBadLocked(err, data)
-		return out, nil
-	}
-	d.snoozesBad = ""
-	for _, s := range list {
-		out[s.Repo] = s
-	}
-	return out, nil
+	return r.snaps, r.unreadable()
 }
 
-// noteSnoozesBadLocked logs why the snoozes can't be read, once per
-// reason: every refresh reads them. data is a file that doesn't parse: it
-// is kept in release-snoozes.json.bad, as state.json's is, so the next
-// snooze doesn't lose the snoozes in it for good. Caller holds d.mu.
-func (d *Dispatcher) noteSnoozesBadLocked(err error, data []byte) {
-	if d.snoozesBad == err.Error() {
-		return
+// noteSnoozesLocked records how the snoozes last read and reports whether
+// that is news to log: every refresh reads them, so a reason is logged
+// once until it changes. Caller holds d.mu.
+func (d *Dispatcher) noteSnoozesLocked(r snoozesRead) bool {
+	if r.err == nil {
+		d.snoozesBad = ""
+		return false
 	}
-	d.snoozesBad = err.Error()
-	path := d.releaseSnoozesPath()
-	if data == nil {
-		d.logger()("release snoozes: can't read %s, so none hold and none can be set: %v", path, err)
+	if d.snoozesBad == r.err.Error() {
+		return false
+	}
+	d.snoozesBad = r.err.Error()
+	return true
+}
+
+// reportSnoozesBad logs why the snoozes at path can't be read. A file that
+// doesn't parse is kept in release-snoozes.json.bad, as state.json's is,
+// so the next snooze doesn't lose the snoozes in it for good. It needs no
+// lock.
+func reportSnoozesBad(logf func(format string, args ...any), path string, r snoozesRead) {
+	if r.data == nil {
+		logf("release snoozes: can't read %s, so none hold and none can be set: %v", path, r.err)
 		return
 	}
 	bad := path + ".bad"
-	if !writeAtomic(bad, data) {
-		d.logger()("release snoozes: %s doesn't parse, so none hold, and it couldn't be copied to %s: %v", path, bad, err)
+	if !writeAtomic(bad, r.data) {
+		logf("release snoozes: %s doesn't parse, so none hold, and it couldn't be copied to %s: %v", path, bad, r.err)
 		return
 	}
-	d.logger()("release snoozes: %s doesn't parse, so none hold; kept a copy in %s: %v", path, bad, err)
+	logf("release snoozes: %s doesn't parse, so none hold; kept a copy in %s: %v", path, bad, r.err)
 }
 
 // SnoozeRelease holds repo's release_due case for the duration, or until
 // its next release with zero; a negative duration lifts the snooze. Only a
 // repo the Releases view lists can be snoozed. It only holds work, so the
 // agent token may call it.
+//
+// The file is read and written under snoozeMu, not d.mu, so a slow disk
+// doesn't stall every other dispatcher call (#563); d.mu is held only to
+// look at the Releases view and to update the train.
 func (d *Dispatcher) SnoozeRelease(repo string, dur time.Duration, now time.Time) (ReleaseSnooze, error) {
+	d.snoozeMu.Lock()
+	defer d.snoozeMu.Unlock()
+
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.relSrc == nil {
+		d.mu.Unlock()
 		return ReleaseSnooze{}, errors.New("no Releases view on this hub: set [releases] manifest")
 	}
-	i := slices.IndexFunc(d.relSrc.Snapshot().Repos, func(r releases.Repo) bool { return r.Repo == repo })
+	repos := d.relSrc.Snapshot().Repos
+	logf, hook := d.logger(), d.snoozeIO
+	d.mu.Unlock()
+
+	i := slices.IndexFunc(repos, func(r releases.Repo) bool { return r.Repo == repo })
 	if i < 0 {
 		return ReleaseSnooze{}, fmt.Errorf("%s isn't a repo ship releases", repo)
 	}
 	if dur > maxSnooze {
 		return ReleaseSnooze{}, fmt.Errorf("a snooze is at most %s", releases.Days(maxSnooze))
 	}
-	latest := d.relSrc.Snapshot().Repos[i].Latest
-	snaps, err := d.releaseSnoozesLocked()
-	if err != nil {
+	step := func(name string) {
+		if hook != nil {
+			hook(name)
+		}
+	}
+
+	path := d.releaseSnoozesPath()
+	step("read")
+	r := readReleaseSnoozes(path)
+	d.mu.Lock()
+	news := d.noteSnoozesLocked(r)
+	d.mu.Unlock()
+	if news {
+		reportSnoozesBad(logf, path, r)
+	}
+	if err := r.unreadable(); err != nil {
 		return ReleaseSnooze{}, fmt.Errorf("can't read the snoozes, so a snooze would write over them: %w", err)
 	}
+
+	snaps := r.snaps
 	for k, s := range snaps { // drop the spent ones
-		if !s.holds(d.relLatestLocked(k), now) {
+		if !s.holds(latestIn(repos, k), now) {
 			delete(snaps, k)
 		}
 	}
-	s := ReleaseSnooze{Repo: repo, Latest: latest}
+	s := ReleaseSnooze{Repo: repo, Latest: repos[i].Latest}
 	switch {
 	case dur < 0:
 		delete(snaps, repo)
@@ -242,20 +312,27 @@ func (d *Dispatcher) SnoozeRelease(repo string, dur time.Duration, now time.Time
 	if err != nil {
 		return ReleaseSnooze{}, err
 	}
-	if !writeAtomic(d.releaseSnoozesPath(), data) {
-		return ReleaseSnooze{}, fmt.Errorf("write %s", d.releaseSnoozesPath())
+	step("write")
+	if !writeAtomic(path, data) {
+		return ReleaseSnooze{}, fmt.Errorf("write %s", path)
 	}
-	if d.train != nil {
+
+	// The train takes the snoozes just written rather than reading them
+	// back: a refresh between the write and here read the same file.
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.snoozesBad = ""
+	if d.train != nil && d.relSrc != nil {
 		cp := *d.train
-		cp.release = d.releaseCasesLocked(now)
+		cp.release = d.releaseCasesWithLocked(snaps, now)
 		d.train = &cp
 	}
 	return s, nil
 }
 
-// relLatestLocked is repo's latest release as the watcher last read it.
-func (d *Dispatcher) relLatestLocked(repo string) string {
-	for _, r := range d.relSrc.Snapshot().Repos {
+// latestIn is repo's latest release in repos, the Releases view.
+func latestIn(repos []releases.Repo, repo string) string {
+	for _, r := range repos {
 		if r.Repo == repo {
 			return r.Latest
 		}
