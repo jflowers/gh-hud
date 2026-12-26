@@ -315,6 +315,50 @@ func TestLauncher_Finishes(t *testing.T) {
 	}
 }
 
+// A claude that ends at once can be gone before the launcher starts the
+// tail that shows the log, so the stop reaches a tail just forked. On macOS
+// a TERM there is lost to the trap the child still has; a tail that ran on
+// kept the group, and so the run, live for ever. The launcher is held up
+// before it forks tail, as on a busy machine; most tries lost the TERM.
+func TestLauncher_EndsItsTailWhenClaudeEndsAtOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns live children")
+	}
+	writeClaude(t, "exit 0")
+	dir := t.TempDir()
+	const fork = "\ntail -n +1 -f "
+	body := Launcher(dir, []string{"-p", "x"})
+	if strings.Count(body, fork) != 1 {
+		t.Fatalf("the launcher doesn't start one tail:\n%s", body)
+	}
+	body = strings.Replace(body, fork, "\nsleep 0.05"+fork, 1)
+	for i := range 10 {
+		script := filepath.Join(dir, strconv.Itoa(i)+".jsonl.sh")
+		if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", script)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		var shown strings.Builder
+		cmd.Stderr = &shown
+		cmd.WaitDelay = time.Second // a tail that ran on holds the pipe
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.Wait()
+		groupGone(t, cmd.Process.Pid)
+		if err != nil {
+			t.Errorf("launcher %d: %v", i, err)
+		}
+		if shown.Len() != 0 {
+			t.Errorf("launcher %d put %q in the pane, want nothing on stderr", i, shown.String())
+		}
+		if t.Failed() {
+			return // each further try could take groupGone's full wait
+		}
+	}
+}
+
 func TestLauncher_Stop(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")

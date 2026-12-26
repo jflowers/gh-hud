@@ -351,6 +351,10 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A Claude run on a macOS worker that ended at once could show as running,
+  and hold its slot, until its four-hour limit: the launcher's stop could
+  miss the `tail` that shows the log, which then ran on.
+
 - A lean run on a worker that traps or ignores SIGTERM is now killed
   (#760). A cancel, or the `lean_max_run` cap, sends its process group
   SIGTERM as before, then SIGKILL once a 15-second grace is over. Before, such

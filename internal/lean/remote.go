@@ -128,6 +128,10 @@ func ParseStatus(out string, runErr error, where string) error {
 // SIGTERM to the group stops claude and still leaves the exit status; the
 // run is over once the group is empty. stopTrap is set before the pgid
 // file is written, so any stop the hub can send is passed on to claude.
+// The tail that shows the log is ended with SIGKILL: a TERM right after its
+// fork can be lost to that trap (see there), and a tail that ran on would
+// keep the group, and so the run, live. Its wait keeps the shell's "Killed"
+// line out of the pane.
 func Launcher(dir string, args []string, dropTokens ...string) string {
 	q := make([]string, len(args))
 	for i, a := range args {
@@ -147,7 +151,8 @@ bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127;
 ` + stopStarted + `tail -n +1 -f "$log" 2>/dev/null &
 show=$!
 while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
-kill "$show" $nudge 2>/dev/null
+{ kill -KILL "$show"; wait "$show"; } 2>/dev/null
+kill $nudge 2>/dev/null
 done_ "$rc"
 `
 }
