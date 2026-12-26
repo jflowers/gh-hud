@@ -496,7 +496,13 @@ sheet shows:
   - the repo has a workflow that calls ship with a `tag` input. For a
     commit older than HEAD, a `tag-release.yml`, `npm-release.yml` or
     `cue-release.yml` caller must pin ship v0.14.0 or later, whose
-    settings job takes a release branch;
+    settings job takes a release branch. gh-hud reads that pin from the
+    caller's `uses:` line — a version ref such as
+    `jflowers/ship/.github/workflows/tag-release.yml@v0.13.0`, or any
+    ref with a `# vX.Y.Z` comment — and a pin it can't read (a bare SHA
+    without the comment, a prerelease or branch ref) passes the check
+    with a note saying so: gh-hud can't tell how old it is, and ship's
+    preflight decides in the run;
   - no release run is going.
 
 The commit comes from walking back from the default branch's HEAD, first

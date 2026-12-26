@@ -249,12 +249,18 @@ func (p *Plan) readHead(ctx context.Context, api API) (ghCommit, error) {
 
 // workflowCheck passes the release workflow, unless the release is of an
 // older commit than HEAD and the workflow pins a ship whose settings job
-// takes only the default branch.
+// takes only the default branch. A pin no version reads out of passes
+// too — gh-hud can't tell how old it is, and ship's settings job decides
+// in the run — but the detail says so, instead of reading as new enough.
 func (p *Plan) workflowCheck(wf releaseWorkflow) Check {
 	if pin := wf.OldPin(); pin != "" && p.SHA != "" && p.SHA != p.Head {
 		return Check{Name: CheckWorkflow, Detail: fmt.Sprintf(
 			"%s pins ship %s, which releases only %s's HEAD (%s), not %s; ship %s and later release an older commit",
 			wf.File, pin, p.Branch, shortSHA(p.Head), shortSHA(p.SHA), releaseBranchSince)}
+	}
+	if wf.PinUnreadable {
+		return Check{Name: CheckWorkflow, OK: true, Detail: fmt.Sprintf(
+			"%s; its ship pin is unreadable, so gh-hud can't tell how old it is: ship's settings job decides", wf.File)}
 	}
 	return Check{Name: CheckWorkflow, OK: true, Detail: wf.File}
 }
