@@ -153,12 +153,27 @@ func (c *Coordinator) measure(ctx context.Context, rolling map[string]bool, prev
 		}
 		d.Checked = c.opts.Now()
 		if i := slices.IndexFunc(prev, func(p Drift) bool { return p.Target == d.Target }); i >= 0 && d.Drifted() {
-			// The fix PR (or why it failed) stays until the drift goes.
+			// The fix PR (or why it failed) stays until the drift goes,
+			// or until the PR is closed or merged without ending it: then
+			// a new fix can run.
 			d.Fix, d.FixErr = prev[i].Fix, prev[i].FixErr
+			if c.fixDone(ctx, d.Fix) {
+				d.Fix = ""
+			}
 		}
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+// fixDone reports whether fix is a PR that gh says is closed or merged.
+// An overlay commit, or a PR gh can't answer for, counts as not done.
+func (c *Coordinator) fixDone(ctx context.Context, fix string) bool {
+	if !strings.HasPrefix(fix, "https://github.com/") || !strings.Contains(fix, "/pull/") {
+		return false
+	}
+	st, err := c.prState(ctx, fix)
+	return err == nil && (st.State == PRClosed || st.State == PRMerged)
 }
 
 // FixDrift opens the scaffold PR (or overlay commit) that brings target
