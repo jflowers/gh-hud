@@ -75,7 +75,7 @@ func TestOneOwnerPerStateDir(t *testing.T) {
 	// The follower sees what the owner records, and never writes state.
 	owner.mu.Lock()
 	owner.records = append(owner.records, Record{Task: TaskCI, Ref: "acme/r#1", StartedAt: time.Now()})
-	owner.saveStateLocked()
+	_ = owner.saveStateLocked()
 	owner.mu.Unlock()
 	time.Sleep(10 * time.Millisecond) // distinct mtime on coarse filesystems
 	if recs := follower.snapshot(); len(recs) != 1 {
@@ -83,7 +83,7 @@ func TestOneOwnerPerStateDir(t *testing.T) {
 	}
 	follower.mu.Lock()
 	follower.records = nil
-	follower.saveStateLocked()
+	_ = follower.saveStateLocked()
 	follower.mu.Unlock()
 	if recs := owner.snapshot(); len(recs) != 1 {
 		t.Fatalf("follower overwrote state: owner has %d records", len(recs))

@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/atomicfile"
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/gh"
@@ -163,14 +164,23 @@ func MenuTasks(it model.Item) []Task {
 
 // Record is one dispatched agent, persisted in state.json.
 type Record struct {
-	Task        Task
-	Ref         string // owner/repo#N
-	Repo        string
-	Num         int
-	Dir         string // checkout directory (remote absolute path for remotes)
-	Workspace   string
-	Machine     string `json:"machine,omitempty"` // herdr machine label ("" = local hub)
-	PID         int
+	Task      Task
+	Ref       string // owner/repo#N
+	Repo      string
+	Num       int
+	Dir       string // checkout directory (remote absolute path for remotes)
+	Workspace string
+	Machine   string `json:"machine,omitempty"` // herdr machine label ("" = local hub)
+	PID       int
+	// ProcStart is the raw process start-time token (on Linux, the
+	// `starttime` ticks from /proc/<pid>/stat, field 22) captured with
+	// PID at launch, so a hub that restarted mid-run can confirm the PID
+	// still names the same process before reaping it. Zero — a failed
+	// capture, or a record that predates the field — means unverified,
+	// and the fail-closed reap rule (FR-003) governs it. Optional on the
+	// wire: state without it loads, and a hub that doesn't know it
+	// ignores it.
+	ProcStart   uint64 `json:"procStart,omitempty"`
 	Log         string
 	Title       string
 	StartedAt   time.Time
@@ -396,6 +406,8 @@ type Dispatcher struct {
 	opts    Options
 	mu      sync.Mutex
 	records []Record
+	// hubStartTime is when New built this hub: records with StartedAt before it are from a previous hub incarnation.
+	hubStartTime time.Time
 
 	cacheMu     sync.Mutex
 	agentsCache map[string]agentSnapshot // machine key → live agents
@@ -839,6 +851,7 @@ func New(opts Options) (*Dispatcher, error) {
 	d := &Dispatcher{
 		opts:         opts,
 		logf:         opts.Logf,
+		hubStartTime: time.Now(),
 		local:        indexEntry{ix: opts.LocalIndex, at: time.Now()},
 		indexCache:   map[string]indexEntry{},
 		indexLoading: map[string]bool{},
@@ -1339,7 +1352,7 @@ func (d *Dispatcher) setStart(rec Record, head, opencode string) Record {
 			d.records[i].Opencode, changed = opencode, true
 		}
 		if changed {
-			d.saveStateLocked()
+			_ = d.saveStateLocked()
 		}
 	}
 	return rec
@@ -1396,7 +1409,7 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	d.mu.Unlock()
 
 	go func() {
@@ -1513,7 +1526,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	d.mu.Unlock()
 	d.invalidateAgents()
 	return rec, nil
@@ -2664,28 +2677,34 @@ func (d *Dispatcher) keepBadState(path string, data []byte, cause error) {
 	d.logger()("dispatch: %s doesn't parse, so its runs are lost to this gh-hud; kept a copy in %s: %v", path, bad, cause)
 }
 
-func (d *Dispatcher) saveStateLocked() {
+// saveStateLocked persists the records to state.json, returning the
+// save's error so a caller that must not lose a run — a dispatch
+// recording a launch — can fail with it; every other caller still
+// discards it, and a failed save leaves the file's old bytes in place.
+// d.mu is held.
+func (d *Dispatcher) saveStateLocked() error {
 	d.ownMu.Lock()
 	owner := d.lock != nil
 	d.ownMu.Unlock()
 	if !owner {
-		return // a follower never writes the owner's state
+		return nil // a follower never writes the owner's state
 	}
 	if len(d.records) > 500 {
 		d.records = append([]Record(nil), d.records[len(d.records)-500:]...)
 	}
 	data, err := json.Marshal(d.records)
 	if err != nil {
-		return
+		return fmt.Errorf("marshal state: %w", err)
 	}
 	path := filepath.Join(d.o().StateDir, "state.json")
 	// Never in place: a quit part way would leave a file that doesn't parse.
-	if !writeAtomic(path, data) {
-		return
+	if err := atomicfile.Write(path, data); err != nil {
+		return fmt.Errorf("save state: %w", err)
 	}
 	if st, err := os.Stat(path); err == nil {
 		d.stateMod = st.ModTime()
 	}
+	return nil
 }
 
 // checkoutPR checks the PR head out in the preflighted checkout with

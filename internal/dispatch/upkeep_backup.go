@@ -289,7 +289,7 @@ func (d *Dispatcher) noteBackup(run Record, where string) {
 	for i := range d.records {
 		if sameRecord(d.records[i], run) {
 			d.records[i].Backup = where
-			d.saveStateLocked()
+			_ = d.saveStateLocked()
 			return
 		}
 	}

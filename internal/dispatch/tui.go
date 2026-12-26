@@ -409,7 +409,7 @@ func (d *Dispatcher) observeAgents(snaps map[string]agentSnapshot) {
 	}
 	d.rereadsLocked(snaps, now)
 	if dirty {
-		d.saveStateLocked()
+		_ = d.saveStateLocked()
 	}
 }
 
@@ -440,7 +440,7 @@ func (d *Dispatcher) resolveTUISession(r Record) {
 	for i := range d.records {
 		if sameRecord(d.records[i], r) && d.records[i].SessionID == "" {
 			d.records[i].SessionID = id
-			d.saveStateLocked()
+			_ = d.saveStateLocked()
 		}
 	}
 }

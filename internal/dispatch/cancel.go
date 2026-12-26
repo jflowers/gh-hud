@@ -87,7 +87,7 @@ func (d *Dispatcher) cancelRun(ctx context.Context, id, moot string) error {
 		break
 	}
 	if found {
-		d.saveStateLocked()
+		_ = d.saveStateLocked()
 	}
 	d.mu.Unlock()
 	if !found {
@@ -140,7 +140,7 @@ func (d *Dispatcher) uncancel(rec Record) {
 		}
 	}
 	delete(d.tuiBusy, paneKey(rec.Machine, rec.PaneID))
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 }
 
 // waitAgentGone waits, up to cancelGone, for rec's agent to leave its

@@ -1,10 +1,14 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -632,4 +636,204 @@ echo started; sleep 60
 			}
 		})
 	}
+}
+
+// gateGauges watches for the identity gate's traces: every line the
+// dispatcher logged, and every signal the reaper's killLeanGroup seam
+// sent. A remote run is stopped by its probe over the machine's ssh seam
+// and CancelRun signals through the raw syscall, so in the cases below
+// either trace means the gate reached where FR-005/FR-006 keep it out.
+// The mutex is for the probe and finish goroutines a live run spawns.
+type gateGauges struct {
+	mu    sync.Mutex
+	logs  bytes.Buffer
+	kills []killCall
+}
+
+// watchGateSeams captures d's log lines through the logger seam and swaps
+// the reaper's kill seam for the life of the test, restoring it on
+// cleanup.
+func watchGateSeams(t *testing.T, d *Dispatcher) *gateGauges {
+	t.Helper()
+	g := &gateGauges{}
+	d.logf = func(format string, args ...any) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		fmt.Fprintf(&g.logs, format, args...)
+	}
+	orig := killLeanGroup
+	killLeanGroup = func(pgid int, sig syscall.Signal) error {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.kills = append(g.kills, killCall{pgid: pgid, sig: sig})
+		return nil
+	}
+	t.Cleanup(func() { killLeanGroup = orig })
+	return g
+}
+
+// assertUngated fails when the gate left either trace: the suppressed-kill
+// log line (whatever its reason) or a signal from the reaper's seam.
+func (g *gateGauges) assertUngated(t *testing.T) {
+	t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if got := g.logs.String(); strings.Contains(got, "dispatch: lean reap suppressed kill:") {
+		t.Errorf("logged %q, want no suppressed kill: the identity gate must not reach this run", got)
+	}
+	if len(g.kills) != 0 {
+		t.Errorf("killLeanGroup = %v, want no signal: the reaper's gated seam must not fire for this run", g.kills)
+	}
+}
+
+// A remote run past the cap from before this hub started — the exact
+// record shape the identity gate suppresses a local kill for — stays on
+// the probe path (FR-006): the reaper dispatches a probe (recorded in
+// leanProbed at the reap's own now, run over the machine's ssh seam),
+// never logs a suppression and never signals, and the run ends with the
+// probe's cap stop, not the gate's identity error.
+func TestLeanRemote_PreIncarnationPastCapStillProbed(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	d, w, co, _ := remoteLean(t, `if [ "$1" = auth ]; then echo '{"loggedIn":true}'; exit 0; fi
+echo started; sleep 60
+`)
+	g := watchGateSeams(t, d)
+	rec, err := d.DispatchIn(context.Background(), leanTask, leanItem(), w, co, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Machine != "fakew" || rec.PID <= 1 {
+		t.Fatalf("record = machine %q pid %d, want fakew's pane run with a pgid above 1", rec.Machine, rec.PID)
+	}
+	// Age the run past the cap and start this hub after it: the
+	// pre-incarnation, past-cap shape the gate guards. Remote, the reaper
+	// must still send it to the probe.
+	now := time.Now()
+	aged := now.Add(-d.leanMaxRun() - time.Minute)
+	d.mu.Lock()
+	d.records[0].StartedAt = aged
+	id := runID(d.records[0])
+	d.hubStartTime = aged.Add(time.Minute)
+	d.reapLeanLocked(now)
+	probedAt, probed := d.leanProbed[id]
+	d.mu.Unlock()
+	if !probed {
+		t.Fatal("the reap never dispatched a probe: a remote record in the gate's shape must still go to the probe path")
+	}
+	if !probedAt.Equal(now) {
+		t.Fatalf("the probe was dispatched at %v, want exactly %v", probedAt, now)
+	}
+	got := reapUntilFinished(t, d)
+	if got.ExitCode == nil || *got.ExitCode != 1 || !strings.Contains(got.FailReason, "stopped after 4h0m0s") {
+		t.Errorf("outcome = %v %q, want the probe's cap stop", got.ExitCode, got.FailReason)
+	}
+	if got.FinishError != "" {
+		t.Errorf("FinishError = %q, want empty: a remote run must not finish as identity-unverified", got.FinishError)
+	}
+	g.assertUngated(t)
+}
+
+// An explicit cancel of a local run ignores the identity gate (FR-005):
+// the same pre-incarnation, past-cap record with no stored identity
+// (FR-003) that the reaper must not signal still gets its SIGTERM, sent
+// by cancelRun's own syscall.Kill(-pid) — that path has no seam to swap,
+// so the exact signal and target are asserted against a live process
+// group. Cancel keeps its own PID sanity: a record with no process is
+// refused, uncancelled and unsignaled.
+func TestCancelRun_SignalsLocalRunsRegardlessOfIdentity(t *testing.T) {
+	t.Run("pre_incarnation_past_cap_zero_identity_still_signaled", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("spawns a live child")
+		}
+		d := newTestDispatcher(t, "refuse")
+		g := watchGateSeams(t, d)
+		// A live child in its own process group whose leader and
+		// same-group subshell both trap TERM: the two trap files prove the
+		// exact signal (SIGTERM) hit the exact target (the whole group
+		// -pid), which is what cancelRun must send.
+		dir := t.TempDir()
+		termed, subtermed, ready := filepath.Join(dir, "termed"), filepath.Join(dir, "subtermed"), filepath.Join(dir, "ready")
+		script := "trap 'echo termed >" + termed + "; exit 143' TERM\n" +
+			"sh -c 'trap \"echo sub >" + subtermed + "; exit 143\" TERM; echo up >" + ready + "\nwhile :; do sleep 0.1; done' &\n" +
+			"while :; do sleep 0.1; done"
+		pid, err := syscall.ForkExec("/bin/sh", []string{"sh", "-c", script}, &syscall.ProcAttr{Sys: &syscall.SysProcAttr{Setpgid: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the child never started")
+			}
+		}
+		aged := time.Now().Add(-d.leanMaxRun() - time.Minute)
+		rec := Record{Task: TaskIssue, Agent: "claude", Ref: "acme/r#7", Repo: "acme/r", Num: 7, PID: pid, Runner: "local", StartedAt: aged}
+		d.mu.Lock()
+		d.records = []Record{rec}
+		d.hubStartTime = aged.Add(time.Minute)
+		d.mu.Unlock()
+		if err := d.CancelRun(context.Background(), runID(rec)); err != nil {
+			t.Fatalf("CancelRun = %v, want nil: an explicit cancel signals without an identity check", err)
+		}
+		for _, f := range []struct{ path, who string }{
+			{termed, "the group leader"},
+			{subtermed, "a same-group subshell"},
+		} {
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(f.path); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s never saw the TERM: the cancel's signal missed the process group", f.who)
+				}
+			}
+		}
+		recs := d.snapshot()
+		if len(recs) != 1 {
+			t.Fatalf("records = %d, want the one cancelled run", len(recs))
+		}
+		if !recs[0].Cancelled {
+			t.Error("the record wasn't marked cancelled")
+		}
+		if finished(recs[0]) {
+			t.Error("the record finished, want it live and cancelled: a local cancel only signals; the agent's exit finishes the run")
+		}
+		g.assertUngated(t)
+	})
+
+	t.Run("pid_sanity_refuses_a_record_with_no_process", func(t *testing.T) {
+		// cancelRun's sanity is PID <= 0. A pid of 1 is the reaper's
+		// corruption guard, and signaling it from a test would TERM every
+		// process the test can reach, so the refusable range is what the
+		// subtest pins.
+		for _, pid := range []int{0, -3} {
+			t.Run(fmt.Sprintf("pid_%d", pid), func(t *testing.T) {
+				d := newTestDispatcher(t, "refuse")
+				g := watchGateSeams(t, d)
+				aged := time.Now().Add(-d.leanMaxRun() - time.Minute)
+				rec := Record{Task: TaskIssue, Agent: "claude", Ref: "acme/r#7", Repo: "acme/r", Num: 7, PID: pid, Runner: "local", StartedAt: aged}
+				d.mu.Lock()
+				d.records = []Record{rec}
+				d.hubStartTime = aged.Add(time.Minute)
+				d.mu.Unlock()
+				err := d.CancelRun(context.Background(), runID(rec))
+				if err == nil || err.Error() != "run has no process to stop" {
+					t.Fatalf("CancelRun = %v, want the no-process refusal: FR-005 exempts cancel from the identity gate, not PID sanity", err)
+				}
+				recs := d.snapshot()
+				if len(recs) != 1 {
+					t.Fatalf("after the refusal: %d records, want the one run back", len(recs))
+				}
+				if recs[0].Cancelled {
+					t.Error("the record stayed cancelled, want it back as it was")
+				}
+				g.assertUngated(t)
+			})
+		}
+	})
 }

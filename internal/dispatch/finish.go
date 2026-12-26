@@ -576,7 +576,7 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 		insp.apply(rec)
 		applyFinding(rec, o)
 	}
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	delete(d.tuiBusy, paneKey(r.Machine, r.PaneID))
 	d.mu.Unlock()
 	d.invalidateAgents()
@@ -835,7 +835,7 @@ func (d *Dispatcher) Reinspect(ctx context.Context, id string) (Run, error) {
 			insp.apply(&d.records[i])
 		}
 	}
-	d.saveStateLocked()
+	_ = d.saveStateLocked()
 	d.mu.Unlock()
 	for _, r := range d.Runs(ctx) {
 		if r.ID == id {

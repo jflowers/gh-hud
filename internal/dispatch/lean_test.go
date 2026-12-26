@@ -252,6 +252,10 @@ func TestLean_StopsRunsPastFourHours(t *testing.T) {
 		t.Skip("spawns a live child")
 	}
 	d, co := leanDispatcher(t, "")
+	// The record below is aged past the cap; the hub that started it has
+	// been up longer still, so the run is this incarnation's and the cap
+	// kill passes no identity gate (FR-002).
+	d.hubStartTime = time.Now().UTC().Add(-6 * time.Hour)
 	trap := filepath.Join(t.TempDir(), "termed")
 	log := filepath.Join(t.TempDir(), "run.jsonl")
 	writeFile(t, log, leanDone+"\n") // no .exit file: the supervisor's stop is the story
@@ -282,6 +286,10 @@ func TestLean_StopsRunsPastTheConfiguredMaxRun(t *testing.T) {
 	}
 	d, co := leanDispatcher(t, "")
 	d.opts.LeanMaxRun = 2 * time.Hour
+	// The record below is aged past the configured cap; the hub that
+	// started it has been up longer still, so the run is this
+	// incarnation's and the cap kill passes no identity gate (FR-002).
+	d.hubStartTime = time.Now().UTC().Add(-6 * time.Hour)
 	dir := t.TempDir()
 	trap, ready := filepath.Join(dir, "termed"), filepath.Join(dir, "ready")
 	log := filepath.Join(dir, "run.jsonl")

@@ -416,6 +416,20 @@ under [Unreleased] until a release tags them.
   opaque `no such file or directory` that blamed the run's log file
   (#678).
 
+- A restarted hub no longer stops a local lean run it finds past
+  `lean_max_run` on the strength of the pid alone (#657): a reused pid
+  meant the TERM could land on an unrelated process group, or the run's
+  record never finished. The hub now records a local run's process
+  identity (its start time) at launch, and the automatic stop fires only
+  while that identity still matches the pid. When it can't be verified —
+  mismatched, missing or unreadable — the hub signals nothing, logs
+  `dispatch: lean reap suppressed kill: …` with the reason, and finishes
+  the record (`identity unverified after restart and process gone`)
+  instead of leaving it stalled. On a platform that can't supply identity
+  at all, the automatic stop applies only within
+  `min(2 × lean_max_run, 30 minutes)` of the hub's start. Cancels and
+  remote-run probes are unchanged.
+
 - A queued item missing from the refresh is no longer silent (#902): it
   was skipped on every pass with nothing in the log. The hub now logs
   when a section of the refresh starts coming back incomplete
