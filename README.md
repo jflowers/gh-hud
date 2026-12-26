@@ -150,16 +150,17 @@ can open it).
   each try ended, and a give-up or a removal from the queue (see
   [Starting by hand](#starting-by-hand)).
 - A refresh that came back incomplete is in that log too, one line for
-  each section when it starts: `refresh section "assigned-prs" failed: rate limited` for a
-  section whose fetch failed, `refresh section "queue-sweep" cut short:
-  shown 50 total 87` for one that matched more items than it read (what
-  the footer counts as `⚠ 1 cut short`). It isn't
-  repeated while it lasts, except that a section failing for a new reason
-  says so (a new count isn't a reason). When it ends, the log says
-  `no longer failing` or `no longer cut short`. A hub restart may log a
-  lasting one once more. GitHub's text in these lines is flattened to one line and
-  capped at 512 bytes with a visible `…[truncated]`, so one huge error
-  can't flood the log.
+  each section when it starts: `refresh section "assigned-prs" failed:
+  rate limited` for a section whose fetch failed, `refresh section
+  "queue-sweep" cut short: shown 50 total 87` for one that matched more
+  items than it read (what the footer counts as `⚠ 1 cut short`). It
+  isn't repeated while it lasts, except that a section failing for a new
+  reason says so (a new count isn't a reason). When it ends, the log says
+  `no longer failing` or `no longer cut short`; a section that didn't run
+  in a refresh hasn't ended. A hub restart may log a lasting one once
+  more. GitHub's text in these lines is flattened to one line and capped
+  at 512 bytes with a visible `…[truncated]`, so one huge error can't
+  flood the log.
 - Apps that can't open a unix socket (the Mac app) reach the hub on
   loopback TCP instead: the hub picks a free port, makes a new random
   token each time it starts, and writes both to `hub.json` in the state

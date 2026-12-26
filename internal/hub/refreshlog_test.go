@@ -20,6 +20,11 @@ func TestRefreshLog_SaysOnlyChanges(t *testing.T) {
 	}
 	failing := func(errs ...model.SectionError) model.FetchResult { return model.FetchResult{Errors: errs} }
 	cut := func(cuts ...model.SectionCut) model.FetchResult { return model.FetchResult{CutShort: cuts} }
+	skipping := func(section string, errs ...model.SectionError) model.FetchResult {
+		res := failing(errs...)
+		res.Skip(section)
+		return res
+	}
 	sweep := func(shown, total int) model.SectionCut {
 		return model.SectionCut{Section: "queue-sweep", Shown: shown, Total: total}
 	}
@@ -85,6 +90,16 @@ func TestRefreshLog_SaysOnlyChanges(t *testing.T) {
 			{cut(sweep(50, 87)), []string{sweepCut}},
 			{failing(fail("queue-sweep", "timeout")), []string{`refresh section "queue-sweep" failed: timeout`}},
 			{cut(sweep(50, 87)), []string{`refresh section "queue-sweep" no longer failing`}},
+		}},
+		{"a skipped check hasn't recovered", []step{
+			{failing(fail("base-checks", "rate limited")), []string{`refresh section "base-checks" failed: rate limited`}},
+			{skipping("base-checks", fail("my-prs", "rate limited")), []string{limited}},
+			{failing(fail("base-checks", "rate limited")), []string{okAgain}},
+			{failing(), []string{`refresh section "base-checks" no longer failing`}},
+		}},
+		{"a skipped check that wasn't failing says nothing", []step{
+			{skipping("base-checks"), nil},
+			{failing(), nil},
 		}},
 		{"one name covering several searches", []step{
 			{failing(fail("label-issues", "timeout"), fail("label-issues", "timeout")), []string{`refresh section "label-issues" failed: timeout`}},

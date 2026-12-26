@@ -33,7 +33,17 @@ type FetchResult struct {
 	Took      time.Duration
 	FetchedAt time.Time
 	User      string
+	// skipped are the checks Skip named. Only the hub's log needs them, so
+	// the API doesn't carry them.
+	skipped []string
 }
+
+// Skip records a check this refresh didn't run because it had nothing to
+// ask about, so its absence from Errors doesn't mean it works.
+func (r *FetchResult) Skip(section string) { r.skipped = append(r.skipped, section) }
+
+// Skipped reports whether this refresh skipped section.
+func (r *FetchResult) Skipped(section string) bool { return slices.Contains(r.skipped, section) }
 
 // orgQualifier renders repeated "org:X " qualifiers; GitHub search ORs them.
 func orgQualifier(orgs []string) string {
@@ -330,6 +340,8 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 			res.Errors = append(res.Errors, SectionError{"notification-states", err})
 		}
 		items = dropClosed(items, closed)
+	} else {
+		res.Skip("notification-states")
 	}
 
 	// Failing checks on the base branch of each repo with your PRs, so a
@@ -353,6 +365,8 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 				items[i].BaseFailing, items[i].BasePassing, items[i].BaseOID = b.Failing, b.Passing, b.OID
 			}
 		}
+	} else {
+		res.Skip("base-checks")
 	}
 
 	for i := range items {
