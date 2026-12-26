@@ -43,14 +43,14 @@ func launch(t *testing.T, args ...string) (string, *exec.Cmd) {
 }
 
 // probe runs ProbeScript for the run logging to log.
-func probe(t *testing.T, log string, stop bool) string {
+func probe(t *testing.T, log string, stop Stop) string {
 	t.Helper()
 	return probeWith(t, "sh", log, stop)
 }
 
 // probeWith runs ProbeScript through shell (sh on the host, or dash to
 // prove the script works where kill rejects "--" forms).
-func probeWith(t *testing.T, shell, log string, stop bool) string {
+func probeWith(t *testing.T, shell, log string, stop Stop) string {
 	t.Helper()
 	var pgid int
 	for range 100 {
@@ -72,11 +72,11 @@ func probeWith(t *testing.T, shell, log string, stop bool) string {
 
 // probeUntil polls ProbeScript until it reports want: the launcher's tail
 // can outlive the run by a few milliseconds after a fast exit.
-func probeUntil(t *testing.T, shell, log string, stop bool, want string) string {
+func probeUntil(t *testing.T, shell, log, want string) string {
 	t.Helper()
 	got := ""
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if got = probeWith(t, shell, log, stop); got == want {
+		if got = probeWith(t, shell, log, Look); got == want {
 			return got
 		}
 	}
@@ -87,19 +87,54 @@ func TestProbeScript_KillForms(t *testing.T) {
 	// dash rejects `kill -- -PGID`, so the script must keep the forms
 	// without "--". Lock them so nobody reintroduces it — and lock the
 	// pgid guard so a corrupt pgid file can never signal init's group.
-	for _, stop := range []bool{false, true} {
-		script := ProbeScript("/tmp/run.jsonl", 999999, stop)
+	term, kill := `[ "$pg" -gt 1 ] && kill -TERM -"$pg" 2>/dev/null`, `[ "$pg" -gt 1 ] && kill -KILL -"$pg" 2>/dev/null`
+	for _, tc := range []struct {
+		stop       Stop
+		term, kill bool
+	}{{Look, false, false}, {Term, true, false}, {Kill, false, true}} {
+		script := ProbeScript("/tmp/run.jsonl", 999999, tc.stop)
 		if strings.Contains(script, "--") {
-			t.Errorf("stop=%v: ProbeScript contains \"--\":\n%s", stop, script)
+			t.Errorf("stop=%v: ProbeScript contains \"--\":\n%s", tc.stop, script)
 		}
 		for _, want := range []string{`[ "$pg" -gt 1 ]`, `kill -0 -"$pg" 2>/dev/null`, `[ -f "$log.exit" ]`} {
 			if !strings.Contains(script, want) {
-				t.Errorf("stop=%v: ProbeScript lacks %q:\n%s", stop, want, script)
+				t.Errorf("stop=%v: ProbeScript lacks %q:\n%s", tc.stop, want, script)
 			}
 		}
-		if got, want := strings.Contains(script, `kill -TERM -"$pg" 2>/dev/null`), stop; got != want {
-			t.Errorf("stop=%v: kill -TERM present = %v, want %v:\n%s", stop, got, want, script)
+		if got := strings.Contains(script, term); got != tc.term {
+			t.Errorf("stop=%v: kill -TERM present = %v, want %v:\n%s", tc.stop, got, tc.term, script)
 		}
+		if got := strings.Contains(script, kill); got != tc.kill {
+			t.Errorf("stop=%v: kill -KILL present = %v, want %v:\n%s", tc.stop, got, tc.kill, script)
+		}
+	}
+}
+
+// A run that ignores SIGTERM outlives a Term probe; a Kill probe ends its
+// whole group, launcher included, so it reads as gone with no exit status.
+func TestProbe_KillEndsARunThatIgnoresTerm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	writeClaude(t, `trap '' TERM; echo started; sleep 30`)
+	log, cmd := launch(t, "-p", "x")
+	started(t, log)
+	b, err := os.ReadFile(PgidFile(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if got := probe(t, log, Term); got != ProbeLive {
+		t.Fatalf("after SIGTERM, probe = %q, want %q: the fake claude ignores it", got, ProbeLive)
+	}
+	probe(t, log, Kill)
+	_ = cmd.Wait()
+	groupGone(t, pg)
+	if got := probeUntil(t, "sh", log, ProbeGone); got != ProbeGone {
+		t.Errorf("after SIGKILL, probe = %q, want %q", got, ProbeGone)
+	}
+	if _, err := os.Stat(ExitFile(log)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("exit file stat = %v, want none: SIGKILL leaves no status", err)
 	}
 }
 
@@ -114,12 +149,12 @@ func TestProbe_Dash(t *testing.T) {
 	writeClaude(t, `echo started; sleep 30`)
 	log, cmd := launch(t, "-p", "x")
 	started(t, log)
-	if got := probeWith(t, dash, log, false); got != ProbeLive {
+	if got := probeWith(t, dash, log, Look); got != ProbeLive {
 		t.Fatalf("dash probe = %q, want %q", got, ProbeLive)
 	}
-	probeWith(t, dash, log, true)
+	probeWith(t, dash, log, Term)
 	_ = cmd.Wait()
-	if got := probeUntil(t, dash, log, false, ProbeExited); got != ProbeExited {
+	if got := probeUntil(t, dash, log, ProbeExited); got != ProbeExited {
 		t.Errorf("after stop, dash probe = %q, want %q", got, ProbeExited)
 	}
 	b, _ := os.ReadFile(ExitFile(log))
@@ -263,7 +298,7 @@ func TestLauncher_Finishes(t *testing.T) {
 	if err := cmd.Wait(); err == nil {
 		t.Error("the launcher exited 0, want claude's 3")
 	}
-	if got := probeUntil(t, "sh", log, false, ProbeExited); got != ProbeExited {
+	if got := probeUntil(t, "sh", log, ProbeExited); got != ProbeExited {
 		t.Errorf("probe = %q, want %q", got, ProbeExited)
 	}
 	if st, err := os.Stat(log); err != nil || st.Mode().Perm() != 0o600 {
@@ -287,12 +322,12 @@ func TestLauncher_Stop(t *testing.T) {
 	writeClaude(t, `echo started; sleep 30`)
 	log, cmd := launch(t, "-p", "x")
 	started(t, log)
-	if got := probe(t, log, false); got != ProbeLive {
+	if got := probe(t, log, Look); got != ProbeLive {
 		t.Fatalf("probe = %q, want %q", got, ProbeLive)
 	}
-	probe(t, log, true)
+	probe(t, log, Term)
 	_ = cmd.Wait()
-	if got := probeUntil(t, "sh", log, false, ProbeExited); got != ProbeExited {
+	if got := probeUntil(t, "sh", log, ProbeExited); got != ProbeExited {
 		t.Errorf("after stop, probe = %q, want %q", got, ProbeExited)
 	}
 	b, _ := os.ReadFile(ExitFile(log))
@@ -340,7 +375,7 @@ case "$2" in *.pgid) kill -TERM $PPID ;; esac
 	if b, err := os.ReadFile(ExitFile(log)); err == nil && strings.TrimSpace(string(b)) != "143" {
 		t.Errorf("exit file = %q, want 143 (SIGTERM) or none", b)
 	}
-	if got := probe(t, log, false); got == ProbeLive {
+	if got := probe(t, log, Look); got == ProbeLive {
 		t.Errorf("probe = %q after an early stop, want it over", got)
 	}
 }
@@ -416,7 +451,7 @@ func TestProbe_Gone(t *testing.T) {
 	if err := syscall.Kill(-pgid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("kill -0 -%d = %v, want ESRCH: the group must be empty", pgid, err)
 	}
-	out, err := LocalShell(context.Background(), ProbeScript(log, pgid, false))
+	out, err := LocalShell(context.Background(), ProbeScript(log, pgid, Look))
 	if err != nil || strings.TrimSpace(out) != ProbeGone {
 		t.Errorf("probe = %q, %v; want %q", out, err, ProbeGone)
 	}
@@ -428,7 +463,7 @@ func TestProbe_GuardRejectsInitGroup(t *testing.T) {
 	// probe must not signal it (a kill of group 1 hits every process the
 	// user owns) and must answer gone while no exit file exists. Without
 	// the guard, kill -0 -1 sees live processes and answers live.
-	out, err := LocalShell(context.Background(), ProbeScript(log, 1, true))
+	out, err := LocalShell(context.Background(), ProbeScript(log, 1, Term))
 	if err != nil || strings.TrimSpace(out) != ProbeGone {
 		t.Errorf("probe = %q, %v; want %q", out, err, ProbeGone)
 	}
