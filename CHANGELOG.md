@@ -360,6 +360,14 @@ under [Unreleased] until a release tags them.
   SIGTERM as before, then SIGKILL once a 15-second grace is over. Before, such
   a run kept going on the worker after the hub had marked it finished.
 
+- A `release-snoozes.json` that doesn't parse is no longer lost to the
+  next snooze (#567). The hub already logged it and held nothing, but the
+  next snooze rebuilt the file from that empty read and every standing
+  snooze in it was gone for good. The hub now keeps a copy in
+  `release-snoozes.json.bad` first, as it does for `state.json`, and says
+  so in the log line. A file that's there but can't be read at all leaves
+  nothing to copy, so snoozing refuses until it reads again.
+
 - A lean run whose `logs` directory under the state dir has vanished
   since the hub started is refused up front naming the missing directory
   (`logs directory <path> is missing: …`), instead of failing with an

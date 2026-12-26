@@ -101,7 +101,7 @@ func (d *Dispatcher) releaseCasesLocked(now time.Time) map[string]releaseCase {
 	if d.relSrc == nil {
 		return nil
 	}
-	snaps := d.releaseSnoozesLocked()
+	snaps, _ := d.releaseSnoozesLocked()
 	out := map[string]releaseCase{}
 	for _, r := range d.relSrc.Snapshot().Repos {
 		due, why := releases.Due(r, now)
@@ -147,38 +147,53 @@ func (d *Dispatcher) releaseSnoozesPath() string {
 }
 
 // releaseSnoozesLocked reads the snoozes. No file means none; one that
-// can't be read or parsed also holds nothing, and the log says so. Caller
-// holds d.mu.
-func (d *Dispatcher) releaseSnoozesLocked() map[string]ReleaseSnooze {
+// can't be read or parsed also holds nothing, and the log says so. One
+// that doesn't parse is copied to release-snoozes.json.bad first, since
+// the next snooze replaces it. The error is a file that's there but
+// couldn't be read, which a snooze mustn't write over. Caller holds d.mu.
+func (d *Dispatcher) releaseSnoozesLocked() (map[string]ReleaseSnooze, error) {
 	out := map[string]ReleaseSnooze{}
 	var list []ReleaseSnooze
 	data, err := os.ReadFile(d.releaseSnoozesPath())
-	if err == nil {
-		err = json.Unmarshal(data, &list)
-	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			d.snoozesBad = ""
-		} else {
-			d.noteSnoozesBadLocked(err)
+			return out, nil
 		}
-		return out
+		d.noteSnoozesBadLocked(err, nil)
+		return out, err
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		d.noteSnoozesBadLocked(err, data)
+		return out, nil
 	}
 	d.snoozesBad = ""
 	for _, s := range list {
 		out[s.Repo] = s
 	}
-	return out
+	return out, nil
 }
 
 // noteSnoozesBadLocked logs why the snoozes can't be read, once per
-// reason: every refresh reads them. Caller holds d.mu.
-func (d *Dispatcher) noteSnoozesBadLocked(err error) {
+// reason: every refresh reads them. data is a file that doesn't parse: it
+// is kept in release-snoozes.json.bad, as state.json's is, so the next
+// snooze doesn't lose the snoozes in it for good. Caller holds d.mu.
+func (d *Dispatcher) noteSnoozesBadLocked(err error, data []byte) {
 	if d.snoozesBad == err.Error() {
 		return
 	}
 	d.snoozesBad = err.Error()
-	d.logger()("release snoozes: can't read %s, so none hold: %v", d.releaseSnoozesPath(), err)
+	path := d.releaseSnoozesPath()
+	if data == nil {
+		d.logger()("release snoozes: can't read %s, so none hold and none can be set: %v", path, err)
+		return
+	}
+	bad := path + ".bad"
+	if !writeAtomic(bad, data) {
+		d.logger()("release snoozes: %s doesn't parse, so none hold, and it couldn't be copied to %s: %v", path, bad, err)
+		return
+	}
+	d.logger()("release snoozes: %s doesn't parse, so none hold; kept a copy in %s: %v", path, bad, err)
 }
 
 // SnoozeRelease holds repo's release_due case for the duration, or until
@@ -199,7 +214,10 @@ func (d *Dispatcher) SnoozeRelease(repo string, dur time.Duration, now time.Time
 		return ReleaseSnooze{}, fmt.Errorf("a snooze is at most %s", releases.Days(maxSnooze))
 	}
 	latest := d.relSrc.Snapshot().Repos[i].Latest
-	snaps := d.releaseSnoozesLocked()
+	snaps, err := d.releaseSnoozesLocked()
+	if err != nil {
+		return ReleaseSnooze{}, fmt.Errorf("can't read the snoozes, so a snooze would write over them: %w", err)
+	}
 	for k, s := range snaps { // drop the spent ones
 		if !s.holds(d.relLatestLocked(k), now) {
 			delete(snaps, k)

@@ -201,12 +201,22 @@ func TestReleaseSnoozes_Unreadable(t *testing.T) {
 	corrupt()
 	d.updateTrain(nil)
 	d.updateTrain(nil)
-	if len(logs) != 1 || !strings.Contains(logs[0], releaseSnoozesName) {
-		t.Fatalf("corrupt file: logged %q, want one line naming it", logs)
+	bad := d.releaseSnoozesPath() + ".bad"
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "release snoozes: "+d.releaseSnoozesPath()+" doesn't parse, so none hold; kept a copy in "+bad+": ") {
+		t.Fatalf("corrupt file: logged %q, want one line naming it and its copy", logs)
 	}
 	if cs := releaseCases(d); len(cs) != 1 {
 		t.Errorf("a corrupt file holds a case: %+v", cs)
 	}
+	// The copy outlives the snooze that repairs the file (#567).
+	wantBad := func() {
+		t.Helper()
+		got, err := os.ReadFile(bad)
+		if err != nil || string(got) != `[{"repo": "acme/` {
+			t.Errorf("%s = %q, %v; want the corrupt file's bytes", bad, got, err)
+		}
+	}
+	wantBad()
 
 	// The next snooze repairs it; breaking again is news again.
 	if _, err := d.SnoozeRelease("acme/tool", time.Hour, time.Now()); err != nil {
@@ -215,10 +225,47 @@ func TestReleaseSnoozes_Unreadable(t *testing.T) {
 	if cs := releaseCases(d); len(cs) != 0 || len(logs) != 1 {
 		t.Errorf("after a snooze: cases %+v, logs %q", cs, logs)
 	}
+	wantBad()
 	corrupt()
 	d.updateTrain(nil)
 	if len(logs) != 2 {
 		t.Errorf("corrupt again: logged %q, want a second line", logs)
+	}
+}
+
+// A snoozes file that's there but can't be read leaves nothing to copy,
+// so a snooze refuses rather than write over it (#567).
+func TestReleaseSnoozes_ReadFailsRefusesSnooze(t *testing.T) {
+	d, _ := releaseDispatcher(t, dueRepo())
+	var logs []string
+	d.mu.Lock()
+	d.logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	d.mu.Unlock()
+	path := d.releaseSnoozesPath()
+	// A directory reads as an error for anyone, root included.
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.updateTrain(nil)
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "release snoozes: can't read "+path+", so none hold and none can be set: ") {
+		t.Fatalf("logged %q, want one can't-read line", logs)
+	}
+	if cs := releaseCases(d); len(cs) != 1 {
+		t.Errorf("an unreadable file holds a case: %+v", cs)
+	}
+
+	_, err := d.SnoozeRelease("acme/tool", time.Hour, time.Now())
+	if err == nil || !strings.HasPrefix(err.Error(), "can't read the snoozes, so a snooze would write over them: ") {
+		t.Fatalf("SnoozeRelease = %v, want a refusal", err)
+	}
+	if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		t.Errorf("the unreadable path was replaced: %v, %v", st, err)
+	}
+	if _, err := os.Stat(path + ".bad"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("no bytes were read, yet %s.bad: %v", path, err)
+	}
+	if len(logs) != 1 {
+		t.Errorf("the snooze logged again: %q", logs)
 	}
 }
 

@@ -623,6 +623,10 @@ release action itself; the TUI, MCP and Android get a refusal or no
 button. **Snooze** holds the case for a day, a week, or until the next
 release, and refuses more than 90 days. The agent token can snooze,
 because snoozing only holds work.
+Snoozes live in `release-snoozes.json` in the state directory. If that
+file doesn't parse, no snooze holds and the log says so; the hub keeps
+a copy in `release-snoozes.json.bad` before the next snooze replaces it.
+If the file can't be read at all, snoozing refuses until it can.
 
 **Wrap Up First…** (#558) appears when the answer is to wrap up first.
 After you confirm, gh-hud does the following as you:
