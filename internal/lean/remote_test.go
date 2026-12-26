@@ -244,6 +244,59 @@ func TestWriteScript_PrivateAndExclusive(t *testing.T) {
 	}
 }
 
+// TestWriteScript_RefusesASymlink proves a symlink where the script would
+// land is refused by WriteScript's own check, not left to set -C: POSIX
+// lets noclobber follow the link, so a dangling one could otherwise have
+// the write create its target outside RemoteDir.
+func TestWriteScript_RefusesASymlink(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dangling bool
+	}{
+		{"dangling", true},
+		{"to an existing file", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			lean := filepath.Join(os.Getenv("HOME"), ".local/state/gh-hud/lean")
+			if err := os.MkdirAll(lean, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(t.TempDir(), "evil")
+			if !tc.dangling {
+				if err := os.WriteFile(target, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link := filepath.Join(lean, "run.jsonl.sh")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			out, err := LocalShell(context.Background(), WriteScript("run.jsonl.sh", "body"))
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				t.Fatalf("WriteScript through a symlink = %q, %v; want exit status 1", out, err)
+			}
+			if want := link + ": " + SymlinkRefusal + "\n"; string(exit.Stderr) != want {
+				t.Errorf("stderr = %q, want %q", exit.Stderr, want)
+			}
+			if out != "" {
+				t.Errorf("WriteScript printed %q, want no path", out)
+			}
+			b, rerr := os.ReadFile(target)
+			switch {
+			case tc.dangling && !errors.Is(rerr, os.ErrNotExist):
+				t.Errorf("the dangling link's target was created: %q, %v", b, rerr)
+			case !tc.dangling && (rerr != nil || len(b) != 0):
+				t.Errorf("the link's target = %q, %v; want it empty", b, rerr)
+			}
+			if got, err := os.Readlink(link); err != nil || got != target {
+				t.Errorf("the link = %q, %v; want it left pointing at %q", got, err, target)
+			}
+		})
+	}
+}
+
 func TestLauncher_RefusesAStolenLog(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")

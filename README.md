@@ -2487,7 +2487,8 @@ never starts itself.
   gh-hud ignores its status (the run shows as working) and checks the run
   over ssh about every 30 seconds instead. The run's log,
   launcher and exit status stay in `~/.local/state/gh-hud/lean` on the
-  worker. Its transcript opens there (`claude --resume`) over ssh.
+  worker; a symlink where the launcher would go is refused, not written
+  through. Its transcript opens there (`claude --resume`) over ssh.
   A cancel or the `lean_max_run` cap stops it with SIGTERM. A run still
   there after a 15-second grace gets SIGKILL (a cancel's right away, the
   cap's at the next check), so nothing of it keeps running on the worker

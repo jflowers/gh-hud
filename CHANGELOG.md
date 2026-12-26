@@ -351,6 +351,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean dispatch to a worker refuses to write its launcher through a
+  symlink in `~/.local/state/gh-hud/lean` (#758), and says so:
+  `run.jsonl.sh: is a symlink, not writing through it`. It left that to the
+  shell's `set -C`, which POSIX lets follow a dangling link, so the write
+  could create the link's target outside that directory.
+
 - A drift fix PR closed without ending the drift no longer blocks a new
   fix. The drift check used to keep its link until the drift went, so
   `gh-hud toolkit fix` refused with "already has a fix" for good. Now a

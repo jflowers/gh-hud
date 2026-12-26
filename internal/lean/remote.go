@@ -158,12 +158,20 @@ done_ "$rc"
 }
 
 // WriteScript writes body to RemoteDir/name on the machine that runs it,
-// readable only by its user, and prints the file's path.
+// readable only by its user, and prints the file's path. set -C refuses a
+// file already there, but POSIX lets its existence check follow a link, so
+// a dangling symlink at the path could pass it and have the write create
+// the link's target outside RemoteDir. Any symlink there is refused first,
+// with SymlinkRefusal on stderr.
 func WriteScript(name, body string) string {
 	path := `"` + RemoteDir + `/"` + Quote(name)
-	return `umask 077 && mkdir -p "` + RemoteDir + `" && set -C && printf %s ` + Quote(base64.StdEncoding.EncodeToString([]byte(body))) +
+	return `umask 077 && mkdir -p "` + RemoteDir + `" && { [ ! -L ` + path + ` ] || { echo ` + path + `": ` + SymlinkRefusal + `" >&2; exit 1; }; } && set -C && printf %s ` + Quote(base64.StdEncoding.EncodeToString([]byte(body))) +
 		` | base64 -d >` + path + ` && echo ` + path + "\n"
 }
+
+// SymlinkRefusal ends the line WriteScript prints to stderr when a symlink
+// sits where the script would go.
+const SymlinkRefusal = "is a symlink, not writing through it"
 
 // Probe states of a remote run.
 const (
