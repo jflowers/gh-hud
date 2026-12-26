@@ -214,6 +214,10 @@ func (c *Client) PostFields(ctx context.Context, path string, fields map[string]
 // ForceRef moves repo's branch to sha even when that isn't a fast-forward
 // (a release cut's ship/release/<tag> branch left from an earlier cut).
 // force rides -F, so GitHub gets a boolean, and the sha -f, a string.
+// branch still interpolates into the ref path unescaped — dropBranch's
+// deferred delete in internal/releases escaped its side (design D4 of
+// escape-deferred-delete-ref) — and hardening this call is that change's
+// recorded follow-up.
 func (c *Client) ForceRef(ctx context.Context, repo, branch, sha string) error {
 	_, err := c.runFn(ctx, "api", "-X", "PATCH", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
 		"-f", "sha="+sha, "-F", "force=true")

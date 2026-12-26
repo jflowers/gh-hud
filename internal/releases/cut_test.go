@@ -264,6 +264,43 @@ func TestReleaseBranch(t *testing.T) {
 	}
 }
 
+// TestDropBranch_EscapesAdversarialBranchNames: semver validation keeps a
+// tag with slashes from reaching dropBranch today; this is the backstop for
+// the day it doesn't (release-cut-FR-001 and -FR-002 of
+// escape-deferred-delete-ref). The tag's dot-segments can't become path
+// segments of the DELETE, a branch without the ship/release/ prefix escapes
+// whole (design D1's fallback), and a valid tag deletes the same ref as
+// before.
+func TestDropBranch_EscapesAdversarialBranchNames(t *testing.T) {
+	cases := []struct {
+		name   string
+		branch string
+		want   string
+	}{
+		// /../../ in the tag can't climb out of heads/ into another ref.
+		{"traversal tag after the prefix", "ship/release/v1.0.0/../../other",
+			"DELETE repos/acme/tool/git/refs/heads/ship/release/v1.0.0%2F..%2F..%2Fother"},
+		// A caller bypassing ReleaseBranch gets no literal prefix and is
+		// escaped whole.
+		{"branch without the prefix escapes whole", "feature/x/../y",
+			"DELETE repos/acme/tool/git/refs/heads/feature%2Fx%2F..%2Fy"},
+		// Every valid tag escapes to itself: the DELETE gh always took.
+		{"valid tag unchanged", "ship/release/v1.10.0",
+			"DELETE repos/acme/tool/git/refs/heads/ship/release/v1.10.0"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakeGitHub{fakeAPI: &fakeAPI{}}
+			if got := dropBranch(t.Context(), f, "acme/tool", c.branch); got != "" {
+				t.Errorf("dropBranch(%q) = %q, want the branch deleted", c.branch, got)
+			}
+			if len(f.writes) != 1 || f.writes[0] != c.want {
+				t.Errorf("writes = %q, want [%q]", f.writes, c.want)
+			}
+		})
+	}
+}
+
 func TestNewPlan_FirstRelease(t *testing.T) {
 	f := releasable()
 	f.resp["repos/acme/tool/git/matching-refs/tags/v"] = `[]`
