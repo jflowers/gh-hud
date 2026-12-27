@@ -113,6 +113,9 @@ func TestDoneNoticeAlertmanager(t *testing.T) {
 		func(_ *harness, opts *Options) { opts.Config.Alertmanager = "lap2" })
 	h.run.statusErr["lap1"] = errors.New("ssh lap1: connect timed out")
 	h.coord.poll(context.Background())
+	// Each notice posts on its own goroutine: wait for the partial one's
+	// post before the full one can race it.
+	h.coord.announceWork.Wait()
 	delete(h.run.statusErr, "lap1")
 	h.coord.poll(context.Background())
 	h.coord.announceWork.Wait()
