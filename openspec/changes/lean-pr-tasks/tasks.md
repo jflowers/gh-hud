@@ -13,7 +13,7 @@
 ## 3. Judging
 
 - [ ] 3.1 `lean.Judge` parses `nothing` and the `threads` list (FR-004)
-- [ ] 3.2 `readLean`: the PR is the item's own; `done` needs a push (FR-005, FR-006)
+- [ ] 3.2 `readLean`: the PR is the item's own; `done` needs a push that keeps the pre-run head's work (FR-005, FR-006)
 - [ ] 3.3 Confirm auto-dispatch never starts a lean PR task (FR-008)
 - [ ] 3.4 Test that a lean PR task checks the PR head out (FR-002)
 

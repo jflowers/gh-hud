@@ -97,6 +97,12 @@ For `feedback`, `ci` and `rebase`, `readLean` adds to today's checks:
   another number fails the run.
 - `done` needs at least one commit in `Pushed`; `done` with none
   fails ("reported done but pushed nothing").
+- The push keeps the pre-run head's work: `EndHead` descends from
+  `StartHead`, or the push carries the `--force-with-lease` guarantee
+  against it — a push that drops a commit reachable from `StartHead`
+  fails the run ("push dropped the pre-run head"). The prompt's
+  no-force-push line stays as prose; the judge no longer relies on
+  it.
 - `nothing` needs no push; `nothing` with commits pushed is recorded
   as `done`, with a note.
 
@@ -195,9 +201,9 @@ unbound-force and zero-dot-force passes `nameguard`.
 ## Risks / Trade-offs
 
 - **A force-push could drop others' commits.** The rebase prompt
-  forbids it; the judge sees only our pushed commits. A follow-up can
-  refuse a run whose push wasn't a fast-forward or a rebase of the
-  same commits.
+  forbids it, and D4 fails a run whose push drops pre-run work — the
+  judge checks `EndHead` against `StartHead`, so prompt text is not
+  the only guard.
 - **The hub writes another team's schema.** The artifact writer must
   track feedback-triage's version; a golden test pins the envelope to
   a file `writeFeedbackTriageArtifact` produced.
