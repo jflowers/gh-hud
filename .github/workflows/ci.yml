@@ -58,7 +58,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
           make proto-breaking BREAKING_AGAINST="$RUNNER_TEMP/base"
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
 
@@ -155,7 +155,7 @@ jobs:
     needs: test
     permissions:
       contents: read
-    uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@732223b8df104eb507c051069ad4e2a43d1ec213 # v2.9.0
+    uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@8afafe17c5257ffe1e8a488d12881b4cd67ed4f9 # v2.10.0
     with:
       coverage-artifact: coverage
       coverprofile: coverage.out
@@ -213,7 +213,7 @@ jobs:
   structural-gate:
     needs: scope
     if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'
-    uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@08019e415e897a900dc90449f132e4e11735053d # v0.5.0
+    uses: zero-dot-force/vibe-check/.github/workflows/reusable_structural_gate.yml@2a2b745db4e579cbda68513031f3e34cc0ec940b # v0.7.0
     permissions:
       contents: read
     with:
