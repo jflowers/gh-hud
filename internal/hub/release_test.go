@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
 
@@ -301,6 +302,147 @@ func TestWrapUpRelease_RefusesTheAgent(t *testing.T) {
 	}
 	if _, err := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).WrapUpRelease(t.Context(), "c1"); !errors.Is(err, ErrNoDispatch) {
 		t.Errorf("no dispatcher: %v", err)
+	}
+}
+
+// wrapUpBlocker is a fakeDisp whose WrapUpRelease records itself, then
+// waits: a test holds an RPC mid-I/O and releases every waiter at once.
+type wrapUpBlocker struct {
+	*fakeDisp
+	block   chan struct{}
+	arrived chan struct{} // one buffered send per dispatcher call
+}
+
+func (d *wrapUpBlocker) WrapUpRelease(_ context.Context, caseID string) (string, error) {
+	d.record("WrapUpRelease %s", caseID)
+	d.arrived <- struct{}{}
+	<-d.block
+	return "acme/tool#202", nil
+}
+
+// TestHub_WrapUpRelease_OneAtATime: while one wrap-up RPC sits inside the
+// dispatcher, an overlapping RPC for the same repo is refused at the hub
+// (FR-004) — one dispatcher call, the exact error — a different repo's
+// RPC proceeds alongside it, and once both return the marker is cleared
+// so the repo can be wrapped up again.
+func TestHub_WrapUpRelease_OneAtATime(t *testing.T) {
+	toolID, againID, otherID := "release_due|acme/tool|v1.2.0", "release_due|acme/tool|v1.3.0", "release_due|acme/other|v1.0.0"
+	d := &wrapUpBlocker{fakeDisp: &fakeDisp{cases: []dispatch.Case{
+		{ID: toolID, Repo: "acme/tool"},
+		{ID: againID, Repo: "acme/tool"},
+		{ID: otherID, Repo: "acme/other"},
+	}}, block: make(chan struct{}), arrived: make(chan struct{}, 3)}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d, Logf: func(string, ...any) {}})
+	owner := WithCaller(t.Context(), CallerOwner)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.WrapUpRelease(owner, toolID)
+		done <- err
+	}()
+	<-d.arrived // the first RPC is inside the dispatcher
+	// A second RPC for the same repo — another case of it, not another tap
+	// of the same one — is refused without reaching the dispatcher.
+	refused := make(chan error, 1)
+	go func() {
+		_, err := h.WrapUpRelease(owner, againID)
+		refused <- err
+	}()
+	select {
+	case err := <-refused:
+		want := "can't wrap up: acme/tool's wrap-up epic is being opened"
+		if !errors.Is(err, dispatch.ErrWrapUp) || err.Error() != want {
+			t.Errorf("second wrap-up: %v, want %q", err, want)
+		}
+	case <-d.arrived:
+		t.Fatal("the overlapping same-repo RPC reached the dispatcher")
+	}
+	if calls := d.Calls(); !slices.Equal(calls, []string{"WrapUpRelease " + toolID}) {
+		t.Errorf("dispatcher calls = %q, want exactly one for acme/tool", calls)
+	}
+	// A different repo's RPC proceeds concurrently.
+	other := make(chan error, 1)
+	go func() {
+		_, err := h.WrapUpRelease(owner, otherID)
+		other <- err
+	}()
+	select {
+	case err := <-other:
+		t.Fatalf("a different repo's wrap-up was refused: %v", err)
+	case <-d.arrived:
+	}
+	close(d.block)
+	if err := <-done; err != nil {
+		t.Fatalf("first wrap-up: %v", err)
+	}
+	if err := <-other; err != nil {
+		t.Fatalf("other repo's wrap-up: %v", err)
+	}
+	// Both returned, so both markers cleared: the repo can be tried again.
+	if _, err := h.WrapUpRelease(owner, toolID); err != nil {
+		t.Errorf("wrap-up after the first finished: %v", err)
+	}
+	want := []string{"WrapUpRelease " + toolID, "WrapUpRelease " + otherID, "WrapUpRelease " + toolID}
+	if calls := d.Calls(); !slices.Equal(calls, want) {
+		t.Errorf("dispatcher calls = %q, want %q", calls, want)
+	}
+}
+
+// TestWrappingRepos_Sorted pins wrappingRepos' N>1 contract: multiple
+// in-flight repos project as a sorted list, and an empty marker map
+// projects nil — clients rely on the sorted, stable shape.
+func TestWrappingRepos_Sorted(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Logf: func(string, ...any) {}})
+	h.wrapMu.Lock()
+	// The wrap-up RPC allocates the marker map on first use; the test
+	// drives the same shape rather than reaching through the RPC.
+	h.wrappingUp = make(map[string]bool)
+	h.wrappingUp["zero/dep"] = true
+	h.wrappingUp["acme/tool"] = true
+	h.wrappingUp["mid/way"] = true
+	h.wrapMu.Unlock()
+	got := h.wrappingRepos()
+	if want := []string{"acme/tool", "mid/way", "zero/dep"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("wrappingRepos() = %v, want %v", got, want)
+	}
+	h.wrapMu.Lock()
+	delete(h.wrappingUp, "acme/tool")
+	delete(h.wrappingUp, "mid/way")
+	delete(h.wrappingUp, "zero/dep")
+	h.wrapMu.Unlock()
+	if got := h.wrappingRepos(); got != nil {
+		t.Fatalf("wrappingRepos() = %v, want nil once empty", got)
+	}
+}
+
+// TestHub_WrapUpRelease_SnapshotCarriesInFlight pins FR-005: while the
+// wrap-up RPC sits inside the dispatcher, the snapshot's WrappingUp lists
+// the repo (so a client can disable its Wrap Up affordance), and once the
+// RPC returns the next snapshot drops it. The RPC publishes both
+// transitions itself, so the channel arrivals order everything — no tick
+// or sleep decides what the test sees.
+func TestHub_WrapUpRelease_SnapshotCarriesInFlight(t *testing.T) {
+	toolID := "release_due|acme/tool|v1.2.0"
+	d := &wrapUpBlocker{fakeDisp: &fakeDisp{cases: []dispatch.Case{
+		{ID: toolID, Repo: "acme/tool"},
+	}}, block: make(chan struct{}), arrived: make(chan struct{}, 1)}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d, Logf: func(string, ...any) {}})
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.WrapUpRelease(WithCaller(t.Context(), CallerOwner), toolID)
+		done <- err
+	}()
+	// The RPC is inside the dispatcher, so its entry publish has run.
+	<-d.arrived
+	if got := h.Snapshot().WrappingUp; !slices.Equal(got, []string{"acme/tool"}) {
+		t.Errorf("mid-flight WrappingUp = %q, want [acme/tool]", got)
+	}
+	close(d.block)
+	if err := <-done; err != nil {
+		t.Fatalf("wrap-up: %v", err)
+	}
+	// The deferred clear published before WrapUpRelease returned.
+	if got := h.Snapshot().WrappingUp; len(got) != 0 {
+		t.Errorf("after the RPC returned, WrappingUp = %q, want none", got)
 	}
 }
 

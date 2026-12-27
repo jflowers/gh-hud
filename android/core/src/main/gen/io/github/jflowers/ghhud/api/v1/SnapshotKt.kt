@@ -1552,7 +1552,133 @@ public object SnapshotKt {
     public fun clearNudge() {
       _builder.clearNudge()
     }
-  }
+
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class WrappingUpReposProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @return A list containing the wrappingUpRepos.
+     */
+    public val wrappingUpRepos: com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+      get() = com.google.protobuf.kotlin.DslList(
+        _builder.wrappingUpReposList
+      )
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @param value The wrappingUpRepos to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addWrappingUpRepos")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.add(value: kotlin.String) {
+      _builder.addWrappingUpRepos(value)
+    }
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @param value The wrappingUpRepos to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignWrappingUpRepos")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.plusAssign(value: kotlin.String) {
+      add(value)
+    }
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @param values The wrappingUpRepos to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllWrappingUpRepos")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.addAll(values: kotlin.collections.Iterable<kotlin.String>) {
+      _builder.addAllWrappingUpRepos(values)
+    }
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @param values The wrappingUpRepos to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllWrappingUpRepos")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.plusAssign(values: kotlin.collections.Iterable<kotlin.String>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     * @param index The index to set the value at.
+     * @param value The wrappingUpRepos to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setWrappingUpRepos")
+    public operator fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.set(index: kotlin.Int, value: kotlin.String) {
+      _builder.setWrappingUpRepos(index, value)
+    }/**
+     * ```
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setWrappingUpRepos")
+    public fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.clear() {
+      _builder.clearWrappingUpRepos()
+    }}
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =
   `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl._create(this.toBuilder()).apply { block() }._build()

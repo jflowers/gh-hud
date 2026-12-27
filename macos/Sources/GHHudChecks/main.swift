@@ -1495,6 +1495,16 @@ do {
     wrap.prNumbers = [12, 15]
     c.decision.actions = [wrap, cut]
     check(CaseRow(c).release?.wrapUp == [12, 15] && CaseRow(c).release?.tag == "v1.3.0", "due: Wrap Up First carries the issues")
+    var snap = Ghhud_V1_Snapshot()
+    snap.cases = [c]
+    check(CaseRow(c).release?.wrapping == false && PlanList.cases(snap)[0].release?.wrapping == false,
+          "due: Wrap Up First is on while no wrap-up opens")
+    snap.wrappingUpRepos = ["acme/tool"]
+    check(PlanList.cases(snap)[0].release?.wrapping == true, "due: the repo in wrapping_up_repos waits")
+    snap.wrappingUpRepos = ["acme/other"]
+    check(PlanList.cases(snap)[0].release?.wrapping == false, "due: another repo's wrap-up leaves this one on")
+    snap.wrappingUpRepos = []
+    check(PlanList.cases(snap)[0].release?.wrapping == false, "due: the next snapshot re-enables Wrap Up First")
     var other = Ghhud_V1_Case()
     other.kind = "shared_failure"
     other.repo = "acme/tool"

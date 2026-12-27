@@ -5308,9 +5308,15 @@ type Snapshot struct {
 	CommentHistory []*CommentEvent `protobuf:"bytes,25,rep,name=comment_history,json=commentHistory,proto3" json:"comment_history,omitempty"`
 	// nudge is true when the hub can nudge a PR's maintainers through
 	// gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
-	Nudge         bool `protobuf:"varint,26,opt,name=nudge,proto3" json:"nudge,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Nudge bool `protobuf:"varint,26,opt,name=nudge,proto3" json:"nudge,omitempty"`
+	// wrapping_up_repos are the repos a wrap-up epic is being opened
+	// for (#558): a WrapUpRelease RPC is in flight for each, so clients
+	// can disable their Wrap Up affordance for those repos while it
+	// runs. The hub drops the repo once the RPC returns. Older hubs
+	// never send it; older clients ignore it.
+	WrappingUpRepos []string `protobuf:"bytes,27,rep,name=wrapping_up_repos,json=wrappingUpRepos,proto3" json:"wrapping_up_repos,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Snapshot) Reset() {
@@ -5523,6 +5529,13 @@ func (x *Snapshot) GetNudge() bool {
 		return x.Nudge
 	}
 	return false
+}
+
+func (x *Snapshot) GetWrappingUpRepos() []string {
+	if x != nil {
+		return x.WrappingUpRepos
+	}
+	return nil
 }
 
 type FetchResult struct {
@@ -13695,7 +13708,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x16ToolkitControlResponse\"0\n" +
 	"\x16ToolkitFixDriftRequest\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\"\x19\n" +
-	"\x17ToolkitFixDriftResponse\"\xe1\t\n" +
+	"\x17ToolkitFixDriftResponse\"\x8d\n" +
+	"\n" +
 	"\bSnapshot\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12-\n" +
 	"\x06result\x18\x02 \x01(\v2\x15.ghhud.v1.FetchResultR\x06result\x129\n" +
@@ -13727,7 +13741,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\breleases\x18\x17 \x01(\v2\x1a.ghhud.v1.ReleasesSnapshotR\breleases\x12B\n" +
 	"\x10checkout_history\x18\x18 \x03(\v2\x17.ghhud.v1.CheckoutEventR\x0fcheckoutHistory\x12?\n" +
 	"\x0fcomment_history\x18\x19 \x03(\v2\x16.ghhud.v1.CommentEventR\x0ecommentHistory\x12\x14\n" +
-	"\x05nudge\x18\x1a \x01(\bR\x05nudge\x1aJ\n" +
+	"\x05nudge\x18\x1a \x01(\bR\x05nudge\x12*\n" +
+	"\x11wrapping_up_repos\x18\x1b \x03(\tR\x0fwrappingUpRepos\x1aJ\n" +
 	"\vStagesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12%\n" +
 	"\x05value\x18\x02 \x01(\v2\x0f.ghhud.v1.StageR\x05value:\x028\x01\"\x94\x02\n" +

@@ -310,6 +310,40 @@ func TestSectionCutRoundTrip(t *testing.T) {
 	}
 }
 
+// The in-flight wrap-up repos survive the trip to the apps and back
+// (FR-005): a non-empty list is what crosses, so a client reading the
+// snapshot can tell the Wrap Up affordance is unavailable for that repo.
+func TestWrappingUpRoundTrip(t *testing.T) {
+	s := hub.Snapshot{WrappingUp: []string{"acme/tool"}}
+	p := SnapshotToPB(s)
+	if got := p.GetWrappingUpRepos(); !reflect.DeepEqual(got, []string{"acme/tool"}) {
+		t.Fatalf("on the wire: %v", got)
+	}
+	if back := SnapshotFromPB(p); !reflect.DeepEqual(back.WrappingUp, s.WrappingUp) {
+		t.Errorf("back = %v, want %v", back.WrappingUp, s.WrappingUp)
+	}
+
+	// An empty list crosses as empty: clients see no in-flight repos.
+	empty := SnapshotToPB(hub.Snapshot{})
+	if got := empty.GetWrappingUpRepos(); len(got) != 0 {
+		t.Errorf("empty on the wire: %v", got)
+	}
+	if back := SnapshotFromPB(empty); len(back.WrappingUp) != 0 {
+		t.Errorf("empty back: %v", back.WrappingUp)
+	}
+
+	// A multi-element list keeps its order across the trip, so the
+	// apps' disable logic can rely on position-stable data.
+	many := hub.Snapshot{WrappingUp: []string{"acme/other", "acme/tool", "zero/dep"}}
+	wire := SnapshotToPB(many).GetWrappingUpRepos()
+	if !reflect.DeepEqual(wire, many.WrappingUp) {
+		t.Fatalf("multi on the wire: %v", wire)
+	}
+	if back := SnapshotFromPB(SnapshotToPB(many)); !reflect.DeepEqual(back.WrappingUp, many.WrappingUp) {
+		t.Errorf("multi back = %v, want %v", back.WrappingUp, many.WrappingUp)
+	}
+}
+
 // A machine's prune note survives the trip to the apps and back (#86).
 func TestFleetPruneNoteRoundTrip(t *testing.T) {
 	in := fleet.Snapshot{Machines: []fleet.MachineStatus{

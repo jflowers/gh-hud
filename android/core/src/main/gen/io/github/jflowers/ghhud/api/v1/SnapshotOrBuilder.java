@@ -539,4 +539,61 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue);
    * @return The nudge.
    */
   boolean getNudge();
+
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @return A list containing the wrappingUpRepos.
+   */
+  java.util.List<java.lang.String>
+      getWrappingUpReposList();
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @return The count of wrappingUpRepos.
+   */
+  int getWrappingUpReposCount();
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param index The index of the element to return.
+   * @return The wrappingUpRepos at the given index.
+   */
+  java.lang.String getWrappingUpRepos(int index);
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param index The index of the element to return.
+   * @return The wrappingUpRepos at the given index.
+   */
+  com.google.protobuf.ByteString
+      getWrappingUpReposBytes(int index);
 }

@@ -280,7 +280,10 @@ struct PlanCommands {
     func releaseMenu(_ c: CaseRow, _ r: CaseRow.Release) -> some View {
         if !r.wrapUp.isEmpty {
             Button("Wrap Up First…") { ui.wrapping = c }
-                .help("Open an epic of \(r.issues) that ends in releasing \(r.tag); you approve its plan, and cut the release yourself")
+                .help(r.wrapping
+                      ? "\(r.repo)'s wrap-up epic is being opened"
+                      : "Open an epic of \(r.issues) that ends in releasing \(r.tag); you approve its plan, and cut the release yourself")
+                .disabled(r.wrapping)
         }
         Button(r.tag.isEmpty ? "Cut Release…" : "Cut Release \(r.tag)…") {
             ui.cutting = CutTarget(id: r.repo, tag: r.tag)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,6 +117,10 @@ func (h *Hub) SnoozeRelease(ctx context.Context, repo string, days int) (dispatc
 
 // WrapUpRelease opens and enrolls the wrap-up epic a release_due case's
 // answer proposes (#558). Like a cut, it's yours: the agent token can't.
+// One wrap-up runs at a time per repo, held here across the dispatch call
+// (FR-004): an overlapping RPC for the same repo is refused without
+// reaching the dispatcher, whose own guard stays beneath this one —
+// defense in depth, each pinned by its own test.
 func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) {
 	who := Caller(ctx)
 	if who == CallerAgent {
@@ -126,12 +131,67 @@ func (h *Hub) WrapUpRelease(ctx context.Context, caseID string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	repo := wrapUpRepo(d, caseID)
+	h.wrapMu.Lock()
+	if h.wrappingUp == nil {
+		h.wrappingUp = map[string]bool{}
+	}
+	if h.wrappingUp[repo] {
+		h.wrapMu.Unlock()
+		return "", fmt.Errorf("%w: %s's wrap-up epic is being opened", dispatch.ErrWrapUp, repo)
+	}
+	h.wrappingUp[repo] = true
+	h.wrapMu.Unlock()
+	// Registered when the marker is set, so every return path below, panic
+	// unwinding included, clears it: a returned RPC must not leave the repo
+	// un-wrappable. Each end of the marker publishes a snapshot too
+	// (FR-005): the repo enters and leaves WrappingUp on the RPC's own
+	// updates, so clients see both at once, without a tick deciding when.
+	defer func() {
+		h.wrapMu.Lock()
+		delete(h.wrappingUp, repo)
+		h.wrapMu.Unlock()
+		h.update(func(*Snapshot) {})
+	}()
+	h.update(func(*Snapshot) {})
 	ref, err := d.WrapUpRelease(ctx, caseID)
 	if ref != "" {
 		h.opts.Logf("wrap-up %s: opened %s (%s)", caseID, ref, who)
 		h.update(func(*Snapshot) {})
 	}
 	return ref, err
+}
+
+// wrapUpRepo keys the hub's wrap-up marker for caseID: the case's repo,
+// read from the dispatcher's own cases exactly as the dispatcher itself
+// resolves it, so both guards key the same repo. An id no open case
+// carries falls back to the id — the dispatcher refuses it moments
+// later, and the key only has to be stable for the duration of the RPC.
+func wrapUpRepo(d Dispatcher, caseID string) string {
+	for _, c := range d.Cases() {
+		if c.ID == caseID {
+			return c.Repo
+		}
+	}
+	return caseID
+}
+
+// wrappingRepos lists the repos a wrap-up epic is being opened for, sorted,
+// read under wrapMu so a snapshot never catches the map mid-mutation. Every
+// publish projects this into Snapshot.WrappingUp (FR-005): the marker map
+// stays the single source of truth, the field its derived image.
+func (h *Hub) wrappingRepos() []string {
+	h.wrapMu.Lock()
+	defer h.wrapMu.Unlock()
+	if len(h.wrappingUp) == 0 {
+		return nil
+	}
+	repos := make([]string, 0, len(h.wrappingUp))
+	for repo := range h.wrappingUp {
+		repos = append(repos, repo)
+	}
+	slices.Sort(repos)
+	return repos
 }
 
 // CutRelease releases repo as tag, from the plan you approved for sha

@@ -792,6 +792,12 @@ message Snapshot {
   // nudge is true when the hub can nudge a PR's maintainers through
   // gh-slack-notify ([slack_notify] is set): NudgeStatus and Nudge.
   bool nudge = 26;
+  // wrapping_up_repos are the repos a wrap-up epic is being opened
+  // for (#558): a WrapUpRelease RPC is in flight for each, so clients
+  // can disable their Wrap Up affordance for those repos while it
+  // runs. The hub drops the repo once the RPC returns. Older hubs
+  // never send it; older clients ignore it.
+  repeated string wrapping_up_repos = 27;
 }
 
 message FetchResult {

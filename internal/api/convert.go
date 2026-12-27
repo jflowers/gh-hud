@@ -121,6 +121,7 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		WorkspacesLoading: s.WorkspacesLoading,
 		CheckoutHistory:   mapSlice(s.CheckoutHistory, checkoutEventToPB),
 		CommentHistory:    mapSlice(s.CommentHistory, CommentEventToPB),
+		WrappingUpRepos:   s.WrappingUp,
 	}
 	if s.Res != nil {
 		out.Result = fetchResultToPB(s.Res)
@@ -167,6 +168,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		WorkspacesLoading: p.GetWorkspacesLoading(),
 		CheckoutHistory:   mapSlice(p.GetCheckoutHistory(), checkoutEventFromPB),
 		CommentHistory:    mapSlice(p.GetCommentHistory(), CommentEventFromPB),
+		WrappingUp:        p.GetWrappingUpRepos(),
 	}
 	if p.GetResult() != nil {
 		s.Res = fetchResultFromPB(p.GetResult())

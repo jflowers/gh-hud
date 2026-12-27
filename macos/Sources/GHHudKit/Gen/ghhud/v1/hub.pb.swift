@@ -2251,6 +2251,16 @@ public nonisolated struct Ghhud_V1_Snapshot: @unchecked Sendable {
     set {_uniqueStorage()._nudge = newValue}
   }
 
+  /// wrapping_up_repos are the repos a wrap-up epic is being opened
+  /// for (#558): a WrapUpRelease RPC is in flight for each, so clients
+  /// can disable their Wrap Up affordance for those repos while it
+  /// runs. The hub drops the repo once the RPC returns. Older hubs
+  /// never send it; older clients ignore it.
+  public var wrappingUpRepos: [String] {
+    get {_storage._wrappingUpRepos}
+    set {_uniqueStorage()._wrappingUpRepos = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9200,7 +9210,7 @@ nonisolated extension Ghhud_V1_ToolkitFixDriftResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0\u{3}wrapping_up_repos\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -9229,6 +9239,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
     var _checkoutHistory: [Ghhud_V1_CheckoutEvent] = []
     var _commentHistory: [Ghhud_V1_CommentEvent] = []
     var _nudge: Bool = false
+    var _wrappingUpRepos: [String] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9265,6 +9276,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       _checkoutHistory = source._checkoutHistory
       _commentHistory = source._commentHistory
       _nudge = source._nudge
+      _wrappingUpRepos = source._wrappingUpRepos
     }
   }
 
@@ -9309,6 +9321,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         case 24: try { try decoder.decodeRepeatedMessageField(value: &_storage._checkoutHistory) }()
         case 25: try { try decoder.decodeRepeatedMessageField(value: &_storage._commentHistory) }()
         case 26: try { try decoder.decodeSingularBoolField(value: &_storage._nudge) }()
+        case 27: try { try decoder.decodeRepeatedStringField(value: &_storage._wrappingUpRepos) }()
         default: break
         }
       }
@@ -9399,6 +9412,9 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       if _storage._nudge != false {
         try visitor.visitSingularBoolField(value: _storage._nudge, fieldNumber: 26)
       }
+      if !_storage._wrappingUpRepos.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._wrappingUpRepos, fieldNumber: 27)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9434,6 +9450,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._checkoutHistory != rhs_storage._checkoutHistory {return false}
         if _storage._commentHistory != rhs_storage._commentHistory {return false}
         if _storage._nudge != rhs_storage._nudge {return false}
+        if _storage._wrappingUpRepos != rhs_storage._wrappingUpRepos {return false}
         return true
       }
       if !storagesAreEqual {return false}

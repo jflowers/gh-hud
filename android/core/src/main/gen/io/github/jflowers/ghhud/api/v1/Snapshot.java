@@ -32,6 +32,7 @@ public  final class Snapshot extends
     configWarnings_ = emptyProtobufList();
     checkoutHistory_ = emptyProtobufList();
     commentHistory_ = emptyProtobufList();
+    wrappingUpRepos_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -2290,6 +2291,171 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
   private void clearNudge() {
 
     nudge_ = false;
+  }
+
+  public static final int WRAPPING_UP_REPOS_FIELD_NUMBER = 27;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> wrappingUpRepos_;
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @return A list containing the wrappingUpRepos.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getWrappingUpReposList() {
+    return wrappingUpRepos_;
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @return The count of wrappingUpRepos.
+   */
+  @java.lang.Override
+  public int getWrappingUpReposCount() {
+    return wrappingUpRepos_.size();
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param index The index of the element to return.
+   * @return The wrappingUpRepos at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getWrappingUpRepos(int index) {
+    return wrappingUpRepos_.get(index);
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the wrappingUpRepos at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWrappingUpReposBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        wrappingUpRepos_.get(index));
+  }
+  private void ensureWrappingUpReposIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        wrappingUpRepos_;  if (!tmp.isModifiable()) {
+      wrappingUpRepos_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param index The index to set the value at.
+   * @param value The wrappingUpRepos to set.
+   */
+  private void setWrappingUpRepos(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureWrappingUpReposIsMutable();
+    wrappingUpRepos_.set(index, value);
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param value The wrappingUpRepos to add.
+   */
+  private void addWrappingUpRepos(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureWrappingUpReposIsMutable();
+    wrappingUpRepos_.add(value);
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param values The wrappingUpRepos to add.
+   */
+  private void addAllWrappingUpRepos(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureWrappingUpReposIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, wrappingUpRepos_);
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   */
+  private void clearWrappingUpRepos() {
+    wrappingUpRepos_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * wrapping_up_repos are the repos a wrap-up epic is being opened
+   * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+   * can disable their Wrap Up affordance for those repos while it
+   * runs. The hub drops the repo once the RPC returns. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+   * @param value The bytes of the wrappingUpRepos to add.
+   */
+  private void addWrappingUpReposBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureWrappingUpReposIsMutable();
+    wrappingUpRepos_.add(value.toStringUtf8());
   }
 
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
@@ -4803,6 +4969,170 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @return A list containing the wrappingUpRepos.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getWrappingUpReposList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getWrappingUpReposList());
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @return The count of wrappingUpRepos.
+     */
+    @java.lang.Override
+    public int getWrappingUpReposCount() {
+      return instance.getWrappingUpReposCount();
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param index The index of the element to return.
+     * @return The wrappingUpRepos at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getWrappingUpRepos(int index) {
+      return instance.getWrappingUpRepos(index);
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the wrappingUpRepos at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWrappingUpReposBytes(int index) {
+      return instance.getWrappingUpReposBytes(index);
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param index The index to set the value at.
+     * @param value The wrappingUpRepos to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWrappingUpRepos(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setWrappingUpRepos(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param value The wrappingUpRepos to add.
+     * @return This builder for chaining.
+     */
+    public Builder addWrappingUpRepos(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addWrappingUpRepos(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param values The wrappingUpRepos to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllWrappingUpRepos(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllWrappingUpRepos(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWrappingUpRepos() {
+      copyOnWrite();
+      instance.clearWrappingUpRepos();
+      return this;
+    }
+    /**
+     * <pre>
+     * wrapping_up_repos are the repos a wrap-up epic is being opened
+     * for (#558): a WrapUpRelease RPC is in flight for each, so clients
+     * can disable their Wrap Up affordance for those repos while it
+     * runs. The hub drops the repo once the RPC returns. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated string wrapping_up_repos = 27 [json_name = "wrappingUpRepos"];</code>
+     * @param value The bytes of the wrappingUpRepos to add.
+     * @return This builder for chaining.
+     */
+    public Builder addWrappingUpReposBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addWrappingUpReposBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -4857,13 +5187,14 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             "commentHistory_",
             io.github.jflowers.ghhud.api.v1.CommentEvent.class,
             "nudge_",
+            "wrappingUpRepos_",
           };
           java.lang.String info =
-              "\u0000\u001a\u0000\u0001\u0001\u001a\u001a\u0001\u000b\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0001\f\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
-              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007";
+              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007\u001b\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
