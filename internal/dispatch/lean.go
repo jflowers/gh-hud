@@ -405,8 +405,8 @@ var killLeanGroup = syscall.Kill
 // a run past leanMaxRun, and otherwise why it must not (FR-002/FR-003,
 // FR-004). now is the reap time; only the window consults it:
 //
-//   - A run this hub started — StartedAt after hubStartTime — is its own
-//     child, trusted with no identity check.
+//   - A run this hub started — StartedAt on or after hubStartTime — is its
+//     own child, trusted with no identity check.
 //   - On a platform that cannot supply process identity at all (the
 //     proc_other.go build), FR-004's bounded window replaces the gate
 //     for a previous incarnation's run: the cap kill still goes out
@@ -421,7 +421,7 @@ var killLeanGroup = syscall.Kill
 //     consulting the platform hook, and an unreadable or mismatched pid
 //     never verifies: never license to kill it.
 func (d *Dispatcher) leanSuppressReason(r Record, now time.Time) string {
-	if r.StartedAt.After(d.hubStartTime) {
+	if !r.StartedAt.Before(d.hubStartTime) {
 		return ""
 	}
 	if !procIdentitySupported {
