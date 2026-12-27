@@ -53,11 +53,22 @@ the label by hand opts that issue in whatever filed it.
 
 Issues filed by triage will carry a hidden marker naming the
 finding's PR, severity, reviewer and file (added at filing time,
-see Migration Plan). Config sets `min_severity` (default MEDIUM)
-and `exclude_reviewers` (default divisor-testing and
-divisor-gaze-testing, whose findings are acted on ~21% of the
-time). Filters apply only to marked issues; an unmarked labelled
-issue was opted in by a person and passes.
+see Migration Plan). The marker is a single HTML comment on its own
+line, `<!-- council-finding: v1 pr=<N> severity=<S> reviewer=<L>
+file=<P> -->`, with the fields in that order: `pr` is the finding
+PR's number, `severity` is one of CRITICAL, HIGH, MEDIUM or LOW,
+`reviewer` is the reviewer's bare login, and `file` is a
+repo-relative POSIX path without spaces. A marker is well-formed
+only when the comment carries exactly these four fields with
+version `v1` and every value matching its grammar. The hub parses
+and validates against this schema, and the toolkit change that
+writes the marker (Migration Plan) implements the same schema, so
+this change's artifacts are the contract's only definition. Config
+sets `min_severity` (default MEDIUM) and `exclude_reviewers`
+(default divisor-testing and divisor-gaze-testing, whose findings
+are acted on ~21% of the time). Filters apply only to marked
+issues; an unmarked labelled issue was opted in by a person and
+passes.
 
 ### D4: Grouping
 
