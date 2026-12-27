@@ -356,6 +356,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A failed GitHub login lookup is retried on the next refresh. The hub
+  used to keep the first lookup's error, so a brief network or GitHub
+  failure as it started left every later refresh failing in its `user`
+  section, with nothing fetched, until the hub restarted.
+
 - Retrying a toolkit rollout opens the PR an earlier try couldn't. A repo
   whose branch was pushed before `gh pr create` failed (a rate limit, say)
   read `already open` with no PR, so it never landed and the rollout never
