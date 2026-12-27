@@ -356,6 +356,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Retrying a toolkit rollout opens the PR an earlier try couldn't. A repo
+  whose branch was pushed before `gh pr create` failed (a rate limit, say)
+  read `already open` with no PR, so it never landed and the rollout never
+  finished. The branch stays as pushed, and its own files decide the hold.
+
 - A chore PR (learnings, toolkit or distill) no longer waits for good when
   GitHub can't list its files. The check ran once per commit even when a
   rate limit cut it off, so the PR was never approved until the hub
