@@ -1,8 +1,8 @@
 package fleet
 
 // The OS layer of a rollout (jflowers/gh-hud#258). A machine whose commit
-// range changes ansible/ in the dotfiles repo, or whose range can't be
-// read, runs the repo's ansible/fleet-ansible after its drain and before
+// range changes something under ansible/ in the dotfiles repo that a run
+// on it reads (plan.go), or whose range can't be read, runs the repo's ansible/fleet-ansible after its drain and before
 // its fleet-apply, in state "patching". The script decides what to run:
 // on a Fedora worker site.yml, then patch.yml once per patch_epoch, and
 // patch-rollback when patch.yml fails; on the hub patch-hub once per
@@ -74,10 +74,11 @@ fi
 // ansibleReason says why rolling the machine from applied to target runs
 // fleet-ansible, or "" when it doesn't: the range changes ansible/, or it
 // can't be read, which runs it to be safe (site.yml and patch.yml do
-// nothing they've done already). cmp is the applied...target comparison
-// doProbe fetched once for both reasons (zero, cmpErr nil, when the
-// machine never applied anything).
-func (c *Coordinator) ansibleReason(applied string, cmp Comparison, cmpErr error) string {
+// nothing they've done already). A readable range is narrowed to what
+// reaches this machine (ansiblePlan). cmp is the applied...target
+// comparison probe fetched once for both reasons (zero, cmpErr nil, when
+// the machine never applied anything).
+func (c *Coordinator) ansibleReason(ctx context.Context, name, applied, target string, cmp Comparison, cmpErr error) string {
 	if c.opts.Config.Ansible == config.FleetAnsibleOff {
 		return ""
 	}
@@ -94,7 +95,7 @@ func (c *Coordinator) ansibleReason(applied string, cmp Comparison, cmpErr error
 		return "too many changed files"
 	}
 	if f := ansibleFile(cmp.Files); f != "" {
-		return "changes " + f
+		return c.ansiblePlan(ctx, name, applied, target, "changes "+f)
 	}
 	return ""
 }

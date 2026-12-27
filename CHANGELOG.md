@@ -8,6 +8,16 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- A fleet rollout drains a machine only for changes that reach it. For a
+  range beyond tool pins, gh-hud asks the machine what would change there
+  (`fleet-apply --plan`), and asks the dotfiles repo's
+  `ansible/fleet-ansible-plan` whether Ansible has anything to do for it.
+  Docs, another role's files or a gateway playbook used to drain every
+  machine. A machine that can't answer drains, as before.
+- A busy machine no longer holds up a fleet rollout: while it waits for its
+  agents, idle machines after it, and ones that need no drain, go ahead one
+  at a time. The first machine in the order is still the canary, and the hub
+  still goes last.
 - `gh-hud release` and `gh-hud release approve|reject` take `-json`
   (#581), like the other subcommands. It never asks: without `-y` it
   prints the release plan or the waiting run, for a program to read; with

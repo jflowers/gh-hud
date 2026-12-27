@@ -194,7 +194,7 @@ func TestAnsible_DotfilesCloneReachesTheBootstrap(t *testing.T) {
 	}
 }
 
-// doProbe fetches applied...target once and threads it through the drain
+// probe fetches applied...target once and threads it through the drain
 // reason, the ansible reason and the range summary (fleet.go).
 func TestProbeComparesOncePerMachine(t *testing.T) {
 	h := newHarness(t, t.TempDir(), map[string]string{"lap1": oldSHA, "lap2": oldSHA, "hub": oldSHA})
@@ -371,14 +371,14 @@ func TestAnsibleReason(t *testing.T) {
 		if tc.cmp != nil {
 			h.gh.compare = map[string]Comparison{oldSHA + "..." + targetSHA: *tc.cmp}
 		}
-		// doProbe fetches the comparison once and threads it through
+		// probe fetches the comparison once and threads it through
 		// (fleet.go); the test fetches the same way.
 		var cmp Comparison
 		var cmpErr error
 		if tc.applied != "" {
 			cmp, cmpErr = h.gh.Compare(context.Background(), "acme/dotfiles", tc.applied, targetSHA)
 		}
-		if got := h.coord.ansibleReason(tc.applied, cmp, cmpErr); got != tc.want {
+		if got := h.coord.ansibleReason(context.Background(), "lap1", tc.applied, targetSHA, cmp, cmpErr); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

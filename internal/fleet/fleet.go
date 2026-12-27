@@ -181,6 +181,9 @@ type machineState struct {
 	// one a person let through with Retry, HoldNotified the last one they
 	// were told of (staticip.go). All three clear once it's current.
 	Held, HoldOK, HoldNotified string
+	// ahead is what a probe said while the machine waited behind a busy
+	// one (ahead.go), kept until it drains or the target changes.
+	ahead *probeResult
 }
 
 // New builds a Coordinator, defaulting unset options and loading
@@ -369,10 +372,7 @@ const (
 // State mutation happens under c.mu; I/O runs without it so Snapshot
 // never blocks on ssh.
 func (c *Coordinator) step(ctx context.Context) {
-	c.mu.Lock()
-	gateOpen := !c.paused && !c.blocked && c.target != "" && c.ci.Status == CIGreen
-	c.mu.Unlock()
-	if !gateOpen {
+	if !c.gateOpen() {
 		return
 	}
 	for {
@@ -387,11 +387,19 @@ func (c *Coordinator) step(ctx context.Context) {
 				return
 			}
 		case opDrain:
-			if c.doDrain(ctx, name) {
+			if c.doDrain(ctx, name, false) && !c.rollAhead(ctx, name) {
 				return
 			}
 		}
 	}
+}
+
+// gateOpen reports whether the rollout may touch a machine: a target with
+// green CI, not paused or blocked.
+func (c *Coordinator) gateOpen() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.paused && !c.blocked && c.target != "" && c.ci.Status == CIGreen
 }
 
 // planLocked picks the first machine that still needs work and what to do
@@ -457,6 +465,7 @@ func (c *Coordinator) newTargetLocked(sha string) {
 		ms.WaitNotified = false
 		ms.NoDrain, ms.DrainWhy = false, ""
 		ms.AnsibleWhy = ""
+		ms.ahead = nil
 		if !ms.ReindexRunning {
 			ms.Reindex = ReindexProgress{}
 		}
@@ -465,50 +474,64 @@ func (c *Coordinator) newTargetLocked(sha string) {
 	c.persistLocked()
 }
 
-// doProbe reads the machine's applied sha. A machine already at target is
-// current; an unreachable machine is marked and bypassed this round; the
-// rest start draining, or skip it when the range only bumps pins
-// (pinonly.go). Returns true when the rollout should wait.
-func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
+// probeResult is what a probe found out about rolling a machine to target:
+// its applied sha, or why it couldn't be read (err), and why the range
+// needs a drain, runs fleet-ansible, or needs a person ("" for each it
+// doesn't).
+type probeResult struct {
+	target, applied               string
+	err                           error
+	drainWhy, ansibleWhy, holdWhy string
+}
+
+// noDrain reports whether the machine can apply with its agents running.
+func (p probeResult) noDrain() bool { return p.drainWhy == "" && p.ansibleWhy == "" }
+
+// probe reads the machine's applied sha, and what the range from it to the
+// target means for the machine (pinonly.go, ansible.go, plan.go,
+// staticip.go). It changes no machine's state.
+func (c *Coordinator) probe(ctx context.Context, name string) probeResult {
 	c.mu.Lock()
-	target := c.target
+	p := probeResult{target: c.target}
 	c.mu.Unlock()
 	out, _, err := c.opts.Runner.Run(ctx, name, "fleet-apply", "--status")
-	applied := parseStatus(out)
-	drainWhy, ansibleWhy, holdWhy := "", "", ""
+	p.applied, p.err = parseStatus(out), err
+	if err != nil || p.applied == p.target {
+		return p
+	}
+	// One compare serves the drain reason, the ansible reason and the
+	// range summary: they all read applied...target.
 	var cmp Comparison
 	var cmpErr error
-	if err == nil && applied != target {
-		// One compare serves the drain reason, the ansible reason
-		// and the range summary: they all read applied...target.
-		if applied != "" {
-			cmp, cmpErr = c.opts.GH.Compare(ctx, c.opts.Config.Repo, applied, target)
-		}
-		drainWhy = c.drainReason(ctx, applied, target, cmp, cmpErr)
-		ansibleWhy = c.ansibleReason(applied, cmp, cmpErr)
-		holdWhy = c.holdReason(ctx, name, applied, target, ansibleWhy, cmp, cmpErr)
-		if c.needsRange(applied, target) {
-			c.recordRange(ctx, applied, target, cmp, cmpErr)
-		}
+	if p.applied != "" {
+		cmp, cmpErr = c.opts.GH.Compare(ctx, c.opts.Config.Repo, p.applied, p.target)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	ms := c.machineLocked(name)
-	if ms == nil {
-		return true
+	p.drainWhy = c.drainReason(ctx, name, p.applied, p.target, cmp, cmpErr)
+	p.ansibleWhy = c.ansibleReason(ctx, name, p.applied, p.target, cmp, cmpErr)
+	p.holdWhy = c.holdReason(ctx, name, p.applied, p.target, p.ansibleWhy, cmp, cmpErr)
+	if c.needsRange(p.applied, p.target) {
+		c.recordRange(ctx, p.applied, p.target, cmp, cmpErr)
 	}
-	ms.Applied = applied
+	return p
+}
+
+// settleProbeLocked records a probe's outcome when the machine doesn't roll
+// out now: unreachable or held (both bypassed; later machines still roll
+// out), already current, or probed for a target that has since changed. It
+// reports whether the machine is still to be rolled out.
+func (c *Coordinator) settleProbeLocked(ms *machineState, p probeResult) bool {
+	ms.Applied = p.applied
 	ms.AppliedAt = c.opts.Clock.Now()
-	if err != nil {
+	if p.err != nil {
 		ms.State = StateUnreachable
 		ms.Reachable = false
-		ms.LastErr = err.Error()
+		ms.LastErr = p.err.Error()
 		c.persistLocked()
-		return false // bypass it; later machines still roll out
+		return false
 	}
 	ms.Reachable = true
 	ms.LastErr = ""
-	if applied == c.target {
+	if p.applied == c.target {
 		ms.State = StateCurrent
 		ms.DeweyBefore = ""
 		ms.Held, ms.HoldOK, ms.HoldNotified = "", "", ""
@@ -516,24 +539,46 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 		c.persistLocked()
 		return false
 	}
-	if target != c.target {
+	if p.target != c.target {
 		return false // a new target came in meanwhile: probe again
 	}
-	if holdWhy != "" && holdWhy != ms.HoldOK {
-		c.holdLocked(ms, holdWhy)
-		return false // bypass it; later machines still roll out
+	if p.holdWhy != "" && p.holdWhy != ms.HoldOK {
+		c.holdLocked(ms, p.holdWhy)
+		return false
 	}
 	ms.Held = ""
+	return true
+}
+
+// startDrainLocked takes the machine out of placement for its rollout.
+func (c *Coordinator) startDrainLocked(ms *machineState, p probeResult) {
 	ms.State = StateDraining
 	ms.DrainStart = c.opts.Clock.Now()
 	ms.WaitNotified = false
-	ms.NoDrain, ms.DrainWhy = drainWhy == "" && ansibleWhy == "", drainWhy
-	if drainWhy == "" && ansibleWhy != "" {
-		ms.DrainWhy = "runs Ansible: " + ansibleWhy
+	ms.NoDrain, ms.DrainWhy = p.noDrain(), p.drainWhy
+	if p.drainWhy == "" && p.ansibleWhy != "" {
+		ms.DrainWhy = "runs Ansible: " + p.ansibleWhy
 	}
-	ms.AnsibleWhy = ansibleWhy
+	ms.AnsibleWhy = p.ansibleWhy
+	ms.ahead = nil
 	c.syncDrainLocked()
 	c.persistLocked()
+}
+
+// doProbe probes the machine and starts its drain, unless the probe settles
+// it. The drain is skipped when nothing agents use changes (pinonly.go).
+// Returns true when the rollout should wait.
+func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
+	p := c.probe(ctx, name)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ms := c.machineLocked(name)
+	if ms == nil {
+		return true
+	}
+	if c.settleProbeLocked(ms, p) {
+		c.startDrainLocked(ms, p)
+	}
 	return false
 }
 
@@ -541,8 +586,9 @@ func (c *Coordinator) doProbe(ctx context.Context, name string) bool {
 // plus working/blocked herdr agents), then applies. max_wait only
 // notifies — the gate keeps waiting; SkipWait (explicit user action) is
 // the only way past a busy machine. A pin-only range (NoDrain) doesn't
-// wait. Returns true when the rollout should wait.
-func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
+// wait. ahead is a machine going ahead of a waiting one (ahead.go), which
+// SkipWait doesn't mean. Returns true when the rollout should wait.
+func (c *Coordinator) doDrain(ctx context.Context, name string, ahead bool) bool {
 	c.mu.Lock()
 	noDrain := false
 	if ms := c.machineLocked(name); ms != nil {
@@ -560,7 +606,7 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	if !noDrain && (!ok || records != 0 || agents != 0) && !c.skipWait {
+	if !noDrain && (!ok || records != 0 || agents != 0) && (ahead || !c.skipWait) {
 		if waited := c.opts.Clock.Now().Sub(ms.DrainStart); waited > c.maxWait && !ms.WaitNotified {
 			ms.WaitNotified = true
 			c.notifyLocked("fleet drain still waiting on "+name,
@@ -569,7 +615,7 @@ func (c *Coordinator) doDrain(ctx context.Context, name string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	if !noDrain {
+	if !noDrain && !ahead {
 		c.skipWait = false
 	}
 	target := c.target
@@ -663,7 +709,9 @@ func (c *Coordinator) doVerify(ctx context.Context, name, target string) bool {
 	c.startRolloutReindexLocked(name, ms.DeweyBefore, ms.deweyBeforeErr)
 	ms.DeweyBefore, ms.deweyBeforeErr = "", ""
 	ms.Pruned = pruned
-	if !ms.NoDrain {
+	if !ms.NoDrain && !c.drainingLocked() {
+		// A skip pressed while this one went ahead (ahead.go) is for the
+		// machine still waiting.
 		c.skipWait = false
 	}
 	if c.isLocal[name] {
