@@ -3072,17 +3072,42 @@ range from the machine's applied commit to the target on GitHub. It skips
 the drain only when the range changes nothing but `[tools]` in
 `dot_config/mise/config.toml`, the herdr pin isn't one of the changes (a
 new herdr restarts its server, and every pane with it), and the
-machine's `fleet-apply` reads `FLEET_APPLY_UNDRAINED`. gh-hud sets that
+machine's `fleet-apply` reads `FLEET_APPLY_UNDRAINED`. gh-hud's own
+`config.toml` counts as a pin does. gh-hud sets that
 variable, and `fleet-apply` then applies without refreshing chezmoi's
 externals, so the opencode plugin checkouts aren't pulled and rebuilt
-under a live agent. Any other file, a change outside `[tools]`, a target
+under a live agent. A change outside `[tools]`, a target
 that doesn't descend from the applied commit, or a check that can't run
-means a drain. The fleet view gives the reason under a machine that
+means a drain.
+
+A range that changes other files is judged by what reaches the machine.
+gh-hud runs `fleet-apply --plan <sha>` there, which renders the applied
+commit and the target as that machine would get them and lists the files
+and scripts that differ, changing nothing. Docs, another role's files or a
+script for another host don't show up, so they don't drain it. If the list
+holds only what a pin bump changes, or nothing, the machine applies
+undrained (the state still says `(pins)`). Anything else on it, or a plan
+that fails, drains. A machine whose `fleet-apply` has no `--plan` yet
+drains for any other file. The fleet view gives the reason under a machine that
 drains ("drains: changes run_after_40-opencode-plugins.sh.tmpl").
 `[fleet] drain = "always"` drains for every apply.
 
+A busy machine doesn't hold up the ones after it. While it waits for its
+agents, machines later in the order that could apply now go ahead, still
+one at a time: idle ones, and ones that need no drain. A busy one behind it
+stays `pending` and keeps taking agents, so only one busy machine is out of
+placement for its drain. Nothing goes ahead until one machine has the
+target, so the first in the order stays the canary, and the hub always
+goes last. A failure ahead pauses the rollout like any other. Skipping the
+drain wait is for the machine that waits.
+
 A commit range that changes `ansible/`, or one gh-hud can't read, also
-runs the OS layer (jflowers/gh-hud#258). After the machine drains, and
+runs the OS layer (jflowers/gh-hud#258), on the machines it changes
+something for. The hub asks the target's `ansible/fleet-ansible-plan
+<machine> <ansible dir at the applied commit>`, which changes nothing and
+ends in `fleet-ansible-plan: none <machine> <why>` or `run <machine>
+<why>`. On `none` the machine skips the run, and the drain it needs.
+Without that script, or an answer, the OS layer runs. After the machine drains, and
 before its `fleet-apply`, the state reads `patching` while the hub runs
 the dotfiles repo's `ansible/fleet-ansible <machine>`. The hub exports
 `ansible/` at the target commit from its dotfiles clone (`[toolkit]

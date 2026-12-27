@@ -11,11 +11,15 @@ package fleet
 // none of the pins whose change restarts something agents run in, needs
 // none of that, so the machine applies with its agents still running.
 // So does a range that also, or only, changes a file in drainFreeFiles.
+// Nor does a range whose other changes don't reach this machine: when the
+// changed paths alone don't clear it, the machine is asked what would
+// change there (plan.go), and that list is held to the same rule.
 //
 // The range is the machine's applied sha to the target, read from GitHub
 // (compare, then the mise config at both ends). Anything the check can't
 // establish drains: an unknown applied sha, a target that doesn't descend
-// from it, a file that is neither the mise config nor drain-free, a change outside [tools], a herdr pin, a GitHub
+// from it, a file that is neither the mise config nor drain-free and
+// reaches the machine, a change outside [tools], a herdr pin, a GitHub
 // error. An undrained apply runs fleet-apply with FLEET_APPLY_UNDRAINED=1,
 // which keeps chezmoi from refreshing its externals (the opencode plugin
 // checkouts a refresh would rebuild); a machine whose applied fleet-apply
@@ -64,10 +68,10 @@ var drainFreeFiles = []string{
 var restartPins = []string{"herdr"}
 
 // drainReason says why rolling the machine from applied to target needs a
-// drain, or "" when the range only bumps pins or changes drain-free
+// drain, or "" when all the range changes there is pins and drain-free
 // files, and it can apply undrained. cmp is the applied...target
-// comparison doProbe fetched (zero and cmpErr nil when applied is empty).
-func (c *Coordinator) drainReason(ctx context.Context, applied, target string, cmp Comparison, cmpErr error) string {
+// comparison probe fetched (zero and cmpErr nil when applied is empty).
+func (c *Coordinator) drainReason(ctx context.Context, name, applied, target string, cmp Comparison, cmpErr error) string {
 	if c.opts.Config.Drain == config.FleetDrainAlways {
 		return "drain = \"always\""
 	}
@@ -84,30 +88,33 @@ func (c *Coordinator) drainReason(ctx context.Context, applied, target string, c
 	if cmp.Truncated {
 		return "too many changed files"
 	}
-	if why := changedFilesReason(cmp.Files); why != "" {
-		return why
-	}
-	if slices.Contains(cmp.Files, misePinFile) {
-		before, err := c.opts.GH.FileAt(ctx, repo, applied, misePinFile)
-		if err != nil {
-			return "mise config at the applied commit: " + err.Error()
-		}
-		after, err := c.opts.GH.FileAt(ctx, repo, target, misePinFile)
-		if err != nil {
-			return "mise config at the target: " + err.Error()
-		}
-		if why := pinOnlyChange(before, after); why != "" {
+	why := changedFilesReason(cmp.Files)
+	pins := slices.Contains(cmp.Files, misePinFile)
+	script, err := c.opts.GH.FileAt(ctx, repo, applied, fleetApplyFile)
+	switch {
+	case why != "" && (err != nil || !strings.Contains(string(script), planMarker)):
+		return why // the machine can't say whether they reach it
+	case err != nil:
+		return "fleet-apply at the applied commit: " + err.Error()
+	case !strings.Contains(string(script), undrainedEnv):
+		return "the machine's fleet-apply predates undrained applies"
+	case why != "":
+		if pins, why = c.planReason(ctx, name, applied, target, cmp.Files); why != "" {
 			return why
 		}
 	}
-	script, err := c.opts.GH.FileAt(ctx, repo, applied, fleetApplyFile)
+	if !pins {
+		return ""
+	}
+	before, err := c.opts.GH.FileAt(ctx, repo, applied, misePinFile)
 	if err != nil {
-		return "fleet-apply at the applied commit: " + err.Error()
+		return "mise config at the applied commit: " + err.Error()
 	}
-	if !strings.Contains(string(script), undrainedEnv) {
-		return "the machine's fleet-apply predates undrained applies"
+	after, err := c.opts.GH.FileAt(ctx, repo, target, misePinFile)
+	if err != nil {
+		return "mise config at the target: " + err.Error()
 	}
-	return ""
+	return pinOnlyChange(before, after)
 }
 
 // changedFilesReason names the files that make a range need a drain: any
@@ -122,13 +129,18 @@ func changedFilesReason(files []string) string {
 			other = append(other, f)
 		}
 	}
-	switch {
-	case len(other) == 0:
+	return changesReason(other)
+}
+
+// changesReason is "changes a and 2 more files", or "" for none.
+func changesReason(files []string) string {
+	switch len(files) {
+	case 0:
 		return ""
-	case len(other) == 1:
-		return "changes " + other[0]
+	case 1:
+		return "changes " + files[0]
 	}
-	return fmt.Sprintf("changes %s and %d more files", other[0], len(other)-1)
+	return fmt.Sprintf("changes %s and %d more files", files[0], len(files)-1)
 }
 
 // pinOnlyChange says why a change to the mise config isn't pin-only, or

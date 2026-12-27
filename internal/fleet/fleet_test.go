@@ -93,6 +93,18 @@ type fakeRunner struct {
 	ansibleCalls    []string
 	ansibleErr      map[string]error
 	ansibleDotfiles []string
+	// planOut is machine → `fleet-apply --plan` output, planErr its exec
+	// failure; planCalls is "machine sha" for each (plan.go). Without
+	// either a plan fails, so the machine drains.
+	planOut   map[string]string
+	planErr   map[string]error
+	planCalls []string
+	// ansiblePlanOut is machine → fleet-ansible-plan output; missing, it
+	// fails. ansiblePlanCalls is "runs-on applied sha machine clone flag".
+	ansiblePlanOut   map[string]string
+	ansiblePlanCalls []string
+	// onApply runs at the start of each machine's apply.
+	onApply func(machine string)
 	// calls is every rollout command in order — "ansible <runs-on>
 	// <machine> <sha> <flag>" and "apply <machine> <sha>" — so tests can
 	// pin fleet-ansible ahead of each apply (#258).
@@ -156,6 +168,22 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 		// so tests assert the production contract (ansible.go).
 		return ansibleOK + name + ": no ansible/fleet-ansible at this commit\n", "", nil
 	}
+	if len(argv) == 9 && argv[0] == "bash" && argv[1] == "-c" && argv[2] == ansiblePlanBootstrap {
+		f.ansiblePlanCalls = append(f.ansiblePlanCalls, machine+" "+strings.Join(argv[4:], " "))
+		if out, ok := f.ansiblePlanOut[argv[6]]; ok {
+			return out, "", nil
+		}
+		return "", "", errors.New("exit status 1")
+	}
+	if len(argv) == 3 && argv[0] == "fleet-apply" && argv[1] == "--plan" {
+		f.planCalls = append(f.planCalls, machine+" "+argv[2])
+		out, ok := f.planOut[machine]
+		err := f.planErr[machine]
+		if !ok && err == nil {
+			err = errors.New("exit status 1")
+		}
+		return out, "", err
+	}
 	if len(argv) > 0 && argv[0] == "curl" && argv[len(argv)-1] == alertmanagerAPI {
 		f.announceMu.Lock()
 		defer f.announceMu.Unlock()
@@ -199,6 +227,9 @@ func (f *fakeRunner) Run(ctx context.Context, machine string, argv ...string) (s
 		return "fleet-apply: ok " + sha + "\n", "", nil
 	default:
 		sha := argv[1]
+		if f.onApply != nil {
+			f.onApply(machine)
+		}
 		f.applyCalls = append(f.applyCalls, machine+" "+sha)
 		f.calls = append(f.calls, "apply "+machine+" "+sha)
 		if out, ok := f.applyFail[machine]; ok {
@@ -222,7 +253,10 @@ type fakeScheduler struct {
 	mu         sync.Mutex
 	drain      []string
 	drainCalls int
+	drained    map[string]bool // every machine ever taken out of placement
 	live       map[string]liveCount
+	// onLive runs after each LiveOn reads its answer.
+	onLive func(machine string)
 }
 
 func (f *fakeScheduler) SetDraining(names ...string) {
@@ -230,10 +264,19 @@ func (f *fakeScheduler) SetDraining(names ...string) {
 	defer f.mu.Unlock()
 	f.drain = append([]string(nil), names...)
 	f.drainCalls++
+	for _, n := range names {
+		if f.drained == nil {
+			f.drained = map[string]bool{}
+		}
+		f.drained[n] = true
+	}
 }
 
 func (f *fakeScheduler) LiveOn(ctx context.Context, machine string) (int, int, bool) {
 	lc := f.live[machine]
+	if f.onLive != nil {
+		f.onLive(machine)
+	}
 	return lc.records, lc.agents, lc.ok
 }
 
