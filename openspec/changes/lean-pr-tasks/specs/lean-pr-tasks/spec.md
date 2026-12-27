@@ -114,8 +114,13 @@ MUST fail with "reported done but pushed nothing".
 After a lean `feedback` run in a repo with the uf scaffold, the hub
 MUST write one feedback-triage 1.1.0 artifact from the run's
 `threads`, validated against the PR's review comments read from
-GitHub, atomically, at the next free round. An invalid `threads` list
-MUST write nothing and fail the artifact step with a reason.
+GitHub, atomically, at the next free round. Its envelope write time
+MUST be the time it is written, its items MUST carry the finding's
+file, line as reviewed, and reviewer, so it joins its review dispatch
+by time, and it MUST carry no property feedback-triage 1.1.0 doesn't
+define. An invalid
+`threads` list MUST write nothing and fail the artifact step with a
+reason.
 
 #### Scenario: Valid decisions
 
@@ -123,6 +128,12 @@ MUST write nothing and fail the artifact step with a reason.
 - **WHEN** it finishes
 - **THEN** `.uf/artifacts/feedback-triage/pr-<N>-round-<R>.json` holds
   both, and the Record's Round is R
+
+#### Scenario: Line moved by the fix
+
+- **GIVEN** a thread on line 40 whose code the run moved to line 52
+- **WHEN** the artifact is written
+- **THEN** that item's line is 40
 
 #### Scenario: Comment from another PR
 
