@@ -189,16 +189,22 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
         /// The issues a "wrap up first" answer names (#558): Wrap Up First…
         /// opens an epic of them that ends in the release.
         public let wrapUp: [Int64]
+        /// A wrap-up epic is being opened for the repo (#630), so Wrap Up
+        /// First… stays off until a snapshot without the repo arrives.
+        public let wrapping: Bool
 
-        public init(repo: String, tag: String, why: String, wrapUp: [Int64] = []) {
+        public init(repo: String, tag: String, why: String, wrapUp: [Int64] = [], wrapping: Bool = false) {
             self.repo = repo
             self.tag = tag
             self.why = why
             self.wrapUp = wrapUp
+            self.wrapping = wrapping
         }
     }
 
-    public init(_ c: Ghhud_V1_Case) {
+    /// `wrappingUp` is the snapshot's wrapping_up_repos: the repos a
+    /// wrap-up epic is being opened for, whose Wrap Up First… waits.
+    public init(_ c: Ghhud_V1_Case, wrappingUp: Set<String> = []) {
         id = c.id
         let review = c.kind == "review_reply"
         let fullsend = c.kind == "fullsend_pr"
@@ -212,7 +218,8 @@ public struct CaseRow: Identifiable, Equatable, Sendable {
             let wrap = c.hasDecision ? c.decision.actions.first { $0.kind == .wrapUp } : nil
             release = Release(repo: c.repo, tag: cut?.tag ?? "",
                               why: c.hasDecision ? c.decision.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ") : "",
-                              wrapUp: wrap?.prNumbers ?? [])
+                              wrapUp: wrap?.prNumbers ?? [],
+                              wrapping: wrappingUp.contains(c.repo))
         } else {
             release = nil
         }
@@ -545,6 +552,11 @@ public enum PlanList {
         return parts.joined(separator: " · ")
     }
 
-    public static func cases(_ s: Ghhud_V1_Snapshot) -> [CaseRow] { s.cases.map(CaseRow.init) }
+    /// The snapshot's cases, with wrapping_up_repos decoded into the set
+    /// their Wrap Up First… waits on; an older hub never sends the field.
+    public static func cases(_ s: Ghhud_V1_Snapshot) -> [CaseRow] {
+        let wrappingUp = Set(s.wrappingUpRepos)
+        return s.cases.map { CaseRow($0, wrappingUp: wrappingUp) }
+    }
     public static func epics(_ s: Ghhud_V1_Snapshot) -> [EpicRow] { s.epics.map(EpicRow.init) }
 }

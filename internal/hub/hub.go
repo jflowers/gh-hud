@@ -474,6 +474,12 @@ type Snapshot struct {
 	// when [releases] is off.
 	Releases *releases.Snapshot
 
+	// WrappingUp is the repos a wrap-up epic is being opened for
+	// (FR-005): a WrapUpRelease RPC is in flight for each, so clients
+	// can disable their Wrap Up affordance meanwhile. Sorted; empty
+	// when none runs. Projected from the live markers at publish.
+	WrappingUp []string
+
 	// ConfigWarnings are problems with config.toml that didn't stop it
 	// loading (config.Config.Warnings).
 	ConfigWarnings []string
@@ -535,6 +541,9 @@ type Hub struct {
 
 	cutMu   sync.Mutex
 	cutting map[string]bool // repos a release is being cut for (release.go)
+
+	wrapMu     sync.Mutex
+	wrappingUp map[string]bool // repos a wrap-up epic is being opened for (release.go)
 
 	cfg atomic.Pointer[config.Config] // the config in effect
 	// Only the config loop uses these: ConfigPath when last read, and
@@ -1024,6 +1033,12 @@ func (h *Hub) publish() {
 		}
 	}
 
+	// WrappingUp projects the live wrap-up markers (FR-005). Read under
+	// wrapMu before mu is taken, so the guard's lock never nests and the
+	// snapshot can't catch the map mid-mutation; publish replaces the
+	// slice wholesale, like every other list field.
+	wrapping := h.wrappingRepos()
+
 	h.mu.Lock()
 	h.snap.Seq++
 	h.snap.Fleet = fs
@@ -1032,6 +1047,7 @@ func (h *Hub) publish() {
 	h.snap.Stages = stages
 	h.snap.Plan, h.snap.Queue = plan, queue
 	h.snap.Cases, h.snap.Epics = cases, epics
+	h.snap.WrappingUp = wrapping
 	snap := h.snap
 	h.mu.Unlock()
 

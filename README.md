@@ -653,6 +653,14 @@ Only you can open a wrap-up epic: the agent token is refused, and MCP has
 no tool for it. A repo has one open wrap-up epic at a time, and while it's
 open the repo's `release_due` case stays held.
 
+That one-open rule holds while the epic is being opened, too: a second
+attempt on the same repo is refused, the hub's snapshot lists the repos
+whose wrap-up is opening, and the Mac app disables **Wrap Up First…**
+for a repo while it's on that list. A retry after a partial failure
+reuses what an earlier attempt already opened — your open issue with
+the release piece's or the epic's exact title — instead of opening a
+second one.
+
 **Nudge Maintainers…** in a pull request's right-click menu (the item
 lists and the Plan) asks the maintainers in Slack to approve it, through
 [jflowers/gh-slack-notify](https://github.com/jflowers/gh-slack-notify)'s

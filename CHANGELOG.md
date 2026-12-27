@@ -374,6 +374,19 @@ under [Unreleased] until a release tags them.
   check drops the link of a PR that is closed or merged, and the repo
   can be fixed again. A PR gh can't answer for keeps its link.
 
+- A repo's one-open wrap-up epic guard now holds across the GitHub I/O
+  that opens it, so a retry cannot double-open (#630). The check used to
+  happen under the dispatcher's lock, released before the minutes of
+  GitHub I/O that post the epic, so a retry after a partial failure — or
+  two overlapping attempts — passed it. The dispatcher and the hub each
+  keep a per-repo in-flight guard across that I/O, a retry reuses the
+  open issue of yours already carrying the release piece's or the
+  epic's title instead of posting a duplicate (a failed lookup fails
+  closed), the wrap-up's repo and tag are validated before a
+  GitHub request is built from them, and the Mac app disables
+  **Wrap Up First…** while its repo's wrap-up is opening.
+  - Spec: `openspec/specs/wrapup-epic/spec.md`
+
 - A Claude run on a macOS worker that ended at once could show as running,
   and hold its slot, until its four-hour limit: the launcher's stop could
   miss the `tail` that shows the log, which then ran on.
