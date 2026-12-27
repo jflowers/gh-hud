@@ -63,6 +63,10 @@ func (g *reapGate) preIncarnation() { g.d.hubStartTime = g.rec.StartedAt.Add(tim
 // hub started.
 func (g *reapGate) sameIncarnation() { g.d.hubStartTime = g.rec.StartedAt.Add(-time.Minute) }
 
+// boundaryIncarnation puts the record's start at the hub's exact start:
+// the FR-002 boundary, where StartedAt == hubStartTime.
+func (g *reapGate) boundaryIncarnation() { g.d.hubStartTime = g.rec.StartedAt }
+
 // store puts the record in the dispatcher. own claims it the way a
 // finishing goroutine would, keeping the reaper's post-kill flow from
 // waiting on a pid the test never spawned.
@@ -198,6 +202,37 @@ func TestReapLeanLocked_IdentityGate(t *testing.T) {
 		}
 		if len(g.kills) != 1 {
 			t.Fatalf("kills = %v, want exactly one: the cap still fires for this hub's own child", g.kills)
+		}
+		if kill := g.kills[0]; kill.pgid != -g.rec.PID || kill.sig != syscall.SIGTERM {
+			t.Errorf("kill = {pgid %d sig %v}, want {pgid %d sig %v}", kill.pgid, kill.sig, -g.rec.PID, syscall.SIGTERM)
+		}
+		if recs := g.d.snapshot(); len(recs) != 1 || finished(recs[0]) {
+			t.Errorf("records = %+v, want the one run still live", recs)
+		}
+		if g.logs.Len() != 0 {
+			t.Errorf("logged %q, want nothing", g.logs.String())
+		}
+	})
+
+	t.Run("incarnation_boundary_equality_still_capped", func(t *testing.T) {
+		// FR-002 draws the line at StartedAt == hubStartTime: a run
+		// started at the hub's exact start is this hub's own child. A
+		// strict After here misrouted the boundary run into the gate,
+		// where a zero token suppressed it as missing-stored-identity.
+		g := newReapGate(t, 0) // a zero token would suppress a pre-incarnation kill, not this one
+		calls := 0
+		withProcHook(t, func(_ int) (uint64, error) {
+			calls++
+			return 0, nil
+		})
+		g.boundaryIncarnation()
+		g.store(true)
+		g.reap()
+		if calls != 0 {
+			t.Errorf("the identity hook ran %d time(s), want 0: the boundary run is this hub's own child, capped without an identity check", calls)
+		}
+		if len(g.kills) != 1 {
+			t.Fatalf("kills = %v, want exactly one: StartedAt == hubStartTime is this hub's child, not a previous incarnation's", g.kills)
 		}
 		if kill := g.kills[0]; kill.pgid != -g.rec.PID || kill.sig != syscall.SIGTERM {
 			t.Errorf("kill = {pgid %d sig %v}, want {pgid %d sig %v}", kill.pgid, kill.sig, -g.rec.PID, syscall.SIGTERM)
