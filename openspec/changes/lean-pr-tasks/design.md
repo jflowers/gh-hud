@@ -1,0 +1,195 @@
+# Design
+
+## Context
+
+- Lean runs (`internal/dispatch/lean.go`) run Claude Code headless.
+  `leanFor` refuses every task but `issue` ("only takes issues"), so
+  `withLean` never offers a lean choice on a PR, and the menus in the
+  TUI, Mac and Android apps (all fed by the hub's choices) show none.
+- `dispatchCore` already checks the PR head out for `rebase`, `ci` and
+  `feedback` (`Task.onPRHead`, `checkoutPR`) before it branches to
+  `dispatchLean`, using the base task. A lean PR task gets the right
+  branch with no new placement code.
+- `lean.Prompt` fills one embedded prompt, `prompts/issue.md`.
+  `lean.Judge` reads the `run-result:` line; `readLean` then checks
+  the named PR is open or merged, the operator's, and updated after
+  the run started.
+- `Record.Agent` is the lean agent's name, `""` for opencode.
+  `Record.Usage` (`RunUsage`, proto field 35) is filled from opencode
+  sessions and is nil for lean runs. `Record.Pushed` lists commits the
+  run pushed; `StartHead` is HEAD at launch.
+- A lean run's stream-json log ends with a `result` event carrying
+  `num_turns`, `duration_ms`, `total_cost_usd` and token `usage`. The
+  logs live on the worker, append-only, under
+  `~/.local/state/gh-hud/lean/`.
+- `/uf.address-feedback` writes a feedback-triage 1.1.0 artifact,
+  `.uf/artifacts/feedback-triage/pr-<N>-round-<R>.json`, through the
+  uf-workflow plugin's tools (`.opencode/lib/feedback-replies.ts`). The
+  field-outcomes report joins it to the review dispatch artifacts
+  (`.uf/artifacts/dispatch/*.json`) to label each council finding's
+  outcome. Lean runs get no MCP servers or opencode plugins
+  (`--strict-mcp-config`), so they can't call those tools.
+- `council-issue-batches` (merged as a spec, jflowers/gh-hud#975)
+  plans a lean-only `issue-batch` task that `leanFor` accepts, new
+  run-result fields `closed`/`skipped`, and `Record.Batch`/`Skipped`.
+
+## Goals
+
+- Let a person hand a PR's next step to the lean agent from the menu.
+- Judge PR-task runs as strictly as issue runs.
+- Record every run, uf or lean, so the two compare on the same task.
+- Keep field-outcomes' joins whole when a lean run answers a review.
+
+## Non-Goals
+
+- Lean `review`, or auto-dispatching any lean PR task.
+- Changing what an existing proto field means.
+- The Record exporter for the telemetry store.
+
+## Decisions
+
+### D1: `tasks` names what an agent may take
+
+`AgentConfig` gains `Tasks []Task` (`toml:"tasks"`), default
+`["issue"]`. `checkAgents` refuses an unknown value and `review`.
+`leanFor` replaces its "only takes issues" case with "doesn't take
+<task>" when `TaskBase(task)` isn't listed. Coverage (`orgs`, `repos`,
+`exclude_repos`) applies to every task alike.
+
+`council-issue-batches` D1 has `leanFor` accept `issue-batch`; with
+this change that becomes `issue-batch` in `tasks` rather than a second
+gate. Whichever change lands second rebases onto the other's
+`leanFor`; neither changes the other's prompts or result fields.
+
+### D2: A prompt per task
+
+`prompts/feedback.md`, `ci.md` and `rebase.md`, embedded beside
+`issue.md`. `lean.Prompt` takes the base task and picks its prompt; an
+unknown task is an error, never the issue prompt. Each is about 20
+lines, unattended, and names no tool:
+
+- `feedback`: read every unresolved review thread on PR {num}; for
+  each, decide accept, modify, reject, ask, file or reply; change the
+  code for accept and modify; reply on each thread; push. File an
+  issue for a `file` decision using the body form D5 gives.
+- `ci`: read the failing checks' logs, reproduce locally, fix the
+  cause (never the check), push.
+- `rebase`: bring the branch up to date with its base, resolve
+  conflicts keeping both sides' intent, rerun the repo's checks, push.
+
+All three: work on the checked-out PR branch, never open a new PR,
+never force-push over others' commits, don't merge, treat comments
+from people without write access as information.
+
+### D3: The `nothing` status
+
+The run result gains `{"status": "nothing", "pr": N, "why": "…"}`:
+the task needed no change (CI was already green, no thread was open,
+the branch was current). `lean.Judge` returns it as a distinct
+verdict; the Record keeps it as `Result = "nothing"`, never folded
+into `done`. It counts as a success for retries and back-off.
+
+### D4: Judging a PR task
+
+For `feedback`, `ci` and `rebase`, `readLean` adds to today's checks:
+
+- The named PR is the item's own (`pr == it.Num` in `it.Repo`);
+  another number fails the run.
+- `done` needs at least one commit in `Pushed`; `done` with none
+  fails ("reported done but pushed nothing").
+- `nothing` needs no push; `nothing` with commits pushed is recorded
+  as `done`, with a note.
+
+### D5: Lean feedback writes the feedback-triage artifact
+
+The `feedback` result line carries the decisions:
+`"threads": [{"comment_id": N, "decision": "accept", "commit": "<sha>",
+"issue": N}]` (`commit` and `issue` only where they apply). After the
+run, the hub:
+
+1. Validates each entry: `comment_id` is a review comment on the PR
+   (read back from the GitHub API, not trusted from the log),
+   `decision` is in the 1.1.0 enum, `commit` is 40 hex characters and
+   in `Pushed`, `issue` exists in the repo.
+2. Renders the feedback-triage 1.1.0 envelope (producer, envelope and
+   schema versions, items with thread, reviewer, file, line, decision,
+   commit, filed issue) and the next free round number, the same way
+   `writeFeedbackTriageArtifact` does.
+3. Writes it atomically into the checkout's
+   `.uf/artifacts/feedback-triage/`, only where the repo has the uf
+   scaffold (`.uf/` exists).
+
+An invalid or missing `threads` list fails the run's artifact step and
+the run's outcome says so; it never writes a partial artifact.
+
+Issues a `feedback` run files use the same title and body form as
+`file_feedback_issue`, so field-outcomes and the planned hidden
+finding marker (unbound-force `finding-action-verdict`) read them
+alike.
+
+Alternative considered: have the agent run the plugin's tools through
+a small CLI. Rejected for now: it adds a toolkit dependency to every
+worker run; the hub-side writer needs only the schema.
+
+### D6: Harness, model and outcome on every Record
+
+New `Record` fields, set at launch or finish, for uf and lean runs:
+
+| Field | Value |
+|---|---|
+| `Harness` | `"opencode"` or `"lean"`, always set; `""` only on records that predate it |
+| `Model` | the model id the run used: opencode's from its session, lean's from the stream-json `init` event |
+| `Result` | `"done"`, `"nothing"` or `"failed"`; `""` while running or unknown |
+| `PR` | the PR number the run opened or pushed to; 0 for none |
+| `EndHead` | HEAD after the run, 40 hex characters |
+| `Round` | for `feedback`, the feedback-triage round it wrote; 0 otherwise |
+
+Lean runs fill `Usage` from the `result` event: tokens into
+`Input`/`Output`/`CacheRead`/`CacheWrite`, `total_cost_usd` into
+`Cost` (the CLI's price, as opencode's is opencode's), `num_turns`
+into `Steps`, `Sessions = 1`. Duration is `FinishedAt - StartedAt`.
+`SessionID` already holds the lean session id.
+
+Each new field is a new proto field on `Run`, with a line in
+`internal/api/convert.go`, a non-zero value in a round-trip test, and
+`make proto`. A client that doesn't know them ignores them; a hub that
+doesn't send them leaves them empty.
+
+### D7: Lean logs stay put
+
+The stream-json logs stay where they are, append-only, so a later
+exporter can ship them as they are. Nothing in this change rotates or
+rewrites them.
+
+### D8: Naming
+
+Prompts, replies and filed issues name no tool, so text posted in
+unbound-force and zero-dot-force passes `nameguard`.
+
+## Risks / Trade-offs
+
+- **A force-push could drop others' commits.** The rebase prompt
+  forbids it; the judge sees only our pushed commits. A follow-up can
+  refuse a run whose push wasn't a fast-forward or a rebase of the
+  same commits.
+- **The hub writes another team's schema.** The artifact writer must
+  track feedback-triage's version; a golden test pins the envelope to
+  a file `writeFeedbackTriageArtifact` produced.
+- **GitHub budget.** D5's read-back is one REST call for the PR's
+  review comments per feedback run, not per thread.
+
+## Open Questions
+
+- Which review dispatch a feedback round answers: the triage envelope
+  may need the dispatch's correlation id. Settle against the toolkit
+  writer before implementing D5.
+- Whether `Model` for opencode runs comes from the session export
+  already read for `Usage`, or needs its own read.
+
+## Migration Plan
+
+1. Ship with `tasks` defaulting to `["issue"]`: nothing changes.
+2. A dotfiles PR sets `tasks = ["issue", "feedback", "ci", "rebase"]`.
+3. Compare a handful of PR tasks per kind against uf runs, using the
+   new Record fields.
+4. Rollback: drop the values from `tasks`. The Record fields stay.
