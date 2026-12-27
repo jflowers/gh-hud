@@ -2,9 +2,9 @@
 
 ## Requirement Numbering
 
-- `lean-pr-tasks-FR-001` … `lean-pr-tasks-FR-009` are allocated by
+- `lean-pr-tasks-FR-001` … `lean-pr-tasks-FR-010` are allocated by
   this change.
-- `lean-pr-tasks-FR-010` … `lean-pr-tasks-FR-020` are reserved for
+- `lean-pr-tasks-FR-011` … `lean-pr-tasks-FR-020` are reserved for
   future requirements.
 - Sibling capabilities: dispatch-lean-lifecycle; lean-issue-batches
   (its task becomes a `tasks` value, design D1).
@@ -114,13 +114,8 @@ MUST fail with "reported done but pushed nothing".
 After a lean `feedback` run in a repo with the uf scaffold, the hub
 MUST write one feedback-triage 1.1.0 artifact from the run's
 `threads`, validated against the PR's review comments read from
-GitHub, atomically, at the next free round. Its envelope write time
-MUST be the time it is written, its items MUST carry the finding's
-file, line as reviewed, and reviewer, so it joins its review dispatch
-by time, and it MUST carry no property feedback-triage 1.1.0 doesn't
-define. An invalid
-`threads` list MUST write nothing and fail the artifact step with a
-reason.
+GitHub, atomically, at the next free round. An invalid `threads` list
+MUST write nothing and fail the artifact step with a reason.
 
 #### Scenario: Valid decisions
 
@@ -129,17 +124,32 @@ reason.
 - **THEN** `.uf/artifacts/feedback-triage/pr-<N>-round-<R>.json` holds
   both, and the Record's Round is R
 
+#### Scenario: Comment from another PR
+
+- **GIVEN** a `threads` entry naming a comment not on the PR
+- **WHEN** the run finishes
+- **THEN** no artifact is written and the outcome says why
+
+### Requirement: The triage artifact joins its review by time
+
+`lean-pr-tasks-FR-010`
+
+The artifact's envelope timestamp MUST be the time it is written, and
+each item MUST carry the finding's file, its line as reviewed, and its
+reviewer. The artifact MUST carry no property feedback-triage 1.1.0
+doesn't define.
+
 #### Scenario: Line moved by the fix
 
 - **GIVEN** a thread on line 40 whose code the run moved to line 52
 - **WHEN** the artifact is written
 - **THEN** that item's line is 40
 
-#### Scenario: Comment from another PR
+#### Scenario: No correlation field in the envelope
 
-- **GIVEN** a `threads` entry naming a comment not on the PR
-- **WHEN** the run finishes
-- **THEN** no artifact is written and the outcome says why
+- **WHEN** the artifact is written
+- **THEN** it validates against feedback-triage 1.1.0 and the dispatch
+  correlation id appears only on the Record
 
 ### Requirement: Lean runs are started by hand only
 
