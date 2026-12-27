@@ -461,6 +461,73 @@ func TestScaffoldExistingBranch(t *testing.T) {
 	}
 }
 
+// A branch an earlier run pushed without opening its PR gets one, from the
+// branch as it is: its own files decide the hold.
+func TestScaffoldPushedBranchWithoutPR(t *testing.T) {
+	const (
+		branch  = "chore/toolkit-uf-0.22.0-gaze-2.4.0"
+		fetch   = "git fetch -q origin " + branch
+		diff    = "git diff --numstat --no-renames upstream/main...FETCH_HEAD"
+		lookup  = "gh pr list --repo acme/app --state all --head"
+		schema  = "4\t1\t.uf/schemas/a.json\n"
+		command = "10\t2\t.opencode/commands/uf.finale.md\n"
+	)
+	for _, tc := range []struct {
+		name    string
+		staged  string // what this run's inits change
+		pushed  string // what the branch changes
+		fails   string
+		status  Status
+		detail  string
+		held    bool
+		creates int
+	}{
+		{"opened", schema, schema, "", StatusOpened, "https://github.com/acme/app/pull/7", false, 1},
+		{"held by the branch's files", schema, command, "", StatusOpened, "https://github.com/acme/app/pull/7", true, 1},
+		{"not held by this run's files", command, schema, "", StatusOpened, "https://github.com/acme/app/pull/7", false, 1},
+		{"the branch changes nothing", schema, "", "", StatusFailed,
+			"origin/" + branch + " has no PR and changes nothing: delete it, then retry", false, 0},
+		{"no answer about the PR", schema, schema, lookup, StatusFailed,
+			"origin/" + branch + " is pushed, but looking for its PR: " + lookup + " " + branch + " --json url --jq .[0].url: failed", false, 0},
+		{"fetch fails", schema, schema, fetch, StatusFailed,
+			"origin/" + branch + " has no PR, and reading it failed: " + fetch + ": failed", false, 0},
+		{"diff fails", schema, schema, diff, StatusFailed,
+			"origin/" + branch + " has no PR, and reading it failed: " + diff + ": failed", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := prAnswers()
+			a["git ls-remote --heads origin chore/toolkit-"] = "abc\trefs/heads/" + branch + "\n"
+			a["git diff --cached --numstat"] = tc.staged
+			a[diff] = tc.pushed
+			f := &fakeRunner{t: t, answers: a}
+			if tc.fails != "" {
+				f.fails = map[string]bool{tc.fails: true}
+			}
+			s, runs := newScaffolder(t, f)
+			res := s.Scaffold(context.Background(), s.Manifest.Targets[0], runs, Options{})
+			if res.Status != tc.status || res.Detail != tc.detail {
+				t.Errorf("result %q %q, want %q %q", res.Status, res.Detail, tc.status, tc.detail)
+			}
+			pr := f.ran("gh pr create")
+			if len(pr) != tc.creates {
+				t.Fatalf("pr create ran %d times, want %d", len(pr), tc.creates)
+			}
+			if tc.creates == 1 {
+				file := strings.Split(strings.TrimSpace(tc.pushed), "\t")[2]
+				if !strings.Contains(pr[0].line, "--head jflowers:"+branch+" ") || !strings.Contains(pr[0].line, "- `"+file+"`") {
+					t.Errorf("pr create %q", pr[0].line)
+				}
+				if got := strings.Contains(pr[0].line, "--label hold"); got != tc.held || res.Held != tc.held {
+					t.Errorf("held: label %v, result %v, want %v", got, res.Held, tc.held)
+				}
+			}
+			if len(f.ran("git push")) != 0 || len(f.ran("git commit")) != 0 || len(f.ran("git branch -q -D")) != 0 {
+				t.Errorf("changed the branch: %v", f.calls)
+			}
+		})
+	}
+}
+
 func TestScaffoldOverlay(t *testing.T) {
 	a := prAnswers()
 	a["git remote"] = "gitlab\n"

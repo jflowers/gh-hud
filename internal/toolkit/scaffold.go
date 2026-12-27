@@ -333,10 +333,20 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 		if t.Overlay != "" {
 			repo = s.overlayRepo(ctx, src, push)
 		}
-		if repo != "" {
-			if url := s.prFor(ctx, src, repo, branch); url != "" {
-				res.Detail = url
-			}
+		if repo == "" {
+			return res
+		}
+		url, err := s.lookupPR(ctx, src, repo, branch)
+		switch {
+		case url != "":
+			res.Detail = url
+		case t.Overlay != "":
+			// An overlay's branch has no PR when it isn't on GitHub.
+		case err != nil:
+			return fail(StatusFailed, "%s/%s is pushed, but looking for its PR: %v", push, branch, err)
+		default:
+			// An earlier run pushed the branch and couldn't open its PR.
+			return s.openPushed(ctx, t, res, runs, ran, src, base, def, push, branch)
 		}
 		return res
 	}
@@ -384,15 +394,50 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 	if _, err := w("push", "-q", push, branch); err != nil {
 		return fail(StatusFailed, "%v", err)
 	}
+	return s.openPR(ctx, t, res, runs, ran, src, base, def, push, branch)
+}
+
+// openPushed opens the PR of a branch an earlier run pushed without one.
+// The branch stays as it is, so the PR's file list and its hold come from
+// what the branch changes, not from this run's inits.
+func (s *Scaffolder) openPushed(ctx context.Context, t Target, res Result, runs []Run, ran []string, src, base, def, push, branch string) Result {
+	fail := func(format string, args ...any) Result {
+		res.Status, res.Detail = StatusFailed, fmt.Sprintf(format, args...)
+		return res
+	}
+	if _, err := s.Run.Run(ctx, src, "git", "fetch", "-q", push, branch); err != nil {
+		return fail("%s/%s has no PR, and reading it failed: %v", push, branch, err)
+	}
+	numstat, err := s.Run.Run(ctx, src, "git", "diff", "--numstat", "--no-renames", base+"/"+def+"...FETCH_HEAD")
+	if err != nil {
+		return fail("%s/%s has no PR, and reading it failed: %v", push, branch, err)
+	}
+	res.Files, res.Added, res.Deleted = parseNumstat(numstat)
+	if len(res.Files) == 0 {
+		return fail("%s/%s has no PR and changes nothing: delete it, then retry", push, branch)
+	}
+	res.Held = held(res.Files, s.Manifest.HoldPaths) || len(res.Refreshed) > 0
+	if err := nameguard.Check(t.Repo, Title(runs), prBody(runs, ran, res, s.Manifest.HoldLabel)); err != nil {
+		return fail("%v", err)
+	}
+	return s.openPR(ctx, t, res, runs, ran, src, base, def, push, branch)
+}
+
+// openPR opens the PR of a pushed branch, held when res is.
+func (s *Scaffolder) openPR(ctx context.Context, t Target, res Result, runs []Run, ran []string, src, base, def, push, branch string) Result {
+	fail := func(format string, args ...any) Result {
+		res.Status, res.Detail = StatusFailed, fmt.Sprintf(format, args...)
+		return res
+	}
 	headRef := branch
 	if base != push {
-		url, err := g("remote", "get-url", push)
+		url, err := s.Run.Run(ctx, src, "git", "remote", "get-url", push)
 		if err != nil {
-			return fail(StatusFailed, "%v", err)
+			return fail("%v", err)
 		}
 		owner := remoteOwner(url)
 		if owner == "" {
-			return fail(StatusFailed, "can't tell the owner of %s", strings.TrimSpace(url))
+			return fail("can't tell the owner of %s", strings.TrimSpace(url))
 		}
 		headRef = owner + ":" + branch
 	}
@@ -400,13 +445,13 @@ func (s *Scaffolder) Scaffold(ctx context.Context, t Target, runs []Run, o Optio
 		"--title", Title(runs), "--body", prBody(runs, ran, res, s.Manifest.HoldLabel)}
 	if res.Held {
 		if err := s.ensureLabel(ctx, src, t.Repo); err != nil {
-			return fail(StatusFailed, "pushed %s, but: %v", branch, err)
+			return fail("pushed %s, but: %v", branch, err)
 		}
 		args = append(args, "--label", s.Manifest.HoldLabel)
 	}
 	out, err := s.Run.Run(ctx, src, "gh", args...)
 	if err != nil {
-		return fail(StatusFailed, "pushed %s, but: %v", branch, err)
+		return fail("pushed %s, but: %v", branch, err)
 	}
 	res.Status, res.Detail = StatusOpened, strings.TrimSpace(lastLine(out))
 	return res
@@ -563,13 +608,20 @@ func githubRepo(url string) string {
 	return ""
 }
 
-// prFor returns the URL of the PR from branch ("" when there is none).
+// prFor returns the URL of the PR from branch ("" when there is none, or
+// gh can't say).
 func (s *Scaffolder) prFor(ctx context.Context, dir, repo, branch string) string {
+	url, _ := s.lookupPR(ctx, dir, repo, branch)
+	return url
+}
+
+// lookupPR is prFor that tells no PR ("" and no error) from no answer.
+func (s *Scaffolder) lookupPR(ctx context.Context, dir, repo, branch string) (string, error) {
 	out, err := s.Run.Run(ctx, dir, "gh", "pr", "list", "--repo", repo, "--state", "all", "--head", branch, "--json", "url", "--jq", ".[0].url")
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(out)
+	return strings.TrimSpace(out), nil
 }
 
 // holdLabelDescription is the hold label's description. It doesn't name

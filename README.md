@@ -3388,7 +3388,8 @@ rollout or approve that names a version refuses one that isn't out yet
 points the fleet at an install that fails.
 
 Other keys: `c` cancels a rollout (its PRs stay open), `R` retries a failed
-or cancelled one (scaffolding only the targets that failed), `d` dismisses a
+or cancelled one (scaffolding only the targets that failed, and opening the
+PR of a branch that was pushed without one), `d` dismisses a
 finished one, `o` opens the PR waiting on you (a proposal's release, or a tool's releases), and `x`
 checks releases and versions now (otherwise every 30 minutes). Rollouts
 survive restarts (`~/.local/state/gh-hud/toolkit.json`), and notifications
