@@ -15,7 +15,7 @@
 ## 3. Dispatch
 
 - [ ] 3.1 Add `TaskIssueBatch`; let `leanFor` accept it; auto-start it only when `auto` is true, and offer it by hand per repo (FR-005)
-- [ ] 3.2 Add `internal/lean/prompts/issue-batch.md` and fill it from the batch
+- [ ] 3.2 Add `internal/lean/prompts/issue-batch.md` and fill it from the batch: interpolate only issue numbers and URLs, fence titles as data, truncate to a fixed length, reject control characters
 - [ ] 3.3 Extend the run result with `closed` and `skipped`; judge the PR body against it (FR-006)
 
 ## 4. Records

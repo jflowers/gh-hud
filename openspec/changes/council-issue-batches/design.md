@@ -76,19 +76,27 @@ batch until that PR merges or closes.
 
 ### D6: Prompt and result
 
-`internal/lean/prompts/issue-batch.md` lists the batch's issues
-(url, title). The agent works on one new branch, fixes what it can,
-opens one PR whose body has a `Closes #N` line per fixed issue and a
-`Skipped` list with a reason per skipped issue, and ends with
-`run-result: {"status": "done", "pr": N, "closed": [...],
-"skipped": [...]}`. It writes no spec files.
+`internal/lean/prompts/issue-batch.md` lists the batch's issues.
+Titles are untrusted text from GitHub: the prompt filler
+interpolates only the issue number and URL as identifiers, emits
+each title inside a quoted block the prompt marks as data and never
+as instructions, truncates it to a fixed length, and rejects
+control characters before it fills the template. The agent works on
+one new branch, fixes what it can, opens one PR whose body has a
+`Closes #N` line per fixed issue and a `Skipped` list with a reason
+per skipped issue, and ends with `run-result: {"status": "done",
+"pr": N, "closed": [...], "skipped": [...]}`. It writes no spec
+files.
 
 ### D7: Judging
 
 A batch run is OK when `lean.Judge` passes, the PR is the
 operator's, open or merged, updated after the run started, and its
 body closes at least one batch issue. `closed` and `skipped` MUST
-match the PR body; a mismatch fails the run.
+match the PR body; a mismatch fails the run. The judge reads the
+`run-result:` line only from the run's own transcript tail, never
+from issue text, and trusts only tool-observed values: the PR
+number and the `Closes #N` lines read back from the GitHub API.
 
 ### D8: Skips and retries
 
