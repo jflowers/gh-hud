@@ -222,7 +222,22 @@ func approveChoreGH(ctx context.Context, k choreKind, it model.Item) error {
 	return nil
 }
 
-// approveChores lands the chore PRs that are due, each head once. In a
+// retryChoreCheck lets the next pass check a chore PR's head again, after a
+// file check that got no answer (a rate limit, a network error, a head that
+// moved): the check only reads, and nothing else would land the PR. It
+// reports whether this is the head's first such failure, the one to tell.
+func (d *Dispatcher) retryChoreCheck(ref, head string) (first bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.mergeTried, "approve|"+ref)
+	key := "approve-unchecked|" + ref
+	first = d.mergeTried[key] != head
+	d.mergeTried[key] = head
+	return first
+}
+
+// approveChores lands the chore PRs that are due, each head once; a head
+// whose files couldn't be read is checked again on the next pass. In a
 // repo [auto_merge] covers, the bot approves it and auto-merge takes it
 // from there. In one of chore_repos (no branch rules to wait on, such as
 // a private repo on GitHub Free), gh-hud merges it itself once its checks
@@ -256,7 +271,9 @@ func (d *Dispatcher) approveChores(ctx context.Context, items []model.Item) ([]s
 			continue
 		}
 		if err := d.choreFiles(ctx, k, it); err != nil {
-			msgs = append(msgs, fmt.Sprintf("%s %s not landed: %v", k.name, ref, err))
+			if errors.Is(err, errOutsideChore) || d.retryChoreCheck(ref, it.HeadOID) {
+				msgs = append(msgs, fmt.Sprintf("%s %s not landed: %v", k.name, ref, err))
+			}
 			continue
 		}
 		if direct {
