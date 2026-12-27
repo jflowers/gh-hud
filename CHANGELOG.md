@@ -356,6 +356,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A chore PR (learnings, toolkit or distill) no longer waits for good when
+  GitHub can't list its files. The check ran once per commit even when a
+  rate limit cut it off, so the PR was never approved until the hub
+  restarted, and its toolkit rollout never finished. Now it runs again on
+  each refresh until GitHub answers, and the failure is reported once.
+
 - The deferred cleanup of a cut's `ship/release/<tag>` branch escapes the
   tag in the delete path (#850), defense in depth: a tag carrying a slash
   could have injected path segments and steered the delete at another

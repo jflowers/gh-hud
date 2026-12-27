@@ -120,6 +120,79 @@ func TestApproveLearningsOncePerHead(t *testing.T) {
 	}
 }
 
+// A file check that got no answer (a rate limit, say) is tried again on the
+// next pass and told once per head; a check that refused the files is final.
+func TestApproveChoresRetriesUnansweredCheck(t *testing.T) {
+	const ref = "unbound-force/gaze#358"
+	limited := errors.New("API rate limit exceeded")
+	outside := fmt.Errorf("%w %s", errOutsideChore, learningsDir)
+	type pass struct {
+		head  string
+		check error
+		want  []string // the pass's messages, exactly
+	}
+	cases := []struct {
+		name     string
+		passes   []pass
+		checks   int
+		approved []string // the heads approved, in order
+	}{
+		{"approved once the check answers", []pass{
+			{"abc", limited, []string{"learnings " + ref + " not landed: API rate limit exceeded"}},
+			{"abc", limited, nil},
+			{"abc", nil, []string{"approved learnings " + ref + " as " + botLogin}},
+			{"abc", nil, nil},
+		}, 3, []string{"abc"}},
+		{"a new head's failure is told again", []pass{
+			{"abc", limited, []string{"learnings " + ref + " not landed: API rate limit exceeded"}},
+			{"fed", limited, []string{"learnings " + ref + " not landed: API rate limit exceeded"}},
+			{"fed", limited, nil},
+		}, 3, nil},
+		{"a refusal is final", []pass{
+			{"abc", outside, []string{"learnings " + ref + " not landed: " + outside.Error()}},
+			{"abc", nil, nil},
+		}, 1, nil},
+		{"a refusal after a failure is told", []pass{
+			{"abc", limited, []string{"learnings " + ref + " not landed: API rate limit exceeded"}},
+			{"abc", outside, []string{"learnings " + ref + " not landed: " + outside.Error()}},
+			{"abc", nil, nil},
+		}, 2, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			cfg := testMergeConfig
+			cfg.Repos = []string{"unbound-force/gaze"}
+			d.opts.AutoMerge = cfg
+			var answer error
+			checks := 0
+			d.choreFiles = func(context.Context, choreKind, model.Item) error {
+				checks++
+				return answer
+			}
+			var approved []string
+			d.approve = func(_ context.Context, _ choreKind, it model.Item) error {
+				approved = append(approved, it.HeadOID)
+				return nil
+			}
+			for i, p := range tc.passes {
+				it := learningsPR()
+				it.HeadOID, answer = p.head, p.check
+				got, _ := d.approveChores(context.Background(), []model.Item{it})
+				if !slices.Equal(got, p.want) {
+					t.Errorf("pass %d: msgs = %q, want %q", i+1, got, p.want)
+				}
+			}
+			if checks != tc.checks {
+				t.Errorf("checks = %d, want %d", checks, tc.checks)
+			}
+			if !slices.Equal(approved, tc.approved) {
+				t.Errorf("approved = %v, want %v", approved, tc.approved)
+			}
+		})
+	}
+}
+
 func toolkitPR() model.Item {
 	return model.Item{
 		Kind: model.KindPR, Cats: model.CatMy, Repo: "zero-dot-force/reading-stone", Num: 50,

@@ -2895,7 +2895,8 @@ once every changed file is under `.uf/dewey/learnings/` (added or modified,
 not renamed in). The approval names the head commit it checked, so a new
 push gets a new one. A held, human-gated, drafted or conflicted learnings PR
 isn't approved, and a PR on that branch that changes anything else is left
-to you, reported once. The token comes from `agent-env`, as for a bot review.
+to you, reported once. When GitHub can't list the files (a rate limit, say),
+gh-hud says so once and checks again on each refresh. The token comes from `agent-env`, as for a bot review.
 
 **Repos with no branch rules.** A private repo on GitHub Free (such as a uf
 stealth overlay) can't require an approval or a check, so auto-merge would
