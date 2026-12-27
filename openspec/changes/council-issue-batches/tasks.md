@@ -7,7 +7,7 @@
 
 ## 2. Selection
 
-- [ ] 2.1 Parse the hidden finding marker from an issue body; absent or malformed means unmarked (internal/dispatch)
+- [ ] 2.1 Parse the hidden finding marker from an issue body against the D3 schema (exact field order, severity vocabulary, value grammar); absent or malformed means unmarked (internal/dispatch)
 - [ ] 2.2 Candidate rules: label, coverage, human-gate and hold, filters, skip cooldown, loop guard (FR-001, FR-002, FR-007, FR-008)
 - [ ] 2.3 Grouping and batch size (FR-003)
 - [ ] 2.4 Caps from state.json over a rolling 24 hours, one running batch and no open batch PR per repo (FR-004)

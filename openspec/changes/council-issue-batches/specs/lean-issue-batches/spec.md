@@ -44,7 +44,12 @@ label.
 
 For an issue carrying a finding marker, the hub MUST drop it when
 its severity is below `min_severity` or its reviewer is in
-`exclude_reviewers`. An issue with no marker MUST NOT be filtered.
+`exclude_reviewers`. A finding marker MUST match the versioned
+schema this change's design defines (D3): a single HTML comment
+whose fields, in order, name the finding PR's number, a severity
+from CRITICAL, HIGH, MEDIUM or LOW, the reviewer's bare login, and
+a repo-relative file path. An issue with no marker MUST NOT be
+filtered.
 
 #### Scenario: A LOW finding is dropped
 
