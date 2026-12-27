@@ -34,7 +34,9 @@ of the field-outcomes rates as untriaged.
 - The run result gains a `nothing` status (the task needed no change)
   and, for `feedback`, a per-thread list of decisions.
 - Judging a PR task checks that the PR the agent names is the item's
-  own PR, and that it pushed commits unless the status is `nothing`.
+  own PR, that it pushed commits unless the status is `nothing`, and
+  that the push kept the pre-run head's work (`--force-with-lease`
+  semantics).
 - A lean `feedback` run leaves a schema-valid feedback-triage 1.1.0
   artifact in the checkout, written by the hub from the run's result.
 - Every Record, uf or lean, says which harness ran it, which model,

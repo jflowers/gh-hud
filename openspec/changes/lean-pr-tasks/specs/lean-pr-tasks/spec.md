@@ -100,12 +100,22 @@ naming both numbers.
 `lean-pr-tasks-FR-006`
 
 A PR-task run reporting `done` with no commit pushed during the run
-MUST fail with "reported done but pushed nothing".
+MUST fail with "reported done but pushed nothing". A run whose push
+drops work reachable from the pre-run head MUST also fail: the head
+after the run (`EndHead`) either descends from `StartHead`, or the
+push carries the same `--force-with-lease` guarantee against it.
 
 #### Scenario: Done with nothing pushed
 
 - **WHEN** `rebase@claude` reports `done` and `Pushed` is empty
 - **THEN** the run fails with that reason
+
+#### Scenario: Push dropped the pre-run head
+
+- **GIVEN** a run whose `EndHead` does not descend from `StartHead`
+  and drops a commit reachable from it
+- **WHEN** the run reports `done`
+- **THEN** the run fails, and the reason names the dropped commits
 
 ### Requirement: Lean feedback leaves a triage artifact
 
