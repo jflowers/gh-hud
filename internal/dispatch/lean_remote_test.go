@@ -740,8 +740,8 @@ echo started; sleep 60
 // (FR-003) that the reaper must not signal still gets its SIGTERM, sent
 // by cancelRun's own syscall.Kill(-pid) — that path has no seam to swap,
 // so the exact signal and target are asserted against a live process
-// group. Cancel keeps its own PID sanity: a record with no process is
-// refused, uncancelled and unsignaled.
+// group. Cancel keeps its own PID sanity: a record with an out-of-range
+// pid is refused, uncancelled and unsignaled.
 func TestCancelRun_SignalsLocalRunsRegardlessOfIdentity(t *testing.T) {
 	t.Run("pre_incarnation_past_cap_zero_identity_still_signaled", func(t *testing.T) {
 		if testing.Short() {
@@ -806,12 +806,13 @@ func TestCancelRun_SignalsLocalRunsRegardlessOfIdentity(t *testing.T) {
 		g.assertUngated(t)
 	})
 
-	t.Run("pid_sanity_refuses_a_record_with_no_process", func(t *testing.T) {
-		// cancelRun's sanity is PID <= 0. A pid of 1 is the reaper's
-		// corruption guard, and signaling it from a test would TERM every
-		// process the test can reach, so the refusable range is what the
-		// subtest pins.
-		for _, pid := range []int{0, -3} {
+	t.Run("pid_sanity_refuses_out_of_range_pids", func(t *testing.T) {
+		// cancelRun shares the verification path's pid bounds (FR-002): a
+		// pid outside 1 < pid <= maxPID is state corruption, never
+		// something to signal — Kill(-1) would TERM every process the
+		// test can reach, and a pid above the kernel's space cannot exist.
+		// The refusal lands before the Kill, so pinning both edges is safe.
+		for _, pid := range []int{0, -3, 1, maxPID + 1} {
 			t.Run(fmt.Sprintf("pid_%d", pid), func(t *testing.T) {
 				d := newTestDispatcher(t, "refuse")
 				g := watchGateSeams(t, d)
@@ -822,8 +823,9 @@ func TestCancelRun_SignalsLocalRunsRegardlessOfIdentity(t *testing.T) {
 				d.hubStartTime = aged.Add(time.Minute)
 				d.mu.Unlock()
 				err := d.CancelRun(context.Background(), runID(rec))
-				if err == nil || err.Error() != "run has no process to stop" {
-					t.Fatalf("CancelRun = %v, want the no-process refusal: FR-005 exempts cancel from the identity gate, not PID sanity", err)
+				want := fmt.Sprintf("stop pid %d: pid must be > 1 and <= %d", pid, maxPID)
+				if err == nil || err.Error() != want {
+					t.Fatalf("CancelRun = %v, want %q: FR-005 exempts cancel from the identity gate, not PID sanity", err, want)
 				}
 				recs := d.snapshot()
 				if len(recs) != 1 {

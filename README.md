@@ -2502,16 +2502,20 @@ never starts itself.
   `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
   A worker's run never depended on the hub's process. A local run the
-  restarted hub finds past the cap is stopped only when the identity
-  recorded at its launch (the process's start time) still matches the pid —
-  never against one some other process reused. When it can't be verified
-  (mismatched, missing or unreadable), the hub signals nothing, logs
-  `dispatch: lean reap suppressed kill: …` with the reason, and finishes
-  the record (`identity unverified after restart and process gone`)
-  instead of leaving it stalled. Where the platform offers no identity at
-  all, the automatic stop applies only within
-  `min(2 × lean_max_run, 30 minutes)` of the hub's start. Cancels and
-  worker probes are unchanged.
+  restarted hub finds past the cap is stopped outright when the hub
+  itself started it — a start at or after the hub's own start; a run an
+  earlier incarnation left behind is stopped only when the identity
+  recorded at its launch (the process's start time) still matches the
+  pid — never against one some other process reused. When it can't be
+  verified (mismatched, missing or unreadable), the hub signals nothing,
+  logs `dispatch: lean reap suppressed kill: …` with the reason, and
+  finishes the record (`identity unverified after restart and process
+  gone`) instead of leaving it stalled. Where the platform offers no
+  identity at all, the automatic stop applies only within
+  `min(2 × lean_max_run, 30 minutes)` of the hub's start. An explicit
+  cancel still signals without the identity check, but refuses a pid
+  outside the sane range — one or less, or above `2^22` — instead of
+  signaling it. Worker probes are unchanged.
 
 Epics, auto-dispatch and PR tasks stay on opencode.
 
