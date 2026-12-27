@@ -23,11 +23,9 @@ import (
 // canned CLI in its place (client_test.go) without touching PATH; New
 // wires the real one.
 type Client struct {
-	mu      sync.Mutex
-	user    string
-	userErr error
-	userSet bool
-	runFn   func(ctx context.Context, args ...string) ([]byte, error)
+	mu    sync.Mutex
+	user  string // "" until a lookup succeeds
+	runFn func(ctx context.Context, args ...string) ([]byte, error)
 }
 
 // New returns a ready-to-use Client with the real gh execution wired.
@@ -42,15 +40,22 @@ func NewWithRunner(run func(ctx context.Context, args ...string) ([]byte, error)
 	return &Client{runFn: run}
 }
 
-// User returns the authenticated GitHub login (cached).
+// User returns the authenticated GitHub login. Only a login is cached: a
+// failed lookup is returned to its caller, and the next call asks again.
+// The hub keeps one Client for its whole life, so a cached failure would
+// fail every later refresh.
 func (c *Client) User(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.userSet {
-		c.user, c.userErr = c.userOnce(ctx)
-		c.userSet = true
+	if c.user != "" {
+		return c.user, nil
 	}
-	return c.user, c.userErr
+	login, err := c.userOnce(ctx)
+	if err != nil {
+		return "", err
+	}
+	c.user = login
+	return login, nil
 }
 
 func (c *Client) userOnce(ctx context.Context) (string, error) {

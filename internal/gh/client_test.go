@@ -521,3 +521,51 @@ func TestREST_BareRateLimitNotWrapped(t *testing.T) {
 		}
 	}
 }
+
+// TestUser_FailureIsRetried pins that a failed login lookup isn't
+// cached, whichever way it fails: the caller gets that error, and the
+// next call asks gh again and gets the login.
+func TestUser_FailureIsRetried(t *testing.T) {
+	down := errors.New("gh user: error connecting to api.github.com")
+	for _, tc := range []struct {
+		name    string
+		first   cannedCall
+		wantErr string
+	}{
+		{"gh fails", cannedCall{err: down}, down.Error()},
+		{"unreadable answer", cannedCall{stdout: `{`}, "parse gh api user: unexpected end of JSON input"},
+		{"no login", cannedCall{stdout: `{}`}, "gh api user: empty login (not authenticated?)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.first.argv = []string{"api", "user"}
+			canned := &cannedGh{t: t, calls: []cannedCall{
+				tc.first,
+				{argv: []string{"api", "user"}, stdout: `{"login":"octocat"}`},
+			}}
+			c := NewWithRunner(canned.run)
+			if got, err := c.User(context.Background()); got != "" || err == nil || err.Error() != tc.wantErr {
+				t.Errorf("first User = %q, %v, want no login and %q", got, err, tc.wantErr)
+			}
+			if canned.pos != 1 {
+				t.Errorf("first User made %d gh calls, want 1: the retry is the next call's", canned.pos)
+			}
+			if got, err := c.User(context.Background()); got != "octocat" || err != nil {
+				t.Errorf("second User = %q, %v, want octocat", got, err)
+			}
+		})
+	}
+}
+
+// TestUser_LoginIsCached pins that gh is asked for the login once: the
+// script holds a single call, and a second one fails the test.
+func TestUser_LoginIsCached(t *testing.T) {
+	canned := &cannedGh{t: t, calls: []cannedCall{
+		{argv: []string{"api", "user"}, stdout: `{"login":"octocat"}`},
+	}}
+	c := NewWithRunner(canned.run)
+	for i := range 3 {
+		if got, err := c.User(context.Background()); got != "octocat" || err != nil {
+			t.Errorf("User call %d = %q, %v, want octocat", i+1, got, err)
+		}
+	}
+}
