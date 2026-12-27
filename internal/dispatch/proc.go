@@ -34,12 +34,20 @@ var procIdentitySupported = true
 // it to exercise verifyPID on every platform.
 var procStartToken func(pid int) (uint64, error)
 
-// maxPID is the largest pid verifyPID accepts: 2^22, Linux's default
+// maxPID is the largest pid the hub will signal: 2^22, Linux's default
 // pid_max, comfortably above the pid space of every other platform
 // the hub runs on. A pid at or below 1 cannot be an agent the hub
 // started (1 is init), and one above maxPID cannot exist, so both
 // ends of the range are rejected before any path or command.
 const maxPID = 1 << 22
+
+// validPID reports whether pid is within the bounds every persisted pid
+// must meet before the hub signals it: greater than 1 and at most maxPID.
+// The reaper's verification path and the explicit cancel share it — the
+// cancel is exempt from the identity check, never from this sanity bound.
+func validPID(pid int) bool {
+	return pid > 1 && pid <= maxPID
+}
 
 // verifyPID reports whether the process behind pid is the one that
 // recorded the start token want.
@@ -67,7 +75,7 @@ const maxPID = 1 << 22
 // its callers keep any tolerance to one unit of the source's own
 // granularity.
 func verifyPID(pid int, want uint64) (bool, error) {
-	if pid <= 1 || pid > maxPID {
+	if !validPID(pid) {
 		return false, fmt.Errorf("verify pid %d: pid must be > 1 and <= %d", pid, maxPID)
 	}
 	if want == 0 {

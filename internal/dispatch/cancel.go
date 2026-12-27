@@ -103,10 +103,12 @@ func (d *Dispatcher) cancelRun(ctx context.Context, id, moot string) error {
 	}
 	if rec.Runner != "herdr" {
 		// Local: the process group setpgid gave it; dispatchLocal's Wait
-		// finishes the record.
-		if rec.PID <= 0 {
+		// finishes the record. An explicit cancel skips the identity
+		// check but not the pid bounds: a pid outside them is state
+		// corruption, not something to signal.
+		if !validPID(rec.PID) {
 			d.uncancel(rec)
-			return errors.New("run has no process to stop")
+			return fmt.Errorf("stop pid %d: pid must be > 1 and <= %d", rec.PID, maxPID)
 		}
 		if err := syscall.Kill(-rec.PID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 			d.uncancel(rec)
