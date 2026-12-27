@@ -21,7 +21,7 @@
 
 - [ ] 4.1 Fill `pr_number`, `pr_url`, `branch`, `round`, and items' file, line and reviewer; stamp the real write time (the time-based join, design D5)
 - [ ] 4.2 Validate `threads` against the PR's review comments (one REST read)
-- [ ] 4.3 Render and atomically write the 1.1.0 envelope at the next round; golden test against a toolkit-written file (FR-007)
+- [ ] 4.3 Render and atomically write the 1.1.0 envelope at the next round; golden test against a toolkit-written file (FR-007, FR-010)
 - [ ] 4.4 Match `file_feedback_issue`'s issue body form in the feedback prompt
 
 ## 5. Record fields
