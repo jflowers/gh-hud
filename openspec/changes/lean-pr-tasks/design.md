@@ -119,6 +119,24 @@ run, the hub:
    `.uf/artifacts/feedback-triage/`, only where the repo has the uf
    scaffold (`.uf/` exists).
 
+The envelope carries `pr_number`, `pr_url` (the PR's own), `branch`,
+`round` and items with `thread_id`, `reviewer`, `file`, `line`,
+`decision`, `commit_sha` when fixed and `filed_issue_number` or
+`filed_issue_url` when filed. `file` and `line` are the finding's as
+reviewed (the review comment's `original_line`), never a line moved by
+the run's edits. The envelope `timestamp` is the real time the hub
+writes it, which is after the review dispatch it answers. The
+artifact carries no field 1.1.0 doesn't define: an extra property
+could fail validation and leave the artifact out of the report. feedback-triage 1.1.0 has no field
+naming the review dispatch a round answers: field-outcomes joins a
+triage artifact to the newest review dispatch for the same repo and PR
+dispatched no later than the triage's write time, then matches items
+to findings by file and nearest line (within 3), falling back to the
+reviewer. A hub-written artifact with a true write time and those
+fields joins unchanged. The time rule guesses wrong when a re-review
+lands before triage is written; the Record's `DispatchCorrelation`
+(D6) is exact for gh-hud's own reports until the schema has a field.
+
 An invalid or missing `threads` list fails the run's artifact step and
 the run's outcome says so; it never writes a partial artifact.
 
@@ -143,6 +161,14 @@ New `Record` fields, set at launch or finish, for uf and lean runs:
 | `PR` | the PR number the run opened or pushed to; 0 for none |
 | `EndHead` | HEAD after the run, 40 hex characters |
 | `Round` | for `feedback`, the feedback-triage round it wrote; 0 otherwise |
+| `DispatchCorrelation` | for `feedback`, the `correlation_id` of the review dispatch it answered; `""` when none was found |
+
+`DispatchCorrelation` is read at launch from the newest
+`.uf/artifacts/dispatch/*.json` for the PR in the run's checkout, so
+reports on Records don't depend on the time rule. The review that
+wrote it may have run in another checkout or machine; then the field
+is empty and the telemetry store, which holds every dispatch
+artifact, is where a report recovers it.
 
 Lean runs fill `Usage` from the `result` event: tokens into
 `Input`/`Output`/`CacheRead`/`CacheWrite`, `total_cost_usd` into
@@ -180,9 +206,12 @@ unbound-force and zero-dot-force passes `nameguard`.
 
 ## Open Questions
 
-- Which review dispatch a feedback round answers: the triage envelope
-  may need the dispatch's correlation id. Settle against the toolkit
-  writer before implementing D5.
+- Settled: a feedback round joins its review dispatch by time (D5),
+  and the Record keeps the dispatch's correlation id (D6). A proper
+  join field, an optional `dispatch_correlation_id` and `head_sha` in
+  a feedback-triage 1.2.0, is an unbound-force schema change outside
+  this proposal; field-outcomes would then prefer it to the time rule,
+  and the hub writer would fill it.
 - Whether `Model` for opencode runs comes from the session export
   already read for `Usage`, or needs its own read.
 

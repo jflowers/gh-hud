@@ -38,7 +38,8 @@ An empty `Harness` MUST mean only "recorded before this field".
 
 A finished run MUST record `Result` (`done`, `nothing` or `failed`;
 empty when unknown), `PR` (the PR it opened or pushed to, 0 for none),
-`EndHead` (40 hex characters) and `Model`.
+`EndHead` (40 hex characters) and `Model`; a `feedback` run MUST also
+record `Round` and `DispatchCorrelation`.
 
 #### Scenario: Lean issue run
 
@@ -46,6 +47,14 @@ empty when unknown), `PR` (the PR it opened or pushed to, 0 for none),
 - **WHEN** it is reaped
 - **THEN** Result is `done`, PR is 40, EndHead is the pushed head and
   Model is the model from the log's init event
+
+#### Scenario: Feedback run keeps its review dispatch
+
+- **GIVEN** the run's checkout holds a review dispatch artifact for
+  the PR with correlation id C
+- **WHEN** a `feedback` run starts there
+- **THEN** its Record's DispatchCorrelation is C, and it is empty
+  when no such artifact is there
 
 #### Scenario: Unknown outcome
 

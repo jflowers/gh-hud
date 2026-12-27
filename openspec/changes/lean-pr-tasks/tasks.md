@@ -19,14 +19,14 @@
 
 ## 4. Feedback-triage artifact
 
-- [ ] 4.1 Settle the round/correlation open question against `.opencode/lib/feedback-replies.ts`
+- [ ] 4.1 Fill `pr_number`, `pr_url`, `branch`, `round`, and items' file, line and reviewer; stamp the real write time (the time-based join, design D5)
 - [ ] 4.2 Validate `threads` against the PR's review comments (one REST read)
 - [ ] 4.3 Render and atomically write the 1.1.0 envelope at the next round; golden test against a toolkit-written file (FR-007)
 - [ ] 4.4 Match `file_feedback_issue`'s issue body form in the feedback prompt
 
 ## 5. Record fields
 
-- [ ] 5.1 Add `Harness`, `Model`, `Result`, `PR`, `EndHead`, `Round` to `Record`; set them for opencode and lean runs (run-record-harness FR-001, FR-002)
+- [ ] 5.1 Add `Harness`, `Model`, `Result`, `PR`, `EndHead`, `Round`, `DispatchCorrelation` to `Record`; read the correlation id from the newest dispatch artifact for the PR at launch; set them for opencode and lean runs (run-record-harness FR-001, FR-002)
 - [ ] 5.2 Fill lean `Usage` from the result event (FR-003)
 - [ ] 5.3 Proto fields, `internal/api/convert.go`, round-trip test with non-zero values, `make proto`, `make proto-breaking` (FR-004)
 
