@@ -307,6 +307,11 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- Gaze and vibe-check now block a merge. `CI OK` needs two more jobs on code
+  pull requests: `Gaze Gate`, which fails when CRAPload or GazeCRAPload goes
+  over main's own numbers, and vibe-check's `structural-gate`, moved into
+  `ci.yml` from its own workflow. Both used to fail without stopping
+  anything. The Gaze AI report stays, for reading only.
 - A dashboard refresh costs far fewer GraphQL points. It read the first and
   last comment of up to 50 review threads on every PR, resolved or not, which
   was most of the cost; now it reads them only for unresolved threads. With
