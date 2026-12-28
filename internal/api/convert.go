@@ -787,6 +787,25 @@ func decisionFromPB(p *pb.Decision) dispatch.Decision {
 		Replies: mapSlice(p.GetReplies(), replyFromPB), Command: p.GetCommand(), Actions: mapSlice(p.GetActions(), caseActionFromPB)}
 }
 
+// decisionToPBPtr converts an optional decision — the entry's applied —
+// for the wire; nil, nothing applied, stays nil.
+func decisionToPBPtr(d *dispatch.Decision) *pb.Decision {
+	if d == nil {
+		return nil
+	}
+	return decisionToPB(*d)
+}
+
+// decisionFromPBPtr converts an optional wire decision back; nil stays
+// nil.
+func decisionFromPBPtr(p *pb.Decision) *dispatch.Decision {
+	if p == nil {
+		return nil
+	}
+	dec := decisionFromPB(p)
+	return &dec
+}
+
 func proposalToPB(p dispatch.Proposal) *pb.Proposal {
 	return &pb.Proposal{Id: p.ID, Decision: decisionToPB(p.Decision), Status: string(p.Status), Created: ts(p.Created),
 		NoAnswer: p.NoAnswer, Note: p.Note, Log: p.Log}
@@ -1746,10 +1765,10 @@ func runUsageFromPB(p *pb.RunUsage) *dispatch.RunUsage {
 // settled case leaves behind, the proposal snapshot and council opinions it
 // froze, the Filter every reader reduces to, and the page the ListDecisions
 // RPC answers with. The wire also carries settlement and applied — the
-// owner's verdict and the decision that was applied — which the domain
-// entry has not grown yet; they map when the settlement capture lands, and
-// the round-trip test fails the day one of them stays unmapped, the same
-// way every other field here does.
+// verdict the settlement capture records (FR-004) and the decision that was
+// applied, when one was (FR-005) — and a nil applied stays nil, the entry's
+// explicit record that nothing was; the round-trip test holds every mapping
+// the same way it holds the rest.
 
 // DecisionLogEntryToPB converts a settled decision log entry for the wire.
 func DecisionLogEntryToPB(e dispatch.DecisionLogEntry) *pb.DecisionLogEntry {
@@ -1764,6 +1783,8 @@ func DecisionLogEntryToPB(e dispatch.DecisionLogEntry) *pb.DecisionLogEntry {
 		Proposal:   ProposalSnapshotToPB(e.Proposal),
 		Opinions:   mapSlice(e.Opinions, OpinionToPB),
 		SettledBy:  e.SettledBy,
+		Settlement: e.Settlement,
+		Applied:    decisionToPBPtr(e.Applied),
 		RunIds:     strs(e.RunIDs),
 		Outcome:    e.Outcome,
 		DecidedAt:  ts(e.DecidedAt),
@@ -1784,6 +1805,8 @@ func DecisionLogEntryFromPB(p *pb.DecisionLogEntry) dispatch.DecisionLogEntry {
 		Proposal:   ProposalSnapshotFromPB(p.GetProposal()),
 		Opinions:   mapSlice(p.GetOpinions(), OpinionFromPB),
 		SettledBy:  p.GetSettledBy(),
+		Settlement: p.GetSettlement(),
+		Applied:    decisionFromPBPtr(p.GetApplied()),
 		RunIDs:     strs(p.GetRunIds()),
 		Outcome:    p.GetOutcome(),
 		DecidedAt:  fromTS(p.GetDecidedAt()),
