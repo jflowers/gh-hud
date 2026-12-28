@@ -2515,6 +2515,12 @@ and never starts itself.
   `PATH` is the trust boundary: whoever can change it, or write to a
   directory on it ahead of the real install, chooses what every lean run
   executes. Keep it to directories only that user or root can write.
+- **Logs:** on the hub a run's log and exit status go to the state dir's
+  `logs/`, which keeps the newest 50 lean logs; a dispatch removes older
+  ones with their exit status, but never a log a run still going writes
+  to. The hub reads a finished run's log line by line rather than whole,
+  skipping any line over 8 MiB as it does one that isn't an event, so a
+  long run's log doesn't spike its memory.
 - **On a worker** the run gets a tab in that machine's herdr, which shows
   its log as it goes. herdr can only guess at a headless agent's state, so
   gh-hud ignores its status (the run shows as working) and checks the run

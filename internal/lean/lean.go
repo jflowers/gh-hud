@@ -305,26 +305,6 @@ func events(log []byte) []event {
 // keeps; the caller truncates further to fit its outcome.
 const stderrMax = 1000
 
-// stderr is what the CLI wrote to a run's log besides its events (its
-// stderr, or the launch script's own complaint), on one line: each line
-// trimmed, blank lines and JSON ones (events, whole or cut off) left out,
-// "; " between them. It's "" when there is none.
-func stderr(log []byte) string {
-	var said []string
-	for line := range strings.Lines(string(log)) {
-		line = strings.Join(strings.Fields(line), " ")
-		if line == "" || strings.HasPrefix(line, "{") {
-			continue
-		}
-		said = append(said, line)
-	}
-	out := strings.Join(said, "; ")
-	if r := []rune(out); len(r) > stderrMax {
-		out = string(r[:stderrMax]) + "…"
-	}
-	return out
-}
-
 // Statuses a run-result line can carry.
 const (
 	StatusDone    = "done"
@@ -399,9 +379,115 @@ type Verdict struct {
 
 // Judge reads what a run's log and exit status (nil when none was
 // written) say. A run that claims a pull request returns its number, for
-// the caller to check.
+// the caller to check. It holds the whole log; a caller reading one from
+// disk streams it through a Scan instead.
 func Judge(log []byte, exit *int) (Verdict, int) {
-	res, v := scan(log)
+	var s Scan
+	_, _ = s.Write(log)
+	return s.Judge(exit)
+}
+
+// MaxLine bounds the log line a Scan holds: a longer one is skipped, as
+// a line that isn't an event is. A run's result and init events are far
+// shorter; what runs longer is a tool's output.
+const MaxLine = 8 << 20
+
+// Scan judges a run's log as it streams by: write the log to it, then
+// call Judge. It keeps only what the verdict needs and the line it is
+// reading, so judging a log costs memory for its longest line (at most
+// MaxLine), not for its whole length, which a long run streaming every
+// event and tool result can push to hundreds of megabytes (#671).
+type Scan struct {
+	res   *event
+	v     Verdict
+	tools int
+	line  []byte
+	skip  bool     // the line in progress is over MaxLine
+	said  []string // the log's non-event lines, for a failure's why
+}
+
+// Write reads p as more of the log. It never fails.
+func (s *Scan) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		part := p
+		if i >= 0 {
+			part = p[:i]
+		}
+		switch {
+		case s.skip:
+		case len(s.line)+len(part) > MaxLine:
+			s.skip, s.line = true, nil
+		default:
+			s.line = append(s.line, part...)
+		}
+		if i < 0 {
+			break
+		}
+		s.endLine()
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+// endLine reads the finished line: an event is taken in, and what isn't
+// one (what the CLI wrote to stderr, a line cut off by a kill) is kept
+// in case the verdict says why with it. A line over MaxLine was skipped
+// as it grew, so nothing of it is kept.
+func (s *Scan) endLine() {
+	var e event
+	if !s.skip && json.Unmarshal(s.line, &e) == nil && e.Type != "" {
+		s.add(e)
+	} else if line := strings.Join(strings.Fields(string(s.line)), " "); line != "" && !strings.HasPrefix(line, "{") {
+		s.said = append(s.said, line)
+	}
+	s.line, s.skip = s.line[:0], false
+}
+
+// add takes in one event of the log.
+func (s *Scan) add(e event) {
+	switch {
+	case e.Type == "result":
+		s.res = &e
+	case e.Type == "system" && e.Subtype == "init" && e.Model != "":
+		s.v.Model = e.Model
+	case e.Type == "assistant":
+		s.tools += toolUses(e)
+	}
+}
+
+// scanned is the log's result event, and the model and usage it reports.
+func (s *Scan) scanned() (*event, Verdict) {
+	if len(s.line) > 0 || s.skip {
+		s.endLine()
+	}
+	res, v := s.res, s.v
+	if res != nil {
+		v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: s.tools}
+		if u := res.Usage; u != nil {
+			v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
+		}
+	}
+	return res, v
+}
+
+// stderr is what the CLI wrote to the log besides its events (its
+// stderr, or the launch script's own complaint), as Scan saw it stream
+// by: each line trimmed, blank lines and JSON ones (events, whole or
+// cut off) left out, "; " between them. It's "" when there is none.
+func (s *Scan) stderr() string {
+	out := strings.Join(s.said, "; ")
+	if r := []rune(out); len(r) > stderrMax {
+		out = string(r[:stderrMax]) + "…"
+	}
+	return out
+}
+
+// Judge is Judge (the function) over the log written so far: a last line
+// with no newline counts.
+func (s *Scan) Judge(exit *int) (Verdict, int) {
+	res, v := s.scanned()
 	fail := func(summary, why string) (Verdict, int) {
 		one := 1
 		v.Code, v.Summary, v.Reason, v.Status = &one, summary, why, StatusFailed
@@ -412,7 +498,7 @@ func Judge(log []byte, exit *int) (Verdict, int) {
 		if exit != nil {
 			why = fmt.Sprintf("claude exited %d without a result", *exit)
 		}
-		if said := stderr(log); said != "" {
+		if said := s.stderr(); said != "" {
 			why += ": " + said
 		}
 		return fail("", why)
@@ -435,30 +521,6 @@ func Judge(log []byte, exit *int) (Verdict, int) {
 	zero := 0
 	v.Code, v.Summary, v.Status, v.Threads = &zero, summary, r.Status, r.Threads
 	return v, r.PR
-}
-
-// scan reads a log's result event, and the model and usage it reports.
-func scan(log []byte) (*event, Verdict) {
-	var res *event
-	var v Verdict
-	tools := 0
-	for _, e := range events(log) {
-		switch {
-		case e.Type == "result":
-			res = &e
-		case e.Type == "system" && e.Subtype == "init" && e.Model != "":
-			v.Model = e.Model
-		case e.Type == "assistant":
-			tools += toolUses(e)
-		}
-	}
-	if res != nil {
-		v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: tools}
-		if u := res.Usage; u != nil {
-			v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
-		}
-	}
-	return res, v
 }
 
 // check refuses a run-result line that isn't a success naming a PR.

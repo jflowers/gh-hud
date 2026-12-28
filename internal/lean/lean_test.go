@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -107,6 +109,84 @@ func TestJudge_NoResultNoUsage(t *testing.T) {
 	v, _ := Judge([]byte(`{"type":"system","subtype":"init","model":"m"}`+"\n"), nil)
 	if v.Usage != nil || v.Model != "m" {
 		t.Errorf("usage %+v model %q, want nil and m", v.Usage, v.Model)
+	}
+}
+
+// A Scan fed the log in pieces of any size says what Judge says of the
+// whole log, a last line with no newline included.
+func TestScan_ChunkedMatchesJudge(t *testing.T) {
+	log := `{"type":"system","subtype":"init","model":"claude-x-1"}
+noise on stderr
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{}}]}}
+
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"Edit","input":{}}]}}
+{"type":"result","is_error":false,"num_turns":3,"total_cost_usd":0.5,"usage":{"input_tokens":7},"result":"Done.\nrun-result: {\"status\":\"done\",\"pr\":12}"}`
+	zero := 0
+	want, wantPR := Judge([]byte(log), &zero)
+	if wantPR != 12 || want.Usage == nil || want.Usage.ToolCalls != 2 || want.Model != "claude-x-1" {
+		t.Fatalf("Judge = %+v pr %d, want pr 12, 2 tool calls, model claude-x-1", want, wantPR)
+	}
+	for _, size := range []int{1, 2, 7, 64, len(log)} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			var s Scan
+			for b := []byte(log); len(b) > 0; b = b[min(size, len(b)):] {
+				if n, err := s.Write(b[:min(size, len(b))]); err != nil || n != min(size, len(b)) {
+					t.Fatalf("Write = %d %v", n, err)
+				}
+			}
+			got, pr := s.Judge(&zero)
+			if pr != wantPR || !reflect.DeepEqual(got, want) {
+				t.Errorf("Scan.Judge = %+v pr %d, want %+v pr %d", got, pr, want, wantPR)
+			}
+		})
+	}
+}
+
+// A Scan holds a line up to MaxLine bytes and skips a longer one without
+// holding it, reading on at the next line (#671).
+func TestScan_BoundsTheLineItHolds(t *testing.T) {
+	// tool is an assistant event with one tool use, padded to n bytes.
+	tool := func(n int) string {
+		head, tail := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{"x":"`, `"}}]}}`
+		return head + strings.Repeat("y", n-len(head)-len(tail)) + tail
+	}
+	for _, tc := range []struct {
+		name  string
+		n     int
+		tools int
+	}{
+		{"at the bound", MaxLine, 1},
+		{"over it", MaxLine + 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Scan
+			_, _ = s.Write([]byte(`{"type":"system","subtype":"init","model":"m"}` + "\n"))
+			line := tool(tc.n)
+			for b := []byte(line); len(b) > 0; b = b[min(1<<20, len(b)):] {
+				_, _ = s.Write(b[:min(1<<20, len(b))])
+				if len(s.line) > MaxLine {
+					t.Fatalf("holding %d bytes of one line, over MaxLine", len(s.line))
+				}
+			}
+			_, _ = s.Write([]byte("\n" + leanDone + "\n"))
+			zero := 0
+			v, pr := s.Judge(&zero)
+			if pr != 12 || v.Model != "m" || v.Usage == nil || v.Usage.ToolCalls != tc.tools {
+				t.Errorf("pr %d model %q usage %+v, want 12, m and %d tool calls", pr, v.Model, v.Usage, tc.tools)
+			}
+		})
+	}
+}
+
+// A last line with no newline is held to MaxLine too: an over-long
+// result event there is skipped, so the run has no result.
+func TestScan_EndsInAnOverlongLine(t *testing.T) {
+	var s Scan
+	pad := strings.Repeat("y", MaxLine)
+	_, _ = s.Write([]byte(`{"type":"result","result":"` + pad + `\nrun-result: {\"status\":\"done\",\"pr\":12}"}`))
+	v, pr := s.Judge(nil)
+	if pr != 0 || v.Code == nil || *v.Code != 1 || v.Reason != "the agent was stopped before it finished" {
+		t.Errorf("code %v pr %d reason %q, want a stopped run", v.Code, pr, v.Reason)
 	}
 }
 
