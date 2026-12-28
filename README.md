@@ -3451,6 +3451,15 @@ rollout or approve that names a version refuses one that isn't out yet
 (no GitHub release, or not on npm for a plugin), so a pin PR never
 points the fleet at an install that fails.
 
+**A pin moved by hand is adopted.** When a dotfiles PR made by hand (say,
+one that bumps several tools together) moves a scaffolding tool's pin, the
+next status check sees repos last scaffolded at an older version and starts
+a rollout at the pin, with a notification. The pin already matches, so it
+goes straight to scaffolding. Only repos gh-hud scaffolded before count. A
+tool that is rolling out, already has a rollout at that version (failed or
+cancelled ones too), or whose rollout at that version you dismissed isn't
+adopted.
+
 Other keys: `c` cancels a rollout (its PRs stay open), `R` retries a failed
 or cancelled one (scaffolding only the targets that failed, and opening the
 PR of a branch that was pushed without one), `d` dismisses a

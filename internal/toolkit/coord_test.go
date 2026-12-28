@@ -366,6 +366,86 @@ func TestProposalCaughtUp(t *testing.T) {
 	}
 }
 
+// handMovedPin is a fixture whose uf pin a hand-made PR moved to 0.22.0
+// (the latest) while acme/app was last scaffolded at recorded.
+func handMovedPin(t *testing.T, recorded string) *coordFixture {
+	t.Helper()
+	fx := newCoord(t)
+	fx.f.answers["npm view opencode-auto-question version"] = "0.4.1\n"
+	fx.f.answers["git show origin/main:mise.toml"] = "[tools]\n\"go:example.com/uf\" = \"0.22.0\"\n"
+	fx.f.answers["gh pr list --repo acme/app --state all --limit"] = `[{"title":"chore(toolkit): re-scaffold with uf ` + recorded + `","state":"MERGED"}]`
+	return fx
+}
+
+// A pin moved outside a rollout still re-scaffolds the repos.
+func TestHandMovedPinIsAdopted(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("repos behind the pin", func(t *testing.T) {
+		fx := handMovedPin(t, "0.21.0")
+		fx.c.checkStatus(ctx)
+		r := fx.rollout(t, "uf@0.22.0")
+		if r.Stage != StagePin || r.From != "0.21.0" || r.Version != "0.22.0" {
+			t.Fatalf("adopted %+v", r)
+		}
+		want := "toolkit: uf@0.22.0: the pin moved to 0.22.0 without a rollout; re-scaffolding the repos from 0.21.0"
+		if len(fx.notes) != 1 || fx.notes[0] != want {
+			t.Errorf("notes %q, want [%q]", fx.notes, want)
+		}
+
+		// The pin already matches: no pin PR, on to the repos.
+		fx.c.Step(ctx)
+		r = fx.rollout(t, "uf@0.22.0")
+		if r.Stage == StagePin || r.Stage == StageFailed || r.PinPR != "" || r.From != "0.21.0" {
+			t.Errorf("after a step: %+v", r)
+		}
+		if c := fx.f.ran("gh pr create --repo jflowers/dotfiles"); len(c) != 0 {
+			t.Errorf("opened a pin PR: %v", c)
+		}
+
+		// Checking again adopts nothing more.
+		fx.c.checkStatus(ctx)
+		if n := len(fx.c.Snapshot().Rollouts); n != 1 {
+			t.Errorf("%d rollouts after a second check", n)
+		}
+	})
+
+	t.Run("repos at the pin", func(t *testing.T) {
+		fx := handMovedPin(t, "0.22.0")
+		fx.c.checkStatus(ctx)
+		if r := fx.c.Snapshot().Rollouts; len(r) != 0 {
+			t.Errorf("adopted with the repos current: %+v", r)
+		}
+	})
+
+	t.Run("a rollout at the pin exists", func(t *testing.T) {
+		fx := handMovedPin(t, "0.21.0")
+		fx.c.rollouts = []Rollout{{ID: "uf@0.22.0", Tool: "uf", Version: "0.22.0", Stage: StageFailed}}
+		fx.c.checkStatus(ctx)
+		if r := fx.c.Snapshot().Rollouts; len(r) != 1 || r[0].Stage != StageFailed {
+			t.Errorf("adopted over a failed rollout: %+v", r)
+		}
+
+		// Dismissing it doesn't bring it back.
+		if err := fx.c.Dismiss("uf@0.22.0"); err != nil {
+			t.Fatal(err)
+		}
+		fx.c.checkStatus(ctx)
+		if r := fx.c.Snapshot().Rollouts; len(r) != 0 {
+			t.Errorf("a dismissed rollout came back: %+v", r)
+		}
+	})
+
+	t.Run("another uf rollout is running", func(t *testing.T) {
+		fx := handMovedPin(t, "0.21.0")
+		fx.c.rollouts = []Rollout{{ID: "uf@0.21.5", Tool: "uf", Version: "0.21.5", Stage: StageTrack}}
+		fx.c.checkStatus(ctx)
+		if r := fx.c.Snapshot().Rollouts; len(r) != 1 || r[0].ID != "uf@0.21.5" {
+			t.Errorf("adopted during a rollout: %+v", r)
+		}
+	})
+}
+
 func TestPinReadWrite(t *testing.T) {
 	m := mustParse(t, coordManifest)
 	uf, _ := m.Tool("uf")

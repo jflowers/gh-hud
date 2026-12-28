@@ -432,7 +432,7 @@ func (c *Coordinator) Retry(id string) error {
 }
 
 // Dismiss forgets a finished rollout, or declines a proposal: that release
-// isn't proposed again (u still rolls it out).
+// isn't proposed or adopted again (u still rolls it out).
 func (c *Coordinator) Dismiss(id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -443,7 +443,7 @@ func (c *Coordinator) Dismiss(id string) error {
 	if c.rollouts[i].Stage.Active() {
 		return fmt.Errorf("%s is still running; cancel it first", id)
 	}
-	if c.rollouts[i].Stage == StageProposed && !slices.Contains(c.declined, id) {
+	if !slices.Contains(c.declined, id) {
 		c.declined = append(c.declined, id)
 		if n := len(c.declined) - maxDeclined; n > 0 {
 			c.declined = slices.Delete(c.declined, 0, n)
@@ -688,10 +688,14 @@ func (c *Coordinator) stepPin(ctx context.Context, tool Tool, r *Rollout) (next 
 	if cur == "" {
 		return false, fmt.Errorf("no %s pin in %s", tool.Name, tool.PinFile)
 	}
-	r.From = cur
 	if cur == r.Version {
+		// An adopted rollout keeps the version the repos are on.
+		if r.From == "" {
+			r.From = cur
+		}
 		return true, nil
 	}
+	r.From = cur
 	url, err := c.openPinPR(ctx, tool, content, cur, r.Version)
 	if err != nil {
 		return false, err
@@ -1027,7 +1031,60 @@ func (c *Coordinator) checkStatus(ctx context.Context) {
 	c.mu.Unlock()
 	if err == nil {
 		c.propose(ctx, tools)
+		c.adopt(tools)
 	}
+}
+
+// adopt starts a rollout at the pin for each scaffolding tool whose pin
+// moved without one: a pin PR made by hand (several tools in one, say)
+// merges, and nothing would re-scaffold the repos. It counts only targets
+// gh-hud has scaffolded before, and skips a tool that is rolling out, has
+// a rollout at the pin (finished, failed or cancelled too), or one you
+// dismissed. The pin already matches, so the rollout goes straight to the
+// repos.
+func (c *Coordinator) adopt(tools []ToolStatus) {
+	started := c.startAdopted(tools)
+	for _, r := range started {
+		c.notify("toolkit: "+r.ID, "the pin moved to "+r.Version+" without a rollout; re-scaffolding the repos from "+r.From)
+	}
+	if len(started) > 0 {
+		c.poke(c.wake)
+	}
+}
+
+// startAdopted records adopt's rollouts and returns them.
+func (c *Coordinator) startAdopted(tools []ToolStatus) []Rollout {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.opts.Now()
+	var started []Rollout
+	for _, ts := range tools {
+		if !ts.Scaffolds || ts.Pin == "" {
+			continue
+		}
+		from := ""
+		for _, r := range ts.Repos {
+			if r.Err == "" && r.Version != "" && Newer(ts.Pin, r.Version) && (from == "" || Newer(r.Version, from)) {
+				from = r.Version
+			}
+		}
+		if from == "" {
+			continue
+		}
+		id := ts.Name + "@" + ts.Pin
+		if slices.Contains(c.declined, id) || slices.ContainsFunc(c.rollouts, func(r Rollout) bool {
+			return r.ID == id || r.Tool == ts.Name && r.Stage.Active()
+		}) {
+			continue
+		}
+		r := Rollout{ID: id, Tool: ts.Name, Version: ts.Pin, From: from, Stage: StagePin, Started: now, Updated: now}
+		c.rollouts = append(c.rollouts, r)
+		started = append(started, r)
+	}
+	if len(started) > 0 {
+		c.save()
+	}
+	return started
 }
 
 // propose turns each tool's release newer than its pin into a proposed
