@@ -2012,6 +2012,59 @@ summary twice. An epic closed on GitHub stops the same way, without a
 summary (`closed on GitHub`). A closed epic stays listed, starts nothing
 and isn't checked again; `gh-hud epic drop` removes it.
 
+**Pipelines.** A pipeline names who runs each step of an approved epic's
+pieces and of each piece's PR: `issue` (the implementation), `review`,
+`feedback`, `ci` and `rebase`. A runner is `"agent"` (gh-hud's opencode
+task, the uf command `[dispatch.<task>]` configures), `"fullsend"` (the
+`issue` step only, below), or an `[agents.<name>]` name, the lean agent
+([Lean agents](#lean-agents)). `[epics] pipeline` picks the preferred
+pipeline by org:
+
+```toml
+[pipelines.lean-build]
+issue = "claude"   # implement with the lean agent
+ci = "claude"
+rebase = "claude"
+# feedback and review left out: "agent" (uf); review is always "agent"
+
+[epics]
+pipeline = { "jflowers" = "lean-build" }
+```
+
+- **Scope.** A pipeline covers an approved epic's pieces and their PRs (an
+  open PR an epic node lists as its PR), nothing else. It picks who runs a
+  step, never whether: a PR step runs by itself only where
+  `[dispatch.<task>]` says so. Plan rows keep the base task; the runner is
+  picked as the step starts.
+- **Shorthand.** `[epics] runner = { org = "<runner>" }` is the pipeline
+  `{ issue = "<runner>" }`, so `runner = { "jflowers" = "claude" }`
+  implements an org's pieces with the lean agent and leaves the PR steps
+  on uf. An org in both takes `pipeline`, with a warning; an org in
+  neither runs every step on `"agent"`, as before.
+- **A lean piece** gets the issue prompt, then a note with the epic's
+  context: the epic and phase, "do only this issue", the rule about the
+  epic's body, the epic's rules, the supervisor's hint after a retry, and
+  where an earlier run left work. It gets no plan file. Its runs count as
+  the piece's runs (`max_runs`, `max_active`, the run budget), and the
+  supervisor reviews one that leaves no PR like any other.
+- **No fallback.** A step whose runner can't run (the agent isn't
+  configured, doesn't take the step or cover the repo, no machine in its
+  `machines` has claude installed and logged in, or the step is invalid,
+  e.g. `review = "claude"`) doesn't start on anything else. Its row needs
+  you with the reason, an alert says so once per item, step and reason,
+  and the auto pass tries it again after its pause. Busy machines aren't
+  this: the step waits for a slot.
+- **Records.** A run started for a piece or its PR records `epic` and
+  `pipeline`; a lean run records `prompt` (its prompt file and a hash of
+  the text); a piece run the supervisor reviewed keeps `piece_verdict` and
+  `piece_verdict_why`. `gh-hud runs -json` and the hub API carry them, so
+  runs can be compared by pipeline and harness.
+
+Config warns, and still loads, about an unknown step or runner,
+`review` not on `"agent"`, `"fullsend"` on a PR step, an agent that
+doesn't take its step, and a `pipeline` value no `[pipelines.<name>]`
+defines.
+
 **Through fullsend.** In an org that runs fullsend's agents, gh-hud can
 hand an epic's pieces to fullsend instead of starting its own agents:
 `runner = { "fullsend-ai" = "fullsend" }` under `[epics]`, by org. Every
@@ -2157,7 +2210,8 @@ max_active = 2   # pieces of one epic active at once
 max_runs = 2     # runs per piece before it's left to you
 max_total_runs = 20  # runs for all of an epic's pieces; then approve again (negative: no limit)
 status_comment = true  # keep an approved epic's progress in a comment on it
-runner = { "fullsend-ai" = "fullsend" }  # by org: "agent" (default) or "fullsend"
+runner = { "fullsend-ai" = "fullsend" }  # by org: "agent" (default), "fullsend" or an [agents.<name>] name
+pipeline = { "jflowers" = "lean-build" } # by org: a [pipelines.<name>]; wins over runner
 ```
 
 Epics are kept in `epics.json` in the state dir. fullsend's runs on their
@@ -2617,7 +2671,9 @@ correlation id of the newest review dispatch for the PR in its checkout
 when it started. A lean run's `usage` comes from its log: tokens, the
 CLI's cost, turns as steps. `gh-hud runs -json` and the hub API carry them.
 
-Epics and auto-dispatch stay on opencode.
+Auto-dispatch never picks a lean task by itself. The one way a lean run
+starts without you is an approved epic's pipeline that names the agent for
+a step ([Pipelines](#epics)).
 
 ### Machines
 

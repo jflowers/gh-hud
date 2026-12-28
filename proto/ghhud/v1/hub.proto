@@ -1094,6 +1094,18 @@ message Run {
   // posted, whether a feedback or issue run's work landed (#626); unset
   // outside the trial, until known, and from an older hub.
   TrialCheck trial = 43;
+  // epic: for a run on an approved epic's piece or its PR, the epic's ref
+  // (owner/repo#N) whose pipeline started it; empty otherwise.
+  string epic = 48;
+  // pipeline: the pipeline the run started under; empty outside an epic.
+  string pipeline = 49;
+  // prompt: for a lean run, its prompt file and a short hash of the full
+  // prompt text (issue.md+piece@3f2a9c1e); empty for opencode runs.
+  string prompt = 50;
+  // piece_verdict: the supervisor's verdict on a piece run that left no
+  // PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+  string piece_verdict = 51;
+  string piece_verdict_why = 52;
 }
 
 // TrialCheck is the ripwire trial's check on a run's work.
@@ -1713,6 +1725,7 @@ enum AlertType {
   ALERT_TYPE_RELEASE_DUE = 8; // the supervisor answered a release_due case (ref is owner/repo)
   ALERT_TYPE_TOOLKIT = 9; // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
   ALERT_TYPE_RELEASE_WAITING = 10; // a release run waits on your deployment review (ref is owner/repo)
+  ALERT_TYPE_RUNNER_UNAVAILABLE = 11; // a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
 }
 
 message Alert {

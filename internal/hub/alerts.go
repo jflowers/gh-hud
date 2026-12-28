@@ -50,6 +50,9 @@ const (
 	// AlertReleaseWaiting: a release run waits on your review, which
 	// gh-hud didn't give (#829).
 	AlertReleaseWaiting
+	// AlertRunnerUnavailable: a pipeline step's runner can't run, so the
+	// step didn't start and gh-hud won't run it another way.
+	AlertRunnerUnavailable
 )
 
 // Alert is one thing worth interrupting the operator for. It stays
@@ -91,6 +94,9 @@ type Alerter struct {
 	// waiting: release runs waiting on you already alerted, by repo, run
 	// and attempt (nil until seeded).
 	waiting map[string]bool
+	// runnersDown: steps whose runner can't run already alerted, by ref,
+	// step and reason.
+	runnersDown map[string]bool
 }
 
 // ReleasesWaiting alerts once per release run attempt that starts
@@ -161,6 +167,26 @@ func clipText(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// RunnersDown alerts once per item, step and reason for a pipeline step
+// that didn't start because its runner can't run. It isn't seeded: the
+// dispatcher keeps these in memory, so after a restart a step that still
+// can't run fails again and alerts once more.
+func (a *Alerter) RunnersDown(downs []dispatch.RunnerDown) []Alert {
+	seen := map[string]bool{}
+	var out []Alert
+	for _, r := range downs {
+		key := r.Ref + "|" + r.Step + "|" + r.Why
+		seen[key] = true
+		if a.runnersDown[key] || !a.notify {
+			continue
+		}
+		out = append(out, Alert{Type: AlertRunnerUnavailable, Ref: r.Ref,
+			Text: fmt.Sprintf("%s: the %s step didn't start: %s can't run: %s", r.Ref, r.Step, r.Runner, clipText(r.Why, 200))})
+	}
+	a.runnersDown = seen
+	return out
 }
 
 // NewAlerter builds an Alerter from the notify settings in cfg.

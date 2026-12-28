@@ -671,4 +671,102 @@ public interface RunOrBuilder extends
    * @return The trial.
    */
   io.github.jflowers.ghhud.api.v1.TrialCheck getTrial();
+
+  /**
+   * <pre>
+   * epic: for a run on an approved epic's piece or its PR, the epic's ref
+   * (owner/repo#N) whose pipeline started it; empty otherwise.
+   * </pre>
+   *
+   * <code>string epic = 48 [json_name = "epic"];</code>
+   * @return The epic.
+   */
+  java.lang.String getEpic();
+  /**
+   * <pre>
+   * epic: for a run on an approved epic's piece or its PR, the epic's ref
+   * (owner/repo#N) whose pipeline started it; empty otherwise.
+   * </pre>
+   *
+   * <code>string epic = 48 [json_name = "epic"];</code>
+   * @return The bytes for epic.
+   */
+  com.google.protobuf.ByteString
+      getEpicBytes();
+
+  /**
+   * <pre>
+   * pipeline: the pipeline the run started under; empty outside an epic.
+   * </pre>
+   *
+   * <code>string pipeline = 49 [json_name = "pipeline"];</code>
+   * @return The pipeline.
+   */
+  java.lang.String getPipeline();
+  /**
+   * <pre>
+   * pipeline: the pipeline the run started under; empty outside an epic.
+   * </pre>
+   *
+   * <code>string pipeline = 49 [json_name = "pipeline"];</code>
+   * @return The bytes for pipeline.
+   */
+  com.google.protobuf.ByteString
+      getPipelineBytes();
+
+  /**
+   * <pre>
+   * prompt: for a lean run, its prompt file and a short hash of the full
+   * prompt text (issue.md+piece&#64;3f2a9c1e); empty for opencode runs.
+   * </pre>
+   *
+   * <code>string prompt = 50 [json_name = "prompt"];</code>
+   * @return The prompt.
+   */
+  java.lang.String getPrompt();
+  /**
+   * <pre>
+   * prompt: for a lean run, its prompt file and a short hash of the full
+   * prompt text (issue.md+piece&#64;3f2a9c1e); empty for opencode runs.
+   * </pre>
+   *
+   * <code>string prompt = 50 [json_name = "prompt"];</code>
+   * @return The bytes for prompt.
+   */
+  com.google.protobuf.ByteString
+      getPromptBytes();
+
+  /**
+   * <pre>
+   * piece_verdict: the supervisor's verdict on a piece run that left no
+   * PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+   * </pre>
+   *
+   * <code>string piece_verdict = 51 [json_name = "pieceVerdict"];</code>
+   * @return The pieceVerdict.
+   */
+  java.lang.String getPieceVerdict();
+  /**
+   * <pre>
+   * piece_verdict: the supervisor's verdict on a piece run that left no
+   * PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+   * </pre>
+   *
+   * <code>string piece_verdict = 51 [json_name = "pieceVerdict"];</code>
+   * @return The bytes for pieceVerdict.
+   */
+  com.google.protobuf.ByteString
+      getPieceVerdictBytes();
+
+  /**
+   * <code>string piece_verdict_why = 52 [json_name = "pieceVerdictWhy"];</code>
+   * @return The pieceVerdictWhy.
+   */
+  java.lang.String getPieceVerdictWhy();
+  /**
+   * <code>string piece_verdict_why = 52 [json_name = "pieceVerdictWhy"];</code>
+   * @return The bytes for pieceVerdictWhy.
+   */
+  com.google.protobuf.ByteString
+      getPieceVerdictWhyBytes();
 }

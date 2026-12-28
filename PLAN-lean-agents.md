@@ -48,6 +48,10 @@ tests spawn real child processes; they skip under `-short`.
 | PR tasks: never in the auto plan | unit | `internal/dispatch`: `TestAutoPlan_NeverLean` |
 | Triage artifact: byte for byte the toolkit's render; every refusal; next free round, 0600, no temp left; no scaffold, no write; the review-thread and issue reads, paged | unit, golden from the toolkit's own renderer, canned `gh` | `internal/dispatch`: `TestRenderTriage_MatchesToolkit`, `TestTriageItems_Refused`, `TestTriageItems_ThreadByLaterComment`, `TestReviewerRole`, `TestWriteLeanTriage`, `TestGHReviewThreads`, `TestGHIssueURL` |
 | Record: harness and correlation at launch, result and PR, opencode's model, the fields on the wire | unit | `internal/dispatch`: `TestSetStart_HarnessAndCorrelation`, `TestRunResultAndPR`, `TestJudgeSession_Model`, `TestReviewCorrelation`; `internal/api`: `TestRunHarnessFieldsRoundTrip` |
+| Pipelines: `[epics] pipeline` and the runner shorthand by org, every load warning | unit | `internal/config`: `TestPipelineFor`, `TestPipelineWarnings`, `TestRunnerAgentWithoutIssue` |
+| Pipelines: a lean piece starts as `issue@claude` with the epic's context and no plan file, its record naming epic, pipeline and prompt | integration, live child, real git | `internal/dispatch`: `TestPipeline_LeanPieceStarts`, `TestPieceNote` |
+| Pipelines: a runner that can't run stops the step with no fallback, needs you, and is listed for the alert; no placement is no alert | unit | `internal/dispatch`: `TestPipeline_RunnerUnavailable`, `TestPipeline_NoPlacementIsNoAlert`, `TestPipeline_RunnerBackClearsDown`, `TestPipeline_InvalidSteps`; `internal/hub`: `TestRunnersDownAlertsOncePerReason`, `TestOwnedAlertsTakeRunnersDown` |
+| Pipelines: never in the auto plan; only a piece's PR's step goes lean; lean piece runs count and are reviewed, each keeping its verdict | unit | `internal/dispatch`: `TestAutoPlan_LeanOnlyThroughPipelines`, `TestPipeline_LeanRunsCount`, `TestPipeline_LeanRunReview` |
 
 ## Declared deferrals
 
@@ -59,6 +63,11 @@ These edges are tracked as issues rather than covered here:
   are asserted by removals only; no test pins what survives.
 - The `--append-system-prompt` branch (guarded org rules) is unreachable in
   tests: every fixture uses an unguarded repo.
+- `startPieceStep`'s tag of a piece's PR step run with its epic and
+  pipeline has no test of its own: starting a real PR step needs the PR
+  head checked out through `gh`. Its routing is pinned
+  (`TestAutoPlan_LeanOnlyThroughPipelines`), and `tagRun` by the piece
+  starts (`TestPipeline_LeanPieceStarts`, `TestPipeline_OpencodePieceTagged`).
 - `Transcript`'s agent branches in `finish.go` and the hub-side `taskFits`
   lean mapping run only through the dispatch package's tests, if at all.
 

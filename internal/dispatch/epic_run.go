@@ -316,8 +316,8 @@ func (d *Dispatcher) noteBudgetSpent(e epic.Epic, budget int) {
 	d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: its run budget is spent (%d runs since approval), so no piece starts: approve it again for %d more (E in the Plan tab, or gh-hud epic approve %s)", e.Ref, budget, budget, e.Ref))
 }
 
-// startEpicPiece starts a piece's row, with its plan file when the issue
-// command takes one.
+// startEpicPiece starts a piece's row with the runner its epic's pipeline
+// names for the issue step: fullsend, the lean agent, or opencode.
 func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, error) {
 	var e *epic.Epic
 	var node epic.Node
@@ -335,9 +335,27 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 	if e == nil {
 		return Record{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
 	}
-	if d.pieceRunner(row.Item.Repo) == config.RunnerFullsend {
+	name, p, ok := d.pipelineFor(e.Ref, row.Item)
+	if ok && p.Runner(config.StepIssue) == config.RunnerFullsend {
 		return d.startFullsendPiece(ctx, *e, node, row.Item)
 	}
+	run, err := d.stepTask(name, p, ok, config.StepIssue, row.Item)
+	if err != nil {
+		return Record{}, err
+	}
+	if taskAgent(run) != "" {
+		return d.startLeanPiece(ctx, *e, node, row, run, name)
+	}
+	rec, err := d.startOpencodePiece(ctx, e, node, row)
+	if err != nil {
+		return rec, err
+	}
+	return d.tagRun(rec, e.Ref, name), nil
+}
+
+// startOpencodePiece starts a piece's issue step on opencode, with its
+// plan file when the issue command takes one.
+func (d *Dispatcher) startOpencodePiece(ctx context.Context, e *epic.Epic, node epic.Node, row PlanRow) (Record, error) {
 	// Placement goes by the item's labels: unread ones aren't "none".
 	if row.labelsUnknown && d.placesByLabel() {
 		return Record{}, fmt.Errorf("%s: %s", row.Item.Ref(), labelsUnknownWhy)
@@ -414,29 +432,26 @@ func changeName(title string, num int) string {
 // the piece left in the checkout the plan file is for.
 func piecePlan(e epic.Epic, n epic.Node, resume string) string {
 	repo, num, _ := epic.ParseRef(n.Ref)
-	desc := fmt.Sprintf("%s. Part of epic %s (%s)", oneLine(n.Title), e.Ref, oneLine(e.Title))
-	if n.Phase != "" {
-		desc += ", " + oneLine(n.Phase)
+	f := pieceContext(e, n)
+	desc := fmt.Sprintf("%s. Part of epic %s (%s)", oneLine(n.Title), f.epic, f.title)
+	if f.phase != "" {
+		desc += ", " + f.phase
 	}
 	desc += ". Do only this issue; the epic's other pieces are separate runs."
 	// gh-hud#118: progress written into the epic's body sent it back for approval.
 	// The markers are named, not written: a literal HTML comment inside a
 	// plan file line could read as the file's own metadata.
 	desc += fmt.Sprintf(" Don't edit epic %s's body to record progress: a progress comment on it is kept automatically. A progress note that must be in the body goes between the HTML comments epic:status and /epic:status.", e.Ref)
-	if rep, ok := e.Report(n.Ref); ok && rep.Verdict == epic.VerdictRetry {
-		desc += fmt.Sprintf(" A previous run (on %s) ended without a PR; the supervisor's read: %s", rep.On, strings.TrimSuffix(oneLine(rep.Why), "."))
-		if rep.Hint != "" {
-			desc += ". Next time: " + strings.TrimSuffix(oneLine(rep.Hint), ".")
+	if f.retry {
+		desc += fmt.Sprintf(" A previous run (on %s) ended without a PR; the supervisor's read: %s", f.retryOn, f.retryWhy)
+		if f.hint != "" {
+			desc += ". Next time: " + f.hint
 		}
 		desc += "."
 	}
 	desc += resume
-	if len(e.Plan.Rules) > 0 {
-		var rules []string
-		for _, r := range e.Plan.Rules {
-			rules = append(rules, strings.TrimSuffix(oneLine(r), "."))
-		}
-		desc += " The epic's rules, which this change must respect: " + strings.Join(rules, "; ") + "."
+	if len(f.rules) > 0 {
+		desc += " The epic's rules, which this change must respect: " + strings.Join(f.rules, "; ") + "."
 	}
 	return fmt.Sprintf("<!-- piece of epic %s, plan %s; repo %s -->\n1. #%d Change: %s — %s\n",
 		e.Ref, e.Plan.ID, repo, num, changeName(n.Title, num), desc)

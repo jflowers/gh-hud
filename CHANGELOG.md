@@ -14,6 +14,16 @@ under [Unreleased] until a release tags them.
   that already checks it posted one. A feedback or issue run records
   whether its PR was merged, closed or still open 14 days later, and how
   many more feedback rounds it took, settled by an hourly batched query.
+- Pipelines for epics (lean-epic-runner): `[pipelines.<name>]` names a
+  runner per step (`issue`, `review`, `feedback`, `ci`, `rebase`):
+  `"agent"` (uf on opencode), `"fullsend"` (issue only) or the lean agent.
+  `[epics] pipeline` picks one by org for an approved epic's pieces and
+  their PRs; `[epics] runner` is shorthand for one whose issue step is the
+  runner, and may now name the lean agent. A lean piece gets the epic's
+  context in its prompt, no plan file. A step whose runner can't run
+  doesn't fall back: its row needs you and a new runner-unavailable alert
+  says why. Run records gain `epic`, `pipeline`, `prompt` and the
+  supervisor's `piece_verdict`/`piece_verdict_why`.
 - A lean run under `permission_mode = "bypassPermissions"` is logged on
   the hub as it starts (`dispatch: lean run with bypassPermissions, no
   permission checks: task=… ref=… machine=…`), and the README says what

@@ -91,6 +91,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RELEASE_WAITING = 10;</code>
    */
   ALERT_TYPE_RELEASE_WAITING(10),
+  /**
+   * <pre>
+   * a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>
+   */
+  ALERT_TYPE_RUNNER_UNAVAILABLE(11),
   UNRECOGNIZED(-1),
   ;
 
@@ -174,6 +182,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RELEASE_WAITING = 10;</code>
    */
   public static final int ALERT_TYPE_RELEASE_WAITING_VALUE = 10;
+  /**
+   * <pre>
+   * a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>
+   */
+  public static final int ALERT_TYPE_RUNNER_UNAVAILABLE_VALUE = 11;
 
 
   @java.lang.Override
@@ -207,6 +223,7 @@ public enum AlertType
       case 8: return ALERT_TYPE_RELEASE_DUE;
       case 9: return ALERT_TYPE_TOOLKIT;
       case 10: return ALERT_TYPE_RELEASE_WAITING;
+      case 11: return ALERT_TYPE_RUNNER_UNAVAILABLE;
       default: return null;
     }
   }

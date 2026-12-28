@@ -27,6 +27,8 @@ package dispatch
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -185,19 +187,25 @@ func (d *Dispatcher) liveLeanLogsLocked() map[string]bool {
 	return live
 }
 
-// leanArgs is the run's claude argv, and its session.
-func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Checkout, title string) ([]string, string, error) {
+// leanArgs is the run's claude argv, its session, and its prompt's id
+// (leanPromptID). The prompt's note is start.note, a piece's context,
+// when set, else the resume note for the checkout.
+func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Checkout, title string, start runStart) ([]string, string, string, error) {
 	cfg, err := d.leanFor(task, it)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	rules := ""
 	if wantsOrgRules(it) {
 		rules = string(orgRulesMD)
 	}
-	prompt, err := lean.Prompt(string(TaskBase(task)), it, d.resumeNote(m, co.Dir, it.Ref()))
+	note := start.note
+	if note == "" {
+		note = d.resumeNote(m, co.Dir, it.Ref())
+	}
+	prompt, err := lean.Prompt(string(TaskBase(task)), it, note)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if cfg.PermissionMode == config.PermissionModeBypass {
 		// Nothing checks what this run does, so say so where an audit
@@ -205,7 +213,19 @@ func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Check
 		d.logger()("dispatch: lean run with %s, no permission checks: task=%s ref=%s machine=%s", config.PermissionModeBypass, task, it.Ref(), machineLabel(m))
 	}
 	session := lean.NewSessionID()
-	return lean.Args(cfg, session, title, rules, prompt), session, nil
+	return lean.Args(cfg, session, title, rules, prompt), session, leanPromptID(TaskBase(task), start.note != "", prompt), nil
+}
+
+// leanPromptID names the prompt a lean run got: its prompt file, "+piece"
+// when it carried a piece's context, and a short hash of the full text,
+// so runs on different prompts can be told apart later (#1010).
+func leanPromptID(base Task, piece bool, prompt string) string {
+	sum := sha256.Sum256([]byte(prompt))
+	id := string(base) + ".md"
+	if piece {
+		id += "+piece"
+	}
+	return id + "@" + hex.EncodeToString(sum[:4])
 }
 
 // leanLogName is the file name of a new run's log.
@@ -214,9 +234,12 @@ func leanLogName(task Task, it model.Item) string {
 }
 
 // runStart is what a run's record holds from its launch: the commit it
-// started on and, for feedback, the review dispatch it answers.
+// started on and, for feedback, the review dispatch it answers. note is a
+// lean run's prompt note in place of the resume note (a piece's context,
+// pipelines.go), and prompt the id of the prompt it got.
 type runStart struct {
-	head, corr string
+	head, corr   string
+	note, prompt string
 }
 
 // leanRecord is the record of a lean run that just started. It holds
@@ -228,6 +251,7 @@ func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, sessio
 		Harness:             HarnessLean,
 		StartHead:           start.head,
 		DispatchCorrelation: start.corr,
+		Prompt:              start.prompt,
 		Task:                base,
 		Agent:               taskAgent(task),
 		Ref:                 it.Ref(),
@@ -255,10 +279,11 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 	if !m.Local {
 		return d.dispatchLeanRemote(ctx, task, it, m, co, title, stash, auto, start)
 	}
-	args, session, err := d.leanArgs(task, it, m, co, title)
+	args, session, prompt, err := d.leanArgs(task, it, m, co, title, start)
 	if err != nil {
 		return Record{}, err
 	}
+	start.prompt = prompt
 	bin, err := lean.Binary()
 	if err != nil {
 		return Record{}, err
@@ -328,10 +353,11 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 // run it, and records the run once the launcher has written its process
 // group.
 func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool, start runStart) (Record, error) {
-	args, session, err := d.leanArgs(task, it, m, co, title)
+	args, session, prompt, err := d.leanArgs(task, it, m, co, title, start)
 	if err != nil {
 		return Record{}, err
 	}
+	start.prompt = prompt
 	if err := ensureHerdrServer(ctx, m); err != nil {
 		return Record{}, err
 	}

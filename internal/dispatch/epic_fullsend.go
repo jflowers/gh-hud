@@ -168,23 +168,24 @@ func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic
 // fullsendContext is the epic's context for fullsend's code agent: what
 // the piece is part of, and what it must respect.
 func fullsendContext(e epic.Epic, n epic.Node) string {
+	f := pieceContext(e, n)
 	var b strings.Builder
-	fmt.Fprintf(&b, "This issue is a piece of epic %s (%s)", e.Ref, oneLine(e.Title))
-	if n.Phase != "" {
-		fmt.Fprintf(&b, ", %s", oneLine(n.Phase))
+	fmt.Fprintf(&b, "This issue is a piece of epic %s (%s)", f.epic, f.title)
+	if f.phase != "" {
+		fmt.Fprintf(&b, ", %s", f.phase)
 	}
 	b.WriteString(". Do only this issue; the epic's other pieces are separate issues.\n")
-	if rep, ok := e.Report(n.Ref); ok && rep.Verdict == epic.VerdictRetry {
-		fmt.Fprintf(&b, "\nA previous run ended without a PR. %s", strings.TrimSuffix(oneLine(rep.Why), ".")+".")
-		if rep.Hint != "" {
-			fmt.Fprintf(&b, " This time: %s", strings.TrimSuffix(oneLine(rep.Hint), ".")+".")
+	if f.retry {
+		fmt.Fprintf(&b, "\nA previous run ended without a PR. %s", f.retryWhy+".")
+		if f.hint != "" {
+			fmt.Fprintf(&b, " This time: %s", f.hint+".")
 		}
 		b.WriteString("\n")
 	}
-	if len(e.Plan.Rules) > 0 {
+	if len(f.rules) > 0 {
 		b.WriteString("\nThe epic's rules, which this change must respect:\n")
-		for _, r := range e.Plan.Rules {
-			b.WriteString("- " + oneLine(r) + "\n")
+		for _, r := range f.rawRules {
+			b.WriteString("- " + r + "\n")
 		}
 	}
 	s := b.String()

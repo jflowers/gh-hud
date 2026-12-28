@@ -278,6 +278,19 @@ type Record struct {
 	// review dispatch artifact for the PR in its checkout; "" when none
 	// was there.
 	DispatchCorrelation string `json:"dispatch_correlation,omitempty"`
+	// Epic is, for a run on an approved epic's piece or its PR, the
+	// epic's ref whose pipeline started it, and Pipeline that pipeline's
+	// name (pipelines.go); "" otherwise.
+	Epic     string `json:"epic,omitempty"`
+	Pipeline string `json:"pipeline,omitempty"`
+	// Prompt is, for a lean run, its prompt file and a short hash of the
+	// full prompt text; "" for opencode runs.
+	Prompt string `json:"prompt,omitempty"`
+	// PieceVerdict and PieceVerdictWhy are the supervisor's verdict on a
+	// piece run that left no PR, kept here because the epic keeps only
+	// its latest report per piece.
+	PieceVerdict    string `json:"piece_verdict,omitempty"`
+	PieceVerdictWhy string `json:"piece_verdict_why,omitempty"`
 	// Unread: the outcome couldn't be read because the machine didn't
 	// answer; it's read again later (reread.go), RereadTries times so far.
 	Unread      bool       `json:"unread,omitempty"`
@@ -651,8 +664,11 @@ type Dispatcher struct {
 	epicChecking bool
 	// epicWork tracks the epic goroutines (reads, status checks, piece
 	// reviews), so a test can wait for them before its temp dirs go.
-	epicWork      sync.WaitGroup
-	epicNotes     []string
+	epicWork  sync.WaitGroup
+	epicNotes []string
+	// runnersDown are the pipeline steps whose runner can't run, by ref
+	// and step (pipelines.go).
+	runnersDown   map[string]RunnerDown
 	epicFailed    map[string]string // piece ref → the start error last announced
 	epicReviewing map[string]bool   // pieces whose last run the supervisor is reviewing
 	// fullsend are the /fs-code runs on epic pieces (epic_fullsend.go),
@@ -1338,7 +1354,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	}
 
 	if taskAgent(run) != "" {
-		rec, err := d.dispatchLean(ctx, run, it, m, co, title, stash, auto, runStart{head: startHead, corr: corr})
+		rec, err := d.dispatchLean(ctx, run, it, m, co, title, stash, auto, runStart{head: startHead, corr: corr, note: leanNote(args)})
 		if err == nil {
 			mark(ctx, "launch")
 			rec = d.setStart(rec, startHead, "", corr)
@@ -1686,9 +1702,12 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 			rec, err = d.runGate(ctx, row.Item)
 		case st.Task.onPRHead() && d.fullsendOwnsPR(row.Item):
 			rec, err = d.postFix(ctx, st.Task, row.Item)
+		case d.isPieceStep(st.Task, row.Item):
+			rec, err = d.startPieceStep(ctx, st.Task, row.Item)
 		default:
 			rec, err = d.Dispatch(ctx, st.Task, row.Item, true)
 		}
+		d.noteRunner(ref, st.Task, err)
 		if row.Epic != "" {
 			// A piece that didn't start pauses like any auto step, so one
 			// that can't be placed (its repo has no checkout, or no uf
@@ -2875,6 +2894,9 @@ type autoFail struct {
 	pause time.Duration // wait before the next try
 	why   string        // the failure, shortened for the plan
 	hard  bool          // the repo lacks the command: no retry until the item changes
+	// needsYou: the step's runner can't run (pipelines.go); it shows as
+	// needing you while it waits, and is tried again after the pause.
+	needsYou bool
 }
 
 // autoBackoff reports whether ref's last auto dispatch failed recently
@@ -2901,7 +2923,7 @@ func (d *Dispatcher) autoPaused(ref, fp string, now time.Time) (why string, hard
 		return "", false, false
 	}
 	left := (f.at.Add(f.pause).Sub(now) + time.Minute - 1).Truncate(time.Minute)
-	return fmt.Sprintf("failed, retry in %s: %s", strings.TrimSuffix(left.String(), "0s"), f.why), false, true
+	return fmt.Sprintf("failed, retry in %s: %s", strings.TrimSuffix(left.String(), "0s"), f.why), f.needsYou, true
 }
 
 // failWhy shortens a dispatch error for the plan: a "no candidate took"
@@ -2938,7 +2960,8 @@ func (d *Dispatcher) autoFailed(ref, fp string, now time.Time, err error) time.D
 		d.autoFails[ref] = autoFail{fp: fp, at: now, why: nc.short(), hard: true}
 		return 0
 	}
-	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause, why: failWhy(err)}
+	var ru *runnerUnavailableError
+	d.autoFails[ref] = autoFail{fp: fp, at: now, pause: pause, why: failWhy(err), needsYou: errors.As(err, &ru)}
 	return pause
 }
 

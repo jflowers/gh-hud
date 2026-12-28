@@ -600,7 +600,7 @@ func TestLeanArgs_LogsBypassPermissions(t *testing.T) {
 			d.logf = func(format string, args ...any) {
 				logs = append(logs, fmt.Sprintf(format, args...))
 			}
-			args, _, err := d.leanArgs(leanTask, leanItem(), d.localMachine(), co, "title")
+			args, _, _, err := d.leanArgs(leanTask, leanItem(), d.localMachine(), co, "title", runStart{})
 			if err != nil {
 				t.Fatal(err)
 			}

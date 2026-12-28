@@ -34,6 +34,7 @@ class NoticesTest {
     fun alertTitlesAndLinks() {
         assertEquals("An agent is waiting on you", Notices.title(AlertType.ALERT_TYPE_BLOCKED))
         assertEquals("gh-hud", Notices.title(AlertType.ALERT_TYPE_UNSPECIFIED))
+        assertEquals("A pipeline step can't run", Notices.title(AlertType.ALERT_TYPE_RUNNER_UNAVAILABLE))
         assertEquals("An epic gate only you can clear", Notices.title(Approval.Gate("o/r#1", "o/r#2")))
 
         assertEquals("https://github.com/o/r/issues/3", Notices.link(alert { ref = "o/r#3" }))

@@ -514,6 +514,9 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
 
   /// a release run waits on your deployment review (ref is owner/repo)
   case releaseWaiting // = 10
+
+  /// a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+  case runnerUnavailable // = 11
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -533,6 +536,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case 8: self = .releaseDue
     case 9: self = .toolkit
     case 10: self = .releaseWaiting
+    case 11: self = .runnerUnavailable
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -550,6 +554,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case .releaseDue: return 8
     case .toolkit: return 9
     case .releaseWaiting: return 10
+    case .runnerUnavailable: return 11
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -567,6 +572,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     .releaseDue,
     .toolkit,
     .releaseWaiting,
+    .runnerUnavailable,
   ]
 
 }
@@ -3258,6 +3264,38 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
   public var hasTrial: Bool {_storage._trial != nil}
   /// Clears the value of `trial`. Subsequent reads from it will return its default value.
   public mutating func clearTrial() {_uniqueStorage()._trial = nil}
+
+  /// epic: for a run on an approved epic's piece or its PR, the epic's ref
+  /// (owner/repo#N) whose pipeline started it; empty otherwise.
+  public var epic: String {
+    get {_storage._epic}
+    set {_uniqueStorage()._epic = newValue}
+  }
+
+  /// pipeline: the pipeline the run started under; empty outside an epic.
+  public var pipeline: String {
+    get {_storage._pipeline}
+    set {_uniqueStorage()._pipeline = newValue}
+  }
+
+  /// prompt: for a lean run, its prompt file and a short hash of the full
+  /// prompt text (issue.md+piece@3f2a9c1e); empty for opencode runs.
+  public var prompt: String {
+    get {_storage._prompt}
+    set {_uniqueStorage()._prompt = newValue}
+  }
+
+  /// piece_verdict: the supervisor's verdict on a piece run that left no
+  /// PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+  public var pieceVerdict: String {
+    get {_storage._pieceVerdict}
+    set {_uniqueStorage()._pieceVerdict = newValue}
+  }
+
+  public var pieceVerdictWhy: String {
+    get {_storage._pieceVerdictWhy}
+    set {_uniqueStorage()._pieceVerdictWhy = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6276,7 +6314,7 @@ nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_AlertType: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0\u{1}ALERT_TYPE_TOOLKIT\0\u{1}ALERT_TYPE_RELEASE_WAITING\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0\u{1}ALERT_TYPE_TOOLKIT\0\u{1}ALERT_TYPE_RELEASE_WAITING\0\u{1}ALERT_TYPE_RUNNER_UNAVAILABLE\0")
 }
 
 nonisolated extension Ghhud_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -10615,7 +10653,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0\u{1}trial\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0\u{1}trial\0\u{2}\u{5}epic\0\u{1}pipeline\0\u{1}prompt\0\u{3}piece_verdict\0\u{3}piece_verdict_why\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10661,6 +10699,11 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _round: Int64 = 0
     var _dispatchCorrelation: String = String()
     var _trial: Ghhud_V1_TrialCheck? = nil
+    var _epic: String = String()
+    var _pipeline: String = String()
+    var _prompt: String = String()
+    var _pieceVerdict: String = String()
+    var _pieceVerdictWhy: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10714,6 +10757,11 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _round = source._round
       _dispatchCorrelation = source._dispatchCorrelation
       _trial = source._trial
+      _epic = source._epic
+      _pipeline = source._pipeline
+      _prompt = source._prompt
+      _pieceVerdict = source._pieceVerdict
+      _pieceVerdictWhy = source._pieceVerdictWhy
     }
   }
 
@@ -10775,6 +10823,11 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 41: try { try decoder.decodeSingularInt64Field(value: &_storage._round) }()
         case 42: try { try decoder.decodeSingularStringField(value: &_storage._dispatchCorrelation) }()
         case 43: try { try decoder.decodeSingularMessageField(value: &_storage._trial) }()
+        case 48: try { try decoder.decodeSingularStringField(value: &_storage._epic) }()
+        case 49: try { try decoder.decodeSingularStringField(value: &_storage._pipeline) }()
+        case 50: try { try decoder.decodeSingularStringField(value: &_storage._prompt) }()
+        case 51: try { try decoder.decodeSingularStringField(value: &_storage._pieceVerdict) }()
+        case 52: try { try decoder.decodeSingularStringField(value: &_storage._pieceVerdictWhy) }()
         default: break
         }
       }
@@ -10916,6 +10969,21 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       try { if let v = _storage._trial {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 43)
       } }()
+      if !_storage._epic.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._epic, fieldNumber: 48)
+      }
+      if !_storage._pipeline.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pipeline, fieldNumber: 49)
+      }
+      if !_storage._prompt.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._prompt, fieldNumber: 50)
+      }
+      if !_storage._pieceVerdict.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pieceVerdict, fieldNumber: 51)
+      }
+      if !_storage._pieceVerdictWhy.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pieceVerdictWhy, fieldNumber: 52)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10968,6 +11036,11 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._round != rhs_storage._round {return false}
         if _storage._dispatchCorrelation != rhs_storage._dispatchCorrelation {return false}
         if _storage._trial != rhs_storage._trial {return false}
+        if _storage._epic != rhs_storage._epic {return false}
+        if _storage._pipeline != rhs_storage._pipeline {return false}
+        if _storage._prompt != rhs_storage._prompt {return false}
+        if _storage._pieceVerdict != rhs_storage._pieceVerdict {return false}
+        if _storage._pieceVerdictWhy != rhs_storage._pieceVerdictWhy {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -220,6 +220,15 @@ do {
           "its notification opens the Releases pane")
 }
 
+// A step whose runner can't run links its item, and says so in its title.
+do {
+    var a = Ghhud_V1_Alert()
+    a.type = .runnerUnavailable
+    a.ref = "acme/r#7"
+    check(Links.alertTitle(.runnerUnavailable) == "A pipeline step can't run", "runner unavailable title \(Links.alertTitle(.runnerUnavailable))")
+    check(Links.forAlert(a)?.absoluteString == "https://github.com/acme/r/issues/7", "runner unavailable links \(String(describing: Links.forAlert(a)))")
+}
+
 // MARK: item list
 
 do {

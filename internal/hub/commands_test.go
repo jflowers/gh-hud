@@ -51,6 +51,12 @@ func (d *fakeDisp) Cases() []dispatch.Case {
 	return d.cases
 }
 
+func (d *fakeDisp) RunnersDown() []dispatch.RunnerDown {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.runnersDown
+}
+
 func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
 	d.mu.Lock()
 	defer d.mu.Unlock()

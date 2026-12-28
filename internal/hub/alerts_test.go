@@ -421,3 +421,32 @@ func TestAlerter_ReleasesWaiting(t *testing.T) {
 		})
 	}
 }
+
+// A pipeline step whose runner can't run alerts once per item, step and
+// reason: again when the reason changes, and again if it comes back after
+// clearing.
+func TestRunnersDownAlertsOncePerReason(t *testing.T) {
+	a := NewAlerter(on())
+	down := dispatch.RunnerDown{Ref: "acme/r#7", Step: "issue", Runner: "claude", Why: "hub: claude is not logged in"}
+	got := a.RunnersDown([]dispatch.RunnerDown{down})
+	want := []string{"acme/r#7: the issue step didn't start: claude can't run: hub: claude is not logged in"}
+	if !reflect.DeepEqual(texts(got), want) || got[0].Type != AlertRunnerUnavailable || got[0].Ref != "acme/r#7" {
+		t.Fatalf("first = %+v", got)
+	}
+	if got := a.RunnersDown([]dispatch.RunnerDown{down}); got != nil {
+		t.Errorf("same reason alerted again: %q", texts(got))
+	}
+	moved := down
+	moved.Why = "hub: claude is not installed"
+	if got := a.RunnersDown([]dispatch.RunnerDown{moved}); len(got) != 1 {
+		t.Errorf("a new reason = %q, want one alert", texts(got))
+	}
+	a.RunnersDown(nil)
+	if got := a.RunnersDown([]dispatch.RunnerDown{moved}); len(got) != 1 {
+		t.Errorf("back after clearing = %q, want one alert", texts(got))
+	}
+	quiet := NewAlerter(&config.Config{})
+	if got := quiet.RunnersDown([]dispatch.RunnerDown{down}); got != nil {
+		t.Errorf("alerts off: %q", texts(got))
+	}
+}
