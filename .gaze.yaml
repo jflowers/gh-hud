@@ -1,0 +1,8 @@
+# gaze configuration. CI's gaze-gate (gaze's reusable_gaze_gate.yml) reads
+# the baseline thresholds from the PR's copy of this file.
+baseline:
+  # A function the PR adds, or makes worse, fails the gate when its CRAP or
+  # GazeCRAP score goes over these. 15 matches the CRAPload and GazeCRAPload
+  # counts the old whole-repo ceilings used; gaze's default is 30.
+  new_function_threshold: 15
+  new_function_gaze_crap_threshold: 15

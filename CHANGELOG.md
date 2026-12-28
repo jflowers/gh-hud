@@ -332,6 +332,15 @@ under [Unreleased] until a release tags them.
   goes in on one line, fenced in `<untrusted>` tags it can't close; and an
   item whose repo, number or URL isn't GitHub-shaped gets no prompt.
 
+- `Gaze Gate` judges what a pull request changes, not the repo's totals. It
+  is now gaze v2.11.0's reusable gate: it scores the PR and its base commit
+  and fails only on a function the PR added with a CRAP or GazeCRAP score
+  over 15, or made worse while over 15 (`baseline.*` in the new
+  `.gaze.yaml`). The whole-repo CRAPload (235) and GazeCRAPload (71)
+  ceilings are gone, so a small shift in a repo total no longer turns a PR
+  red. A new `Base coverage` job tests the base commit alongside the PR's
+  tests; `CI OK` fails when it or the gate doesn't pass on a code PR. The
+  Gaze AI report moves to v2.11.0 too.
 - Gaze and vibe-check now block a merge. `CI OK` needs two more jobs on code
   pull requests: `Gaze Gate`, which fails when CRAPload or GazeCRAPload goes
   over main's own numbers, and vibe-check's `structural-gate`, moved into

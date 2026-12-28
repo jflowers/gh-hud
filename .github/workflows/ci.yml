@@ -111,7 +111,7 @@ jobs:
             exit 1
           fi
           echo "total coverage ${total}% meets the floor ${floor}%."
-      - name: Upload coverage for the gaze job
+      - name: Upload coverage for the gaze jobs
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -123,6 +123,34 @@ jobs:
         run: |
           go build -o gh-hud ./cmd/gh-hud
           ./gh-hud --version
+
+  # The base side of gaze-gate: coverage from the PR's base commit, made
+  # with the test job's exact test command, so the gate compares like with
+  # like. It runs alongside test rather than after it. If it fails, the
+  # gate never runs and CI OK fails.
+  base-coverage:
+    name: Base coverage
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test the base
+        run: go test -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...
+      - name: Upload base coverage for the gaze gate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-base
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 7
 
   vuln:
     name: Vulnerabilities
@@ -149,56 +177,45 @@ jobs:
   # reusable workflow skips the report with a notice and only checks the
   # coverage handoff. It is for reading and isn't part of CI OK: gaze-gate
   # enforces the numbers, with no AI step whose outage could block a merge.
-  # Bump the SHA and gaze-version together, with gaze-gate's GAZE_VERSION.
+  # Bump the SHA and gaze-version together, with gaze-gate's.
   gaze-ai-report:
     name: Gaze AI Report
     needs: test
     permissions:
       contents: read
-    uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@8afafe17c5257ffe1e8a488d12881b4cd67ed4f9 # v2.10.0
+    uses: unbound-force/gaze/.github/workflows/reusable_gaze_ai_report.yml@9b13f896c81e2a1d0395a2b674d3edc3602c27ea # v2.11.0
     with:
       coverage-artifact: coverage
       coverprofile: coverage.out
-      gaze-version: v2.9.0
+      gaze-version: v2.11.0
       go-version: "1.27"
     secrets:
       opencode-config: ${{ secrets.OPENCODE_CONFIG_CONTENT }}
 
   # Gaze's required gate on code pull requests: no AI, no secrets, so it also
-  # runs on Dependabot PRs. The ceilings are main's own numbers (gaze v2.9.0:
-  # CRAPload 234 to 235, GazeCRAPload 71), so a PR that adds a risky function
-  # fails, and main can't creep past them and fail every later PR. Lower
-  # them as the numbers come down; never raise one to merge. Scoring takes
-  # about seven minutes. Pushes skip it: the PR already passed, and a macOS
-  # test leg that never got a runner would skip it anyway.
+  # runs on Dependabot PRs. Gaze's reusable gate scores the packages the PR
+  # touched at the PR and at its base commit, each with its own coverage,
+  # and fails only on a function the PR added over the threshold or made
+  # worse while over it. A PR that touches an already-bad function without
+  # making it worse passes. The thresholds are baseline.* in .gaze.yaml: 15,
+  # the score the old whole-repo CRAPload ceilings counted from (they
+  # counted 15 or more; the gate fails over 15). It fails closed:
+  # missing or empty coverage on either side fails it. Pushes skip it: it
+  # needs a PR's base to compare with. Bump the SHA and gaze-version
+  # together, with gaze-ai-report's.
   gaze-gate:
     name: Gaze Gate
-    needs: [scope, test]
+    needs: [scope, test, base-coverage]
     if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      GAZE_VERSION: v2.9.0
-      MAX_CRAPLOAD: 235
-      MAX_GAZE_CRAPLOAD: 71
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: coverage
-      - name: Install gaze
-        run: go install "github.com/unbound-force/gaze/v2/cmd/gaze@${GAZE_VERSION}"
-      - name: Gate
-        run: |
-          gaze crap ./... \
-            --coverprofile=coverage.out \
-            --max-crapload="$MAX_CRAPLOAD" \
-            --max-gaze-crapload="$MAX_GAZE_CRAPLOAD" 2> >(grep -v '^warning: ' >&2)
+    permissions:
+      contents: read
+    uses: unbound-force/gaze/.github/workflows/reusable_gaze_gate.yml@9b13f896c81e2a1d0395a2b674d3edc3602c27ea # v2.11.0
+    with:
+      coverage-artifact: coverage
+      base-coverage-artifact: coverage-base
+      coverprofile: coverage.out
+      gaze-version: v2.11.0
+      go-version: "1.27"
 
   # vibe-check's structural gate on code pull requests: it analyzes the Go
   # module at the base and the head and fails when a package's instability,
@@ -222,8 +239,10 @@ jobs:
   # The one check main should require: a skipped matrix job reports no
   # per-leg check, so this always runs and fails unless scope succeeded and
   # lint, test and vuln all passed (code PRs) or were all skipped (chore
-  # PRs). The two quality gates, gaze-gate and structural-gate, must pass on
-  # code pull requests and be skipped everywhere else. See jflowers/ship's README, "pr-scope.yml".
+  # PRs). The two quality gates, gaze-gate and structural-gate, and the base
+  # coverage gaze-gate needs must pass on code pull requests and be skipped
+  # everywhere else, so a skipped or cancelled gate on a code PR fails. See
+  # jflowers/ship's README, "pr-scope.yml".
   #
   # One exception: a macOS test leg that GitHub cancelled without ever
   # giving it a runner (no runner, no steps: "The job was not acquired by
@@ -233,7 +252,7 @@ jobs:
   # so does any Linux leg that didn't pass.
   ci-ok:
     name: CI OK
-    needs: [scope, lint, test, vuln, gaze-gate, structural-gate]
+    needs: [scope, lint, test, vuln, base-coverage, gaze-gate, structural-gate]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -247,6 +266,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           VULN: ${{ needs.vuln.result }}
+          BASE_COVERAGE: ${{ needs.base-coverage.result }}
           GAZE: ${{ needs.gaze-gate.result }}
           STRUCTURE: ${{ needs.structural-gate.result }}
           EVENT: ${{ github.event_name }}
@@ -298,7 +318,7 @@ jobs:
           # The quality gates run on pull requests only.
           gates=skipped
           [ "$EVENT" != pull_request ] || gates=$want
-          for pair in "gaze-gate=$GAZE" "structural-gate=$STRUCTURE"; do
+          for pair in "base-coverage=$BASE_COVERAGE" "gaze-gate=$GAZE" "structural-gate=$STRUCTURE"; do
             if [ "${pair#*=}" != "$gates" ]; then
               echo "::error::${pair%%=*} is ${pair#*=}, expected $gates (event=$EVENT, code=$CODE)"
               exit 1
