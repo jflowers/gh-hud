@@ -2446,8 +2446,11 @@ PR or issue number.
 keypress, for each row that triggers it, as slots free up. A dispatch that
 finds no slot or checkout is retried on later refreshes. A task never
 starts twice for the same PR or issue state: it waits until the item
-changes (new commits, comments, checks), and never restarts a ref within
-30 minutes of its last start. For `review` this drains the Queue.
+changes (new commits, comments), and never restarts a ref within 30 minutes
+of its last start. A re-run check doesn't count as a change, with one
+exception: a review that finished while a check was failing runs again once
+every check passes on the same commit, since that failure may be what held
+its verdict. For `review` this drains the Queue.
 
 `orgs` limits `auto` to repos owned by the listed orgs or users, and
 `repos` to single `owner/name` repos (both case-insensitive). A repo is
@@ -3768,6 +3771,8 @@ numbers: a PR can't add a risky function without fixing one.
 `structural-gate` runs vibe-check on the base and the head and fails when a
 package's coupling or cohesion gets worse. It needs a vibe-check release
 built with gh-hud's Go or newer; see the job's comment.
+`.uf/quality-gates.yaml` names the same two for `/uf.review-pr`, so a review
+of a PR here blocks on them and not on the AI report.
 
 Run the same checks locally with:
 

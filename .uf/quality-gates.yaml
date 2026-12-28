@@ -1,0 +1,18 @@
+# The checks /uf.review-pr treats as quality gates: a failure on the PR's
+# head stops an approval.
+#
+# Only the gates CI OK needs are listed, so a review blocks on what main
+# requires and nothing else. The Gaze AI Report is left out on purpose: it
+# is for reading (see ci.yml), and an outage of its AI step or its runner
+# must not hold a PR. Without this file any check with "gaze" in its name
+# is a gate, and the Structural Gate is none.
+#
+# checks are case-insensitive substrings of the check's name. Keep the list
+# in step with ci-ok's needs in .github/workflows/ci.yml.
+gates:
+  - name: Gaze Gate
+    kind: generic
+    checks: ["gaze gate"]
+  - name: Structural Gate
+    kind: generic
+    checks: ["structural gate"]
