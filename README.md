@@ -2523,6 +2523,16 @@ and never starts itself.
   CLI's login rather than an API key from the machine's environment.
 - **Access:** no MCP servers. Nobody answers a question or a permission
   prompt: an action the permission mode doesn't allow is denied.
+- **`bypassPermissions`** turns Claude Code's permission checks off. The
+  run can then do anything the machine's user can, unasked: run any
+  command, read and write any file that user can (other checkouts,
+  `~/.ssh`, the gh-hud state directory), and use that user's `gh` and git
+  credentials, which can push, comment and merge wherever they reach.
+  Nothing in the run limits it to the issue's repo; only `repos`, `orgs`
+  and `machines` decide where it starts. Set it only for repos and
+  machines you'd hand that much. Each such run is logged on the hub as it
+  starts: `dispatch: lean run with bypassPermissions, no permission
+  checks: task=… ref=… machine=…`.
 - **Outcome:** the agent ends with a `run-result:` line. An issue run is ok
   only if the PR it names is on GitHub, yours, and opened or updated by the
   run. A PR-task run must name its own PR. Its `done` needs a commit pushed

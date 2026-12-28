@@ -8,6 +8,10 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- A lean run under `permission_mode = "bypassPermissions"` is logged on
+  the hub as it starts (`dispatch: lean run with bypassPermissions, no
+  permission checks: task=… ref=… machine=…`), and the README says what
+  such a run can reach (#676).
 - The lean agent takes a PR's next step by hand (lean-pr-tasks):
   `[agents.claude] tasks` lists what it may take (`issue`, `feedback`,
   `ci`, `rebase`; default `["issue"]`, so nothing changes until you list
