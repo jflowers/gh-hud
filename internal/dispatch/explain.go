@@ -60,15 +60,23 @@ func (d *Dispatcher) Explain(it model.Item, runs []Run, reviewQueue []model.Rule
 		ex.Stage = d.Stage(it, runs)
 	}
 	reviewCovers := model.InReviewScope(it, o.Tasks[string(TaskReview)])
-	for _, task := range KindTasks(it.Kind) {
-		tr := TaskRules{Task: task, Rules: taskRules(it, task, reviewQueue, reviewCovers)}
+	// The lean tasks come after the opencode ones, as the menus list them,
+	// so the Start dialog can start one too.
+	for _, task := range d.withLean(it, KindTasks(it.Kind)) {
+		base := TaskBase(task)
+		tr := TaskRules{Task: task, Rules: taskRules(it, base, reviewQueue, reviewCovers)}
 		tr.Meets = model.AllMet(tr.Rules)
-		tr.Auto = autoRules(it, task, o.Tasks, runs)
+		if taskAgent(task) != "" {
+			tr.Auto = []model.Rule{leanAutoRule}
+			tr.Cmd, _ = d.commandFor(task, it)
+		} else {
+			tr.Auto = autoRules(it, task, o.Tasks, runs)
+			if tc, _, ok := taskConfig(o.Tasks, task, it); ok {
+				tr.Cmd = tc.Command
+			}
+		}
 		if d.skipped(task, it) {
 			tr.Auto = append(tr.Auto, model.Rule{Text: "Not skipped by you", Detail: SkippedReason})
-		}
-		if tc, _, ok := taskConfig(o.Tasks, task, it); ok {
-			tr.Cmd = tc.Command
 		}
 		if cs := candidates(v, task, it, o.InstancesOnly); len(cs) > 0 {
 			tr.Target = placementLabel(cs[0])
@@ -80,6 +88,10 @@ func (d *Dispatcher) Explain(it model.Item, runs []Run, reviewQueue []model.Rule
 	ex.Comments = commentRulesFor(o.Comments, it)
 	return ex
 }
+
+// leanAutoRule is a lean task's one auto rule: auto-dispatch never sends a
+// lean agent, so it is always unmet.
+var leanAutoRule = model.Rule{Text: "Run by opencode", Detail: "a lean agent is started by hand only"}
 
 // taskRules are the rules MenuTasks applies for task on it, one by one:
 // AllMet of them is whether MenuTasks has the task. reviewQueue and

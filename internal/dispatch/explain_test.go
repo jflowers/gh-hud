@@ -151,3 +151,47 @@ func TestExplainSaysAChoreIsAChore(t *testing.T) {
 		}
 	}
 }
+
+// The Start dialog lists what Explain does, so a lean agent that covers
+// the repo is explained after the opencode task: the issue's rules, its
+// CLI and model as the command, and auto-dispatch never sending it. One
+// that doesn't cover the repo, or an item it can't take, isn't listed.
+func TestExplainListsLeanTasks(t *testing.T) {
+	agents := map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}}}
+	for _, tc := range []struct {
+		name string
+		it   model.Item
+		want []Task
+	}{
+		{"covered issue", leanItem(), []Task{TaskIssue, leanTask}},
+		{"repo not covered", model.Item{Kind: model.KindIssue, Repo: "acme/other", Num: 7}, []Task{TaskIssue}},
+		{"pull request", model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 8}, KindTasks(model.KindPR)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.opts.Agents = agents
+			d.opts.Tasks = config.DefaultDispatch()
+			ex := d.Explain(tc.it, nil, nil)
+			var got []Task
+			for _, tr := range ex.Tasks {
+				got = append(got, tr.Task)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("tasks = %v, want %v", got, tc.want)
+			}
+			if !slices.Contains(tc.want, leanTask) {
+				return
+			}
+			lean := ex.Tasks[1]
+			if !lean.Meets || !slices.Equal(lean.Rules, ex.Tasks[0].Rules) {
+				t.Errorf("lean rules = %+v (meets %v), want the issue's %+v", lean.Rules, lean.Meets, ex.Tasks[0].Rules)
+			}
+			if lean.Cmd != "claude (opus)" {
+				t.Errorf("cmd = %q, want %q", lean.Cmd, "claude (opus)")
+			}
+			if !slices.Equal(lean.Auto, []model.Rule{leanAutoRule}) {
+				t.Errorf("auto = %+v, want only %+v", lean.Auto, leanAutoRule)
+			}
+		})
+	}
+}

@@ -2484,9 +2484,9 @@ repos = ["jflowers/gh-hud"]   # and orgs, exclude_repos; none set = nowhere
 # machines = ["mini2"]        # "hub" or [[machines]] names; none set = the hub
 ```
 
-The agent menu, `gh-hud dispatch --task` and `hud_dispatch` then offer
-`issue@claude` on those repos' issues. It is never the suggested task and
-never starts itself.
+The agent menu, the apps' Start dialog, `gh-hud dispatch --task` and
+`hud_dispatch` then offer `issue@claude` on those repos' issues. It is
+never the suggested task and never starts itself.
 
 - **Where:** the machines `machines` names (the hub when it names none),
   headless, in the same checkouts and slots as other runs. Install
