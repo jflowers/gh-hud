@@ -249,6 +249,10 @@ type Record struct {
 	// opencode sessions when it finished (usage.go); nil for lean runs
 	// and runs whose session couldn't be read.
 	Usage *RunUsage `json:"usage,omitempty"`
+	// Trial is the ripwire trial's check on the run's work: what a review
+	// run posted, and whether a feedback or issue run's work landed
+	// (trialcheck.go); nil outside the trial and until known.
+	Trial *TrialCheck `json:"trial,omitempty"`
 	// Opencode is the machine's `opencode --version` when the run started
 	// (as last polled, see opencodeVersion); "" when unknown.
 	Opencode string `json:"opencode,omitempty"`
@@ -713,6 +717,9 @@ type Dispatcher struct {
 	// automatic one finished.
 	pruning  bool
 	prunedAt time.Time
+	// settling and settledAt pace the trial's landing pass (trialcheck.go).
+	settling  bool
+	settledAt time.Time
 	// baseMu guards the last reindexes (reindexes, reindexesMod).
 	baseMu sync.Mutex
 	// idxStatus is the last dewey status read per checkout, for the

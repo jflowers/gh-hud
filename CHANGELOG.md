@@ -8,6 +8,12 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- Runs in the ripwire trial record a check on their work, `trial`, on
+  state, `hud_run` and the hub API (#626). A review run records the
+  verdict and inline comment count of the review it posted, from the query
+  that already checks it posted one. A feedback or issue run records
+  whether its PR was merged, closed or still open 14 days later, and how
+  many more feedback rounds it took, settled by an hourly batched query.
 - A lean run under `permission_mode = "bypassPermissions"` is logged on
   the hub as it starts (`dispatch: lean run with bypassPermissions, no
   permission checks: task=… ref=… machine=…`), and the README says what

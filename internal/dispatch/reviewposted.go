@@ -34,7 +34,7 @@ const noReviewReason = "finished without posting a review or comment on the PR"
 // comments with their authors and times.
 const reviewPostedQuery = `query { viewer { login } repository(owner: %q, name: %q) { pullRequest(number: %d) {
   headRefOid
-  reviews(last: 30) { nodes { author { login } submittedAt state url commit { oid } } }
+  reviews(last: 30) { nodes { author { login } submittedAt state url commit { oid } comments { totalCount } } }
   comments(last: 30) { nodes { author { login } createdAt } } } } }`
 
 type postedNode struct {
@@ -48,6 +48,31 @@ type postedNode struct {
 	Commit      *struct {
 		OID string `json:"oid"`
 	} `json:"commit"`
+	// Comments is a review's inline comments; nil on a plain comment.
+	Comments *struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"comments"`
+}
+
+// postedMark is what a review run posted: a review's verdict and inline
+// comment count, or a plain comment (verdict commentVerdict, findings
+// unknown).
+type postedMark struct {
+	Verdict  string
+	Findings *int
+}
+
+// commentVerdict is a postedMark's verdict for a plain PR comment.
+const commentVerdict = "COMMENT"
+
+// mark is what a review node says the run posted.
+func (n postedNode) mark() *postedMark {
+	m := &postedMark{Verdict: n.State}
+	if n.Comments != nil {
+		c := n.Comments.TotalCount
+		m.Findings = &c
+	}
+	return m
 }
 
 // postedPR is GitHub's answer to reviewPostedQuery.
@@ -100,48 +125,50 @@ func (p postedPR) standing(head string) *postedNode {
 	return nil
 }
 
-// reviewPosted reports whether r's run posted a review or comment on its
-// PR: one by me or the bot since the run started, or my review standing on
-// the PR's head.
-func (d *Dispatcher) reviewPosted(ctx context.Context, r Record) (bool, error) {
+// reviewPosted is what r's run posted on its PR, nil for nothing: the
+// newest review by me or the bot since the run started, else my review
+// standing on the PR's head, else a comment by either since the start.
+func (d *Dispatcher) reviewPosted(ctx context.Context, r Record) (*postedMark, error) {
 	res, err := d.readPosted(ctx, r.Repo, r.Num)
 	if err != nil {
-		return false, err
-	}
-	if res.standing(res.Repository.PR.HeadRefOid) != nil {
-		return true, nil
+		return nil, err
 	}
 	since := r.StartedAt.Add(-reviewPostedSlack)
+	mine := func(n postedNode) bool {
+		return n.Author != nil && (strings.EqualFold(n.Author.Login, botLogin) || strings.EqualFold(n.Author.Login, res.Viewer.Login))
+	}
 	pr := res.Repository.PR
-	nodes := append(append([]postedNode{}, pr.Reviews.Nodes...), pr.Comments.Nodes...)
-	for _, n := range nodes {
-		if n.Author == nil {
-			continue
-		}
-		login := n.Author.Login
-		if !strings.EqualFold(login, botLogin) && !strings.EqualFold(login, res.Viewer.Login) {
-			continue
-		}
+	reviews := pr.Reviews.Nodes
+	for i := len(reviews) - 1; i >= 0; i-- {
 		// A pending review has no submittedAt: it isn't posted.
-		at := n.SubmittedAt
-		if at == nil {
-			at = n.CreatedAt
-		}
-		if at != nil && !at.Before(since) {
-			return true, nil
+		if n := reviews[i]; mine(n) && n.SubmittedAt != nil && !n.SubmittedAt.Before(since) {
+			return n.mark(), nil
 		}
 	}
-	return false, nil
+	if n := res.standing(pr.HeadRefOid); n != nil {
+		return n.mark(), nil
+	}
+	for _, n := range pr.Comments.Nodes {
+		if mine(n) && n.CreatedAt != nil && !n.CreatedAt.Before(since) {
+			return &postedMark{Verdict: commentVerdict}, nil
+		}
+	}
+	return nil, nil
 }
 
 // checkReviewPosted turns an ok review run that posted nothing into a
-// failure (see the file comment).
+// failure (see the file comment), and keeps what one posted in o.posted
+// for the ripwire trial's check (trialcheck.go).
 func (d *Dispatcher) checkReviewPosted(ctx context.Context, r Record, o *outcome) {
 	if r.Task != TaskReview || o.code == nil || *o.code != 0 || o.humanNeeded {
 		return
 	}
 	posted, err := d.reviewPosted(ctx, r)
-	if err != nil || posted {
+	if err != nil {
+		return
+	}
+	if posted != nil {
+		o.posted = posted
 		return
 	}
 	one := 1
