@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/lean"
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -635,5 +637,74 @@ func TestAutoPlan_NeverLean(t *testing.T) {
 		if taskAgent(row.Task) != "" || taskAgent(row.Stage.Task) != "" {
 			t.Errorf("the auto plan holds a lean task: %+v", row)
 		}
+	}
+}
+
+// ghReviewThreads reads every page of a PR's review threads, mapping
+// each comment's line as reviewed, author and association.
+func TestGHReviewThreads(t *testing.T) {
+	page := func(next bool, cursor, nodes string) []byte {
+		return []byte(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":` + strconv.FormatBool(next) + `,"endCursor":"` + cursor + `"},"nodes":[` + nodes + `]}}}}}`)
+	}
+	var calls [][]string
+	c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		if len(calls) == 1 {
+			return page(true, "c1", `{"id":"PRRT_one","path":"a/b.go","comments":{"nodes":[{"databaseId":901,"originalLine":40,"authorAssociation":"MEMBER","author":{"__typename":"User","login":"rev"}}]}}`), nil
+		}
+		return page(false, "", `{"id":"PRRT_two","path":"","comments":{"nodes":[{"databaseId":902,"originalLine":null,"authorAssociation":"NONE","author":{"__typename":"Bot","login":"bot"}},{"databaseId":903,"author":null}]}}`), nil
+	})
+	got, err := ghReviewThreads(context.Background(), c, "acme/r", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []prThread{
+		{ID: "PRRT_one", Path: "a/b.go", Comments: []prComment{{ID: 901, OriginalLine: 40, Author: "rev", Association: "MEMBER"}}},
+		{ID: "PRRT_two", Comments: []prComment{{ID: 902, Author: "bot", Association: "NONE", Bot: true}, {ID: 903}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("threads = %+v, want %+v", got, want)
+	}
+	if len(calls) != 2 || !slices.Contains(calls[0], "owner=acme") || !slices.Contains(calls[0], "name=r") || !slices.Contains(calls[0], "num=12") || slices.Contains(calls[0], "cursor=c1") || !slices.Contains(calls[1], "cursor=c1") {
+		t.Errorf("gh calls = %q, want two pages, the second after c1", calls)
+	}
+
+	t.Run("refusals", func(t *testing.T) {
+		offline := gh.NewWithRunner(func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") })
+		if _, err := ghReviewThreads(context.Background(), offline, "acme/r", 12); err == nil || err.Error() != "offline" {
+			t.Errorf("err = %v, want offline", err)
+		}
+		if _, err := ghReviewThreads(context.Background(), offline, "acme/r/x", 12); err == nil || err.Error() != `repo "acme/r/x" isn't owner/name` {
+			t.Errorf("err = %v, want the repo refused", err)
+		}
+		endless := gh.NewWithRunner(func(context.Context, ...string) ([]byte, error) { return page(true, "c", ""), nil })
+		if _, err := ghReviewThreads(context.Background(), endless, "acme/r", 12); err == nil || err.Error() != "more than 10 pages of review threads" {
+			t.Errorf("err = %v, want the page cap", err)
+		}
+	})
+}
+
+func TestGHIssueURL(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		err        error
+		url, want  string
+	}{
+		{"issue", `{"html_url":"https://github.com/acme/r/issues/44","pull_request":null}`, nil, "https://github.com/acme/r/issues/44", ""},
+		{"pull request", `{"html_url":"https://github.com/acme/r/pull/44","pull_request":{"url":"x"}}`, nil, "", "#44 is a pull request"},
+		{"missing", "", errors.New("HTTP 404"), "", "HTTP 404"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+				if !slices.Equal(args, []string{"api", "repos/acme/r/issues/44"}) {
+					t.Errorf("gh %q", args)
+				}
+				return []byte(tc.body), tc.err
+			})
+			url, err := ghIssueURL(context.Background(), c, "acme/r", 44)
+			if url != tc.url || (err == nil) != (tc.want == "") || (err != nil && err.Error() != tc.want) {
+				t.Errorf("= %q, %v; want %q, %q", url, err, tc.url, tc.want)
+			}
+		})
 	}
 }

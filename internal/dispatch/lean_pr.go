@@ -82,10 +82,12 @@ func (d *Dispatcher) judgeLeanAfter(ctx context.Context, m Machine, r Record, o 
 	return o
 }
 
-// leanFailedAs is o failed for why, keeping what it read from the log.
+// leanFailedAs is o failed for why, keeping the model and usage it read
+// from the log. The PR it named isn't kept: a failed run's PR is the one
+// it pushed to, if any (runPR).
 func leanFailedAs(o outcome, why string) outcome {
 	f := leanFailed(o.summary, why)
-	f.model, f.usage, f.pr, f.status = o.model, o.usage, o.pr, lean.StatusFailed
+	f.model, f.usage, f.status = o.model, o.usage, lean.StatusFailed
 	return f
 }
 
@@ -395,81 +397,87 @@ const reviewThreadsQuery = `query($owner: String!, $name: String!, $num: Int!, $
 // maxThreadPages bounds the review-thread read.
 const maxThreadPages = 10
 
-// ghReviewThreads reads a PR's review threads from GitHub.
-func ghReviewThreads(ctx context.Context, repo string, num int) ([]prThread, error) {
+// threadPage is one page of reviewThreadsQuery's answer.
+type threadPage struct {
+	Repository struct {
+		PullRequest struct {
+			ReviewThreads struct {
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+				Nodes []threadNode `json:"nodes"`
+			} `json:"reviewThreads"`
+		} `json:"pullRequest"`
+	} `json:"repository"`
+}
+
+// threadNode is one review thread as GraphQL answers it.
+type threadNode struct {
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Comments struct {
+		Nodes []struct {
+			DatabaseID        int64  `json:"databaseId"`
+			OriginalLine      *int   `json:"originalLine"`
+			AuthorAssociation string `json:"authorAssociation"`
+			Author            *struct {
+				Typename string `json:"__typename"`
+				Login    string `json:"login"`
+			} `json:"author"`
+		} `json:"nodes"`
+	} `json:"comments"`
+}
+
+// thread is n as a prThread.
+func (n threadNode) thread() prThread {
+	t := prThread{ID: n.ID, Path: n.Path}
+	for _, cm := range n.Comments.Nodes {
+		c := prComment{ID: cm.DatabaseID, Association: cm.AuthorAssociation}
+		if cm.OriginalLine != nil {
+			c.OriginalLine = *cm.OriginalLine
+		}
+		if cm.Author != nil {
+			c.Author, c.Bot = cm.Author.Login, cm.Author.Typename == "Bot"
+		}
+		t.Comments = append(t.Comments, c)
+	}
+	return t
+}
+
+// ghReviewThreads reads a PR's review threads from GitHub through c.
+func ghReviewThreads(ctx context.Context, c *gh.Client, repo string, num int) ([]prThread, error) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return nil, fmt.Errorf("repo %q isn't owner/name", repo)
 	}
-	c := gh.New()
 	var out []prThread
-	cursor := ""
-	for page := 0; page < maxThreadPages; page++ {
-		vars := map[string]any{"owner": owner, "name": name, "num": num}
-		if cursor != "" {
-			vars["cursor"] = cursor
-		}
-		var data struct {
-			Repository struct {
-				PullRequest struct {
-					ReviewThreads struct {
-						PageInfo struct {
-							HasNextPage bool   `json:"hasNextPage"`
-							EndCursor   string `json:"endCursor"`
-						} `json:"pageInfo"`
-						Nodes []struct {
-							ID       string `json:"id"`
-							Path     string `json:"path"`
-							Comments struct {
-								Nodes []struct {
-									DatabaseID        int64  `json:"databaseId"`
-									OriginalLine      *int   `json:"originalLine"`
-									AuthorAssociation string `json:"authorAssociation"`
-									Author            *struct {
-										Typename string `json:"__typename"`
-										Login    string `json:"login"`
-									} `json:"author"`
-								} `json:"nodes"`
-							} `json:"comments"`
-						} `json:"nodes"`
-					} `json:"reviewThreads"`
-				} `json:"pullRequest"`
-			} `json:"repository"`
-		}
-		if err := c.Graphql(ctx, reviewThreadsQuery, vars, &data); err != nil {
+	vars := map[string]any{"owner": owner, "name": name, "num": num}
+	for range maxThreadPages {
+		var page threadPage
+		if err := c.Graphql(ctx, reviewThreadsQuery, vars, &page); err != nil {
 			return nil, err
 		}
-		rt := data.Repository.PullRequest.ReviewThreads
+		rt := page.Repository.PullRequest.ReviewThreads
 		for _, n := range rt.Nodes {
-			t := prThread{ID: n.ID, Path: n.Path}
-			for _, cm := range n.Comments.Nodes {
-				c := prComment{ID: cm.DatabaseID, Association: cm.AuthorAssociation}
-				if cm.OriginalLine != nil {
-					c.OriginalLine = *cm.OriginalLine
-				}
-				if cm.Author != nil {
-					c.Author, c.Bot = cm.Author.Login, cm.Author.Typename == "Bot"
-				}
-				t.Comments = append(t.Comments, c)
-			}
-			out = append(out, t)
+			out = append(out, n.thread())
 		}
 		if !rt.PageInfo.HasNextPage {
 			return out, nil
 		}
-		cursor = rt.PageInfo.EndCursor
+		vars["cursor"] = rt.PageInfo.EndCursor
 	}
 	return nil, fmt.Errorf("more than %d pages of review threads", maxThreadPages)
 }
 
 // ghIssueURL is an issue's html_url, or an error when it isn't an issue
 // in repo (a pull request isn't).
-func ghIssueURL(ctx context.Context, repo string, num int) (string, error) {
+func ghIssueURL(ctx context.Context, c *gh.Client, repo string, num int) (string, error) {
 	var is struct {
 		HTMLURL     string          `json:"html_url"`
 		PullRequest json.RawMessage `json:"pull_request"`
 	}
-	if err := gh.New().REST(ctx, fmt.Sprintf("repos/%s/issues/%d", repo, num), &is); err != nil {
+	if err := c.REST(ctx, fmt.Sprintf("repos/%s/issues/%d", repo, num), &is); err != nil {
 		return "", err
 	}
 	if len(is.PullRequest) > 0 && string(is.PullRequest) != "null" {
@@ -482,10 +490,14 @@ func ghIssueURL(ctx context.Context, repo string, num int) (string, error) {
 func (d *Dispatcher) triageGH() triageGitHub {
 	g := d.leanTriage
 	if g.threads == nil {
-		g.threads = ghReviewThreads
+		g.threads = func(ctx context.Context, repo string, num int) ([]prThread, error) {
+			return ghReviewThreads(ctx, gh.New(), repo, num)
+		}
 	}
 	if g.issue == nil {
-		g.issue = ghIssueURL
+		g.issue = func(ctx context.Context, repo string, num int) (string, error) {
+			return ghIssueURL(ctx, gh.New(), repo, num)
+		}
 	}
 	return g
 }
@@ -509,47 +521,10 @@ func triageItems(ctx context.Context, g triageGitHub, r Record, threads []lean.T
 		if !ok {
 			return nil, fmt.Errorf("comment %d isn't a review comment on #%d", t.CommentID, r.Num)
 		}
-		if !slices.Contains(triageDecisions, t.Decision) {
-			return nil, fmt.Errorf("comment %d: decision %q isn't one of %s", t.CommentID, t.Decision, strings.Join(triageDecisions, ", "))
+		if err := checkThread(t, pushed); err != nil {
+			return nil, fmt.Errorf("comment %d: %w", t.CommentID, err)
 		}
-		if !slices.Contains(triageClassifications, t.Classification) {
-			return nil, fmt.Errorf("comment %d: classification %q isn't one of %s", t.CommentID, t.Classification, strings.Join(triageClassifications, ", "))
-		}
-		fixes := t.Decision == "accept" || t.Decision == "modify"
-		switch {
-		case fixes && t.Commit == "":
-			return nil, fmt.Errorf("comment %d: %s names no commit", t.CommentID, t.Decision)
-		case t.Commit != "" && (!validSHA(t.Commit) || !pushedCommit(pushed, t.Commit)):
-			return nil, fmt.Errorf("comment %d: commit %q isn't one the run pushed", t.CommentID, t.Commit)
-		case t.Decision == "file" && t.Issue <= 0:
-			return nil, fmt.Errorf("comment %d: file names no issue", t.CommentID)
-		case t.Decision != "file" && t.Issue != 0:
-			return nil, fmt.Errorf("comment %d: only a file decision names an issue", t.CommentID)
-		}
-		first := th.Comments[0]
-		it := triageItem{
-			ThreadID: th.ID, Reviewer: first.Author, ReviewerRole: reviewerRole(first),
-			Classification: t.Classification, Tier: 1, Evidence: []string{},
-			Recommendation: "author-decides", Decision: t.Decision,
-			DivisorAgentsUsed: []string{},
-		}
-		if t.Classification == "data-driven" {
-			it.Recommendation = "accept"
-		}
-		if th.Path != "" {
-			it.File = &th.Path
-		}
-		// The line as reviewed, never where the run's edits moved it.
-		if line := first.OriginalLine; line > 0 {
-			it.Line = &line
-		}
-		if why := strings.TrimSpace(t.Why); why != "" {
-			it.DecisionReasoning = &why
-		}
-		if t.Commit != "" {
-			c := t.Commit
-			it.CommitSHA = &c
-		}
+		it := triageItemFor(th, t)
 		if t.Decision == "file" {
 			url, err := g.issue(ctx, r.Repo, t.Issue)
 			if err != nil {
@@ -561,6 +536,56 @@ func triageItems(ctx context.Context, g triageGitHub, r Record, threads []lean.T
 		items = append(items, it)
 	}
 	return items, nil
+}
+
+// checkThread refuses a thread entry whose decision, classification,
+// commit or issue doesn't fit 1.1.0 and what the run pushed.
+func checkThread(t lean.Thread, pushed []string) error {
+	switch {
+	case !slices.Contains(triageDecisions, t.Decision):
+		return fmt.Errorf("decision %q isn't one of %s", t.Decision, strings.Join(triageDecisions, ", "))
+	case !slices.Contains(triageClassifications, t.Classification):
+		return fmt.Errorf("classification %q isn't one of %s", t.Classification, strings.Join(triageClassifications, ", "))
+	case (t.Decision == "accept" || t.Decision == "modify") && t.Commit == "":
+		return fmt.Errorf("%s names no commit", t.Decision)
+	case t.Commit != "" && (!validSHA(t.Commit) || !pushedCommit(pushed, t.Commit)):
+		return fmt.Errorf("commit %q isn't one the run pushed", t.Commit)
+	case t.Decision == "file" && t.Issue <= 0:
+		return errors.New("file names no issue")
+	case t.Decision != "file" && t.Issue != 0:
+		return errors.New("only a file decision names an issue")
+	}
+	return nil
+}
+
+// triageItemFor is t's 1.1.0 item on thread th, its filed issue aside.
+// The reviewer and line are the thread's first comment's: the line as
+// reviewed, never where the run's edits moved it.
+func triageItemFor(th prThread, t lean.Thread) triageItem {
+	first := th.Comments[0]
+	it := triageItem{
+		ThreadID: th.ID, Reviewer: first.Author, ReviewerRole: reviewerRole(first),
+		Classification: t.Classification, Tier: 1, Evidence: []string{},
+		Recommendation: "author-decides", Decision: t.Decision,
+		DivisorAgentsUsed: []string{},
+	}
+	if t.Classification == "data-driven" {
+		it.Recommendation = "accept"
+	}
+	if th.Path != "" {
+		it.File = &th.Path
+	}
+	if line := first.OriginalLine; line > 0 {
+		it.Line = &line
+	}
+	if why := strings.TrimSpace(t.Why); why != "" {
+		it.DecisionReasoning = &why
+	}
+	if t.Commit != "" {
+		c := t.Commit
+		it.CommitSHA = &c
+	}
+	return it
 }
 
 // threadOf is the thread on the PR that holds comment id.
