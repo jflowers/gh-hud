@@ -1,0 +1,22 @@
+# A throwaway probe: on a branch named test/rerun-probe, its check fails on
+# the first attempt and passes when re-run, on the same commit. It checks
+# that auto-merge counts only a check's newest run (#880). Everywhere else
+# the job is skipped. A follow-up PR removes this file.
+name: Rerun probe
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Rerun probe
+    if: github.head_ref == 'test/rerun-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fail on the first attempt only
+        run: |
+          echo "attempt $GITHUB_RUN_ATTEMPT"
+          [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]
