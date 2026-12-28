@@ -371,6 +371,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- The Start dialog in the Mac app offers lean agent tasks such as
+  `issue@claude`. The hub's explanation of an item, which the dialog
+  lists, held only the opencode tasks, while the agent menus and the queue
+  already offered the lean ones. A lean task shows its base task's rules,
+  its CLI and model as the command, and that auto-dispatch never sends it.
 - A failed GitHub login lookup is retried on the next refresh. The hub
   used to keep the first lookup's error, so a brief network or GitHub
   failure as it started left every later refresh failing in its `user`
