@@ -1,0 +1,385 @@
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
+)
+
+// leanPipeline runs acme's pieces' issue and ci steps on claude.
+func leanPipeline() config.EpicsConfig {
+	return config.EpicsConfig{MaxActive: 1, MaxRuns: 2,
+		Pipeline:  map[string]string{"acme": "lean-build"},
+		Pipelines: map[string]config.Pipeline{"lean-build": {"issue": "claude", "ci": "claude"}}}
+}
+
+// pipelineDispatcher is a dispatcher with acme's pieces on the lean
+// pipeline, claude covering acme and taking issue and ci, and no
+// checkouts: nothing really starts.
+func pipelineDispatcher(t *testing.T) *Dispatcher {
+	t.Helper()
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.Tasks["issue"] = config.TaskConfig{Command: "/uf.run-pipeline-plan #{num}"}
+	d.opts.Epics = leanPipeline()
+	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Orgs: []string{"acme"}, Tasks: []string{"issue", "ci"}}}
+	d.leanReady = func(context.Context, Machine) error { return nil }
+	ix, err := ghws.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.LocalIndex = ix
+	return d
+}
+
+// A runner that can't run stops the piece with the reason, keeps it out
+// of opencode, and is listed for the hub to alert on; trying again with
+// the same reason adds nothing.
+func TestPipeline_RunnerUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(d *Dispatcher)
+		why  string
+	}{
+		{"logged out", func(d *Dispatcher) {
+			d.leanReady = func(context.Context, Machine) error { return errors.New("claude is not logged in") }
+		}, "hub: claude is not logged in"},
+		{"no agent", func(d *Dispatcher) { d.opts.Agents = nil }, "no [agents.claude] configured"},
+		{"not covered", func(d *Dispatcher) {
+			a := d.opts.Agents["claude"]
+			a.Orgs, a.Repos = nil, []string{"acme/other"}
+			d.opts.Agents["claude"] = a
+		}, "[agents.claude] doesn't cover acme/app"},
+		{"no such pipeline", func(d *Dispatcher) {
+			d.opts.Epics.Pipeline = map[string]string{"acme": "nope"}
+		}, `[epics] pipeline names "nope", which no [pipelines.nope] defines`},
+		{"no machine", func(d *Dispatcher) {
+			a := d.opts.Agents["claude"]
+			a.Machines = []string{"lap9"}
+			d.opts.Agents["claude"] = a
+		}, "no machine in [agents.claude] machines is a dispatch machine"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			tc.set(d)
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+			msgs := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+			if !strings.Contains(msgs, "acme/app#2 didn't start") || !strings.Contains(msgs, tc.why) {
+				t.Errorf("msgs = %s, want the reason %q", msgs, tc.why)
+			}
+			if recs := d.snapshot(); len(recs) != 0 {
+				t.Errorf("started %d runs, want none (no fallback)", len(recs))
+			}
+			down := d.RunnersDown()
+			if len(down) != 1 || down[0].Ref != "acme/app#2" || down[0].Step != "issue" || down[0].Why != tc.why {
+				t.Errorf("RunnersDown = %+v, want the issue step with %q", down, tc.why)
+			}
+			r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+			if r.Stage.Kind != StageNeedsYou || !strings.Contains(r.Stage.Reason, tc.why) {
+				t.Errorf("row = %+v, want needs you with the reason", r.Stage)
+			}
+			// The next pass starts nothing; the plan's stop note says the
+			// piece waits on you.
+			again := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+			if strings.Contains(again, "started") || len(d.snapshot()) != 0 || !strings.Contains(again, "auto stopped on acme/app#2") {
+				t.Errorf("second pass = %s, want only the stop note", again)
+			}
+		})
+	}
+}
+
+// A runner that can run but has no free placement is no outage: the piece
+// isn't listed for an alert, and its row doesn't need you.
+func TestPipeline_NoPlacementIsNoAlert(t *testing.T) {
+	d := pipelineDispatcher(t)
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+	msgs := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+	if !strings.Contains(msgs, "no checkout of acme/app") {
+		t.Fatalf("msgs = %s", msgs)
+	}
+	if down := d.RunnersDown(); len(down) != 0 {
+		t.Errorf("RunnersDown = %+v, want none", down)
+	}
+	if r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]; r.Stage.Kind != StageWait {
+		t.Errorf("row = %+v, want waiting", r.Stage)
+	}
+}
+
+// Once the runner can run again, the step's entry goes.
+func TestPipeline_RunnerBackClearsDown(t *testing.T) {
+	d := pipelineDispatcher(t)
+	d.noteRunner("acme/app#2", TaskIssue, &runnerUnavailableError{Step: "issue", Runner: "claude", Why: "logged out"})
+	d.noteRunner("acme/app#2", TaskIssue, errors.New("no checkout"))
+	if down := d.RunnersDown(); len(down) != 0 {
+		t.Errorf("RunnersDown = %+v, want it cleared", down)
+	}
+}
+
+// The auto pass never plans a lean task itself; only a configured
+// pipeline turns a piece's step, or its PR's, into one. A plain PR in the
+// same org keeps opencode.
+func TestAutoPlan_LeanOnlyThroughPipelines(t *testing.T) {
+	d := pipelineDispatcher(t)
+	ci := d.opts.Tasks[string(TaskCI)]
+	ci.Auto, ci.Orgs = true, []string{"acme"}
+	d.opts.Tasks[string(TaskCI)] = ci
+	n := node(2, epic.NodeInProgress)
+	n.PR = 40
+	withEpic(d, time.Now().Add(-time.Minute), n, node(3, epic.NodeReady))
+	red := func(num int) model.Item {
+		return model.Item{Kind: model.KindPR, Repo: "acme/app", Num: num, URL: "u", CI: model.CIFail, Cats: model.CatMy, Author: "me"}
+	}
+	piecePR, plain := red(40), red(41)
+
+	for _, row := range d.Plan([]model.Item{piecePR, plain}, nil) {
+		if taskAgent(row.Task) != "" || taskAgent(row.Stage.Task) != "" {
+			t.Errorf("the auto plan holds a lean task: %+v", row)
+		}
+	}
+	if !d.isPieceStep(TaskCI, piecePR) || d.isPieceStep(TaskCI, plain) || d.isPieceStep(TaskIssue, piecePR) {
+		t.Error("isPieceStep: want only the piece's PR's ci step")
+	}
+	name, p, ok := d.pipelineFor("acme/app#100", piecePR)
+	for step, want := range map[string]Task{"ci": "ci@claude", "rebase": "rebase", "feedback": "feedback", "review": "review"} {
+		if got, err := d.stepTask(name, p, ok, step, piecePR); err != nil || got != want {
+			t.Errorf("stepTask(%s) = %q, %v, want %q", step, got, err, want)
+		}
+	}
+
+	// With claude logged out the piece's PR's ci step is listed as down
+	// (so it went the lean way); the plain PR's isn't (opencode).
+	d.leanReady = func(context.Context, Machine) error { return errors.New("logged out") }
+	d.AutoDispatch(context.Background(), []model.Item{piecePR, plain})
+	var steps []string
+	for _, r := range d.RunnersDown() {
+		steps = append(steps, r.Ref+" "+r.Step)
+	}
+	if got := strings.Join(steps, ","); got != "acme/app#40 ci" {
+		t.Errorf("RunnersDown = %s, want the piece's PR's ci", got)
+	}
+}
+
+// An invalid step errors instead of running another way.
+func TestPipeline_InvalidSteps(t *testing.T) {
+	d := pipelineDispatcher(t)
+	it := model.Item{Kind: model.KindPR, Repo: "acme/app", Num: 40}
+	for _, tc := range []struct {
+		p    config.Pipeline
+		step string
+		why  string
+	}{
+		{config.Pipeline{"review": "claude"}, "review", "review always runs on agent"},
+		{config.Pipeline{"ci": "fullsend"}, "ci", "fullsend runs only the issue step"},
+		{config.Pipeline{"rebase": "claude"}, "rebase", "[agents.claude] doesn't take rebase"},
+	} {
+		_, err := d.stepTask("x", tc.p, true, tc.step, it)
+		var ru *runnerUnavailableError
+		if !errors.As(err, &ru) || ru.Why != tc.why || ru.Step != tc.step {
+			t.Errorf("%s: %v, want %q", tc.step, err, tc.why)
+		}
+	}
+}
+
+// Lean runs on a piece count as its runs: two without a PR use up
+// max_runs, and a live one holds the epic's active slot.
+func TestPipeline_LeanRunsCount(t *testing.T) {
+	d := pipelineDispatcher(t)
+	now := time.Now()
+	withEpic(d, now.Add(-time.Hour), node(2, epic.NodeReady), node(3, epic.NodeReady))
+	ended := now.Add(-2 * epicRetryAfter)
+	lean := func(start time.Time) Run {
+		return Run{ID: start.String(), Task: TaskIssue, Agent: "claude", Harness: HarnessLean, Ref: "acme/app#2",
+			Status: RunFailed, StartedAt: start, FinishedAt: &ended}
+	}
+	runs := []Run{lean(now.Add(-30 * time.Minute)), lean(now.Add(-50 * time.Minute))}
+	if r := rowsByRef(d.Plan(nil, runs))["acme/app#2"]; r.Stage != (Stage{Kind: StageNeedsYou, Task: TaskIssue, Reason: "epic: 2 runs, still no PR"}) {
+		t.Errorf("two lean runs: %+v", r.Stage)
+	}
+	live := Run{ID: "live", Task: TaskIssue, Agent: "claude", Harness: HarnessLean, Ref: "acme/app#2", Status: RunRunning, StartedAt: now}
+	rows := rowsByRef(d.Plan(nil, []Run{live}))
+	if r := rows["acme/app#2"]; r.Stage.Kind != StageRunning {
+		t.Errorf("live lean run: %+v", r.Stage)
+	}
+	if r := rows["acme/app#3"]; r.Stage.Reason != "epic: 1 active (max 1)" {
+		t.Errorf("other piece: %+v, want waiting for the slot", r.Stage)
+	}
+	// And they spend the epic's run budget.
+	d.opts.Epics.MaxTotalRuns = 2
+	if r := rowsByRef(d.Plan(nil, runs))["acme/app#3"]; r.Stage.Reason != "epic: run budget spent (2/2 runs)" {
+		t.Errorf("budget: %+v, want spent by the lean runs", r.Stage)
+	}
+}
+
+// A piece on the default pipeline still starts on opencode, and its record
+// names the epic and the pipeline, with no lean prompt.
+func TestPipeline_OpencodePieceTagged(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeExec(t, filepath.Join(bin, "opencode"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'opencode 1.2.3'; fi\nexit 0\n")
+	ocOnce, ocBin = sync.Once{}, ""
+	t.Cleanup(func() { ocOnce, ocBin = sync.Once{}, "" })
+	upstream, _ := setupClone(t)
+	root := t.TempDir()
+	ghwsCheckout(t, root, "acme@a", upstream, "app")
+	ix, err := ghws.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Runner, d.opts.Root, d.opts.LocalIndex = "local", root, ix
+	d.opts.Tasks = map[string]config.TaskConfig{"issue": {Command: "/uf.triage-issue {num}"}}
+	d.opts.Epics = config.EpicsConfig{MaxActive: 1, MaxRuns: 2}
+	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) { return nil, nil }
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+
+	msgs := d.AutoDispatch(context.Background(), nil)
+	if len(msgs) != 1 || !strings.HasPrefix(msgs[0], "epic acme/app#100: started acme/app#2 → ") {
+		t.Fatalf("msgs = %v", msgs)
+	}
+	got := waitRun(t, d)
+	if got.Agent != "" || got.Epic != "acme/app#100" || got.Pipeline != config.DefaultPipeline || got.Prompt != "" {
+		t.Errorf("record = agent %q epic %q pipeline %q prompt %q, want opencode under the default pipeline", got.Agent, got.Epic, got.Pipeline, got.Prompt)
+	}
+}
+
+// A lean piece's note carries the epic's context and the resume note,
+// stays under its cap, and names no tool.
+func TestPieceNote(t *testing.T) {
+	when := time.Now()
+	n := node(2, epic.NodeReady)
+	n.Phase = "phase 1"
+	e := epic.Epic{Ref: "acme/app#100", Title: "The epic", Approved: &when,
+		Plan:    &epic.Plan{ID: "p1", Nodes: []epic.Node{n}, Rules: []string{"Never weaken a guard.", "Keep promotion human"}},
+		Reports: []epic.Report{{Piece: n.Ref, Verdict: epic.VerdictRetry, Why: "The migration hadn't run.", Hint: "Run the migration first."}}}
+	note := pieceNote(e, n, " A previous run of this issue left its work in this checkout.")
+	for _, want := range []string{
+		"This issue is a piece of epic acme/app#100 (The epic), phase 1. Do only this issue;",
+		"Don't edit epic acme/app#100's body to record progress",
+		"the supervisor's read: The migration hadn't run. This time: Run the migration first.",
+		"- Never weaken a guard\n- Keep promotion human",
+		"\n\nA previous run of this issue left its work in this checkout.",
+	} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note lacks %q:\n%s", want, note)
+		}
+	}
+	if err := nameguard.Check("unbound-force/x", note); err != nil {
+		t.Errorf("note names the tool: %v", err)
+	}
+	e.Plan.Rules = []string{strings.Repeat("x", 2*pieceNoteMax)}
+	if long := pieceNote(e, n, ""); len([]rune(long)) > pieceNoteMax+len("\n[… cut]") || !strings.HasSuffix(long, "[… cut]") {
+		t.Errorf("a long note isn't cut: %d runes", len([]rune(long)))
+	}
+}
+
+// The supervisor's brief on a lean run says so and gives its result, and
+// each run keeps its own verdict past the next review.
+func TestPipeline_LeanRunReview(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		verdictJSON("retry", "The tests need a database.", "Start the test database first."),
+		verdictJSON("human", "Only a person can pick the schema.", ""),
+	}}
+	d := supervisedDispatcher(t, "propose", f)
+	d.opts.Epics = config.EpicsConfig{MaxActive: 2, MaxRuns: 3}
+	now := time.Now()
+	withEpic(d, now.Add(-time.Hour), node(2, epic.NodeReady))
+	leanRun := func(started, ended time.Time) Record {
+		zero := 1
+		rec := Record{Task: TaskIssue, Agent: "claude", Harness: HarnessLean, Result: "failed", FailReason: "tests need a database",
+			Ref: "acme/app#2", Repo: "acme/app", Machine: "lap1", Workspace: "app@oak", StartedAt: started, FinishedAt: &ended, ExitCode: &zero}
+		d.mu.Lock()
+		d.records = append(d.records, rec)
+		d.mu.Unlock()
+		return rec
+	}
+	first := leanRun(now.Add(-10*time.Minute), now.Add(-time.Minute))
+	checkedAt(d, now)
+	d.epicPass()
+	if rep := verdict(t, d, "acme/app#2"); rep.Verdict != epic.VerdictRetry {
+		t.Fatalf("report = %+v", rep)
+	}
+	brief := f.calls()[0].Prompt
+	for _, s := range []string{"gh-hud started a headless claude agent on it", "- result: failed", "- failure: tests need a database"} {
+		if !strings.Contains(brief, s) {
+			t.Errorf("brief lacks %q:\n%s", s, brief)
+		}
+	}
+	second := leanRun(now.Add(-time.Minute/2), now.Add(-time.Second))
+	checkedAt(d, time.Now())
+	d.epicPass()
+	if rep := verdict(t, d, "acme/app#2"); rep.Verdict != epic.VerdictHuman {
+		t.Fatalf("report = %+v", rep)
+	}
+	got := map[string]Record{}
+	for _, r := range d.snapshot() {
+		got[runID(r)] = r
+	}
+	if r := got[runID(first)]; r.PieceVerdict != "retry" || r.PieceVerdictWhy != "The tests need a database." {
+		t.Errorf("first run kept %q %q, want retry", r.PieceVerdict, r.PieceVerdictWhy)
+	}
+	if r := got[runID(second)]; r.PieceVerdict != "human" {
+		t.Errorf("second run kept %q, want human", r.PieceVerdict)
+	}
+}
+
+// A lean piece starts as issue@claude in a real checkout: its prompt
+// carries the epic's context and no plan file, and its record names the
+// epic, the pipeline and the prompt.
+func TestPipeline_LeanPieceStarts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a live child")
+	}
+	out := t.TempDir()
+	d, _ := leanDispatcher(t, `for a in "$@"; do printf '%s\n' "$a"; done >`+out+`/argv
+printf '%s\n' '`+leanDone+`'
+`)
+	upstream, _ := setupClone(t)
+	root := t.TempDir()
+	ghwsCheckout(t, root, "acme@a", upstream, "app")
+	ix, err := ghws.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.opts.Root, d.opts.LocalIndex = root, ix
+	d.opts.Tasks = queueTasks()
+	d.opts.Tasks["issue"] = config.TaskConfig{Command: "/uf.run-pipeline-plan #{num}"}
+	d.opts.Epics = leanPipeline()
+	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Orgs: []string{"acme"}, PermissionMode: "auto"}}
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+
+	msgs := d.AutoDispatch(context.Background(), nil)
+	if len(msgs) != 1 || !strings.HasPrefix(msgs[0], "epic acme/app#100: started acme/app#2 → ") {
+		t.Fatalf("msgs = %v", msgs)
+	}
+	got := waitRun(t, d)
+	if got.Agent != "claude" || got.Task != TaskIssue || got.Epic != "acme/app#100" || got.Pipeline != "lean-build" {
+		t.Errorf("record = agent %q task %q epic %q pipeline %q", got.Agent, got.Task, got.Epic, got.Pipeline)
+	}
+	if !regexp.MustCompile(`^issue\.md\+piece@[0-9a-f]{8}$`).MatchString(got.Prompt) {
+		t.Errorf("prompt id = %q", got.Prompt)
+	}
+	argv, _ := os.ReadFile(filepath.Join(out, "argv"))
+	for _, want := range []string{"Resolve https://github.com/acme/app/issues/2", "This issue is a piece of epic acme/app#100 (The epic)", "- Never weaken a guard"} {
+		if !strings.Contains(string(argv), want) {
+			t.Errorf("argv lacks %q:\n%s", want, argv)
+		}
+	}
+	if strings.Contains(string(argv), epicPlanDir) {
+		t.Errorf("the prompt names a plan file:\n%s", argv)
+	}
+}

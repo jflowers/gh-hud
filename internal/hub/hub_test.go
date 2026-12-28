@@ -66,6 +66,7 @@ type fakeDisp struct {
 	sessionsErr error
 	runs        []dispatch.Run
 	history     []dispatch.CheckoutEvent
+	runnersDown []dispatch.RunnerDown
 	cases       []dispatch.Case // what Cases() serves (the train's open cases)
 	snoozes     []time.Duration // the durations SnoozeRelease was handed
 	autoMerges  int
@@ -892,5 +893,16 @@ func TestReleasesInSnapshotAndRefresh(t *testing.T) {
 
 	if New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).Snapshot().Releases != nil {
 		t.Error("releases set with the view off")
+	}
+}
+
+// The hub that owns dispatch alerts on the dispatcher's steps whose runner
+// can't run.
+func TestOwnedAlertsTakeRunnersDown(t *testing.T) {
+	d := &fakeDisp{owner: true, runnersDown: []dispatch.RunnerDown{{Ref: "acme/r#7", Step: "ci", Runner: "claude", Why: "logged out"}}}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d})
+	got := h.ownedAlerts(nil, nil, nil)
+	if len(got) != 1 || got[0].Type != AlertRunnerUnavailable || got[0].Ref != "acme/r#7" {
+		t.Errorf("alerts = %+v, want the runner-unavailable one", got)
 	}
 }

@@ -20,6 +20,7 @@ public object Notices {
         AlertType.ALERT_TYPE_RELEASE_DUE -> "A release is due"
         AlertType.ALERT_TYPE_TOOLKIT -> "Tool rollout"
         AlertType.ALERT_TYPE_RELEASE_WAITING -> "A release waits on your review"
+        AlertType.ALERT_TYPE_RUNNER_UNAVAILABLE -> "A pipeline step can't run"
         else -> "gh-hud"
     }
 

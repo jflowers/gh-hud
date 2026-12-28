@@ -46,6 +46,7 @@ public enum Links {
         case .releaseDue: return "A release is due"
         case .toolkit: return "Tool rollout"
         case .releaseWaiting: return "A release waits on your review"
+        case .runnerUnavailable: return "A pipeline step can't run"
         default: return "gh-hud"
         }
     }

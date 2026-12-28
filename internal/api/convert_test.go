@@ -302,6 +302,8 @@ func TestRunHarnessFieldsRoundTrip(t *testing.T) {
 		Harness: "lean", Model: "claude-x-1", Result: "nothing", PR: 40,
 		EndHead: strings.Repeat("a", 40), Round: 3,
 		DispatchCorrelation: "22222222-2222-4222-8222-222222222222",
+		Epic:                "acme/app#100", Pipeline: "lean-build", Prompt: "issue.md+piece@3f2a9c1e",
+		PieceVerdict: "retry", PieceVerdictWhy: "The tests timed out once.",
 	}
 	b, err := proto.Marshal(RunToPB(in))
 	if err != nil {
@@ -315,7 +317,7 @@ func TestRunHarnessFieldsRoundTrip(t *testing.T) {
 		t.Errorf("run did not survive the wire: got %+v, want %+v", back, in)
 	}
 	// An older hub sends none of them: the run reads as before.
-	if back := RunFromPB(&pb.Run{Id: "x"}); back.Harness != "" || back.Result != "" || back.PR != 0 || back.Round != 0 {
+	if back := RunFromPB(&pb.Run{Id: "x"}); back.Harness != "" || back.Result != "" || back.PR != 0 || back.Round != 0 || back.Epic != "" || back.PieceVerdict != "" {
 		t.Errorf("an older hub's run = %+v", back)
 	}
 }

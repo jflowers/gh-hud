@@ -1,0 +1,285 @@
+package dispatch
+
+// Pipelines (openspec/changes/lean-epic-runner): a runner per step for an
+// approved epic's pieces and their PRs. The issue step is started by
+// startEpicPiece, a piece's PR steps by startPieceStep. A step whose
+// runner can't run fails with a runnerUnavailableError, which pauses the
+// row as needing you and raises an alert (RunnersDown), and never falls
+// back to another runner.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/ghws"
+	"github.com/jflowers/gh-hud/internal/model"
+)
+
+// pieceNoteMax bounds a lean piece's context note, so a long rule list
+// can't crowd out the prompt.
+const pieceNoteMax = 4000
+
+// runnerUnavailableError is a step that didn't start because its runner
+// can't run: the agent isn't configured, doesn't take the step or cover
+// the repo, the step is invalid, or no machine can run the agent.
+type runnerUnavailableError struct {
+	Step, Runner, Why string
+}
+
+func (e *runnerUnavailableError) Error() string {
+	return fmt.Sprintf("the %s step's runner %q can't run: %s", e.Step, e.Runner, e.Why)
+}
+
+// RunnerDown is a pipeline step that didn't start because its runner
+// can't run; the hub alerts once per Ref, Step and Why.
+type RunnerDown struct {
+	Ref, Step, Runner, Why string
+}
+
+// pipelineFor is the pipeline an item of epicRef runs under, and its
+// name; ok is false when [epics] pipeline names no [pipelines.<name>].
+// It is the one place that answers "which pipeline" (design D2): a later
+// supervisor may choose here, from the epic and the piece.
+func (d *Dispatcher) pipelineFor(_ string, it model.Item) (string, config.Pipeline, bool) {
+	return d.o().Epics.PipelineFor(it.Repo)
+}
+
+// stepTask is the task that runs step on it under p: the step itself for
+// "agent", the lean task for an agent's name. An invalid step, or one
+// whose agent can't take it here, is a runnerUnavailableError.
+func (d *Dispatcher) stepTask(name string, p config.Pipeline, ok bool, step string, it model.Item) (Task, error) {
+	if !ok {
+		return "", &runnerUnavailableError{Step: step, Runner: name, Why: fmt.Sprintf("[epics] pipeline names %q, which no [pipelines.%s] defines", name, name)}
+	}
+	r := p.Runner(step)
+	switch {
+	case r == config.RunnerAgent:
+		return Task(step), nil
+	case r == config.RunnerFullsend:
+		return "", &runnerUnavailableError{Step: step, Runner: r, Why: "fullsend runs only the issue step"}
+	case step == config.StepReview:
+		return "", &runnerUnavailableError{Step: step, Runner: r, Why: "review always runs on " + config.RunnerAgent}
+	}
+	lean := Task(step + "@" + r)
+	if _, err := d.leanFor(lean, it); err != nil {
+		return "", &runnerUnavailableError{Step: step, Runner: r, Why: err.Error()}
+	}
+	return lean, nil
+}
+
+// leanRunnable refuses a lean task when no machine its agent may run on
+// has claude installed and logged in. Busy machines pass: the step then
+// waits for a slot like any other.
+func (d *Dispatcher) leanRunnable(ctx context.Context, task Task) error {
+	agent := taskAgent(task)
+	cfg := d.o().Agents[agent]
+	var whys []string
+	for _, m := range d.placementMachines() {
+		if !cfg.RunsOn(machineLabel(m)) {
+			continue
+		}
+		err := d.leanReadyOn(ctx, m)
+		if err == nil {
+			return nil
+		}
+		whys = append(whys, machineLabel(m)+": "+err.Error())
+	}
+	why := fmt.Sprintf("no machine in [agents.%s] machines is a dispatch machine", agent)
+	if len(whys) > 0 {
+		why = strings.Join(whys, "; ")
+	}
+	return &runnerUnavailableError{Step: string(TaskBase(task)), Runner: agent, Why: why}
+}
+
+// piecePR is the approved epic a PR is a piece's PR of: the PR of one of
+// its nodes, in the same repo.
+func (d *Dispatcher) piecePR(it model.Item) (string, bool) {
+	if it.Kind != model.KindPR {
+		return "", false
+	}
+	for _, e := range d.approvedEpics() {
+		for _, n := range e.Plan.Nodes {
+			if repo, _, ok := epic.ParseRef(n.Ref); ok && n.PR == it.Num && strings.EqualFold(repo, it.Repo) {
+				return e.Ref, true
+			}
+		}
+	}
+	return "", false
+}
+
+// isPieceStep reports whether the auto pass starts task on it through
+// its epic's pipeline: a PR step on a piece's PR.
+func (d *Dispatcher) isPieceStep(task Task, it model.Item) bool {
+	if !slices.Contains(config.PipelineSteps, string(task)) || task == TaskIssue {
+		return false
+	}
+	_, ok := d.piecePR(it)
+	return ok
+}
+
+// startPieceStep starts a PR step on a piece's PR with the runner its
+// epic's pipeline names, and tags the run with the epic and pipeline.
+func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Item) (Record, error) {
+	epicRef, _ := d.piecePR(it)
+	name, p, ok := d.pipelineFor(epicRef, it)
+	run, err := d.stepTask(name, p, ok, string(task), it)
+	if err != nil {
+		return Record{}, err
+	}
+	if taskAgent(run) != "" {
+		if err := d.leanRunnable(ctx, run); err != nil {
+			return Record{}, err
+		}
+	}
+	rec, err := d.Dispatch(ctx, run, it, true)
+	if err != nil {
+		return rec, err
+	}
+	return d.tagRun(rec, epicRef, name), nil
+}
+
+// startLeanPiece starts a piece's issue step as the lean task run, with
+// the epic's context in its prompt's note and no plan file.
+func (d *Dispatcher) startLeanPiece(ctx context.Context, e epic.Epic, n epic.Node, row PlanRow, run Task, pipeline string) (Record, error) {
+	if err := d.leanRunnable(ctx, run); err != nil {
+		return Record{}, err
+	}
+	if row.labelsUnknown && d.placesByLabel() {
+		return Record{}, fmt.Errorf("%s: %s", row.Item.Ref(), labelsUnknownWhy)
+	}
+	rec, err := d.dispatchWith(ctx, run, row.Item, true, func(_ context.Context, m Machine, co ghws.Checkout) ([]string, error) {
+		return []string{pieceNote(e, n, d.resumeNote(m, co.Dir, row.Item.Ref()))}, nil
+	})
+	if err != nil {
+		return rec, err
+	}
+	return d.tagRun(rec, e.Ref, pipeline), nil
+}
+
+// leanNote is a lean run's prompt note from its dispatch arguments: the
+// one argument a piece's start passes (startLeanPiece), else "".
+func leanNote(args []string) string {
+	if len(args) == 1 {
+		return args[0]
+	}
+	return ""
+}
+
+// pieceFacts is what every runner tells a piece's run about its epic:
+// fullsend's comment, the plan file and the lean note each render it.
+type pieceFacts struct {
+	epic, title, phase string
+	// retry: the last run got a retry verdict; retryOn is where it ran,
+	// retryWhy and hint the supervisor's read, without a final period.
+	retry                   bool
+	retryOn, retryWhy, hint string
+	// rules are the epic's rules on one line each without a final
+	// period; rawRules keep it.
+	rules, rawRules []string
+}
+
+// pieceContext is what every runner tells a piece's run about its epic.
+func pieceContext(e epic.Epic, n epic.Node) pieceFacts {
+	f := pieceFacts{epic: e.Ref, title: oneLine(e.Title), phase: oneLine(n.Phase)}
+	if rep, ok := e.Report(n.Ref); ok && rep.Verdict == epic.VerdictRetry {
+		f.retry, f.retryOn = true, rep.On
+		f.retryWhy = strings.TrimSuffix(oneLine(rep.Why), ".")
+		f.hint = strings.TrimSuffix(oneLine(rep.Hint), ".")
+	}
+	if e.Plan != nil {
+		for _, r := range e.Plan.Rules {
+			f.rawRules = append(f.rawRules, oneLine(r))
+			f.rules = append(f.rules, strings.TrimSuffix(oneLine(r), "."))
+		}
+	}
+	return f
+}
+
+// pieceNote is a lean piece's prompt note: the epic's context, then
+// resume, the resume note for its checkout. It names no tool.
+func pieceNote(e epic.Epic, n epic.Node, resume string) string {
+	f := pieceContext(e, n)
+	var b strings.Builder
+	fmt.Fprintf(&b, "This issue is a piece of epic %s (%s)", f.epic, f.title)
+	if f.phase != "" {
+		fmt.Fprintf(&b, ", %s", f.phase)
+	}
+	b.WriteString(". Do only this issue; the epic's other pieces are separate runs.")
+	fmt.Fprintf(&b, " Don't edit epic %s's body to record progress: a progress comment on it is kept automatically.", f.epic)
+	if f.retry {
+		fmt.Fprintf(&b, " A previous run ended without a PR; the supervisor's read: %s.", f.retryWhy)
+		if f.hint != "" {
+			fmt.Fprintf(&b, " This time: %s.", f.hint)
+		}
+	}
+	if len(f.rules) > 0 {
+		b.WriteString("\n\nThe epic's rules, which this change must respect:\n")
+		for _, r := range f.rules {
+			b.WriteString("- " + r + "\n")
+		}
+	}
+	s := strings.TrimSpace(b.String())
+	if r := []rune(s); len(r) > pieceNoteMax {
+		s = strings.TrimSpace(string(r[:pieceNoteMax])) + "\n[… cut]"
+	}
+	if resume = strings.TrimSpace(resume); resume != "" {
+		s += "\n\n" + resume
+	}
+	return s
+}
+
+// tagRun records the epic and pipeline a run started under.
+func (d *Dispatcher) tagRun(rec Record, epicRef, pipeline string) Record {
+	rec.Epic, rec.Pipeline = epicRef, pipeline
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.records {
+		if sameRecord(d.records[i], rec) {
+			d.records[i].Epic, d.records[i].Pipeline = epicRef, pipeline
+			_ = d.saveStateLocked()
+		}
+	}
+	return rec
+}
+
+// noteRunner keeps the step of ref that didn't start because its runner
+// can't run, for RunnersDown, and forgets it once the step starts or
+// fails otherwise.
+func (d *Dispatcher) noteRunner(ref string, task Task, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	key := ref + "|" + string(TaskBase(task))
+	var ru *runnerUnavailableError
+	if !errors.As(err, &ru) {
+		delete(d.runnersDown, key)
+		return
+	}
+	if d.runnersDown == nil {
+		d.runnersDown = map[string]RunnerDown{}
+	}
+	d.runnersDown[key] = RunnerDown{Ref: ref, Step: ru.Step, Runner: ru.Runner, Why: ru.Why}
+}
+
+// RunnersDown are the pipeline steps that last failed to start because
+// their runner can't run, by ref and step.
+func (d *Dispatcher) RunnersDown() []RunnerDown {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]RunnerDown, 0, len(d.runnersDown))
+	for _, r := range d.runnersDown {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Ref != out[j].Ref {
+			return out[i].Ref < out[j].Ref
+		}
+		return out[i].Step < out[j].Step
+	})
+	return out
+}

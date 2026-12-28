@@ -505,17 +505,18 @@ func (EventKind) EnumDescriptor() ([]byte, []int) {
 type AlertType int32
 
 const (
-	AlertType_ALERT_TYPE_UNSPECIFIED     AlertType = 0
-	AlertType_ALERT_TYPE_READY           AlertType = 1 // your PR is ready for a maintainer
-	AlertType_ALERT_TYPE_BLOCKED         AlertType = 2 // an agent has waited on you too long
-	AlertType_ALERT_TYPE_RUN_FINISHED    AlertType = 3
-	AlertType_ALERT_TYPE_TOOL_RELEASE    AlertType = 4  // a tool released; its rollout waits for you (ref is tool@version)
-	AlertType_ALERT_TYPE_TOOLKIT_TARGET  AlertType = 5  // a repo in a tool rollout waits for you: held, refused, failed or CI failing (ref is its PR's owner/repo#N, else tool@version)
-	AlertType_ALERT_TYPE_REINDEX_FAILED  AlertType = 6  // an automatic Dewey reindex of a checkout failed (ref is [machine:]workspace)
-	AlertType_ALERT_TYPE_UPKEEP_FAILED   AlertType = 7  // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
-	AlertType_ALERT_TYPE_RELEASE_DUE     AlertType = 8  // the supervisor answered a release_due case (ref is owner/repo)
-	AlertType_ALERT_TYPE_TOOLKIT         AlertType = 9  // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
-	AlertType_ALERT_TYPE_RELEASE_WAITING AlertType = 10 // a release run waits on your deployment review (ref is owner/repo)
+	AlertType_ALERT_TYPE_UNSPECIFIED        AlertType = 0
+	AlertType_ALERT_TYPE_READY              AlertType = 1 // your PR is ready for a maintainer
+	AlertType_ALERT_TYPE_BLOCKED            AlertType = 2 // an agent has waited on you too long
+	AlertType_ALERT_TYPE_RUN_FINISHED       AlertType = 3
+	AlertType_ALERT_TYPE_TOOL_RELEASE       AlertType = 4  // a tool released; its rollout waits for you (ref is tool@version)
+	AlertType_ALERT_TYPE_TOOLKIT_TARGET     AlertType = 5  // a repo in a tool rollout waits for you: held, refused, failed or CI failing (ref is its PR's owner/repo#N, else tool@version)
+	AlertType_ALERT_TYPE_REINDEX_FAILED     AlertType = 6  // an automatic Dewey reindex of a checkout failed (ref is [machine:]workspace)
+	AlertType_ALERT_TYPE_UPKEEP_FAILED      AlertType = 7  // a fleet checkout's upkeep failed, e.g. backing up to the fork (ref is [machine:]workspace/repo)
+	AlertType_ALERT_TYPE_RELEASE_DUE        AlertType = 8  // the supervisor answered a release_due case (ref is owner/repo)
+	AlertType_ALERT_TYPE_TOOLKIT            AlertType = 9  // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
+	AlertType_ALERT_TYPE_RELEASE_WAITING    AlertType = 10 // a release run waits on your deployment review (ref is owner/repo)
+	AlertType_ALERT_TYPE_RUNNER_UNAVAILABLE AlertType = 11 // a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
 )
 
 // Enum value maps for AlertType.
@@ -532,19 +533,21 @@ var (
 		8:  "ALERT_TYPE_RELEASE_DUE",
 		9:  "ALERT_TYPE_TOOLKIT",
 		10: "ALERT_TYPE_RELEASE_WAITING",
+		11: "ALERT_TYPE_RUNNER_UNAVAILABLE",
 	}
 	AlertType_value = map[string]int32{
-		"ALERT_TYPE_UNSPECIFIED":     0,
-		"ALERT_TYPE_READY":           1,
-		"ALERT_TYPE_BLOCKED":         2,
-		"ALERT_TYPE_RUN_FINISHED":    3,
-		"ALERT_TYPE_TOOL_RELEASE":    4,
-		"ALERT_TYPE_TOOLKIT_TARGET":  5,
-		"ALERT_TYPE_REINDEX_FAILED":  6,
-		"ALERT_TYPE_UPKEEP_FAILED":   7,
-		"ALERT_TYPE_RELEASE_DUE":     8,
-		"ALERT_TYPE_TOOLKIT":         9,
-		"ALERT_TYPE_RELEASE_WAITING": 10,
+		"ALERT_TYPE_UNSPECIFIED":        0,
+		"ALERT_TYPE_READY":              1,
+		"ALERT_TYPE_BLOCKED":            2,
+		"ALERT_TYPE_RUN_FINISHED":       3,
+		"ALERT_TYPE_TOOL_RELEASE":       4,
+		"ALERT_TYPE_TOOLKIT_TARGET":     5,
+		"ALERT_TYPE_REINDEX_FAILED":     6,
+		"ALERT_TYPE_UPKEEP_FAILED":      7,
+		"ALERT_TYPE_RELEASE_DUE":        8,
+		"ALERT_TYPE_TOOLKIT":            9,
+		"ALERT_TYPE_RELEASE_WAITING":    10,
+		"ALERT_TYPE_RUNNER_UNAVAILABLE": 11,
 	}
 )
 
@@ -6843,9 +6846,21 @@ type Run struct {
 	// trial: the ripwire trial's check on the run's work: what a review run
 	// posted, whether a feedback or issue run's work landed (#626); unset
 	// outside the trial, until known, and from an older hub.
-	Trial         *TrialCheck `protobuf:"bytes,43,opt,name=trial,proto3" json:"trial,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Trial *TrialCheck `protobuf:"bytes,43,opt,name=trial,proto3" json:"trial,omitempty"`
+	// epic: for a run on an approved epic's piece or its PR, the epic's ref
+	// (owner/repo#N) whose pipeline started it; empty otherwise.
+	Epic string `protobuf:"bytes,48,opt,name=epic,proto3" json:"epic,omitempty"`
+	// pipeline: the pipeline the run started under; empty outside an epic.
+	Pipeline string `protobuf:"bytes,49,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
+	// prompt: for a lean run, its prompt file and a short hash of the full
+	// prompt text (issue.md+piece@3f2a9c1e); empty for opencode runs.
+	Prompt string `protobuf:"bytes,50,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// piece_verdict: the supervisor's verdict on a piece run that left no
+	// PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+	PieceVerdict    string `protobuf:"bytes,51,opt,name=piece_verdict,json=pieceVerdict,proto3" json:"piece_verdict,omitempty"`
+	PieceVerdictWhy string `protobuf:"bytes,52,opt,name=piece_verdict_why,json=pieceVerdictWhy,proto3" json:"piece_verdict_why,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -7177,6 +7192,41 @@ func (x *Run) GetTrial() *TrialCheck {
 		return x.Trial
 	}
 	return nil
+}
+
+func (x *Run) GetEpic() string {
+	if x != nil {
+		return x.Epic
+	}
+	return ""
+}
+
+func (x *Run) GetPipeline() string {
+	if x != nil {
+		return x.Pipeline
+	}
+	return ""
+}
+
+func (x *Run) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *Run) GetPieceVerdict() string {
+	if x != nil {
+		return x.PieceVerdict
+	}
+	return ""
+}
+
+func (x *Run) GetPieceVerdictWhy() string {
+	if x != nil {
+		return x.PieceVerdictWhy
+	}
+	return ""
 }
 
 // TrialCheck is the ripwire trial's check on a run's work.
@@ -14065,7 +14115,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05ws_id\x18\x10 \x01(\tR\x04wsId\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\bR\ablocked\x12?\n" +
 	"\rblocked_since\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\fblockedSince\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xc4\t\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xdd\n" +
+	"\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
@@ -14114,7 +14165,12 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\bend_head\x18( \x01(\tR\aendHead\x12\x14\n" +
 	"\x05round\x18) \x01(\x03R\x05round\x121\n" +
 	"\x14dispatch_correlation\x18* \x01(\tR\x13dispatchCorrelation\x12*\n" +
-	"\x05trial\x18+ \x01(\v2\x14.ghhud.v1.TrialCheckR\x05trial\"\xcf\x01\n" +
+	"\x05trial\x18+ \x01(\v2\x14.ghhud.v1.TrialCheckR\x05trial\x12\x12\n" +
+	"\x04epic\x180 \x01(\tR\x04epic\x12\x1a\n" +
+	"\bpipeline\x181 \x01(\tR\bpipeline\x12\x16\n" +
+	"\x06prompt\x182 \x01(\tR\x06prompt\x12#\n" +
+	"\rpiece_verdict\x183 \x01(\tR\fpieceVerdict\x12*\n" +
+	"\x11piece_verdict_why\x184 \x01(\tR\x0fpieceVerdictWhy\"\xcf\x01\n" +
 	"\n" +
 	"TrialCheck\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x1f\n" +
@@ -14797,7 +14853,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11EVENT_KIND_NOTICE\x10\x01\x12\x14\n" +
-	"\x10EVENT_KIND_ALERT\x10\x02*\xbf\x02\n" +
+	"\x10EVENT_KIND_ALERT\x10\x02*\xe2\x02\n" +
 	"\tAlertType\x12\x1a\n" +
 	"\x16ALERT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ALERT_TYPE_READY\x10\x01\x12\x16\n" +
@@ -14810,7 +14866,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x16ALERT_TYPE_RELEASE_DUE\x10\b\x12\x16\n" +
 	"\x12ALERT_TYPE_TOOLKIT\x10\t\x12\x1e\n" +
 	"\x1aALERT_TYPE_RELEASE_WAITING\x10\n" +
-	"2\xda\x1c\n" +
+	"\x12!\n" +
+	"\x1dALERT_TYPE_RUNNER_UNAVAILABLE\x10\v2\xda\x1c\n" +
 	"\n" +
 	"HubService\x12J\n" +
 	"\vGetSnapshot\x12\x1c.ghhud.v1.GetSnapshotRequest\x1a\x1d.ghhud.v1.GetSnapshotResponse\x12F\n" +

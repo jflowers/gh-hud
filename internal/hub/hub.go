@@ -41,6 +41,9 @@ type Dispatcher interface {
 	Shown(rows []dispatch.PlanRow) []dispatch.PlanRow
 	Queue() []dispatch.QueueEntry
 	Cases() []dispatch.Case
+	// RunnersDown are the pipeline steps that last failed to start because
+	// their runner can't run (dispatch/pipelines.go).
+	RunnersDown() []dispatch.RunnerDown
 	SnoozeRelease(repo string, d time.Duration, now time.Time) (dispatch.ReleaseSnooze, error)
 	WrapUpRelease(ctx context.Context, caseID string) (string, error)
 	Epics() []epic.Epic
@@ -987,6 +990,7 @@ func (h *Hub) ownedAlerts(ts *toolkit.Snapshot, rs *releases.Snapshot, cases []d
 	var out []Alert
 	if h.opts.Dispatcher != nil {
 		out = append(out, h.alerter.ReleaseDue(cases)...)
+		out = append(out, h.alerter.RunnersDown(h.opts.Dispatcher.RunnersDown())...)
 	}
 	if rs != nil {
 		out = append(out, h.alerter.ReleasesWaiting(*rs)...)

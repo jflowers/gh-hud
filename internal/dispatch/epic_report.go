@@ -232,6 +232,7 @@ func (d *Dispatcher) reviewPiece(e epic.Epic, n epic.Node, rec Record, rep epic.
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: can't review %s's run: %s", e.Ref, n.Ref, clip(err.Error(), 160)))
 	} else {
 		r.Verdict, r.Why, r.Hint = v.Verdict, oneLine(v.Why), oneLine(v.Hint)
+		d.keepVerdictLocked(rep.RunID, r.Verdict, r.Why)
 		what := "another run can do it"
 		switch v.Verdict {
 		case epic.VerdictHuman:
@@ -249,6 +250,19 @@ func (d *Dispatcher) reviewPiece(e epic.Epic, n epic.Node, rec Record, rep epic.
 	d.saveEpicsLocked()
 }
 
+// keepVerdictLocked copies the supervisor's verdict on a piece run onto
+// its Record: the epic keeps only its latest report per piece, and the
+// verdicts are what a later choice of runner learns from. mu held.
+func (d *Dispatcher) keepVerdictLocked(id, verdict, why string) {
+	for i := range d.records {
+		if runID(d.records[i]) == id {
+			d.records[i].PieceVerdict, d.records[i].PieceVerdictWhy = verdict, why
+			_ = d.saveStateLocked()
+			return
+		}
+	}
+}
+
 // pieceBrief is the supervisor's prompt for a piece's run.
 func pieceBrief(e epic.Epic, n epic.Node, rec Record, rep epic.Report) string {
 	var b strings.Builder
@@ -258,19 +272,28 @@ func pieceBrief(e epic.Epic, n epic.Node, rec Record, rep epic.Report) string {
 		fmt.Fprintf(&b, ", %s", oneLine(n.Phase))
 	}
 	fmt.Fprintf(&b, ". Its title: %s\n\n", oneLine(n.Title))
-	if rec.Runner == fullsendMachine {
+	switch {
+	case rec.Runner == fullsendMachine:
 		b.WriteString("gh-hud posted /fs-code on the issue, as its owner, and fullsend's code agent\n" +
 			"(a GitHub workflow in the repo) ran on it; it reports its start and end in a\n" +
 			"status comment on the issue, and any no-PR or failure notice in another. The run\n" +
 			"ended, but no open or merged PR closes the issue. Say whether another /fs-code\n" +
 			"can get it done, or whether a person has to act first.\n\n")
-	} else {
+	case rec.Harness == HarnessLean:
+		fmt.Fprintf(&b, "gh-hud started a headless %s agent on it, with the issue prompt and the epic's\n"+
+			"context in a note after it (no plan file), and the run ended, but no open or\n"+
+			"merged PR closes the issue. Say whether another run can get it done, or whether\n"+
+			"a person has to act first.\n\n", rec.Agent)
+	default:
 		b.WriteString("gh-hud started an agent on it (the issue task, with a one-item plan file) and\n" +
 			"the run ended, but no open or merged PR closes the issue. Say whether another\n" +
 			"run can get it done, or whether a person has to act first.\n\n")
 	}
 	fmt.Fprintf(&b, "## The run\n- on: %s\n- status: %s\n- started: %s, ended: %s\n",
 		rep.On, rep.Status, rec.StartedAt.UTC().Format(time.RFC3339), rep.Finished.UTC().Format(time.RFC3339))
+	if rec.Result != "" {
+		fmt.Fprintf(&b, "- result: %s\n", rec.Result)
+	}
 	if rep.Reason != "" {
 		fmt.Fprintf(&b, "- failure: %s\n", oneLine(rep.Reason))
 	}

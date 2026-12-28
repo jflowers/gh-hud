@@ -1130,6 +1130,129 @@ public object RunKt {
 
     public val RunKt.Dsl.trialOrNull: io.github.jflowers.ghhud.api.v1.TrialCheck?
       get() = _builder.trialOrNull
+
+    /**
+     * ```
+     * epic: for a run on an approved epic's piece or its PR, the epic's ref
+     * (owner/repo#N) whose pipeline started it; empty otherwise.
+     * ```
+     *
+     * `string epic = 48 [json_name = "epic"];`
+     */
+    public var epic: kotlin.String
+      @kotlin.jvm.JvmName("getEpic")
+        get() = _builder.epic
+      @kotlin.jvm.JvmName("setEpic")
+        set(value) {
+        _builder.epic = value
+      }
+    /**
+     * ```
+     * epic: for a run on an approved epic's piece or its PR, the epic's ref
+     * (owner/repo#N) whose pipeline started it; empty otherwise.
+     * ```
+     *
+     * `string epic = 48 [json_name = "epic"];`
+     */
+    public fun clearEpic() {
+      _builder.clearEpic()
+    }
+
+    /**
+     * ```
+     * pipeline: the pipeline the run started under; empty outside an epic.
+     * ```
+     *
+     * `string pipeline = 49 [json_name = "pipeline"];`
+     */
+    public var pipeline: kotlin.String
+      @kotlin.jvm.JvmName("getPipeline")
+        get() = _builder.pipeline
+      @kotlin.jvm.JvmName("setPipeline")
+        set(value) {
+        _builder.pipeline = value
+      }
+    /**
+     * ```
+     * pipeline: the pipeline the run started under; empty outside an epic.
+     * ```
+     *
+     * `string pipeline = 49 [json_name = "pipeline"];`
+     */
+    public fun clearPipeline() {
+      _builder.clearPipeline()
+    }
+
+    /**
+     * ```
+     * prompt: for a lean run, its prompt file and a short hash of the full
+     * prompt text (issue.md+piece@3f2a9c1e); empty for opencode runs.
+     * ```
+     *
+     * `string prompt = 50 [json_name = "prompt"];`
+     */
+    public var prompt: kotlin.String
+      @kotlin.jvm.JvmName("getPrompt")
+        get() = _builder.prompt
+      @kotlin.jvm.JvmName("setPrompt")
+        set(value) {
+        _builder.prompt = value
+      }
+    /**
+     * ```
+     * prompt: for a lean run, its prompt file and a short hash of the full
+     * prompt text (issue.md+piece@3f2a9c1e); empty for opencode runs.
+     * ```
+     *
+     * `string prompt = 50 [json_name = "prompt"];`
+     */
+    public fun clearPrompt() {
+      _builder.clearPrompt()
+    }
+
+    /**
+     * ```
+     * piece_verdict: the supervisor's verdict on a piece run that left no
+     * PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+     * ```
+     *
+     * `string piece_verdict = 51 [json_name = "pieceVerdict"];`
+     */
+    public var pieceVerdict: kotlin.String
+      @kotlin.jvm.JvmName("getPieceVerdict")
+        get() = _builder.pieceVerdict
+      @kotlin.jvm.JvmName("setPieceVerdict")
+        set(value) {
+        _builder.pieceVerdict = value
+      }
+    /**
+     * ```
+     * piece_verdict: the supervisor's verdict on a piece run that left no
+     * PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
+     * ```
+     *
+     * `string piece_verdict = 51 [json_name = "pieceVerdict"];`
+     */
+    public fun clearPieceVerdict() {
+      _builder.clearPieceVerdict()
+    }
+
+    /**
+     * `string piece_verdict_why = 52 [json_name = "pieceVerdictWhy"];`
+     */
+    public var pieceVerdictWhy: kotlin.String
+      @kotlin.jvm.JvmName("getPieceVerdictWhy")
+        get() = _builder.pieceVerdictWhy
+      @kotlin.jvm.JvmName("setPieceVerdictWhy")
+        set(value) {
+        _builder.pieceVerdictWhy = value
+      }
+    /**
+     * `string piece_verdict_why = 52 [json_name = "pieceVerdictWhy"];`
+     */
+    public fun clearPieceVerdictWhy() {
+      _builder.clearPieceVerdictWhy()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =
