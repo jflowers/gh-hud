@@ -332,6 +332,10 @@ under [Unreleased] until a release tags them.
   was most of the cost; now it reads them only for unresolved threads. With
   `my_prs_everywhere` on, it no longer searches your orgs for your PRs a
   second time. The dashboard shows the same things.
+- The Review section lists only PRs that request your review by name, or
+  that you're assigned. It used to include every PR requesting a team you're
+  in, which CODEOWNERS can add to most PRs in an org, so requests meant for
+  you were hard to find and each refresh read pages of PRs to list them.
 - Cut Release (the Mac app and `gh-hud release`) releases the newest
   green commit, as `gh ship release` v0.14.0 does (#771), so a repo that
   gets commits faster than its CI finishes still releases.

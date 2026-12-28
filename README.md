@@ -47,7 +47,8 @@ Tabs `6` (Agents), `9` (Workspaces) and `p` (Plan) are views of their own,
 described under [Agent dispatch](#agent-dispatch) and
 [Plan and your queue](#plan-and-your-queue); the rest filter the dashboard.
 
-- **Review** — open PRs in your orgs where your review is requested or you're assigned
+- **Review** — open PRs in your orgs where your review is requested by name or
+  you're assigned. A request to a team you're in doesn't count.
 - **Mine** — your open PRs in your orgs (set `my_prs_everywhere = true` for all of GitHub).
 - **Issues** — open issues assigned to you or mentioning you
 - **CI** — failing checks on open PRs, plus failed runs on `watch_repos`
