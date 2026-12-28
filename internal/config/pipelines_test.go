@@ -36,8 +36,8 @@ runner = { "fullsend-ai" = "fullsend", "acme" = "claude" }
 		{"ghost/app", "nope", RunnerAgent, RunnerAgent, false},
 	} {
 		name, p, ok := cfg.Epics.PipelineFor(tc.repo)
-		if name != tc.name || ok != tc.ok || p.Runner(StepIssue) != tc.issue || p.Runner(StepCI) != tc.ci {
-			t.Errorf("PipelineFor(%s) = %q %v issue=%q ci=%q, want %q %v %q %q", tc.repo, name, ok, p.Runner(StepIssue), p.Runner(StepCI), tc.name, tc.ok, tc.issue, tc.ci)
+		if name != tc.name || ok != tc.ok || PipelineRunner(p, StepIssue) != tc.issue || PipelineRunner(p, StepCI) != tc.ci {
+			t.Errorf("PipelineFor(%s) = %q %v issue=%q ci=%q, want %q %v %q %q", tc.repo, name, ok, PipelineRunner(p, StepIssue), PipelineRunner(p, StepCI), tc.name, tc.ok, tc.issue, tc.ci)
 		}
 	}
 	if got := cfg.Epics.PieceRunner("acme/app"); got != "claude" {
@@ -98,5 +98,21 @@ runner = { "acme" = "claude" }
 `)
 	if w := strings.Join(cfg.Warnings, "\n"); !strings.Contains(w, `[epics] runner for "acme" is "claude", but [agents.claude] doesn't take issue`) {
 		t.Errorf("warnings %q", w)
+	}
+}
+
+// An [epics] runner that isn't a runner is dropped with a warning, so
+// the org keeps the default runner.
+func TestRunnerNotARunner(t *testing.T) {
+	cfg := loadTOML(t, claudeAgent+`
+[epics]
+runner = { "ghost" = "robots" }
+`)
+	w := strings.Join(cfg.Warnings, "\n")
+	if !strings.Contains(w, `[epics] runner for "ghost" is "robots"; use "agent", "fullsend" or an [agents.<name>] name`) {
+		t.Errorf("warnings %q", w)
+	}
+	if got := cfg.Epics.PieceRunner("ghost/x"); got != RunnerAgent {
+		t.Errorf("PieceRunner = %q, want the default %q after the drop", got, RunnerAgent)
 	}
 }

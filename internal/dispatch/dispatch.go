@@ -1693,20 +1693,7 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		if d.autoBackoff(ref, fp, time.Now()) {
 			continue
 		}
-		var rec Record
-		var err error
-		switch {
-		case row.Epic != "":
-			rec, err = d.startEpicPiece(ctx, row)
-		case st.Task == TaskReview && d.gatePiece(row.Item):
-			rec, err = d.runGate(ctx, row.Item)
-		case st.Task.onPRHead() && d.fullsendOwnsPR(row.Item):
-			rec, err = d.postFix(ctx, st.Task, row.Item)
-		case d.isPieceStep(st.Task, row.Item):
-			rec, err = d.startPieceStep(ctx, st.Task, row.Item)
-		default:
-			rec, err = d.Dispatch(ctx, st.Task, row.Item, true)
-		}
+		rec, err := d.autoStart(ctx, st, row)
 		d.noteRunner(ref, st.Task, err)
 		if row.Epic != "" {
 			// A piece that didn't start pauses like any auto step, so one
@@ -1739,6 +1726,24 @@ func (d *Dispatcher) AutoDispatch(ctx context.Context, items []model.Item) []str
 		msgs = append(msgs, fmt.Sprintf("auto %s %s → %s", st.Task, ref, recordTarget(rec)))
 	}
 	return msgs
+}
+
+// autoStart starts row's next task. The arms live here rather than in
+// AutoDispatch so the pass loop stays small enough for the quality
+// gates: an epic piece, a gate review, a fix on a PR fullsend owns, a
+// step of a piece's pipeline, or the plain dispatch.
+func (d *Dispatcher) autoStart(ctx context.Context, st Stage, row PlanRow) (Record, error) {
+	switch {
+	case row.Epic != "":
+		return d.startEpicPiece(ctx, row)
+	case st.Task == TaskReview && d.gatePiece(row.Item):
+		return d.runGate(ctx, row.Item)
+	case st.Task.onPRHead() && d.fullsendOwnsPR(row.Item):
+		return d.postFix(ctx, st.Task, row.Item)
+	case d.isPieceStep(st.Task, row.Item):
+		return d.startPieceStep(ctx, st.Task, row.Item)
+	}
+	return d.Dispatch(ctx, st.Task, row.Item, true)
 }
 
 // RecordRefreshDiagnostics stores a defensive copy of the last refresh's

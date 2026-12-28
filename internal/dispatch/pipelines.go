@@ -57,7 +57,7 @@ func (d *Dispatcher) stepTask(name string, p config.Pipeline, ok bool, step stri
 	if !ok {
 		return "", &runnerUnavailableError{Step: step, Runner: name, Why: fmt.Sprintf("[epics] pipeline names %q, which no [pipelines.%s] defines", name, name)}
 	}
-	r := p.Runner(step)
+	r := config.PipelineRunner(p, step)
 	switch {
 	case r == config.RunnerAgent:
 		return Task(step), nil
