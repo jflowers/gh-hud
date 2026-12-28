@@ -386,6 +386,14 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A scaffolding tool's pin moved by a hand-made dotfiles PR now rolls out
+  to the repos. The toolkit only proposed releases newer than the pin, so
+  a pin bumped outside a rollout left every repo on the old version with
+  no rollout to re-scaffold them. The status check now starts a rollout at
+  the pin when repos gh-hud scaffolded before are behind it, unless the
+  tool is rolling out or a rollout at that version exists or was
+  dismissed. Dismissing any rollout, not only a proposal, keeps it from
+  coming back.
 - The Start dialog in the Mac app offers lean agent tasks such as
   `issue@claude`. The hub's explanation of an item, which the dialog
   lists, held only the opencode tasks, while the agent menus and the queue
