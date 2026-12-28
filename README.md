@@ -2499,6 +2499,14 @@ and never starts itself.
   headless, in the same checkouts and slots as other runs. Install
   `claude` and log in on each first (`claude auth login`); a dispatch is
   refused on a machine where `claude` is missing or logged out.
+- **Which `claude`:** the first one on `PATH`, looked up for each run: the
+  hub process's `PATH` on the hub, the ssh login's on a worker, the
+  terminal's when a transcript opens. gh-hud doesn't pin or check the
+  binary, as it doesn't for `gh`, `git` or `opencode`, and it runs with
+  the machine user's checkouts, CLI login and git and `gh` credentials. So
+  `PATH` is the trust boundary: whoever can change it, or write to a
+  directory on it ahead of the real install, chooses what every lean run
+  executes. Keep it to directories only that user or root can write.
 - **On a worker** the run gets a tab in that machine's herdr, which shows
   its log as it goes. herdr can only guess at a headless agent's state, so
   gh-hud ignores its status (the run shows as working) and checks the run
