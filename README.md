@@ -1723,10 +1723,14 @@ second_opinion_models = []     # e.g. ["deepseek/deepseek-v4"]; see below
   gh-hud sees in the repo, and the answers allowed, with the instructions
   for the typed actions an `escalate` may carry (see
   [Case actions](#case-actions)). It ends with one fenced json block.
+  Without a fence, the whole final message counts as the answer when it is
+  exactly one JSON object.
 - **Checking the answer.** gh-hud checks the answer like a decision from
-  the inbox. If it's refused, the agent gets one retry that says why. After
-  that, gh-hud escalates for it: "the supervisor found no answer". Run
-  logs are kept in `supervisor/runs/`.
+  the inbox. A summary over 300 characters is clipped to 300 with a
+  `… [clipped]` note instead of refused; every other failure is refused
+  as before. If it's refused, the agent gets one retry that says why.
+  After that, gh-hud escalates for it: "the supervisor found no answer",
+  showing both refusals. Run logs are kept in `supervisor/runs/`.
 
 What happens to an answer:
 

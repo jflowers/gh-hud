@@ -3,6 +3,8 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -179,6 +181,39 @@ func TestSupervisorRunProposeApprove(t *testing.T) {
 	}
 }
 
+// supervisor-answer-FR-002 (task 2.2) at the run's end of the flow: the
+// answer askSupervisor returns carries the clipped summary, so the
+// proposal the owner reads and the store acceptDecision keeps agree —
+// exactly 300 runes ending in the marker, not the 301 the agent wrote —
+// and the run spends its one attempt, since nothing was refused.
+func TestSupervisorRunEscalateSummaryClips(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": osvCase, "kind": "escalate",
+			"summary": strings.Repeat("n", 301), "options": []string{"decide"}})}}
+	d := supervisedDispatcher(t, "propose", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	want := strings.Repeat("n", 289) + clippedMarker
+	if p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("proposal = %+v, want the over-long escalate applied", p)
+	}
+	if p.Decision.Summary != want {
+		t.Errorf("proposal summary = %q, want %q", p.Decision.Summary, want)
+	}
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil || cs[0].Decision.Summary != want {
+		t.Errorf("cases = %+v, want the stored decision clipped the same way", cs)
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d supervisor runs, want 1 — the over-long summary was kept, not refused", n)
+	}
+}
+
+// supervisor-answer-FR-003 (#1030): a run whose two answers were both
+// refused files the no-answer escalation with BOTH refusals in the
+// proposal's note — why the prose-only answer was refused and why the
+// retry's link_fix was — in the joined shape askAgent returns, not just
+// the last one.
 func TestSupervisorRunRetryThenNoAnswer(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{
 		agentText("I think #9 fixes it."),
@@ -196,8 +231,71 @@ func TestSupervisorRunRetryThenNoAnswer(t *testing.T) {
 	if !p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
 		t.Fatalf("proposal = %+v", p)
 	}
+	// supervisor-answer-FR-003 (#1030): both refusals reach the note —
+	// why the first answer was refused and why the retry was — in the
+	// joined shape askAgent returns, not just the last one.
+	wantNote := "refused: the answer has no fenced json block; retry refused: acme/r#77 isn't an open PR gh-hud can see"
+	if p.Note != wantNote {
+		t.Errorf("note = %q, want %q", p.Note, wantNote)
+	}
+	// The escalation's summary carries the same join under the fixed
+	// prefix — no 200-byte clip between the note and what the case shows.
+	if p.Decision.Summary != "the supervisor found no answer: "+wantNote {
+		t.Errorf("summary = %q, want %q", p.Decision.Summary, "the supervisor found no answer: "+wantNote)
+	}
+	// FR-003's contract reads on the persisted artifact: the proposal as
+	// proposals.json holds it carries both refusal texts.
+	blob, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"refused: the answer has no fenced json block", "retry refused: acme/r#77"} {
+		if !strings.Contains(string(blob), want) {
+			t.Errorf("the proposal's JSON lacks %q", want)
+		}
+	}
 	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "supervisor: the supervisor found") {
 		t.Errorf("stage = %+v", st)
+	}
+}
+
+// supervisor-answer-FR-003 (#1030) at the join's worst case: a first
+// refusal long enough to fill its refusalNoteBound bytes — here a fenced
+// answer naming a case that isn't this one, whose refusal echoes the
+// agent's own 250 characters — pushes the second refusal past the 200
+// bytes the no-answer summary used to clip to, hiding why the retry
+// failed. noAnswerSummary clips to refusalJoinBound instead, which fits
+// the whole join, so the proposal's note and summary agree and the
+// proposal's JSON — what proposals.json persists — carries both refusal
+// texts.
+func TestSupervisorRunNoAnswerSummaryKeepsBothRefusals(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": strings.Repeat("c", 250), "kind": "escalate", "summary": "s"}),
+		agentText("I'd rather wait for the owner."),
+	}}
+	d := supervisedDispatcher(t, "act", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if !p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("proposal = %+v", p)
+	}
+	wantNote := "refused: the proposal names case \"" + strings.Repeat("c", 174) +
+		"…; retry refused: the answer has no fenced json block"
+	if p.Note != wantNote {
+		t.Errorf("note = %q, want %q", p.Note, wantNote)
+	}
+	if p.Decision.Summary != "the supervisor found no answer: "+wantNote {
+		t.Errorf("summary = %q, want the whole join under the prefix", p.Decision.Summary)
+	}
+	blob, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"refused: the proposal names case", "retry refused: the answer has no fenced json block"} {
+		if !strings.Contains(string(blob), want) {
+			t.Errorf("the proposal's JSON lacks %q; both refusals must persist", want)
+		}
 	}
 }
 
@@ -252,6 +350,131 @@ func TestSupervisorOff(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := len(f.calls()); n != 0 {
 		t.Errorf("%d runs with the supervisor off", n)
+	}
+}
+
+// supervisor-answer-FR-001 (#1030): agentJSON accepts a final message
+// that is exactly one JSON object with no fence, keeps the fenced block
+// preferred, and still refuses prose around the object.
+func TestAgentJSON(t *testing.T) {
+	fenced, _ := json.Marshal(map[string]any{"kind": "escalate", "summary": "fenced"})
+	bare, _ := json.Marshal(map[string]any{"kind": "escalate", "summary": "bare"})
+
+	t.Run("fenced block preferred", func(t *testing.T) {
+		// Both forms in one text: the bare object is there first, and
+		// the fence must still win — the fenced form stays preferred.
+		out := agentText(string(bare) + "\n```json\n" + string(fenced) + "\n```")
+		block, err := agentJSON(out)
+		if err != nil {
+			t.Fatalf("agentJSON: %v", err)
+		}
+		if block != string(fenced) {
+			t.Errorf("block = %q, want the fenced block %q", block, fenced)
+		}
+	})
+
+	t.Run("bare object accepted", func(t *testing.T) {
+		// The text is one object with whitespace around it (agentJSON
+		// appends a newline per text part), so acceptance must trim and
+		// return the trimmed object.
+		out := agentText("  " + string(bare) + " ")
+		block, err := agentJSON(out)
+		if err != nil {
+			t.Fatalf("agentJSON: %v", err)
+		}
+		if block != string(bare) {
+			t.Errorf("block = %q, want the bare object %q", block, bare)
+		}
+	})
+
+	t.Run("bare object beats an error event", func(t *testing.T) {
+		// The fenced path's precedence: an answer that is there wins;
+		// a run error explains only a missing one.
+		errLine := []byte(`{"type":"error","error":{"name":"APIError","data":{"message":"stream hiccup"}}}` + "\n")
+		out := append(agentText(string(bare)), errLine...)
+		block, err := agentJSON(out)
+		if err != nil {
+			t.Fatalf("agentJSON: %v", err)
+		}
+		if block != string(bare) {
+			t.Errorf("block = %q, want the bare object %q", block, bare)
+		}
+	})
+
+	t.Run("prose around json refused", func(t *testing.T) {
+		out := agentText("Here is the answer:\n\n" + string(bare) + "\n\nHope that helps.")
+		_, err := agentJSON(out)
+		if err == nil || err.Error() != "the answer has no fenced json block" {
+			t.Errorf("err = %v, want %q", err, "the answer has no fenced json block")
+		}
+	})
+
+	t.Run("error event explains a missing answer", func(t *testing.T) {
+		// No fence and no bare object — prose the decoder refuses — so
+		// the error event answers for the missing answer: exactly "the
+		// run failed: " plus the message.
+		errLine := []byte(`{"type":"error","error":{"name":"APIError","data":{"message":"stream hiccup"}}}` + "\n")
+		out := append(agentText("I couldn't reach the API."), errLine...)
+		_, err := agentJSON(out)
+		if err == nil || err.Error() != "the run failed: stream hiccup" {
+			t.Errorf("err = %v, want %q", err, "the run failed: stream hiccup")
+		}
+	})
+
+	t.Run("long error event clips at the 160-byte bound", func(t *testing.T) {
+		// The same branch with a message past the bound: clip(msg, 160)
+		// keeps the first 159 bytes and marks the cut with an ellipsis.
+		errLine := []byte(`{"type":"error","error":{"name":"APIError","data":{"message":"` +
+			strings.Repeat("x", 300) + `"}}}` + "\n")
+		out := append(agentText("I couldn't reach the API."), errLine...)
+		_, err := agentJSON(out)
+		want := "the run failed: " + strings.Repeat("x", 159) + "…"
+		if err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	})
+}
+
+// supervisor-answer-FR-001 (#1030), task 1.2: isSingleJSONObject is the
+// whole contract behind agentJSON's bare-object fallback, pinned here on
+// its own. Yes belongs to one JSON object however it is laid out —
+// pretty-printed, nested, carrying multi-byte runes, padded with the
+// whitespace a stream leaves around it. Everything else refuses: that
+// is what keeps the fallback from eating prose, a lone array, or the
+// first of two answers.
+func TestIsSingleJSONObject(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		// Accept: one object, any layout.
+		{name: "object", in: `{"kind":"release"}`, want: true},
+		{name: "whitespace around object", in: "\n\t {\"kind\":\"release\"} \n", want: true},
+		{name: "pretty-printed object", in: "{\n  \"kind\": \"release\",\n  \"tag\": \"v0.8.1\"\n}", want: true},
+		{name: "nested object", in: `{"kind":"escalate","facts":{"prs":[1,2]}}`, want: true},
+		{name: "multi-byte runes in strings", in: `{"summary":"OSV est instable 🚀 — réexaminer"}`, want: true},
+
+		// Refuse: anything that is not one object.
+		{name: "array of objects", in: `[{"kind":"release"}]`, want: false},
+		{name: "empty array", in: `[]`, want: false},
+		{name: "string primitive", in: `"release"`, want: false},
+		{name: "number primitive", in: `42`, want: false},
+		{name: "boolean primitive", in: `true`, want: false},
+		{name: "null", in: `null`, want: false},
+		{name: "two objects", in: `{"a":1}{"b":2}`, want: false},
+		{name: "prose before object", in: "Here you go: {\"kind\":\"release\"}", want: false},
+		{name: "prose after object", in: "{\"kind\":\"release\"} hope that helps", want: false},
+		{name: "empty text", in: "", want: false},
+		{name: "whitespace only", in: "  \n\t", want: false},
+		{name: "braces without json", in: `{not json}`, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isSingleJSONObject(tc.in); got != tc.want {
+				t.Errorf("isSingleJSONObject(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -534,6 +757,9 @@ func TestSupervisorRunRefusedActionRetriedOnce(t *testing.T) {
 // answers end the run — a third, valid answer queued behind them never
 // runs — and what gh-hud files is the prose-only no-answer escalation:
 // the summary, no options, and none of the actions either try carried.
+// The proposal's note names both refusals (supervisor-answer-FR-003,
+// #1030): the repo the first answer reached for, and the structural
+// kind the retry tried.
 func TestSupervisorRunRefusedActionTwiceNoAnswer(t *testing.T) {
 	outOfScope := escalateWithAction(map[string]any{
 		// In every other way well-formed: only the repo is wrong, the
@@ -586,9 +812,15 @@ func TestSupervisorRunRefusedActionTwiceNoAnswer(t *testing.T) {
 	if !p.NoAnswer || p.Status != ProposalApplied || p.Decision.Kind != DecideEscalate {
 		t.Fatalf("proposal = %+v", p)
 	}
-	if !strings.HasPrefix(p.Decision.Summary, "the supervisor found no answer: ") ||
-		!strings.Contains(p.Note, `action kind "merge_pr" isn't one gh-hud runs`) {
-		t.Errorf("summary = %q, note = %q", p.Decision.Summary, p.Note)
+	if !strings.HasPrefix(p.Decision.Summary, "the supervisor found no answer: ") {
+		t.Errorf("summary = %q", p.Decision.Summary)
+	}
+	// supervisor-answer-FR-003 (#1030): both refusals reach the note —
+	// the out-of-scope repo the first answer carried and the structural
+	// kind the retry tried — joined, not just the last one.
+	wantNote := `refused: action 1: repo "other/r" isn't the case's repo; retry refused: action 1: action kind "merge_pr" isn't one gh-hud runs`
+	if p.Note != wantNote {
+		t.Errorf("note = %q, want %q", p.Note, wantNote)
 	}
 	if len(p.Decision.Actions) != 0 || len(p.Decision.Options) != 0 {
 		t.Errorf("no-answer escalate carries actions %+v and options %+v; it is prose-only",
@@ -601,6 +833,67 @@ func TestSupervisorRunRefusedActionTwiceNoAnswer(t *testing.T) {
 	d.AutoMerge(context.Background(), items)
 	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil || len(cs[0].Decision.Actions) != 0 {
 		t.Errorf("the case's decision = %+v; the no-answer escalate carries no actions", cs)
+	}
+}
+
+// supervisor-answer-FR-003 (#1030), the single-refusal scenario: when the
+// retry never ran — the context died with the first refusal standing —
+// askAgent returns that refusal alone, exactly as it stood, with no
+// "retry refused" fragment for a retry that never happened.
+func TestAskAgent_SingleRefusalWhenRetryNeverRan(t *testing.T) {
+	f := &fakeSupervisor{}
+	d := supervisedDispatcher(t, "act", f)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the run starts under a dead context: one attempt, no retry
+	refusal := errors.New("the answer has no fenced json block")
+	_, err := d.askAgent(ctx, "t", "brief", "x", func([]byte) error { return refusal })
+	if err == nil || err.Error() != refusal.Error() {
+		t.Errorf("err = %v, want the single refusal %q unchanged", err, refusal)
+	}
+	if !errors.Is(err, refusal) {
+		t.Error("the single refusal must come back as the error itself, not a wrapper")
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d runs, want 1: a dead context buys no retry", n)
+	}
+}
+
+// supervisor-answer-FR-003 (#1030) with the bound the spec review added:
+// each piece of the joined error is clipped to refusalNoteBound bytes —
+// a parse refusal can embed long agent output — so the note that lands
+// stays bounded while naming both failures, and both refusals stay
+// wrapped, so error-chain tooling reaches either cause through the join.
+func TestAskAgent_JoinedRefusalsAreBounded(t *testing.T) {
+	f := &fakeSupervisor{}
+	d := supervisedDispatcher(t, "act", f)
+	var n int
+	var first, retry error
+	_, err := d.askAgent(context.Background(), "t", "brief", "x", func([]byte) error {
+		n++
+		refusal := fmt.Errorf("%d: %s", n, strings.Repeat("a", 600))
+		if n == 1 {
+			first = refusal
+		} else {
+			retry = refusal
+		}
+		return refusal
+	})
+	if err == nil {
+		t.Fatal("askAgent succeeded; want both attempts refused")
+	}
+	// Each piece is clip(..., refusalNoteBound): the first 199 bytes of
+	// the refusal plus the ellipsis that marks the cut.
+	want := "refused: 1: " + strings.Repeat("a", 196) + "…; retry refused: 2: " + strings.Repeat("a", 196) + "…"
+	if err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	// The join wraps both pieces: errors.Is reaches the first answer's
+	// refusal and the retry's symmetrically, not just the last one.
+	if !errors.Is(err, first) {
+		t.Error("errors.Is(join, first refusal) = false; the join must keep the chain to both causes")
+	}
+	if !errors.Is(err, retry) {
+		t.Error("errors.Is(join, retry refusal) = false; the join must keep the chain")
 	}
 }
 

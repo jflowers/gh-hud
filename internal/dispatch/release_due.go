@@ -359,7 +359,20 @@ func (a releaseAnswer) decision(c Case, rc releaseCase) (Decision, error) {
 	if sum == "" {
 		return Decision{}, errors.New("the answer needs a summary")
 	}
-	if len(sum) > 300 || len(a.Options) > 5 {
+	// supervisor-answer-FR-002: a summary past the bound is a presentation
+	// problem, not a malformed answer, so it clips — marker inside the 300 —
+	// instead of refusing, the same deal checkDecision gives an escalate
+	// summary. Both branches compose dec.Summary from the clipped sum, and
+	// decision hands that Decision back by value: the clipped text needs no
+	// other channel. Every other bound — options, tag, wrap_up issues,
+	// kind — still refuses.
+	if s, clipped := clipSummary(sum); clipped {
+		sum = s
+	}
+	// The options bound keeps its long-standing refusal text — the tests
+	// quote it — even though the summary half of the message can no longer
+	// trigger it.
+	if len(a.Options) > 5 {
 		return Decision{}, errors.New("summary over 300 characters or more than 5 options")
 	}
 	dec := Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Options: a.Options}
@@ -434,7 +447,7 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	if err != nil {
 		p.NoAnswer, p.Note = true, err.Error()
 		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
-			Summary: "the supervisor found no answer: " + clip(err.Error(), 200),
+			Summary: noAnswerSummary(err),
 			Actions: []CaseAction{{Kind: CaseActionRelease, Label: "Cut Release " + rc.Next + "…", Repo: rc.Repo, Tag: rc.Next}}}
 	}
 	dec.Decided = time.Now()

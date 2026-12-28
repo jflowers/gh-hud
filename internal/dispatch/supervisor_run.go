@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -273,7 +274,7 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 		p.NoAnswer = true
 		p.Note = err.Error()
 		dec = Decision{Case: c.ID, Kind: DecideEscalate,
-			Summary: "the supervisor found no answer: " + clip(err.Error(), 200)}
+			Summary: noAnswerSummary(err)}
 	}
 	dec.Case = c.ID
 	dec.By = supervisorAgentName
@@ -349,6 +350,12 @@ func proposalID(c Case, now time.Time) string {
 	return hex.EncodeToString(sum[:])[:10]
 }
 
+// clip bounds display text — error notes, commands, stage reasons — at
+// n bytes, whitespace squeezed to single spaces and a bare ellipsis
+// marking the cut. Bytes are a budget here, so the cut can split a
+// multi-byte rune; a summary's bound is a contract
+// (supervisor-answer-FR-002), and summaries go through clipSummary
+// (supervisor.go) instead: rune-aware, marker visible.
 func clip(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > n {
@@ -445,7 +452,7 @@ func (d *Dispatcher) acceptDecision(dec Decision) error {
 	if tp == nil {
 		return errors.New("no refresh yet")
 	}
-	if err := tp.checkDecision(dec, openPRs(tp.items)); err != nil {
+	if err := tp.checkDecision(&dec, openPRs(tp.items)); err != nil {
 		return err
 	}
 	_, rest, _ := strings.Cut(dec.Case, "|")
@@ -639,7 +646,7 @@ func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string
 			if tp == nil {
 				perr = errors.New("no refresh yet")
 			} else {
-				perr = tp.checkDecision(dec, openPRs(tp.items))
+				perr = tp.checkDecision(&dec, openPRs(tp.items))
 			}
 		}
 		return perr
@@ -650,13 +657,77 @@ func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string
 	return dec, logPath, nil
 }
 
+// refusalNoteBound is the byte budget each refusal gets in askAgent's
+// joined error. Validation refusals are short, but a parse refusal —
+// "the json block doesn't parse: …" — can embed long agent output, and
+// the note the join lands in must stay bounded while both refusals stay
+// visible (the spec review's advisory on #1030). It is also the unit
+// refusalJoinBound composes, so the join's worst case is knowable and
+// the no-answer summary fits it whole.
+const refusalNoteBound = 200
+
+// refusalJoinBound is the byte budget noAnswerSummary clips the joined
+// refusal to: both pieces — each already held to refusalNoteBound by
+// joinRefusals — plus the "refused: " and "; retry refused: "
+// scaffolding the join adds, its exact worst case (supervisor-answer-
+// FR-003, #1030). That the pieces are pre-bounded is what makes a bound
+// this wide safe: the summary stays bounded, it just no longer cuts the
+// join where the second refusal begins — a refusalNoteBound clip did
+// whenever the first piece ran long, leaving the owner no wiser about
+// why the retry failed. The lengths mirror joinRefusals' format string;
+// keep them in step. A single refusal that never retried comes back
+// raw — nothing pre-bounded it — so the clip still matters there.
+const refusalJoinBound = 2*refusalNoteBound + len("refused: ") + len("; retry refused: ")
+
+// boundedRefusal carries one refusal — the first answer's or the
+// retry's — into the joined error with its text held to
+// refusalNoteBound bytes: Error() clips for display while Unwrap keeps
+// the chain, so errors.Is still reaches the refusal itself though the
+// joined note shows only its first bytes.
+type boundedRefusal struct{ err error }
+
+func (b boundedRefusal) Error() string { return clip(b.err.Error(), refusalNoteBound) }
+func (b boundedRefusal) Unwrap() error { return b.err }
+
+// joinRefusals shapes askAgent's final error (supervisor-answer-FR-003,
+// #1030): two refusals join as "refused: <first>; retry refused:
+// <last>", each piece bounded and both wrapped for the chain, so
+// errors.Is reaches either refusal through the join, and a run whose
+// retry never happened — last is nil — returns its one refusal alone,
+// with no "retry refused" fragment for a retry that never ran.
+func joinRefusals(first, last error) error {
+	if last == nil {
+		return first
+	}
+	return fmt.Errorf("refused: %w; retry refused: %w",
+		boundedRefusal{err: first}, boundedRefusal{err: last})
+}
+
+// noAnswerSummary is the escalation a case files when its run ended
+// with no valid answer (supervisor-answer-FR-003, #1030): the joined
+// refusal — both pieces, the first answer's and the retry's — under the
+// fixed prefix, clipped to refusalJoinBound so the whole join fits and
+// the owner sees why each answer was refused. runCase and
+// runReleaseCase share it, so the shared-failure and release paths
+// can't drift apart; Proposal.Note keeps the same joined error whole.
+func noAnswerSummary(err error) string {
+	return "the supervisor found no answer: " + clip(err.Error(), refusalJoinBound)
+}
+
 // askAgent runs the read-only hud-supervisor agent on a brief until check
 // accepts its output, at most twice: a refused answer gets exactly one
 // retry (FR-005), never more — its prompt is the refused-answer heading
 // plus check's error, sent in the session the run reported so the agent
 // keeps what it found and need only fix the answer; a run that left no
 // session starts over with the whole brief. A second refusal ends the
-// run with that error. It returns the run's log path.
+// run with both refusals joined, "refused: <first>; retry refused:
+// <last>" (supervisor-answer-FR-003, #1030): the case's note says both
+// things to fix, not just the last. Each piece is bounded at
+// refusalNoteBound bytes — a parse refusal can embed long agent output —
+// and both errors stay wrapped for error-chain tooling. When the
+// retry never ran, because the context died after the first refusal,
+// that refusal is returned alone: no "retry refused" for a retry that
+// never happened. It returns the run's log path.
 func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error) {
 	base := filepath.Join(d.o().StateDir, supervisorDir)
 	cfgDir := filepath.Join(base, "opencode")
@@ -687,7 +758,7 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 	logPath := filepath.Join(logs, time.Now().UTC().Format("20060102T150405")+"-"+id+".jsonl")
 	defer pruneLogs(logs)
 	prompt, session := brief, ""
-	var lastErr error
+	var firstErr, lastErr error
 	for attempt := 1; attempt <= 2; attempt++ {
 		out, err := run(ctx, supervisorSpec{Dir: work, ConfigDir: cfgDir, Model: d.o().Supervisor.Model,
 			Title: title, Prompt: prompt, Session: session})
@@ -699,7 +770,14 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 		if err != nil {
 			perr = fmt.Errorf("%w (run: %w)", perr, err)
 		}
-		lastErr = perr
+		// supervisor-answer-FR-003 (#1030): keep both refusals — the
+		// second used to overwrite the first, so the case's note could
+		// name only the last thing to fix.
+		if attempt == 1 {
+			firstErr = perr
+		} else {
+			lastErr = perr
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -713,7 +791,7 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 			prompt = brief + "\n\n" + refusal
 		}
 	}
-	return logPath, lastErr
+	return logPath, joinRefusals(firstErr, lastErr)
 }
 
 // autoQuestionFile is the auto-question plugin's config file in an
@@ -777,8 +855,10 @@ func pruneLogs(dir string) {
 }
 
 // parseProposal finds the proposal in an `opencode run --format json`
-// stream: the last fenced json block in the agent's text. The block
-// unmarshals straight into Decision, so an escalate answer's optional
+// stream: the last fenced json block in the agent's text, or — when
+// the text carries no fence — the whole text, which counts only when
+// it is exactly one JSON object (FR-001, #1030). The block unmarshals
+// straight into Decision, so an escalate answer's optional
 // actions array — the third answer format (#322,
 // contracts/supervisor-prompt.md) — lands in Decision.Actions through
 // CaseAction's own wire tags: no translation layer stands between what
@@ -803,8 +883,12 @@ func parseProposal(out []byte) (Decision, error) {
 	return dec, nil
 }
 
-// agentJSON is the last fenced json block in an `opencode run --format
-// json` stream's text, or why there is none.
+// agentJSON is the answer's json in an `opencode run --format json`
+// stream's text, or why there is none. The last fenced json block wins
+// when one is there; with no fence, the whole trimmed text counts as
+// the answer only when it is exactly one JSON object — a retry that
+// drops the fence but returns the right object must not be lost to
+// formatting alone (FR-001, #1030).
 func agentJSON(out []byte) (string, error) {
 	var text strings.Builder
 	var runErr string
@@ -831,8 +915,18 @@ func agentJSON(out []byte) (string, error) {
 			runErr = ev.Error.Data.Message
 		}
 	}
-	block, ok := lastJSONBlock(text.String())
+	s := text.String()
+	block, ok := lastJSONBlock(s)
 	if !ok {
+		// FR-001 (#1030): a retry can drop the fence and still end in
+		// a whole JSON object, so accept the trimmed text only when it
+		// is exactly one. A bare answer outranks an error event, as a
+		// fenced one does above: the error explains a missing answer,
+		// not a present one. Anything else keeps the refusals below.
+		trimmed := strings.TrimSpace(s)
+		if isSingleJSONObject(trimmed) {
+			return trimmed, nil
+		}
 		if runErr != "" {
 			return "", fmt.Errorf("the run failed: %s", clip(runErr, 160))
 		}
@@ -841,6 +935,10 @@ func agentJSON(out []byte) (string, error) {
 	return block, nil
 }
 
+// lastJSONBlock reports the last fenced json block in s and whether
+// one is there. Only when it reports none does agentJSON try the
+// bare-object fallback (FR-001, #1030), so a stream with prose and a
+// fence always reads the fence.
 func lastJSONBlock(s string) (string, bool) {
 	i := strings.LastIndex(s, "```json")
 	if i < 0 {
@@ -852,6 +950,26 @@ func lastJSONBlock(s string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(rest[:j]), true
+}
+
+// isSingleJSONObject reports whether s, a stream's text that carries no
+// fenced json block, is exactly one JSON object — the only bare form
+// agentJSON accepts (FR-001, #1030). json.Valid can't make that call:
+// it passes arrays and primitives as readily as objects, so one decoder
+// pass does the whole job — the single value must decode, be an object
+// (its first byte is '{'), and leave a second decode with nothing but
+// end of input, so prose, arrays, primitives and a second value all
+// refuse. Whitespace around the object is not prose: the decoder skips
+// it as json.Valid would, so the verdict never depends on the caller
+// trimming first — agentJSON still trims, for the text it returns.
+func isSingleJSONObject(s string) bool {
+	dec := json.NewDecoder(strings.NewReader(s))
+	var obj json.RawMessage
+	if err := dec.Decode(&obj); err != nil || len(obj) == 0 || obj[0] != '{' {
+		return false
+	}
+	var next json.RawMessage
+	return dec.Decode(&next) == io.EOF
 }
 
 // ---------------------------------------------------------------------------

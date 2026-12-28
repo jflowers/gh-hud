@@ -341,6 +341,14 @@ under [Unreleased] until a release tags them.
   red. A new `Base coverage` job tests the base commit alongside the PR's
   tests; `CI OK` fails when it or the gate doesn't pass on a code PR. The
   Gaze AI report moves to v2.11.0 too.
+
+- The supervisor's answer can be one bare JSON object: with no fence, the
+  whole trimmed final message is the answer exactly when it is one JSON
+  object. The fence stays preferred; prose, a second object or a non-object
+  is still refused. An over-long summary clips to 300 characters with a
+  `… [clipped]` note instead of refusing, for supervisor and release
+  answers alike; every other bound refuses as before (#1030).
+  - Spec: `openspec/changes/don-t-lose-a-valid-supervisor-answer-to/specs/supervisor-answer/spec.md`
 - Gaze and vibe-check now block a merge. `CI OK` needs two more jobs on code
   pull requests: `Gaze Gate`, which fails when CRAPload or GazeCRAPload goes
   over main's own numbers, and vibe-check's `structural-gate`, moved into
@@ -417,6 +425,15 @@ under [Unreleased] until a release tags them.
   Gaze Gate and the Structural Gate (`.uf/quality-gates.yaml`). A Gaze AI
   Report whose runner died used to turn an approval into a change request,
   though `main` doesn't require it.
+
+- A correct supervisor answer is no longer lost to formatting (#1030). On
+  2026-12-26 the supervisor correctly answered a release case — release
+  `v0.8.1` — and gh-hud refused both attempts: the first for a summary over
+  300 characters, the retry for dropping the json fence, and the escalation
+  showed only the second refusal. When both attempts are refused, the case
+  now shows both — `refused: <first>; retry refused: <last>`, each piece
+  held to 200 bytes — in its summary and note.
+  - Spec: `openspec/changes/don-t-lose-a-valid-supervisor-answer-to/specs/supervisor-answer/spec.md`
 
 - A lean run on the hub that traps or ignores SIGTERM no longer outlives
   a cancel or the `lean_max_run` cap. Both sent only SIGTERM, which the
