@@ -390,6 +390,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean run that exits without the CLI's result says why: its failure
+  reason carries what claude wrote to stderr (`claude exited 1 without a
+  result: Error: Invalid API key`), wherever a run's failure reason
+  shows. The reason used to be only the exit code; the stderr sat in the
+  run's log, which nothing showed (#675).
+
 - A lean run on a worker whose dispatch is cancelled while the hub waits
   for its launcher now says so (`stopped waiting for the launcher on …:
   context canceled`), wrapping the context's error, instead of reporting

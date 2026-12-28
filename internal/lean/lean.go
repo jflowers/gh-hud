@@ -235,6 +235,30 @@ func events(log []byte) []event {
 	}
 }
 
+// stderrMax caps how much of what the CLI wrote to stderr a verdict
+// keeps; the caller truncates further to fit its outcome.
+const stderrMax = 1000
+
+// stderr is what the CLI wrote to a run's log besides its events (its
+// stderr, or the launch script's own complaint), on one line: each line
+// trimmed, blank lines and JSON ones (events, whole or cut off) left out,
+// "; " between them. It's "" when there is none.
+func stderr(log []byte) string {
+	var said []string
+	for line := range strings.Lines(string(log)) {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" || strings.HasPrefix(line, "{") {
+			continue
+		}
+		said = append(said, line)
+	}
+	out := strings.Join(said, "; ")
+	if r := []rune(out); len(r) > stderrMax {
+		out = string(r[:stderrMax]) + "…"
+	}
+	return out
+}
+
 // Statuses a run-result line can carry.
 const (
 	StatusDone    = "done"
@@ -321,6 +345,9 @@ func Judge(log []byte, exit *int) (Verdict, int) {
 		why := "the agent was stopped before it finished"
 		if exit != nil {
 			why = fmt.Sprintf("claude exited %d without a result", *exit)
+		}
+		if said := stderr(log); said != "" {
+			why += ": " + said
 		}
 		return fail("", why)
 	}

@@ -39,6 +39,9 @@ func TestJudgeLean(t *testing.T) {
 		{"cli error", `{"type":"result","is_error":true,"result":"Not logged in"}`, n(1), 1, 0, "Not logged in"},
 		{"no result", `{"type":"system"}`, n(3), 1, 0, "claude exited 3 without a result"},
 		{"killed", `{"type":"assi`, nil, 1, 0, "the agent was stopped before it finished"},
+		{"no result, stderr", "{\"type\":\"system\"}\nError:   Invalid API key\n\n  · Please run /login\n{\"type\":\"assi", n(1), 1, 0, "claude exited 1 without a result: Error: Invalid API key; · Please run /login"},
+		{"not installed", "claude isn't installed\n", n(127), 1, 0, "claude exited 127 without a result: claude isn't installed"},
+		{"killed, stderr", "{\"type\":\"system\"}\nfetch failed\n", nil, 1, 0, "the agent was stopped before it finished: fetch failed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,6 +57,18 @@ func TestJudgeLean(t *testing.T) {
 				t.Errorf("status %q, want %q", v.Status, want)
 			}
 		})
+	}
+}
+
+// What the CLI wrote to stderr is capped, so a log full of it can't flood
+// the reason.
+func TestJudge_StderrCapped(t *testing.T) {
+	one := 1
+	line := strings.Repeat("x", 600)
+	v, _ := Judge([]byte(line+"\n"+line+"\n"+line+"\n"), &one)
+	want := "claude exited 1 without a result: " + line + "; " + line[:398] + "…"
+	if v.Reason != want {
+		t.Errorf("reason = %q (%d runes), want %d runes", v.Reason, len([]rune(v.Reason)), len([]rune(want)))
 	}
 }
 
