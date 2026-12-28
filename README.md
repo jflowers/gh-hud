@@ -2539,6 +2539,9 @@ and never starts itself.
   with commits pushed is recorded as `done`. One that takes over 4 hours
   is stopped. `[dispatch] lean_max_run` (default
   `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
+  A run that ends without the CLI's result says why with what the CLI
+  wrote to stderr, on one line (`claude exited 1 without a result: Error:
+  Invalid API key`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
   A worker's run never depended on the hub's process. A local run the
   restarted hub finds past the cap is stopped outright when the hub
