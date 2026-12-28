@@ -114,6 +114,13 @@ func (d *Dispatcher) cancelRun(ctx context.Context, id, moot string) error {
 			d.uncancel(rec)
 			return fmt.Errorf("stop pid %d: %w", rec.PID, err)
 		}
+		if rec.Agent != "" {
+			// lean's wrapper traps TERM until the agent is gone; the
+			// reaper SIGKILLs a group still there leanGrace from now.
+			d.mu.Lock()
+			d.noteLeanTermLocked(id, time.Now())
+			d.mu.Unlock()
+		}
 		return nil
 	}
 	m := d.machineFor(rec.Machine)

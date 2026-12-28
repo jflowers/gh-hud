@@ -390,6 +390,13 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean run on the hub that traps or ignores SIGTERM no longer outlives
+  a cancel or the `lean_max_run` cap. Both sent only SIGTERM, which the
+  run's wrapper traps until the agent is gone, so a wedged agent kept its
+  checkout and slot. The group now gets SIGKILL once the first SIGTERM
+  is 15 seconds old, as a worker's run already did. A cancel from before
+  a hub restart gets the same grace from the restarted hub's first check.
+
 - A lean run that exits without the CLI's result says why: its failure
   reason carries what claude wrote to stderr (`claude exited 1 without a
   result: Error: Invalid API key`), wherever a run's failure reason

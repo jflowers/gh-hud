@@ -469,11 +469,11 @@ type Dispatcher struct {
 	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
 	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
 	leanProbed   map[string]time.Time // run ID → when its last probe went out
-	leanTermed   map[string]time.Time // run ID → when a remote run past its cap was first sent SIGTERM
+	leanTermed   map[string]time.Time // run ID → when a lean run past its cap, or cancelled on the hub, was first sent SIGTERM
 
 	// leanStartWait is how long a remote launcher has to write its process
 	// group; leanProbeEvery is how often a remote lean run is asked
-	// whether it's still going; leanKillGrace is how long a remote run
+	// whether it's still going; leanKillGrace is how long a lean run
 	// has between SIGTERM and SIGKILL (lean.go). Fields, not package
 	// vars, so a test tunes its own dispatcher without racing the reaper.
 	leanStartWait  time.Duration
