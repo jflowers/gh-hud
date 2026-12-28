@@ -104,6 +104,20 @@ func (d *fakeDisp) Approve(id string) error { d.record("Approve %s", id); return
 
 func (d *fakeDisp) Reject(id string) error { d.record("Reject %s", id); return nil }
 
+func (d *fakeDisp) ListDecisions(f dispatch.Filter) (dispatch.DecisionLogPage, error) {
+	// The ask records only the terms it carries, so the line matches
+	// the hubtest Fake's trimmed "ListDecisions <repo> <case id>".
+	call := "ListDecisions"
+	if f.Repo != "" {
+		call += " " + f.Repo
+	}
+	if f.CaseID != "" {
+		call += " " + f.CaseID
+	}
+	d.record("%s", call)
+	return d.decisions, nil
+}
+
 func (d *fakeDisp) ExecuteCaseAction(_ context.Context, id string, idx int) (*dispatch.ExecutionResult, error) {
 	d.record("ExecuteCaseAction %s %d", id, idx)
 	return &dispatch.ExecutionResult{Status: dispatch.ExecutionOK, Result: "ran", CaseID: id, ActionIndex: idx}, nil
@@ -510,6 +524,36 @@ func TestProposalCommands(t *testing.T) {
 	}
 	if calls := d.Calls(); !slices.Contains(calls, "Approve p1") || !slices.Contains(calls, "Reject p2") {
 		t.Errorf("calls = %v", calls)
+	}
+}
+
+func TestListDecisions(t *testing.T) {
+	// The hub routes the read through its dispatcher and hands the
+	// page back as-is — entries, total and the corrupt-line warnings;
+	// a hub with no dispatcher says ErrNoDispatch, the refusal every
+	// dispatch-backed call shares.
+	want := dispatch.DecisionLogPage{
+		Entries:  []dispatch.DecisionLogEntry{{ID: "e1", CaseID: "shared_failure|acme/app|ci", Repo: "acme/app"}},
+		Total:    1,
+		Warnings: []string{"decisions-log: skipping corrupt entry line 2: not json"},
+	}
+	d := &fakeDisp{owner: false, decisions: want}
+	h := withItems(t, d)
+	page, err := h.ListDecisions(t.Context(), dispatch.Filter{Repo: "acme/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != want.Total || len(page.Entries) != 1 || page.Entries[0].ID != "e1" {
+		t.Errorf("page = %+v, want the dispatcher's page whole", page)
+	}
+	if len(page.Warnings) != 1 || page.Warnings[0] != want.Warnings[0] {
+		t.Errorf("warnings = %q, want the read's carried back", page.Warnings)
+	}
+	if calls := d.Calls(); !slices.Contains(calls, "ListDecisions acme/app") {
+		t.Errorf("calls = %v, want the filter handed to the dispatcher", calls)
+	}
+	if _, err := withItems(t, nil).ListDecisions(t.Context(), dispatch.Filter{}); !errors.Is(err, ErrNoDispatch) {
+		t.Errorf("err = %v, want ErrNoDispatch", err)
 	}
 }
 

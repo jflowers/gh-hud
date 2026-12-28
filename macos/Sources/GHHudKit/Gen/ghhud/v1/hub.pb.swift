@@ -1550,6 +1550,78 @@ public nonisolated struct Ghhud_V1_CancelPendingActionResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct Ghhud_V1_ListDecisionsRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// owner/name; "" is all
+  public var repo: String = String()
+
+  /// an exact Case.id; "" is all
+  public var caseID: String = String()
+
+  /// since and until bound decided_at, inclusively. An unset since means
+  /// the oldest the log keeps: entries older than 180 days are never
+  /// returned. An unset until means now.
+  public var since: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_since ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_since = newValue}
+  }
+  /// Returns true if `since` has been explicitly set.
+  public var hasSince: Bool {self._since != nil}
+  /// Clears the value of `since`. Subsequent reads from it will return its default value.
+  public mutating func clearSince() {self._since = nil}
+
+  public var until: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_until ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_until = newValue}
+  }
+  /// Returns true if `until` has been explicitly set.
+  public var hasUntil: Bool {self._until != nil}
+  /// Clears the value of `until`. Subsequent reads from it will return its default value.
+  public mutating func clearUntil() {self._until = nil}
+
+  /// open set: owner, council, rule
+  public var settledBy: String = String()
+
+  /// open set: unknown, check_passed
+  public var outcome: String = String()
+
+  /// 1 to 1000; 0 asks for 100
+  public var limit: Int32 = 0
+
+  public var offset: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _since: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _until: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+}
+
+public nonisolated struct Ghhud_V1_ListDecisionsResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// newest first
+  public var entries: [Ghhud_V1_DecisionLogEntry] = []
+
+  /// total is the matching entries before limit and offset, within the
+  /// 180-day window.
+  public var total: Int32 = 0
+
+  /// warnings are corrupt or partial log lines the read skipped; the
+  /// valid entries around them still answer.
+  public var warnings: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Ghhud_V1_EnrollEpicRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3878,6 +3950,203 @@ public nonisolated struct Ghhud_V1_Proposal: @unchecked Sendable {
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// DecisionLogEntry is one settled case's record in the durable decision
+/// log (#1032, dispatch.DecisionLogEntry), kept after the case closes or
+/// its facts change. Facts, brief and proposal are as they were when the
+/// case was settled; a reopened case settles into a new entry, and the
+/// old one keeps what it recorded.
+public nonisolated struct Ghhud_V1_DecisionLogEntry: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// fresh at settlement; a reopened case gets a new one
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
+
+  /// Case.id (kind|repo|check)
+  public var caseID: String {
+    get {_storage._caseID}
+    set {_uniqueStorage()._caseID = newValue}
+  }
+
+  /// the case's kind, open set (Case.kind)
+  public var kind: String {
+    get {_storage._kind}
+    set {_uniqueStorage()._kind = newValue}
+  }
+
+  /// owner/name, copied so filters need not parse case_id
+  public var repo: String {
+    get {_storage._repo}
+    set {_uniqueStorage()._repo = newValue}
+  }
+
+  public var check: String {
+    get {_storage._check}
+    set {_uniqueStorage()._check = newValue}
+  }
+
+  /// as the case stood when it was settled
+  public var facts: Ghhud_V1_CaseFacts {
+    get {_storage._facts ?? Ghhud_V1_CaseFacts()}
+    set {_uniqueStorage()._facts = newValue}
+  }
+  /// Returns true if `facts` has been explicitly set.
+  public var hasFacts: Bool {_storage._facts != nil}
+  /// Clears the value of `facts`. Subsequent reads from it will return its default value.
+  public mutating func clearFacts() {_uniqueStorage()._facts = nil}
+
+  /// brief is what the supervisor or council was given about the case.
+  public var brief: String {
+    get {_storage._brief}
+    set {_uniqueStorage()._brief = newValue}
+  }
+
+  /// proposal is the proposal as it was emitted; applied may differ (the
+  /// owner's different choice).
+  public var proposal: Ghhud_V1_ProposalSnapshot {
+    get {_storage._proposal ?? Ghhud_V1_ProposalSnapshot()}
+    set {_uniqueStorage()._proposal = newValue}
+  }
+  /// Returns true if `proposal` has been explicitly set.
+  public var hasProposal: Bool {_storage._proposal != nil}
+  /// Clears the value of `proposal`. Subsequent reads from it will return its default value.
+  public mutating func clearProposal() {_uniqueStorage()._proposal = nil}
+
+  /// opinions are a council case's opinions, each with the model that
+  /// gave it; empty when none were.
+  public var opinions: [Ghhud_V1_Opinion] {
+    get {_storage._opinions}
+    set {_uniqueStorage()._opinions = newValue}
+  }
+
+  /// open set: owner, council, rule
+  public var settledBy: String {
+    get {_storage._settledBy}
+    set {_uniqueStorage()._settledBy = newValue}
+  }
+
+  /// open set: approved, rejected, different_choice, applied
+  public var settlement: String {
+    get {_storage._settlement}
+    set {_uniqueStorage()._settlement = newValue}
+  }
+
+  /// applied is the decision that was applied, when one was; unset when
+  /// nothing was (a rejected proposal).
+  public var applied: Ghhud_V1_Decision {
+    get {_storage._applied ?? Ghhud_V1_Decision()}
+    set {_uniqueStorage()._applied = newValue}
+  }
+  /// Returns true if `applied` has been explicitly set.
+  public var hasApplied: Bool {_storage._applied != nil}
+  /// Clears the value of `applied`. Subsequent reads from it will return its default value.
+  public mutating func clearApplied() {_uniqueStorage()._applied = nil}
+
+  /// run_ids link the settlement's runs by id only: what a run did stays
+  /// on the run (Snapshot.runs), and an id no longer there is still a
+  /// valid link.
+  public var runIds: [String] {
+    get {_storage._runIds}
+    set {_uniqueStorage()._runIds = newValue}
+  }
+
+  /// outcome is open set: "unknown" until observed (never guessed), or
+  /// "check_passed" once a refresh saw the failing check pass.
+  public var outcome: String {
+    get {_storage._outcome}
+    set {_uniqueStorage()._outcome = newValue}
+  }
+
+  /// when the case was settled
+  public var decidedAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._decidedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._decidedAt = newValue}
+  }
+  /// Returns true if `decidedAt` has been explicitly set.
+  public var hasDecidedAt: Bool {_storage._decidedAt != nil}
+  /// Clears the value of `decidedAt`. Subsequent reads from it will return its default value.
+  public mutating func clearDecidedAt() {_uniqueStorage()._decidedAt = nil}
+
+  /// unset until the outcome was seen
+  public var observedAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._observedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._observedAt = newValue}
+  }
+  /// Returns true if `observedAt` has been explicitly set.
+  public var hasObservedAt: Bool {_storage._observedAt != nil}
+  /// Clears the value of `observedAt`. Subsequent reads from it will return its default value.
+  public mutating func clearObservedAt() {_uniqueStorage()._observedAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// ProposalSnapshot is the proposal a settled case was decided on, as the
+/// supervisor emitted it (dispatch.ProposalSnapshot).
+public nonisolated struct Ghhud_V1_ProposalSnapshot: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Proposal.id
+  public var id: String = String()
+
+  public var summary: String = String()
+
+  public var options: [String] = []
+
+  /// actions are the concrete steps the proposal offered (#322), as
+  /// CaseAction; only what its kind uses is set.
+  public var actions: [Ghhud_V1_CaseAction] = []
+
+  /// the decision kind it proposed, open set (Decision.kind)
+  public var kind: String = String()
+
+  /// the supervisor agent that proposed it
+  public var by: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Opinion is one council member's or the supervisor's judgment on a case
+/// (dispatch.Opinion), stored as part of an entry, not separately.
+public nonisolated struct Ghhud_V1_Opinion: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the model identifier, e.g. provider/model
+  public var model: String = String()
+
+  /// the judgment, clipped
+  public var text: String = String()
+
+  /// when it was given
+  public var createdAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_createdAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_createdAt = newValue}
+  }
+  /// Returns true if `createdAt` has been explicitly set.
+  public var hasCreatedAt: Bool {self._createdAt != nil}
+  /// Clears the value of `createdAt`. Subsequent reads from it will return its default value.
+  public mutating func clearCreatedAt() {self._createdAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _createdAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// Epic is an enrolled epic (epic.Epic).
@@ -8251,6 +8520,115 @@ nonisolated extension Ghhud_V1_CancelPendingActionResponse: SwiftProtobuf.Messag
   }
 }
 
+nonisolated extension Ghhud_V1_ListDecisionsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListDecisionsRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}repo\0\u{3}case_id\0\u{1}since\0\u{1}until\0\u{3}settled_by\0\u{1}outcome\0\u{1}limit\0\u{1}offset\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.caseID) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._since) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._until) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.settledBy) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.outcome) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.limit) }()
+      case 8: try { try decoder.decodeSingularInt32Field(value: &self.offset) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 1)
+    }
+    if !self.caseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.caseID, fieldNumber: 2)
+    }
+    try { if let v = self._since {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._until {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if !self.settledBy.isEmpty {
+      try visitor.visitSingularStringField(value: self.settledBy, fieldNumber: 5)
+    }
+    if !self.outcome.isEmpty {
+      try visitor.visitSingularStringField(value: self.outcome, fieldNumber: 6)
+    }
+    if self.limit != 0 {
+      try visitor.visitSingularInt32Field(value: self.limit, fieldNumber: 7)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularInt32Field(value: self.offset, fieldNumber: 8)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ListDecisionsRequest, rhs: Ghhud_V1_ListDecisionsRequest) -> Bool {
+    if lhs.repo != rhs.repo {return false}
+    if lhs.caseID != rhs.caseID {return false}
+    if lhs._since != rhs._since {return false}
+    if lhs._until != rhs._until {return false}
+    if lhs.settledBy != rhs.settledBy {return false}
+    if lhs.outcome != rhs.outcome {return false}
+    if lhs.limit != rhs.limit {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ListDecisionsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListDecisionsResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}entries\0\u{1}total\0\u{1}warnings\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.entries) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.total) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.warnings) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.entries.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.entries, fieldNumber: 1)
+    }
+    if self.total != 0 {
+      try visitor.visitSingularInt32Field(value: self.total, fieldNumber: 2)
+    }
+    if !self.warnings.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.warnings, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ListDecisionsResponse, rhs: Ghhud_V1_ListDecisionsResponse) -> Bool {
+    if lhs.entries != rhs.entries {return false}
+    if lhs.total != rhs.total {return false}
+    if lhs.warnings != rhs.warnings {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Ghhud_V1_EnrollEpicRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EnrollEpicRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}target\0")
@@ -12001,6 +12379,280 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_DecisionLogEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DecisionLogEntry"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}case_id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}brief\0\u{1}proposal\0\u{1}opinions\0\u{3}settled_by\0\u{1}settlement\0\u{1}applied\0\u{3}run_ids\0\u{1}outcome\0\u{3}decided_at\0\u{3}observed_at\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _caseID: String = String()
+    var _kind: String = String()
+    var _repo: String = String()
+    var _check: String = String()
+    var _facts: Ghhud_V1_CaseFacts? = nil
+    var _brief: String = String()
+    var _proposal: Ghhud_V1_ProposalSnapshot? = nil
+    var _opinions: [Ghhud_V1_Opinion] = []
+    var _settledBy: String = String()
+    var _settlement: String = String()
+    var _applied: Ghhud_V1_Decision? = nil
+    var _runIds: [String] = []
+    var _outcome: String = String()
+    var _decidedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _observedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _caseID = source._caseID
+      _kind = source._kind
+      _repo = source._repo
+      _check = source._check
+      _facts = source._facts
+      _brief = source._brief
+      _proposal = source._proposal
+      _opinions = source._opinions
+      _settledBy = source._settledBy
+      _settlement = source._settlement
+      _applied = source._applied
+      _runIds = source._runIds
+      _outcome = source._outcome
+      _decidedAt = source._decidedAt
+      _observedAt = source._observedAt
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._caseID) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._kind) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._repo) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._check) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._facts) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._brief) }()
+        case 8: try { try decoder.decodeSingularMessageField(value: &_storage._proposal) }()
+        case 9: try { try decoder.decodeRepeatedMessageField(value: &_storage._opinions) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._settledBy) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._settlement) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._applied) }()
+        case 13: try { try decoder.decodeRepeatedStringField(value: &_storage._runIds) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._outcome) }()
+        case 15: try { try decoder.decodeSingularMessageField(value: &_storage._decidedAt) }()
+        case 16: try { try decoder.decodeSingularMessageField(value: &_storage._observedAt) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._caseID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._caseID, fieldNumber: 2)
+      }
+      if !_storage._kind.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._kind, fieldNumber: 3)
+      }
+      if !_storage._repo.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._repo, fieldNumber: 4)
+      }
+      if !_storage._check.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._check, fieldNumber: 5)
+      }
+      try { if let v = _storage._facts {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      if !_storage._brief.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._brief, fieldNumber: 7)
+      }
+      try { if let v = _storage._proposal {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      } }()
+      if !_storage._opinions.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._opinions, fieldNumber: 9)
+      }
+      if !_storage._settledBy.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._settledBy, fieldNumber: 10)
+      }
+      if !_storage._settlement.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._settlement, fieldNumber: 11)
+      }
+      try { if let v = _storage._applied {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+      if !_storage._runIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._runIds, fieldNumber: 13)
+      }
+      if !_storage._outcome.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._outcome, fieldNumber: 14)
+      }
+      try { if let v = _storage._decidedAt {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      } }()
+      try { if let v = _storage._observedAt {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
+      } }()
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_DecisionLogEntry, rhs: Ghhud_V1_DecisionLogEntry) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._caseID != rhs_storage._caseID {return false}
+        if _storage._kind != rhs_storage._kind {return false}
+        if _storage._repo != rhs_storage._repo {return false}
+        if _storage._check != rhs_storage._check {return false}
+        if _storage._facts != rhs_storage._facts {return false}
+        if _storage._brief != rhs_storage._brief {return false}
+        if _storage._proposal != rhs_storage._proposal {return false}
+        if _storage._opinions != rhs_storage._opinions {return false}
+        if _storage._settledBy != rhs_storage._settledBy {return false}
+        if _storage._settlement != rhs_storage._settlement {return false}
+        if _storage._applied != rhs_storage._applied {return false}
+        if _storage._runIds != rhs_storage._runIds {return false}
+        if _storage._outcome != rhs_storage._outcome {return false}
+        if _storage._decidedAt != rhs_storage._decidedAt {return false}
+        if _storage._observedAt != rhs_storage._observedAt {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_ProposalSnapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProposalSnapshot"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}summary\0\u{1}options\0\u{1}actions\0\u{1}kind\0\u{1}by\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.options) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.actions) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.by) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 2)
+    }
+    if !self.options.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.options, fieldNumber: 3)
+    }
+    if !self.actions.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.actions, fieldNumber: 4)
+    }
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 5)
+    }
+    if !self.by.isEmpty {
+      try visitor.visitSingularStringField(value: self.by, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ProposalSnapshot, rhs: Ghhud_V1_ProposalSnapshot) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.summary != rhs.summary {return false}
+    if lhs.options != rhs.options {return false}
+    if lhs.actions != rhs.actions {return false}
+    if lhs.kind != rhs.kind {return false}
+    if lhs.by != rhs.by {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_Opinion: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Opinion"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}model\0\u{1}text\0\u{3}created_at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._createdAt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    try { if let v = self._createdAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_Opinion, rhs: Ghhud_V1_Opinion) -> Bool {
+    if lhs.model != rhs.model {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs._createdAt != rhs._createdAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

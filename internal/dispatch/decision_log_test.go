@@ -1,0 +1,2604 @@
+package dispatch
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+// baseEntry mints a fully-populated entry for the table tests: every
+// field set, every facts sub-field non-zero, so a case only breaks what
+// its mutation touches.
+func baseEntry() DecisionLogEntry {
+	return newDecisionLogEntry(Case{
+		ID:        caseID(CaseSharedFailure, "acme/app", "ci"),
+		Kind:      CaseSharedFailure,
+		Repo:      "acme/app",
+		Check:     "ci",
+		CaseFacts: CaseFacts{PRs: []int{40, 41}, OnBase: true, BaseOID: "abc123def", Stamp: "head-1"},
+	})
+}
+
+func TestNewDecisionLogEntry_CopiesCaseIdentity(t *testing.T) {
+	c := Case{
+		ID:        caseID(CaseSharedFailure, "acme/app", "lint"),
+		Kind:      CaseSharedFailure,
+		Repo:      "acme/app",
+		Check:     "lint",
+		CaseFacts: CaseFacts{PRs: []int{7}, OnBase: false, BaseOID: "def456", Stamp: "head-2"},
+	}
+	e := newDecisionLogEntry(c)
+	if e.CaseID != "shared_failure|acme/app|lint" {
+		t.Errorf("CaseID = %q, want %q", e.CaseID, "shared_failure|acme/app|lint")
+	}
+	if e.Kind != CaseSharedFailure {
+		t.Errorf("Kind = %q, want %q", e.Kind, CaseSharedFailure)
+	}
+	if e.Repo != "acme/app" {
+		t.Errorf("Repo = %q, want %q", e.Repo, "acme/app")
+	}
+	if e.Check != "lint" {
+		t.Errorf("Check = %q, want %q", e.Check, "lint")
+	}
+	if len(e.Facts.PRs) != 1 || e.Facts.PRs[0] != 7 {
+		t.Errorf("Facts.PRs = %v, want [7]", e.Facts.PRs)
+	}
+	if e.Facts.OnBase {
+		t.Error("Facts.OnBase = true, want false")
+	}
+	if e.Facts.BaseOID != "def456" {
+		t.Errorf("Facts.BaseOID = %q, want %q", e.Facts.BaseOID, "def456")
+	}
+	if e.Facts.Stamp != "head-2" {
+		t.Errorf("Facts.Stamp = %q, want %q", e.Facts.Stamp, "head-2")
+	}
+	// The id is a minted uuid v4: uuid-shaped, with the version nibble
+	// fixed at 4 (data-model.md: ULID/uuid v4, unique per entry).
+	if !uuidShape(e.ID) {
+		t.Errorf("ID = %q, want a uuid-shaped id", e.ID)
+	}
+	if e.ID[14] != '4' {
+		t.Errorf("ID = %q, want version 4 at offset 14", e.ID)
+	}
+}
+
+func TestNewDecisionLogEntry_ClonesPRs(t *testing.T) {
+	prs := []int{40, 41}
+	e := newDecisionLogEntry(Case{
+		ID:        caseID(CaseSharedFailure, "acme/app", "ci"),
+		Kind:      CaseSharedFailure,
+		Repo:      "acme/app",
+		Check:     "ci",
+		CaseFacts: CaseFacts{PRs: prs},
+	})
+	// The case keeps moving after a settlement; the entry must not.
+	prs[0] = 99
+	if e.Facts.PRs[0] != 40 {
+		t.Errorf("Facts.PRs[0] = %d, want 40: the entry aliases the case's slice", e.Facts.PRs[0])
+	}
+}
+
+func TestNewDecisionLogEntry_MintsUniqueIDs(t *testing.T) {
+	c := Case{
+		ID:    caseID(CaseSharedFailure, "acme/app", "ci"),
+		Kind:  CaseSharedFailure,
+		Repo:  "acme/app",
+		Check: "ci",
+	}
+	seen := make(map[string]bool)
+	for range 100 {
+		e := newDecisionLogEntry(c)
+		if seen[e.ID] {
+			t.Fatalf("ID %q minted twice: entries must be unique per settlement", e.ID)
+		}
+		seen[e.ID] = true
+	}
+}
+
+func TestNewDecisionLogEntry_StampsTheSettlementMoment(t *testing.T) {
+	// The bracket is exact, never a timing bet: the mint takes its stamp
+	// between two reads of the same clock, so the stamp must land inside
+	// them.
+	before := time.Now().UTC()
+	e := newDecisionLogEntry(Case{
+		ID:    caseID(CaseSharedFailure, "acme/app", "ci"),
+		Kind:  CaseSharedFailure,
+		Repo:  "acme/app",
+		Check: "ci",
+	})
+	after := time.Now().UTC()
+	if e.DecidedAt.IsZero() {
+		t.Fatal("DecidedAt = zero, want the settlement moment stamped")
+	}
+	if e.DecidedAt.Location() != time.UTC {
+		t.Errorf("DecidedAt location = %v, want UTC: data-model.md fixes RFC3339Nano UTC", e.DecidedAt.Location())
+	}
+	if e.DecidedAt.Before(before) || e.DecidedAt.After(after) {
+		t.Errorf("DecidedAt = %v, want it inside the mint bracket [%v, %v]", e.DecidedAt, before, after)
+	}
+	// Nothing is observed at settlement, so the observation pair starts
+	// absent — an outcome is never guessed (FR-008) — and the minted
+	// entry passes the gate exactly as the write path will send it.
+	if e.Outcome != "" {
+		t.Errorf("Outcome = %q, want absent at settlement", e.Outcome)
+	}
+	if e.ObservedAt != nil {
+		t.Errorf("ObservedAt = %v, want nil until an outcome is observed", *e.ObservedAt)
+	}
+	if err := e.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil: the minted stamp must pass the gate", err)
+	}
+}
+
+func TestDecisionLogEntry_Validate_AcceptsBoundedIdentity(t *testing.T) {
+	t.Run("minted entry", func(t *testing.T) {
+		if err := baseEntry().validate(); err != nil {
+			t.Errorf("validate() = %v, want nil", err)
+		}
+	})
+	t.Run("case id at the 512-rune bound", func(t *testing.T) {
+		// 14 + 1 + 494 + 1 + 2 = 512 runes — multibyte, so a byte count
+		// would overcount it and break the bound's meaning.
+		repo := strings.Repeat("é", 494)
+		e := newDecisionLogEntry(Case{
+			ID:    caseID(CaseSharedFailure, repo, "ci"),
+			Kind:  CaseSharedFailure,
+			Repo:  repo,
+			Check: "ci",
+		})
+		if err := e.validate(); err != nil {
+			t.Errorf("validate() = %v, want nil at exactly maxCaseID runes", err)
+		}
+	})
+}
+
+func TestDecisionLogEntry_Validate_RejectsBadIdentity(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(*DecisionLogEntry)
+		wantErr []error
+	}{
+		{
+			name:    "empty id",
+			mutate:  func(e *DecisionLogEntry) { e.ID = "" },
+			wantErr: []error{errBadDecisionLogEntry},
+		},
+		{
+			name:    "empty kind",
+			mutate:  func(e *DecisionLogEntry) { e.Kind = "" },
+			wantErr: []error{errBadDecisionLogEntry},
+		},
+		{
+			name:    "empty repo",
+			mutate:  func(e *DecisionLogEntry) { e.Repo = "" },
+			wantErr: []error{errBadDecisionLogEntry},
+		},
+		{
+			name:    "empty check",
+			mutate:  func(e *DecisionLogEntry) { e.Check = "" },
+			wantErr: []error{errBadDecisionLogEntry},
+		},
+		{
+			name:    "empty case id",
+			mutate:  func(e *DecisionLogEntry) { e.CaseID = "" },
+			wantErr: []error{errBadDecisionLogEntry, ErrBadCaseID},
+		},
+		{
+			name:    "case id over the 512-rune bound",
+			mutate:  func(e *DecisionLogEntry) { e.CaseID = strings.Repeat("a", maxCaseID+1) },
+			wantErr: []error{errBadDecisionLogEntry, ErrBadCaseID},
+		},
+		{
+			name:    "case id with a newline",
+			mutate:  func(e *DecisionLogEntry) { e.CaseID = "shared_failure|acme/app|ci\n" },
+			wantErr: []error{errBadDecisionLogEntry, ErrBadCaseID},
+		},
+		{
+			name:    "case id with a control character",
+			mutate:  func(e *DecisionLogEntry) { e.CaseID = "shared_failure|acme/app|ci\x00" },
+			wantErr: []error{errBadDecisionLogEntry, ErrBadCaseID},
+		},
+		{
+			name:    "case id disagreeing with kind|repo|check",
+			mutate:  func(e *DecisionLogEntry) { e.CaseID = caseID(CaseSharedFailure, "acme/other", "ci") },
+			wantErr: []error{errBadDecisionLogEntry},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			tt.mutate(&e)
+			err := e.validate()
+			if err == nil {
+				t.Fatalf("validate() = nil, want an error")
+			}
+			for _, want := range tt.wantErr {
+				if !errors.Is(err, want) {
+					t.Errorf("validate() = %v, want an error matching %v", err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_Validate_AcceptsStampedMoments(t *testing.T) {
+	tests := []struct {
+		name      string
+		decidedAt time.Time
+	}{
+		{"nanosecond precision", time.Date(2026, 12, 28, 10, 30, 0, 123456789, time.UTC)},
+		{"RFC3339's year zero", time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"RFC3339's last in-range year", time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			e.DecidedAt = tt.decidedAt
+			if err := e.validate(); err != nil {
+				t.Errorf("validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_Validate_RejectsBadDecidedAt(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*DecisionLogEntry)
+	}{
+		{"unstamped", func(e *DecisionLogEntry) { e.DecidedAt = time.Time{} }},
+		{"stamped in a fixed zone, not UTC", func(e *DecisionLogEntry) {
+			// A fixed zone names the same kind of drift a Local stamp
+			// carries, without depending on the machine's own zone.
+			e.DecidedAt = time.Date(2026, 12, 28, 10, 30, 0, 0, time.FixedZone("+01:00", 3600))
+		}},
+		{"year past RFC3339's range", func(e *DecisionLogEntry) {
+			// Formats, but never parses back — the round-trip bound is
+			// what keeps the line's form honest, not just its presence.
+			e.DecidedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			tt.mutate(&e)
+			err := e.validate()
+			if !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want the bounds refusal", err)
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_Validate_ObservedAtRequiresAKnownOutcome(t *testing.T) {
+	// data-model.md: "observed_at nil when outcome unknown" — absent and
+	// OutcomeUnknown are the same never-guessed state, so the pairing
+	// runs both ways: an observation time on either is a fabricated
+	// observation.
+	observed := time.Date(2026, 12, 28, 11, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		outcome  string
+		observed *time.Time
+		wantErr  bool
+	}{
+		{"nil while the outcome is absent", "", nil, false},
+		{"nil while the outcome is unknown", OutcomeUnknown, nil, false},
+		{"set once the outcome is observed", OutcomeCheckPassed, &observed, false},
+		{"set while the outcome is absent", "", &observed, true},
+		{"set while the outcome is unknown", OutcomeUnknown, &observed, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			e.Outcome = tt.outcome
+			e.ObservedAt = tt.observed
+			err := e.validate()
+			if tt.wantErr && !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want the bounds refusal", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_Validate_HoldsTheSettledByValueSet(t *testing.T) {
+	// FR-004's settler is one of three values. The entry may carry none
+	// yet — the settlement capture stamps it, and the mint that cannot
+	// know a settler still passes the gate — but what it carries must
+	// be a value the set knows: a hand-edited fourth settler reads as
+	// corrupt, never as history.
+	for _, v := range []string{"", SettledByOwner, SettledByCouncil, SettledByRule} {
+		e := baseEntry()
+		e.SettledBy = v
+		if err := e.validate(); err != nil {
+			t.Errorf("validate() with settled_by %q = %v, want nil", v, err)
+		}
+	}
+	for _, v := range []string{"committee", "Owner", "owner "} {
+		e := baseEntry()
+		e.SettledBy = v
+		if !errors.Is(e.validate(), errBadDecisionLogEntry) {
+			t.Errorf("validate() with settled_by %q = nil, want the bounds refusal", v)
+		}
+	}
+	// A rejected value may hold anything; the error carries the quoted,
+	// cut form AuditEcho gives, never the raw bytes.
+	e := baseEntry()
+	e.SettledBy = "owner\n" + strings.Repeat("x", 100)
+	err := e.validate()
+	if err == nil {
+		t.Fatal("validate() = nil, want the bounds refusal")
+	}
+	if strings.Contains(err.Error(), "owner\n") {
+		t.Errorf("validate() = %q, want the rejected value escaped, never raw", err)
+	}
+}
+
+func TestDecisionLogEntry_Validate_HoldsRunIDBounds(t *testing.T) {
+	// data-model.md's validation: run ids are ID-like — non-empty, no
+	// whitespace — and never existence-checked. A link whose run sits
+	// in no snapshot at all is still a valid link, a run's retention
+	// being independent of the decision's; only the shape of the id
+	// itself is the gate's to refuse, and the refusal names the
+	// position, never the id.
+	tests := []struct {
+		name    string
+		runIDs  []string
+		wantErr bool
+	}{
+		{"no run ids", nil, false},
+		{"an empty slice", []string{}, false},
+		{"id-like ids", []string{"luna|gh-hud-1|2026-12-28T10:30:00Z", "gannet|ops-7|2026-12-28T09:00:00.5Z"}, false},
+		{"a run id that exists nowhere — no existence check", []string{"luna|gone|2020-01-01T00:00:00Z"}, false},
+		{"an empty id among good ones", []string{"luna|gh-hud-1|2026-12-28T10:30:00Z", ""}, true},
+		{"an id with a space", []string{"luna gh-hud-1"}, true},
+		{"an id with a tab", []string{"luna\tgh-hud-1"}, true},
+		{"an id with a newline", []string{"luna\ngh-hud-1"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			e.RunIDs = tt.runIDs
+			err := e.validate()
+			if tt.wantErr && !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want the bounds refusal", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_MarshalsToDataModelShape(t *testing.T) {
+	e := baseEntry()
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, b)
+	}
+	for _, key := range []string{"id", "case_id", "kind", "repo", "check", "facts", "decided_at"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("marshalled entry %s is missing key %q", b, key)
+		}
+	}
+	if raw["id"] != e.ID {
+		t.Errorf("marshalled id = %v, want %q", raw["id"], e.ID)
+	}
+	if raw["case_id"] != "shared_failure|acme/app|ci" {
+		t.Errorf("marshalled case_id = %v, want %q", raw["case_id"], "shared_failure|acme/app|ci")
+	}
+	if raw["kind"] != "shared_failure" {
+		t.Errorf("marshalled kind = %v, want %q", raw["kind"], "shared_failure")
+	}
+	facts, ok := raw["facts"].(map[string]any)
+	if !ok {
+		t.Fatalf("marshalled facts = %v, want a nested object", raw["facts"])
+	}
+	prs, ok := facts["prs"].([]any)
+	if !ok || len(prs) != 2 || prs[0] != float64(40) || prs[1] != float64(41) {
+		t.Errorf("marshalled facts.prs = %v, want [40 41]", facts["prs"])
+	}
+	if facts["on_base"] != true {
+		t.Errorf("marshalled facts.on_base = %v, want true", facts["on_base"])
+	}
+	if facts["base_oid"] != "abc123def" {
+		t.Errorf("marshalled facts.base_oid = %v, want %q", facts["base_oid"], "abc123def")
+	}
+	if facts["stamp"] != "head-1" {
+		t.Errorf("marshalled facts.stamp = %v, want %q", facts["stamp"], "head-1")
+	}
+	// The moment marshals as the RFC3339Nano form data-model.md fixes —
+	// the exact string time.Time's own JSON encoder would write.
+	if got, want := raw["decided_at"], e.DecidedAt.Format(time.RFC3339Nano); got != want {
+		t.Errorf("marshalled decided_at = %v, want %q", got, want)
+	}
+	// Nothing is observed at settlement, so the observation pair stays
+	// off the line (data-model.md: outcome "unknown initially/absent").
+	if _, ok := raw["outcome"]; ok {
+		t.Errorf("marshalled entry %s carries outcome %v, want it absent", b, raw["outcome"])
+	}
+	if _, ok := raw["observed_at"]; ok {
+		t.Errorf("marshalled entry %s carries observed_at %v, want it absent", b, raw["observed_at"])
+	}
+}
+
+func TestDecisionLogEntry_MarshalsTheObservedOutcome(t *testing.T) {
+	// The shape an observed entry carries: outcome named, observation
+	// timed — the pairing validate holds, marshaled in the same
+	// RFC3339Nano form the settlement moment takes.
+	observed := time.Date(2026, 12, 28, 11, 0, 0, 0, time.UTC)
+	e := baseEntry()
+	e.Outcome = OutcomeCheckPassed
+	e.ObservedAt = &observed
+	if err := e.validate(); err != nil {
+		t.Fatalf("validate() = %v, want nil: a known outcome may carry a moment", err)
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, b)
+	}
+	if raw["outcome"] != OutcomeCheckPassed {
+		t.Errorf("marshalled outcome = %v, want %q", raw["outcome"], OutcomeCheckPassed)
+	}
+	if got, want := raw["observed_at"], observed.Format(time.RFC3339Nano); got != want {
+		t.Errorf("marshalled observed_at = %v, want %q", got, want)
+	}
+}
+
+func TestDecisionLogEntry_MarshalsSettledByAndRunIDs(t *testing.T) {
+	// The settlement links ride the data-model's tags — settled_by,
+	// run_ids — and stay off the line entirely while empty: the same
+	// when-present shape the rest of the entry's optional fields carry.
+	e := baseEntry()
+	e.SettledBy = SettledByOwner
+	e.RunIDs = []string{"luna|gh-hud-1|2026-12-28T10:30:00Z"}
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, b)
+	}
+	if raw["settled_by"] != SettledByOwner {
+		t.Errorf("marshalled settled_by = %v, want %q", raw["settled_by"], SettledByOwner)
+	}
+	ids, ok := raw["run_ids"].([]any)
+	if !ok || len(ids) != 1 || ids[0] != "luna|gh-hud-1|2026-12-28T10:30:00Z" {
+		t.Errorf("marshalled run_ids = %v, want the one id", raw["run_ids"])
+	}
+	// A minted entry carries neither yet: both keys stay off the line.
+	empty, err := json.Marshal(baseEntry())
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var rawEmpty map[string]any
+	if err := json.Unmarshal(empty, &rawEmpty); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, empty)
+	}
+	for _, key := range []string{"settled_by", "run_ids"} {
+		if _, ok := rawEmpty[key]; ok {
+			t.Errorf("marshalled entry %s carries %s = %v, want it absent", empty, key, rawEmpty[key])
+		}
+	}
+}
+
+// baseProposal builds a fully-populated proposal for the snapshot tests:
+// every snapshot field set through the live Proposal's Decision, so a
+// case only breaks what its mutation touches.
+func baseProposal() Proposal {
+	return Proposal{
+		ID:     "0f3a9c1b2d",
+		Status: ProposalPending,
+		Decision: Decision{
+			Case:    caseID(CaseSharedFailure, "acme/app", "ci"),
+			Kind:    DecideEscalate,
+			Summary: "re-run ci on both PRs or roll back the dep",
+			Options: []string{"rerun ci", "roll back the dep", "close both"},
+			Actions: []CaseAction{
+				{Kind: CaseActionRerunWorkflow, Label: "Re-run ci (linux)", Repo: "acme/app", PRNumbers: []int64{40, 41}, RunID: 12345},
+				{Kind: CaseActionPostComment, Label: "Comment", Comment: "bumping deps", Check: "ci"},
+			},
+			By: supervisorAgentName,
+		},
+	}
+}
+
+func TestNewProposalSnapshot_CopiesProposalAsEmitted(t *testing.T) {
+	s := newProposalSnapshot(baseProposal())
+	if s.ID != "0f3a9c1b2d" {
+		t.Errorf("ID = %q, want %q", s.ID, "0f3a9c1b2d")
+	}
+	if s.Summary != "re-run ci on both PRs or roll back the dep" {
+		t.Errorf("Summary = %q, want the proposal's summary unclipped", s.Summary)
+	}
+	wantOpts := []string{"rerun ci", "roll back the dep", "close both"}
+	if !slices.Equal(s.Options, wantOpts) {
+		t.Errorf("Options = %v, want %v", s.Options, wantOpts)
+	}
+	if len(s.Actions) != 2 {
+		t.Fatalf("len(Actions) = %d, want 2", len(s.Actions))
+	}
+	if s.Actions[0].Kind != CaseActionRerunWorkflow || s.Actions[0].Label != "Re-run ci (linux)" ||
+		s.Actions[0].Repo != "acme/app" || s.Actions[0].RunID != 12345 {
+		t.Errorf("Actions[0] = %+v, want the rerun_workflow action as emitted", s.Actions[0])
+	}
+	if s.Actions[1].Kind != CaseActionPostComment || s.Actions[1].Comment != "bumping deps" {
+		t.Errorf("Actions[1] = %+v, want the post_comment action as emitted", s.Actions[1])
+	}
+	if s.Kind != DecideEscalate {
+		t.Errorf("Kind = %q, want %q", s.Kind, DecideEscalate)
+	}
+	if s.By != supervisorAgentName {
+		t.Errorf("By = %q, want %q", s.By, supervisorAgentName)
+	}
+}
+
+func TestNewProposalSnapshot_ClipsLongSummary(t *testing.T) {
+	p := baseProposal()
+	// 350 multibyte runes: a byte-based clip would both overcount the
+	// bound and split the final rune, so this proves the clip counts
+	// runes.
+	p.Decision.Summary = strings.Repeat("é", 350)
+	s := newProposalSnapshot(p)
+	if got := utf8.RuneCountInString(s.Summary); got != maxProposalSummary {
+		t.Errorf("summary is %d runes, want exactly %d", got, maxProposalSummary)
+	}
+	if want := strings.Repeat("é", maxProposalSummary-1) + "…"; s.Summary != want {
+		t.Errorf("summary = %q, want the first %d runes and the cut marker", s.Summary, maxProposalSummary-1)
+	}
+	if err := s.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil: the mint's clip must land inside the bound", err)
+	}
+}
+
+func TestNewProposalSnapshot_KeepsSummaryAtBound(t *testing.T) {
+	p := baseProposal()
+	p.Decision.Summary = strings.Repeat("é", maxProposalSummary)
+	s := newProposalSnapshot(p)
+	if s.Summary != strings.Repeat("é", maxProposalSummary) {
+		t.Errorf("summary = %q, want a summary at the bound kept whole", s.Summary)
+	}
+	if err := s.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil at exactly the bound", err)
+	}
+}
+
+func TestNewProposalSnapshot_CapsOptionsAtFive(t *testing.T) {
+	p := baseProposal()
+	p.Decision.Options = []string{"one", "two", "three", "four", "five", "six", "seven"}
+	s := newProposalSnapshot(p)
+	want := []string{"one", "two", "three", "four", "five"}
+	if !slices.Equal(s.Options, want) {
+		t.Errorf("Options = %v, want the first %d: %v", s.Options, maxProposalOptions, want)
+	}
+	if err := s.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil under the cap", err)
+	}
+}
+
+func TestNewProposalSnapshot_ClonesOptionsAndActions(t *testing.T) {
+	p := baseProposal()
+	s := newProposalSnapshot(p)
+	// The live proposal keeps moving after the snapshot; a settled entry
+	// must not follow it.
+	p.Decision.Options[0] = "mutated"
+	p.Decision.Actions[0].PRNumbers[0] = 99
+	if s.Options[0] != "rerun ci" {
+		t.Errorf("Options[0] = %q, want %q: the snapshot aliases the proposal's options", s.Options[0], "rerun ci")
+	}
+	if s.Actions[0].PRNumbers[0] != 40 {
+		t.Errorf("Actions[0].PRNumbers[0] = %d, want 40: the snapshot aliases the action's PRs", s.Actions[0].PRNumbers[0])
+	}
+}
+
+func TestProposalSnapshot_Validate_AcceptsBoundedSnapshot(t *testing.T) {
+	t.Run("minted snapshot", func(t *testing.T) {
+		if err := newProposalSnapshot(baseProposal()).validate(); err != nil {
+			t.Errorf("validate() = %v, want nil", err)
+		}
+	})
+	t.Run("summary and options at the bounds", func(t *testing.T) {
+		s := ProposalSnapshot{
+			Summary: strings.Repeat("a", maxProposalSummary),
+			Options: []string{"a", "b", "c", "d", "e"},
+		}
+		if err := s.validate(); err != nil {
+			t.Errorf("validate() = %v, want nil at exactly the bounds", err)
+		}
+	})
+}
+
+func TestProposalSnapshot_Validate_RejectsOutOfBounds(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*ProposalSnapshot)
+	}{
+		{
+			name:   "summary over the 300-rune bound",
+			mutate: func(s *ProposalSnapshot) { s.Summary = strings.Repeat("a", maxProposalSummary+1) },
+		},
+		{
+			name:   "six options",
+			mutate: func(s *ProposalSnapshot) { s.Options = []string{"1", "2", "3", "4", "5", "6"} },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newProposalSnapshot(baseProposal())
+			tt.mutate(&s)
+			err := s.validate()
+			if err == nil {
+				t.Fatalf("validate() = nil, want an error")
+			}
+			if !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want an error matching %v", err, errBadDecisionLogEntry)
+			}
+		})
+	}
+}
+
+func TestProposalSnapshot_MarshalsToDataModelShape(t *testing.T) {
+	s := newProposalSnapshot(baseProposal())
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled snapshot) = %v, want nil (snapshot: %s)", err, b)
+	}
+	for _, key := range []string{"id", "summary", "options", "actions", "kind", "by"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("marshalled snapshot %s is missing key %q", b, key)
+		}
+	}
+	if raw["id"] != s.ID {
+		t.Errorf("marshalled id = %v, want %q", raw["id"], s.ID)
+	}
+	if raw["kind"] != "escalate" {
+		t.Errorf("marshalled kind = %v, want %q", raw["kind"], "escalate")
+	}
+	if raw["by"] != supervisorAgentName {
+		t.Errorf("marshalled by = %v, want %q", raw["by"], supervisorAgentName)
+	}
+	// Actions keep CaseAction's wire tags (data-model.md: direct copy
+	// via same wire tags).
+	actions, ok := raw["actions"].([]any)
+	if !ok || len(actions) != 2 {
+		t.Fatalf("marshalled actions = %v, want 2", raw["actions"])
+	}
+	first, ok := actions[0].(map[string]any)
+	if !ok {
+		t.Fatalf("marshalled actions[0] = %v, want a nested object", actions[0])
+	}
+	if first["kind"] != "rerun_workflow" || first["label"] != "Re-run ci (linux)" || first["repo"] != "acme/app" {
+		t.Errorf("marshalled actions[0] = %v, want CaseAction's wire tags", first)
+	}
+	prs, ok := first["pr_numbers"].([]any)
+	if !ok || len(prs) != 2 || prs[0] != float64(40) || prs[1] != float64(41) {
+		t.Errorf("marshalled actions[0].pr_numbers = %v, want [40 41]", first["pr_numbers"])
+	}
+}
+
+func TestProposalSnapshot_OmitsEmptyFields(t *testing.T) {
+	// id, summary, options, actions and by are "when present"
+	// (data-model.md); kind always serializes, mirroring Decision's wire
+	// tag, so an empty kind reads as emitted rather than absent.
+	b, err := json.Marshal(ProposalSnapshot{})
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	if want := `{"kind":""}`; string(b) != want {
+		t.Errorf("marshalled empty snapshot = %s, want %s", b, want)
+	}
+}
+
+// opinionWhen is the fixed emission moment for the opinion tests:
+// UTC, so the JSON round trip below comes back to exactly it.
+var opinionWhen = time.Date(2026, 12, 28, 10, 30, 0, 0, time.UTC)
+
+func TestNewOpinion_CopiesOpinionAsEmitted(t *testing.T) {
+	o := newOpinion("anthropic/claude-sonnet-4", "re-run ci; the failure is flaky", opinionWhen)
+	if o.Model != "anthropic/claude-sonnet-4" {
+		t.Errorf("Model = %q, want %q", o.Model, "anthropic/claude-sonnet-4")
+	}
+	if o.Text != "re-run ci; the failure is flaky" {
+		t.Errorf("Text = %q, want the opinion's text unclipped", o.Text)
+	}
+	if !o.CreatedAt.Equal(opinionWhen) {
+		t.Errorf("CreatedAt = %v, want %v", o.CreatedAt, opinionWhen)
+	}
+	if err := o.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil", err)
+	}
+}
+
+func TestNewOpinion_ClipsLongText(t *testing.T) {
+	// 9000 multibyte runes: a byte-based clip would both overcount the
+	// bound and split the final rune, so this proves the clip counts
+	// runes.
+	o := newOpinion("deepseek/deepseek-v4", strings.Repeat("é", maxOpinionText+1000), opinionWhen)
+	if got := utf8.RuneCountInString(o.Text); got != maxOpinionText {
+		t.Errorf("text is %d runes, want exactly %d", got, maxOpinionText)
+	}
+	if want := strings.Repeat("é", maxOpinionText-1) + "…"; o.Text != want {
+		t.Errorf("text = %q, want the first %d runes and the cut marker", o.Text, maxOpinionText-1)
+	}
+	if err := o.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil: the mint's clip must land inside the bound", err)
+	}
+}
+
+func TestNewOpinion_KeepsTextAtBound(t *testing.T) {
+	text := strings.Repeat("é", maxOpinionText)
+	o := newOpinion("provider/model", text, opinionWhen)
+	if o.Text != text {
+		t.Errorf("Text = %q, want a text at the bound kept whole", o.Text)
+	}
+	if err := o.validate(); err != nil {
+		t.Errorf("validate() = %v, want nil at exactly the bound", err)
+	}
+}
+
+func TestOpinion_Validate_RejectsOutOfBounds(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Opinion)
+	}{
+		{
+			name:   "text over the 8000-rune bound",
+			mutate: func(o *Opinion) { o.Text = strings.Repeat("a", maxOpinionText+1) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := newOpinion("provider/model", "bump the dep and re-run", opinionWhen)
+			tt.mutate(&o)
+			err := o.validate()
+			if err == nil {
+				t.Fatalf("validate() = nil, want an error")
+			}
+			if !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want an error matching %v", err, errBadDecisionLogEntry)
+			}
+		})
+	}
+}
+
+func TestDecisionLogEntry_Validate_HoldsTheTextBounds(t *testing.T) {
+	// The write path sanitizes into these bounds before it validates,
+	// so a refusal here is the read path's: a hand-edited line past a
+	// bound reads as corrupt, never as history. The errors carry
+	// counts, never the text — a field past its bound may hold
+	// anything, and an error line is no place to find out what.
+	tests := []struct {
+		name   string
+		mutate func(*DecisionLogEntry)
+	}{
+		{"brief over the bound", func(e *DecisionLogEntry) {
+			e.Brief = strings.Repeat("a", maxBriefText+1)
+		}},
+		{"proposal summary over the bound", func(e *DecisionLogEntry) {
+			p := newProposalSnapshot(baseProposal())
+			p.Summary = strings.Repeat("a", maxProposalSummary+1)
+			e.Proposal = &p
+		}},
+		{"proposal with six options", func(e *DecisionLogEntry) {
+			p := newProposalSnapshot(baseProposal())
+			p.Options = []string{"1", "2", "3", "4", "5", "6"}
+			e.Proposal = &p
+		}},
+		{"opinion text over the bound", func(e *DecisionLogEntry) {
+			// The mint clips, so the over-long text is set by hand —
+			// the shape a hand-edited line carries, validate's case.
+			o := newOpinion("provider/model", "bump the dep and re-run", opinionWhen)
+			o.Text = strings.Repeat("a", maxOpinionText+1)
+			e.Opinions = []Opinion{o}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			tt.mutate(&e)
+			err := e.validate()
+			if !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want the bounds refusal", err)
+			}
+		})
+	}
+	t.Run("text at the bounds passes", func(t *testing.T) {
+		e := baseEntry()
+		e.Brief = strings.Repeat("a", maxBriefText)
+		p := newProposalSnapshot(baseProposal())
+		p.Options = []string{"a", "b", "c", "d", "e"}
+		e.Proposal = &p
+		e.Opinions = []Opinion{newOpinion("provider/model", strings.Repeat("a", maxOpinionText), opinionWhen)}
+		if err := e.validate(); err != nil {
+			t.Errorf("validate() = %v, want nil at exactly the bounds", err)
+		}
+	})
+}
+
+func TestOpinion_MarshalsToDataModelShape(t *testing.T) {
+	o := newOpinion("anthropic/claude-sonnet-4", "re-run ci; the failure is flaky", opinionWhen)
+	b, err := json.Marshal(o)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled opinion) = %v, want nil (opinion: %s)", err, b)
+	}
+	// An opinion that reached the log is a complete record — model,
+	// text and timestamp all serialize; data-model.md marks none of
+	// them "when present" the way the snapshot's fields are.
+	for _, key := range []string{"model", "text", "created_at"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("marshalled opinion %s is missing key %q", b, key)
+		}
+	}
+	if raw["model"] != o.Model {
+		t.Errorf("marshalled model = %v, want %q", raw["model"], o.Model)
+	}
+	if raw["text"] != o.Text {
+		t.Errorf("marshalled text = %v, want %q", raw["text"], o.Text)
+	}
+	if raw["created_at"] != "2026-12-28T10:30:00Z" {
+		t.Errorf("marshalled created_at = %v, want %q", raw["created_at"], "2026-12-28T10:30:00Z")
+	}
+}
+
+// filterWhen is the fixed read moment for the filter tests: UTC, so
+// the window's defaults come back to exactly the times derived from it.
+var filterWhen = time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+// baseFilter builds a fully-populated query for the filter tests:
+// every term set, every bound inside its range, so a case only breaks
+// what its mutation touches.
+func baseFilter() Filter {
+	since := filterWhen.Add(-48 * time.Hour)
+	until := filterWhen.Add(-24 * time.Hour)
+	return Filter{
+		Repo:      "acme/app",
+		CaseID:    caseID(CaseSharedFailure, "acme/app", "ci"),
+		Since:     &since,
+		Until:     &until,
+		SettledBy: SettledByOwner,
+		Outcome:   OutcomeCheckPassed,
+		Limit:     defaultListLimit,
+		Offset:    40,
+	}
+}
+
+func TestFilter_Validate_AcceptsEmptyAndBoundedQueries(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter Filter
+	}{
+		{"empty filter, every default", Filter{}},
+		{"settled by owner", Filter{SettledBy: SettledByOwner}},
+		{"settled by council", Filter{SettledBy: SettledByCouncil}},
+		{"settled by rule", Filter{SettledBy: SettledByRule}},
+		{"outcome unknown", Filter{Outcome: OutcomeUnknown}},
+		{"outcome check passed", Filter{Outcome: OutcomeCheckPassed}},
+		{"limit at the smallest page", Filter{Limit: 1}},
+		{"limit at the largest page", Filter{Limit: maxListLimit}},
+		{"offset into the list", Filter{Offset: 40}},
+		{"every term at once", baseFilter()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.filter.validate(); err != nil {
+				t.Errorf("validate() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestFilter_Validate_RejectsOutOfBounds(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Filter)
+	}{
+		{
+			name:   "settled_by outside the value set",
+			mutate: func(f *Filter) { f.SettledBy = "committee" },
+		},
+		{
+			name:   "outcome outside the value set",
+			mutate: func(f *Filter) { f.Outcome = "guessed" },
+		},
+		{
+			name:   "limit below the range",
+			mutate: func(f *Filter) { f.Limit = -1 },
+		},
+		{
+			name:   "limit over the largest page",
+			mutate: func(f *Filter) { f.Limit = maxListLimit + 1 },
+		},
+		{
+			name:   "offset negative",
+			mutate: func(f *Filter) { f.Offset = -1 },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := baseFilter()
+			tt.mutate(&f)
+			err := f.validate()
+			if err == nil {
+				t.Fatalf("validate() = nil, want an error")
+			}
+			if !errors.Is(err, ErrBadFilter) {
+				t.Errorf("validate() = %v, want an error matching %v", err, ErrBadFilter)
+			}
+		})
+	}
+}
+
+func TestFilter_Validate_QuotesRejectedValues(t *testing.T) {
+	// A rejected value may hold anything; the error must carry the
+	// quoted, cut form AuditEcho gives, never the raw bytes a newline
+	// or a flood could ride in on.
+	f := Filter{SettledBy: "owner\n" + strings.Repeat("x", 100)}
+	err := f.validate()
+	if err == nil {
+		t.Fatalf("validate() = nil, want an error")
+	}
+	if strings.Contains(err.Error(), "owner\n") {
+		t.Errorf("validate() = %q, want the rejected value escaped, never raw", err)
+	}
+}
+
+func TestFilter_Window_DefaultsTo180Days(t *testing.T) {
+	since, until := Filter{}.window(filterWhen)
+	if want := filterWhen.Add(-decisionRetention); !since.Equal(want) {
+		t.Errorf("since = %v, want the default %v", since, want)
+	}
+	if !until.Equal(filterWhen) {
+		t.Errorf("until = %v, want the default %v", until, filterWhen)
+	}
+}
+
+func TestFilter_Window_KeepsExplicitBounds(t *testing.T) {
+	since := filterWhen.Add(-72 * time.Hour)
+	until := filterWhen.Add(-24 * time.Hour)
+	gotSince, gotUntil := Filter{Since: &since, Until: &until}.window(filterWhen)
+	if !gotSince.Equal(since) {
+		t.Errorf("since = %v, want the explicit %v kept", gotSince, since)
+	}
+	if !gotUntil.Equal(until) {
+		t.Errorf("until = %v, want the explicit %v kept", gotUntil, until)
+	}
+}
+
+func TestFilter_Window_FillsTheUnsetSide(t *testing.T) {
+	since := filterWhen.Add(-24 * time.Hour)
+	gotSince, gotUntil := Filter{Since: &since}.window(filterWhen)
+	if !gotSince.Equal(since) {
+		t.Errorf("since = %v, want the explicit %v kept", gotSince, since)
+	}
+	if !gotUntil.Equal(filterWhen) {
+		t.Errorf("until = %v, want the default %v", gotUntil, filterWhen)
+	}
+	until := filterWhen.Add(-24 * time.Hour)
+	gotSince, gotUntil = Filter{Until: &until}.window(filterWhen)
+	if want := filterWhen.Add(-decisionRetention); !gotSince.Equal(want) {
+		t.Errorf("since = %v, want the default %v", gotSince, want)
+	}
+	if !gotUntil.Equal(until) {
+		t.Errorf("until = %v, want the explicit %v kept", gotUntil, until)
+	}
+}
+
+func TestFilter_Window_FloorsSinceAtRetention(t *testing.T) {
+	// FR-009: nothing older than the 180-day window comes back on any
+	// path, so a since that asks for more than retention allows is
+	// clamped to the floor, not honored.
+	since := filterWhen.Add(-400 * 24 * time.Hour)
+	gotSince, _ := Filter{Since: &since}.window(filterWhen)
+	if want := filterWhen.Add(-decisionRetention); !gotSince.Equal(want) {
+		t.Errorf("since = %v, want the retention floor %v", gotSince, want)
+	}
+}
+
+func TestFilter_ListLimit_AppliesTheDefault(t *testing.T) {
+	if got := (Filter{}).listLimit(); got != defaultListLimit {
+		t.Errorf("listLimit() = %d, want the default %d", got, defaultListLimit)
+	}
+	if got := (Filter{Limit: 250}).listLimit(); got != 250 {
+		t.Errorf("listLimit() = %d, want the explicit 250", got)
+	}
+}
+
+// entryFor mints an entry for one case, stamped at a fixed moment —
+// the filter tests pin their stamps exactly, never the clock — with
+// the settlement fields left for the test to set: what the capture
+// will record is not the mint's to know yet.
+func entryFor(repo, check string, at time.Time) DecisionLogEntry {
+	e := newDecisionLogEntry(Case{
+		ID:    caseID(CaseSharedFailure, repo, check),
+		Kind:  CaseSharedFailure,
+		Repo:  repo,
+		Check: check,
+	})
+	e.DecidedAt = at
+	return e
+}
+
+// pageIDs lists a page's entry ids, in the page's order — what the
+// filter tests assert against, so a row says exactly which entries
+// came back and in what order.
+func pageIDs(entries []DecisionLogEntry) []string {
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i] = e.ID
+	}
+	return ids
+}
+
+func TestFilterDecisions_ReturnsNewestFirst(t *testing.T) {
+	// Disk order is oldest first; the page comes back newest first —
+	// the settlement sequence the monotonic guard keeps honest, led by
+	// the newest decision (FR-011).
+	oldest := entryFor("acme/app", "ci", filterWhen.Add(-3*time.Hour))
+	middle := entryFor("acme/app", "ci", filterWhen.Add(-2*time.Hour))
+	newest := entryFor("acme/app", "ci", filterWhen.Add(-1*time.Hour))
+	paged, total := filterDecisions([]DecisionLogEntry{oldest, middle, newest}, Filter{}, filterWhen)
+	if total != 3 {
+		t.Errorf("total = %d, want 3: every entry sits inside the default window", total)
+	}
+	if got, want := pageIDs(paged), []string{newest.ID, middle.ID, oldest.ID}; !slices.Equal(got, want) {
+		t.Errorf("the page = %v, want %v newest first", got, want)
+	}
+}
+
+func TestFilterDecisions_WindowIsInclusiveOnDecidedAt(t *testing.T) {
+	// FR-009's boundary, inclusive at every edge it sets: now-180d
+	// returns while now-180d less a nanosecond does not, an explicit
+	// since or until binds the same way — and the retention floor
+	// holds even when since asks for more, so nothing older than 180
+	// days returns on any path.
+	explicitSince := filterWhen.Add(-48 * time.Hour)
+	explicitUntil := filterWhen.Add(-24 * time.Hour)
+	longAgo := filterWhen.Add(-400 * 24 * time.Hour)
+	later := filterWhen.Add(time.Hour)
+	tests := []struct {
+		name    string
+		decided time.Time
+		filter  Filter
+		want    bool
+	}{
+		{"exactly now-180d, the default floor", filterWhen.Add(-decisionRetention), Filter{}, true},
+		{"a nanosecond past the floor", filterWhen.Add(-decisionRetention - time.Nanosecond), Filter{}, false},
+		{"exactly now, the default ceiling", filterWhen, Filter{}, true},
+		{"a nanosecond past the ceiling", filterWhen.Add(time.Nanosecond), Filter{}, false},
+		{"exactly an explicit since", explicitSince, Filter{Since: &explicitSince}, true},
+		{"a nanosecond before an explicit since", explicitSince.Add(-time.Nanosecond), Filter{Since: &explicitSince}, false},
+		{"exactly an explicit until", explicitUntil, Filter{Until: &explicitUntil}, true},
+		{"a nanosecond past an explicit until", explicitUntil.Add(time.Nanosecond), Filter{Until: &explicitUntil}, false},
+		{"a future stamp, visible once until reaches it", later, Filter{Until: &later}, true},
+		{"200 days old, however far since asks", filterWhen.Add(-200 * 24 * time.Hour), Filter{Since: &longAgo}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := entryFor("acme/app", "ci", tt.decided)
+			paged, total := filterDecisions([]DecisionLogEntry{e}, tt.filter, filterWhen)
+			if tt.want {
+				if total != 1 || len(paged) != 1 || paged[0].ID != e.ID {
+					t.Errorf("the page = %v (total %d), want exactly the one entry %s", pageIDs(paged), total, e.ID)
+				}
+			} else if total != 0 || len(paged) != 0 {
+				t.Errorf("the page = %v (total %d), want the entry outside the window", pageIDs(paged), total)
+			}
+		})
+	}
+}
+
+func TestFilterDecisions_AppliesEveryTermConjunctively(t *testing.T) {
+	// research.md Decision 7: the terms AND together. A case id already
+	// encodes its repo, so a repo that disagrees with the case id
+	// selects the empty set — no error, never a cross-repo leak — and a
+	// repo or case id that matches nothing, even a malformed one,
+	// selects empty too: not ErrBadFilter, whose bounds the filter
+	// itself already held.
+	appCI := entryFor("acme/app", "ci", filterWhen.Add(-3*time.Hour))
+	appLint := entryFor("acme/app", "lint", filterWhen.Add(-2*time.Hour))
+	libCI := entryFor("acme/lib", "ci", filterWhen.Add(-1*time.Hour))
+	all := []DecisionLogEntry{appCI, appLint, libCI}
+	tests := []struct {
+		name   string
+		filter Filter
+		want   []string // ids, newest first
+	}{
+		{"repo alone", Filter{Repo: "acme/app"}, []string{appLint.ID, appCI.ID}},
+		{"case id alone", Filter{CaseID: caseID(CaseSharedFailure, "acme/app", "ci")}, []string{appCI.ID}},
+		{"repo and case id agreeing", Filter{Repo: "acme/app", CaseID: caseID(CaseSharedFailure, "acme/app", "ci")}, []string{appCI.ID}},
+		{"repo and case id disagreeing select empty", Filter{Repo: "acme/app", CaseID: caseID(CaseSharedFailure, "acme/lib", "ci")}, nil},
+		{"a repo nothing carries", Filter{Repo: "acme/none"}, nil},
+		{"a malformed case id selects empty", Filter{CaseID: "not a case id at all"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paged, total := filterDecisions(all, tt.filter, filterWhen)
+			if got := pageIDs(paged); !slices.Equal(got, tt.want) {
+				t.Errorf("the page = %v, want %v", got, tt.want)
+			}
+			if total != len(tt.want) {
+				t.Errorf("total = %d, want %d", total, len(tt.want))
+			}
+		})
+	}
+}
+
+func TestFilterDecisions_MatchesSettledByAndOutcome(t *testing.T) {
+	// settled_by matches what the entry recorded, exactly; outcome
+	// rides its one equivalence — absent and unknown are the same
+	// never-guessed state (FR-008), so a filter asking for unknown
+	// matches both; and every term ANDs with the rest.
+	owner := entryFor("acme/app", "ci", filterWhen.Add(-3*time.Hour))
+	owner.SettledBy = SettledByOwner
+	owner.Outcome = OutcomeCheckPassed
+	council := entryFor("acme/app", "lint", filterWhen.Add(-2*time.Hour))
+	council.SettledBy = SettledByCouncil // outcome absent: never guessed
+	rule := entryFor("acme/lib", "ci", filterWhen.Add(-1*time.Hour))
+	rule.SettledBy = SettledByRule
+	rule.Outcome = OutcomeUnknown
+	all := []DecisionLogEntry{owner, council, rule}
+	tests := []struct {
+		name   string
+		filter Filter
+		want   []string
+	}{
+		{"settled by owner", Filter{SettledBy: SettledByOwner}, []string{owner.ID}},
+		{"settled by council", Filter{SettledBy: SettledByCouncil}, []string{council.ID}},
+		{"settled by rule", Filter{SettledBy: SettledByRule}, []string{rule.ID}},
+		{"outcome check_passed", Filter{Outcome: OutcomeCheckPassed}, []string{owner.ID}},
+		{"outcome unknown matches absent and unknown alike", Filter{Outcome: OutcomeUnknown}, []string{rule.ID, council.ID}},
+		{"settled by and outcome conjunctive", Filter{SettledBy: SettledByOwner, Outcome: OutcomeCheckPassed}, []string{owner.ID}},
+		{"settled by owner and outcome unknown select empty", Filter{SettledBy: SettledByOwner, Outcome: OutcomeUnknown}, nil},
+		{"no terms match everything, newest first", Filter{}, []string{rule.ID, council.ID, owner.ID}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paged, total := filterDecisions(all, tt.filter, filterWhen)
+			if got := pageIDs(paged); !slices.Equal(got, tt.want) {
+				t.Errorf("the page = %v, want %v", got, tt.want)
+			}
+			if total != len(tt.want) {
+				t.Errorf("total = %d, want %d", total, len(tt.want))
+			}
+		})
+	}
+}
+
+func TestFilterDecisions_PagesNewestFirst(t *testing.T) {
+	// Offset walks into the newest-first matches before the page
+	// begins, limit caps what the page carries, and total counts the
+	// matches before either touched anything — the number a reader
+	// paginates against. A limit left at zero is the default page,
+	// never an unbounded ask.
+	var all []DecisionLogEntry
+	for i := range 5 {
+		all = append(all, entryFor("acme/app", "ci", filterWhen.Add(-time.Duration(5-i)*time.Hour)))
+	}
+	// all[0] carries the oldest stamp and all[4] the newest, so the
+	// slice is the disk order the scan returns, and the newest-first
+	// order runs from all[4] down to all[0].
+	tests := []struct {
+		name      string
+		filter    Filter
+		want      []string
+		wantTotal int
+	}{
+		{"the first page", Filter{Limit: 2}, []string{all[4].ID, all[3].ID}, 5},
+		{"the page past an offset", Filter{Limit: 2, Offset: 2}, []string{all[2].ID, all[1].ID}, 5},
+		{"the last entry alone", Filter{Offset: 4}, []string{all[0].ID}, 5},
+		{"an offset at the end selects empty", Filter{Offset: 5}, nil, 5},
+		{"an offset past the end selects empty", Filter{Offset: 9}, nil, 5},
+		{"limit zero is the default page", Filter{}, []string{all[4].ID, all[3].ID, all[2].ID, all[1].ID, all[0].ID}, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paged, total := filterDecisions(all, tt.filter, filterWhen)
+			if got := pageIDs(paged); !slices.Equal(got, tt.want) {
+				t.Errorf("the page = %v, want %v", got, tt.want)
+			}
+			if total != tt.wantTotal {
+				t.Errorf("total = %d, want %d", total, tt.wantTotal)
+			}
+		})
+	}
+	t.Run("the default page bounds the ask", func(t *testing.T) {
+		// 150 entries inside the window and no limit named: the page
+		// carries the default 100, the total keeps the 150, and the
+		// newest settlement leads.
+		var many []DecisionLogEntry
+		for i := range 150 {
+			many = append(many, entryFor("acme/app", "ci", filterWhen.Add(-time.Duration(150-i)*time.Minute)))
+		}
+		paged, total := filterDecisions(many, Filter{}, filterWhen)
+		if total != 150 {
+			t.Errorf("total = %d, want 150", total)
+		}
+		if len(paged) != defaultListLimit {
+			t.Errorf("the page holds %d entries, want the default %d", len(paged), defaultListLimit)
+		}
+		if paged[0].ID != many[149].ID {
+			t.Errorf("the page leads with %s, want the newest %s", paged[0].ID, many[149].ID)
+		}
+	})
+}
+
+func TestDecisionsLogPath_LivesInTheStateDir(t *testing.T) {
+	// FR-013: the log is one more file in the hub's state dir — beside
+	// cases.json and decisions.json — under the name research.md
+	// Decision 1 fixes.
+	if got := decisionsLogPath("/state/hub"); got != "/state/hub/decisions-log.jsonl" {
+		t.Errorf("decisionsLogPath = %q, want %q", got, "/state/hub/decisions-log.jsonl")
+	}
+}
+
+func TestDecisionsLogPath_CleansATrailingSeparator(t *testing.T) {
+	// The helper joins (SC-003), never concatenates: a state dir that
+	// arrives with a trailing separator still names the one file, the
+	// separator never doubled.
+	if got := decisionsLogPath("/state/hub/"); got != "/state/hub/decisions-log.jsonl" {
+		t.Errorf("decisionsLogPath = %q, want %q", got, "/state/hub/decisions-log.jsonl")
+	}
+}
+
+func TestDecisionsLogMode_IsTheStateFileDiscipline(t *testing.T) {
+	// FR-013: the log is created 0600 — the mode every state file in
+	// the dir takes, reused from atomicfile.Mode rather than
+	// re-declared — never a looser default: the entries the log will
+	// carry (data-model.md: briefs, proposals, opinions) are text the
+	// state dir keeps to the owner.
+	if decisionsLogMode != 0o600 {
+		t.Errorf("decisionsLogMode = %v, want 0600", decisionsLogMode)
+	}
+}
+
+// owningDispatcher builds a dispatcher that owns a fresh state dir — the
+// writer the log's write path exercises — closing it when the test ends.
+func owningDispatcher(t *testing.T) *Dispatcher {
+	t.Helper()
+	d, err := New(Options{StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	return d
+}
+
+// logLines splits the log's bytes into entry lines, whole lines only:
+// the file is newline-terminated, one entry per line, so a torn tail
+// fails the test rather than masquerading as an entry.
+func logLines(t *testing.T, dir string) []string {
+	t.Helper()
+	data, err := os.ReadFile(decisionsLogPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	if !strings.HasSuffix(string(data), "\n") {
+		t.Fatalf("the log doesn't end in a newline: %q", data)
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+func TestSanitizeDecisionText_StripsControlCharacters(t *testing.T) {
+	// FR-010's redactor is the walk logger's, restated: every control
+	// character — the C0 range and DEL, a newline, a NUL, an ANSI
+	// escape, a carriage return among them — becomes a space, so
+	// untrusted text can neither forge log lines nor hide escapes in
+	// one, and everything else passes through untouched.
+	t.Run("a newline, a NUL, DEL, an ANSI escape and a carriage return become spaces", func(t *testing.T) {
+		got := sanitizeDecisionText("line\nbroken\x00nul\x7fdel\x1b[31mansi\rend", 100)
+		if want := "line broken nul del [31mansi end"; got != want {
+			t.Errorf("sanitizeDecisionText = %q, want %q", got, want)
+		}
+	})
+	t.Run("text without a control character keeps its runes, multibyte ones included", func(t *testing.T) {
+		const text = "plain text, cafés stay cafés"
+		if got := sanitizeDecisionText(text, 100); got != text {
+			t.Errorf("sanitizeDecisionText = %q, want the text unchanged", got)
+		}
+	})
+}
+
+func TestSanitizeDecisionText_ClipsIntoTheBound(t *testing.T) {
+	t.Run("clips a long text into the bound in runes", func(t *testing.T) {
+		// Multibyte, so a byte-based clip would both overcount the
+		// bound and split the final rune — the clip counts runes, the
+		// way the mints' does.
+		got := sanitizeDecisionText(strings.Repeat("é", 50), 10)
+		if want := strings.Repeat("é", 9) + "…"; got != want {
+			t.Errorf("sanitizeDecisionText = %q, want the first 9 runes and the cut marker", got)
+		}
+	})
+	t.Run("keeps a text at the bound whole", func(t *testing.T) {
+		text := strings.Repeat("a", 10)
+		if got := sanitizeDecisionText(text, 10); got != text {
+			t.Errorf("sanitizeDecisionText = %q, want the text at the bound kept whole", got)
+		}
+	})
+	t.Run("keeps the clip inside the bound and the window clean", func(t *testing.T) {
+		// A control character inside the kept window is a space, so
+		// the stored prefix is clean text — a secret split by a
+		// control character never reassembles — and the marker lands
+		// inside the bound: exactly n runes out.
+		got := sanitizeDecisionText("ab\x00"+strings.Repeat("c", 20), 10)
+		if want := "ab " + strings.Repeat("c", 6) + "…"; got != want {
+			t.Errorf("sanitizeDecisionText = %q, want %q", got, want)
+		}
+		if n := utf8.RuneCountInString(got); n != 10 {
+			t.Errorf("sanitizeDecisionText is %d runes, want exactly the bound 10", n)
+		}
+	})
+}
+
+func TestDecisionLogLine_SanitizesEveryUntrustedField(t *testing.T) {
+	t.Run("strips control characters from every untrusted field", func(t *testing.T) {
+		e := baseEntry()
+		e.Brief = "line\none\x00two"
+		prop := newProposalSnapshot(baseProposal())
+		prop.Summary = "sum\x00mary"
+		prop.Options = []string{"one\x00two", "opt\x1b[31mion"}
+		e.Proposal = &prop
+		e.Opinions = []Opinion{newOpinion("provider/model", "op\x00inion", opinionWhen)}
+		line, err := decisionLogLine(e)
+		if err != nil {
+			t.Fatalf("decisionLogLine = %v, want nil: hostile text is bounded, never refused", err)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatalf("the sanitized line doesn't parse: %v (line: %s)", err, line)
+		}
+		if got.Brief != "line one two" {
+			t.Errorf("Brief = %q, want %q", got.Brief, "line one two")
+		}
+		if got.Proposal == nil {
+			t.Fatal("Proposal = nil, want the sanitized snapshot")
+		}
+		if got.Proposal.Summary != "sum mary" {
+			t.Errorf("Proposal.Summary = %q, want %q", got.Proposal.Summary, "sum mary")
+		}
+		wantOpts := []string{"one two", "opt [31mion"}
+		if !slices.Equal(got.Proposal.Options, wantOpts) {
+			t.Errorf("Proposal.Options = %q, want %q", got.Proposal.Options, wantOpts)
+		}
+		if len(got.Opinions) != 1 || got.Opinions[0].Text != "op inion" {
+			t.Errorf("Opinions = %+v, want one holding %q", got.Opinions, "op inion")
+		}
+		// The caller's entry is untouched: the write path sanitizes a
+		// copy, never the entry as it was emitted.
+		if e.Brief != "line\none\x00two" {
+			t.Errorf("the caller's Brief = %q, want it unmutated", e.Brief)
+		}
+		if e.Proposal.Summary != "sum\x00mary" {
+			t.Errorf("the caller's Proposal.Summary = %q, want it unmutated", e.Proposal.Summary)
+		}
+		if e.Opinions[0].Text != "op\x00inion" {
+			t.Errorf("the caller's opinion text = %q, want it unmutated", e.Opinions[0].Text)
+		}
+	})
+	t.Run("clips every untrusted field into its bound rather than refusing", func(t *testing.T) {
+		// FR-001: the log cannot refuse what was emitted — it must
+		// record it, bounded. Every field lands exactly on its bound
+		// with the cut marker, and the caller's entry keeps the
+		// overlong text it was handed.
+		e := baseEntry()
+		e.Brief = strings.Repeat("b", maxBriefText+40)
+		prop := newProposalSnapshot(baseProposal())
+		prop.Summary = strings.Repeat("s", maxProposalSummary+40)
+		prop.Options = []string{strings.Repeat("o", maxProposalSummary+40)}
+		e.Proposal = &prop
+		// The opinion mint clips at maxOpinionText, so the over-long
+		// text is set by hand past it: this subtest is the write
+		// path's bound, not the mint's.
+		op := newOpinion("provider/model", "opinion", opinionWhen)
+		op.Text = strings.Repeat("t", maxOpinionText+40)
+		e.Opinions = []Opinion{op}
+		line, err := decisionLogLine(e)
+		if err != nil {
+			t.Fatalf("decisionLogLine = %v, want nil: the log records what was emitted, bounded", err)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatalf("the bounded line doesn't parse: %v (line: %s)", err, line)
+		}
+		if want := strings.Repeat("b", maxBriefText-1) + "…"; got.Brief != want {
+			t.Errorf("Brief is %d runes, want exactly %d ending in the cut marker",
+				utf8.RuneCountInString(got.Brief), maxBriefText)
+		}
+		if got.Proposal == nil {
+			t.Fatal("Proposal = nil, want the bounded snapshot")
+		}
+		if want := strings.Repeat("s", maxProposalSummary-1) + "…"; got.Proposal.Summary != want {
+			t.Errorf("Proposal.Summary is %d runes, want exactly %d ending in the cut marker",
+				utf8.RuneCountInString(got.Proposal.Summary), maxProposalSummary)
+		}
+		if len(got.Proposal.Options) != 1 || got.Proposal.Options[0] != strings.Repeat("o", maxProposalSummary-1)+"…" {
+			t.Errorf("Proposal.Options = %q, want the one option clipped into the summary's bound", got.Proposal.Options)
+		}
+		if len(got.Opinions) != 1 || got.Opinions[0].Text != strings.Repeat("t", maxOpinionText-1)+"…" {
+			t.Errorf("opinion text is %d runes, want exactly %d ending in the cut marker",
+				utf8.RuneCountInString(got.Opinions[0].Text), maxOpinionText)
+		}
+		if n := utf8.RuneCountInString(e.Brief); n != maxBriefText+40 {
+			t.Errorf("the caller's Brief is %d runes, want it unclipped at %d", n, maxBriefText+40)
+		}
+	})
+	t.Run("caps a proposal past its option bound", func(t *testing.T) {
+		e := baseEntry()
+		prop := newProposalSnapshot(baseProposal())
+		prop.Options = []string{"1", "2", "3", "4", "5", "6", "7"}
+		e.Proposal = &prop
+		line, err := decisionLogLine(e)
+		if err != nil {
+			t.Fatalf("decisionLogLine = %v, want nil: the write path bounds, never refuses", err)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatalf("the bounded line doesn't parse: %v (line: %s)", err, line)
+		}
+		want := []string{"1", "2", "3", "4", "5"}
+		if !slices.Equal(got.Proposal.Options, want) {
+			t.Errorf("Options = %q, want the first %d: %q", got.Proposal.Options, maxProposalOptions, want)
+		}
+	})
+}
+
+func TestAppendDecisionLog_AppendsOneLinePerEntry(t *testing.T) {
+	d := owningDispatcher(t)
+	first, second := baseEntry(), baseEntry()
+	if first.ID == second.ID {
+		t.Fatalf("the mints share an id %q: every settlement is its own entry", first.ID)
+	}
+	// The write path runs under d.mu — the *Locked names say whose
+	// callers hold it — so the tests hold it around each call the
+	// settlement paths will make.
+	d.mu.Lock()
+	errFirst := d.appendDecisionLogLocked(first)
+	errSecond := d.appendDecisionLogLocked(second)
+	d.mu.Unlock()
+	if errFirst != nil {
+		t.Fatalf("append first: %v", errFirst)
+	}
+	if errSecond != nil {
+		t.Fatalf("append second: %v", errSecond)
+	}
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 2 {
+		t.Fatalf("the log holds %d lines, want 2: %q", len(lines), lines)
+	}
+	var gotFirst, gotSecond DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &gotFirst); err != nil {
+		t.Fatalf("line 1 doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &gotSecond); err != nil {
+		t.Fatalf("line 2 doesn't parse: %v (line: %s)", err, lines[1])
+	}
+	if gotFirst.ID != first.ID {
+		t.Errorf("line 1 holds %s, want %s", gotFirst.ID, first.ID)
+	}
+	if gotSecond.ID != second.ID {
+		t.Errorf("line 2 holds %s, want %s: newest last on disk", gotSecond.ID, second.ID)
+	}
+	fi, err := os.Stat(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != decisionsLogMode {
+		t.Errorf("mode = %v, want %v: the log is a state file (FR-013)", fi.Mode().Perm(), decisionsLogMode)
+	}
+}
+
+func TestAppendDecisionLog_RefusesAnEntryPastTheBounds(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*DecisionLogEntry)
+	}{
+		{"empty id", func(e *DecisionLogEntry) { e.ID = "" }},
+		{"case id disagreeing with kind|repo|check", func(e *DecisionLogEntry) {
+			e.CaseID = caseID(CaseSharedFailure, "acme/other", "ci")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := owningDispatcher(t)
+			e := baseEntry()
+			tt.mutate(&e)
+			d.mu.Lock()
+			err := d.appendDecisionLogLocked(e)
+			d.mu.Unlock()
+			if !errors.Is(err, errBadDecisionLogEntry) {
+				t.Fatalf("append = %v, want the bounds refusal", err)
+			}
+			// The gate refuses before the file is touched: nothing was
+			// opened, so nothing exists.
+			if _, err := os.Stat(decisionsLogPath(d.o().StateDir)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the refused append left a file behind (stat: %v)", err)
+			}
+		})
+	}
+}
+
+func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
+	// FR-010's fixture, the walk logger's redaction test restated for
+	// the log: the token — ghp_ plus 36 characters, a classic GitHub
+	// PAT's shape, invented here, never a live one — must never survive
+	// into the file's bytes, wherever in a field it lands: buried past
+	// a bound, straddling the clip, split across a control character,
+	// or carried by every untrusted field at once.
+	token := "ghp_" + strings.Repeat("a", 36)
+
+	t.Run("buried past the brief's bound", func(t *testing.T) {
+		// The way a real secret sits buried deep in a long brief: the
+		// bound cuts everything past it, token included, and the
+		// record survives bounded — exactly maxBriefText runes ending
+		// at the marker.
+		d := owningDispatcher(t)
+		e := baseEntry()
+		e.Brief = strings.Repeat("x", maxBriefText+40) + " " + token
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(e)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append: %v", err)
+		}
+		data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(token)) {
+			t.Fatalf("the log's bytes hold the raw token: %q", data)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("the stored line doesn't parse: %v (line: %s)", err, data)
+		}
+		if want := strings.Repeat("x", maxBriefText-1) + "…"; got.Brief != want {
+			t.Errorf("the stored brief is %d runes, want exactly %d x's and the cut marker",
+				utf8.RuneCountInString(got.Brief), maxBriefText-1)
+		}
+	})
+	t.Run("straddling the clip boundary", func(t *testing.T) {
+		// The chunk-boundary case: the token begins inside the kept
+		// prefix and runs past the cut. What survives is a fragment,
+		// and the fragment is not the token.
+		d := owningDispatcher(t)
+		e := baseEntry()
+		e.Brief = strings.Repeat("y", maxBriefText-25) + token
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(e)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append: %v", err)
+		}
+		data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(token)) {
+			t.Fatalf("the log's bytes hold the raw token: %q", data)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("the stored line doesn't parse: %v (line: %s)", err, data)
+		}
+		if want := strings.Repeat("y", maxBriefText-25) + token[:24] + "…"; got.Brief != want {
+			t.Errorf("the stored brief is %d runes, want the %d y's, the token's first 24 characters and the cut marker",
+				utf8.RuneCountInString(got.Brief), maxBriefText-25)
+		}
+	})
+	t.Run("split across a control character", func(t *testing.T) {
+		// A token broken by a control character never reassembles: the
+		// NUL is a space on the way in, so no run of bytes in the file
+		// spells the token, and the read returns the redacted form
+		// (FR-010) — exactly the space-broken text.
+		d := owningDispatcher(t)
+		e := baseEntry()
+		e.Brief = "ghp_" + strings.Repeat("a", 18) + "\x00" + strings.Repeat("a", 18)
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(e)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append: %v", err)
+		}
+		data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(token)) {
+			t.Fatalf("the log's bytes hold the raw token: %q", data)
+		}
+		d.mu.Lock()
+		read, errRead := d.readDecisionLogLocked()
+		d.mu.Unlock()
+		if errRead != nil {
+			t.Fatalf("read: %v", errRead)
+		}
+		if len(read.entries) != 1 {
+			t.Fatalf("the read returned %d entries, want 1: %+v", len(read.entries), read.entries)
+		}
+		want := "ghp_" + strings.Repeat("a", 18) + " " + strings.Repeat("a", 18)
+		if read.entries[0].Brief != want {
+			t.Errorf("the read brief = %q, want the redacted form %q", read.entries[0].Brief, want)
+		}
+	})
+	t.Run("buried in every untrusted field", func(t *testing.T) {
+		// The brief, the summary, an option and an opinion each carry
+		// the token past their own bound: every field is bounded
+		// independently, the record survives with none of the secret,
+		// and no byte of the file holds the whole token.
+		d := owningDispatcher(t)
+		e := baseEntry()
+		e.Brief = strings.Repeat("x", maxBriefText+40) + " " + token
+		prop := newProposalSnapshot(baseProposal())
+		prop.Summary = strings.Repeat("s", maxProposalSummary+40) + " " + token
+		prop.Options = []string{strings.Repeat("o", maxProposalSummary+40) + " " + token}
+		e.Proposal = &prop
+		// The opinion mint clips at maxOpinionText, so the over-long
+		// text is set by hand past it: the write path must bound it.
+		op := newOpinion("provider/model", "opinion", opinionWhen)
+		op.Text = strings.Repeat("t", maxOpinionText+40) + " " + token
+		e.Opinions = []Opinion{op}
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(e)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append: %v", err)
+		}
+		data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(token)) {
+			t.Fatalf("the log's bytes hold the raw token: %q", data)
+		}
+		var got DecisionLogEntry
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("the stored line doesn't parse: %v (line: %s)", err, data)
+		}
+		if n := utf8.RuneCountInString(got.Brief); n != maxBriefText {
+			t.Errorf("the stored brief is %d runes, want exactly %d", n, maxBriefText)
+		}
+		if got.Proposal == nil {
+			t.Fatal("Proposal = nil, want the bounded snapshot")
+		}
+		if n := utf8.RuneCountInString(got.Proposal.Summary); n != maxProposalSummary {
+			t.Errorf("the stored summary is %d runes, want exactly %d", n, maxProposalSummary)
+		}
+		if len(got.Proposal.Options) != 1 || utf8.RuneCountInString(got.Proposal.Options[0]) != maxProposalSummary {
+			t.Errorf("the stored options = %q, want the one option clipped into the summary's bound", got.Proposal.Options)
+		}
+		if len(got.Opinions) != 1 || utf8.RuneCountInString(got.Opinions[0].Text) != maxOpinionText {
+			t.Errorf("the stored opinion text is %d runes, want exactly %d",
+				utf8.RuneCountInString(got.Opinions[0].Text), maxOpinionText)
+		}
+	})
+}
+
+func TestAppendDecisionLog_FollowerNeverWritesTheOwnersLog(t *testing.T) {
+	owner := owningDispatcher(t)
+	// The owner's flock keeps a second dispatcher on the same state dir a
+	// follower, the way TestWrapUpRelease_OwnerOnly stages one.
+	follower, err := New(Options{StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	follower.mu.Lock()
+	err = follower.appendDecisionLogLocked(baseEntry())
+	follower.mu.Unlock()
+	if err != nil {
+		t.Fatalf("a follower's append = %v, want nil: it declines silently, like every other save", err)
+	}
+	if _, err := os.Stat(decisionsLogPath(owner.o().StateDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the follower created the owner's log (stat: %v)", err)
+	}
+	// The owner's own append still lands: the follower's no-op took
+	// neither the file nor the lock away.
+	owner.mu.Lock()
+	err = owner.appendDecisionLogLocked(baseEntry())
+	owner.mu.Unlock()
+	if err != nil {
+		t.Fatalf("owner append after the follower's: %v", err)
+	}
+	if lines := logLines(t, owner.o().StateDir); len(lines) != 1 {
+		t.Errorf("the log holds %d lines, want 1: %q", len(lines), lines)
+	}
+}
+
+func TestAppendDecisionLog_WrapsAnOpenFailure(t *testing.T) {
+	// A state dir that is really a file: every open under it fails. The
+	// lock is placed by hand — acquireOwnership opens its lock file inside
+	// the state dir, so a dispatcher this broken could never take the
+	// lock the normal way.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d := &Dispatcher{opts: Options{StateDir: blocked}, lock: f}
+	d.mu.Lock()
+	err = d.appendDecisionLogLocked(baseEntry())
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("append = nil, want the open failure")
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || pathErr.Op != "open" {
+		t.Fatalf("append = %v, want the open's *os.PathError wrapped, not another shape", err)
+	}
+	if !strings.HasPrefix(err.Error(), "append decision log: ") {
+		t.Errorf("append = %v, want the append's own context wrapped around it", err)
+	}
+}
+
+func TestMonotonicDecidedAt_KeepsTheLogMovingForward(t *testing.T) {
+	// Fixed moments, never time.Now: the guard is arithmetic on stamps,
+	// and every row pins one rule of data-model.md's "last.decided_at +
+	// 1ns" exactly.
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	last := now.Add(-time.Hour)
+	tests := []struct {
+		name    string
+		decided time.Time
+		last    time.Time
+		want    time.Time
+	}{
+		{"stamp after the last entry", now, last, now},
+		{"stamp equal to the last entry is kept", now, now, now},
+		{"clock backward: bump to last + 1ns", now.Add(-2 * time.Hour), last, last.Add(time.Nanosecond)},
+		{"empty log: nothing to sit before", now, time.Time{}, now},
+		{"unstamped entry passes through for the gate to refuse", time.Time{}, last, time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := monotonicDecidedAt(tt.decided, tt.last)
+			if !got.Equal(tt.want) {
+				t.Errorf("monotonicDecidedAt(%v, %v) = %v, want %v", tt.decided, tt.last, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAppendDecisionLog_GuardsAClockThatMovedBackward(t *testing.T) {
+	// quickstart's edge case: "Clock backward between two writes →
+	// second entry's decided_at = first + 1ns". The last entry is
+	// stamped an hour ahead of the real clock — the shape a hub is in
+	// after its clock is corrected backward — seeded by stamp, never by
+	// sleeping, so the scenario is exact.
+	d := owningDispatcher(t)
+	ahead := time.Now().UTC().Add(time.Hour)
+	seed := baseEntry()
+	seed.DecidedAt = ahead
+	d.mu.Lock()
+	errSeed := d.appendDecisionLogLocked(seed)
+	d.mu.Unlock()
+	if errSeed != nil {
+		t.Fatalf("seed append: %v", errSeed)
+	}
+	next := baseEntry() // minted now: a stamp that sits before the seed's
+	if !next.DecidedAt.Before(ahead) {
+		t.Fatalf("the minted stamp %v is not before the seed's %v: the scenario collapsed", next.DecidedAt, ahead)
+	}
+	d.mu.Lock()
+	errNext := d.appendDecisionLogLocked(next)
+	d.mu.Unlock()
+	if errNext != nil {
+		t.Fatalf("append under a backward clock: %v", errNext)
+	}
+	d.mu.Lock()
+	read, errRead := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v", errRead)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	if !read.entries[0].DecidedAt.Equal(ahead) {
+		t.Errorf("the seed's decided_at = %v, want the seeded %v: the guard must not rewrite the past",
+			read.entries[0].DecidedAt, ahead)
+	}
+	if want := ahead.Add(time.Nanosecond); !read.entries[1].DecidedAt.Equal(want) {
+		t.Errorf("the guarded decided_at = %v, want the last entry's + 1ns (%v)", read.entries[1].DecidedAt, want)
+	}
+}
+
+func TestAppendDecisionLog_KeepsAForwardClock(t *testing.T) {
+	// The honest clock: a stamp after the log's last entry is kept
+	// exactly as minted — the guard moves nothing it doesn't have to.
+	d := owningDispatcher(t)
+	behind := time.Now().UTC().Add(-time.Hour)
+	seed := baseEntry()
+	seed.DecidedAt = behind
+	d.mu.Lock()
+	errSeed := d.appendDecisionLogLocked(seed)
+	d.mu.Unlock()
+	if errSeed != nil {
+		t.Fatalf("seed append: %v", errSeed)
+	}
+	next := baseEntry() // minted now: after the seeded last entry
+	if !next.DecidedAt.After(behind) {
+		t.Fatalf("the minted stamp %v is not after the seed's %v: the scenario collapsed", next.DecidedAt, behind)
+	}
+	d.mu.Lock()
+	errNext := d.appendDecisionLogLocked(next)
+	d.mu.Unlock()
+	if errNext != nil {
+		t.Fatalf("append: %v", errNext)
+	}
+	d.mu.Lock()
+	read, errRead := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v", errRead)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	if !read.entries[1].DecidedAt.Equal(next.DecidedAt) {
+		t.Errorf("the stored decided_at = %v, want the minted %v unchanged", read.entries[1].DecidedAt, next.DecidedAt)
+	}
+}
+
+func TestAppendDecisionLog_GuardSurvivesARestart(t *testing.T) {
+	// The guard measures against the file, not memory: a hub that
+	// restarts between two writes must still guard the second against
+	// the first — the clock can move backward across a restart too.
+	dir := t.TempDir()
+	d1, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d1.Close)
+	ahead := time.Now().UTC().Add(time.Hour)
+	seed := baseEntry()
+	seed.DecidedAt = ahead
+	d1.mu.Lock()
+	err = d1.appendDecisionLogLocked(seed)
+	d1.mu.Unlock()
+	if err != nil {
+		t.Fatalf("seed append: %v", err)
+	}
+	// Close releases the dispatch lock, so the next dispatcher on the
+	// same state dir is a restarted owner, not a follower.
+	d1.Close()
+	d2, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d2.Close)
+	next := baseEntry() // minted now, with no memory of the seeded entry
+	d2.mu.Lock()
+	err = d2.appendDecisionLogLocked(next)
+	d2.mu.Unlock()
+	if err != nil {
+		t.Fatalf("append after restart: %v", err)
+	}
+	d2.mu.Lock()
+	read, errRead := d2.readDecisionLogLocked()
+	d2.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v", errRead)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	if want := ahead.Add(time.Nanosecond); !read.entries[1].DecidedAt.Equal(want) {
+		t.Errorf("the guarded decided_at = %v, want the last entry's + 1ns (%v)", read.entries[1].DecidedAt, want)
+	}
+}
+
+func TestAppendDecisionLog_RefusesAnUnstampedEntry(t *testing.T) {
+	// The mint always stamps, so a zero decided_at is a missing stamp —
+	// a bug, not a backward clock. The guard must not manufacture
+	// last+1ns for it; the gate refuses it and the log keeps only what
+	// it already holds.
+	d := owningDispatcher(t)
+	d.mu.Lock()
+	errSeed := d.appendDecisionLogLocked(baseEntry())
+	d.mu.Unlock()
+	if errSeed != nil {
+		t.Fatalf("seed append: %v", errSeed)
+	}
+	before, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unstamped := baseEntry()
+	unstamped.DecidedAt = time.Time{}
+	d.mu.Lock()
+	err = d.appendDecisionLogLocked(unstamped)
+	d.mu.Unlock()
+	if !errors.Is(err, errBadDecisionLogEntry) {
+		t.Fatalf("append = %v, want the bounds refusal", err)
+	}
+	after, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("the refused append changed the log: before %q, after %q", before, after)
+	}
+}
+
+func TestRewriteDecisionLog_ReplacesTheFileWhole(t *testing.T) {
+	d := owningDispatcher(t)
+	kept, dropped := baseEntry(), baseEntry()
+	d.mu.Lock()
+	errAppend := d.appendDecisionLogLocked(dropped)
+	d.mu.Unlock()
+	if errAppend != nil {
+		t.Fatalf("append: %v", errAppend)
+	}
+	beforeFi, err := os.Stat(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The retention shape: the rewrite carries only what survives.
+	d.mu.Lock()
+	errRewrite := d.rewriteDecisionLogLocked([]DecisionLogEntry{kept})
+	d.mu.Unlock()
+	if errRewrite != nil {
+		t.Fatalf("rewrite: %v", errRewrite)
+	}
+	afterFi, err := os.Stat(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rewrite goes through a temp and a rename, never an in-place
+	// write: a quit part way through leaves the last whole file.
+	if os.SameFile(beforeFi, afterFi) {
+		t.Error("the rewrite rewrote in place: a reader mid-rewrite could see half a file")
+	}
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want 1: a rewrite replaces, never merges", len(lines))
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("the rewritten line doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if got.ID != kept.ID {
+		t.Errorf("the log holds %s, want the kept %s", got.ID, kept.ID)
+	}
+	if afterFi.Mode().Perm() != decisionsLogMode {
+		t.Errorf("mode = %v, want %v: the rewrite keeps the state-file mode", afterFi.Mode().Perm(), decisionsLogMode)
+	}
+	// An append lands after a rewrite: both write paths share one file.
+	next := baseEntry()
+	d.mu.Lock()
+	errNext := d.appendDecisionLogLocked(next)
+	d.mu.Unlock()
+	if errNext != nil {
+		t.Fatalf("append after rewrite: %v", errNext)
+	}
+	if lines := logLines(t, d.o().StateDir); len(lines) != 2 {
+		t.Fatalf("the log holds %d lines, want 2: %q", len(lines), lines)
+	}
+	// Retention's end state: nothing survives, and the file is empty —
+	// not missing, so a reader never mistakes pruned for fresh.
+	d.mu.Lock()
+	errEmpty := d.rewriteDecisionLogLocked(nil)
+	d.mu.Unlock()
+	if errEmpty != nil {
+		t.Fatalf("rewrite to empty: %v", errEmpty)
+	}
+	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 0 {
+		t.Errorf("the pruned log holds %q, want empty", data)
+	}
+}
+
+func TestRewriteDecisionLog_RefusesAnEntryPastTheBounds(t *testing.T) {
+	d := owningDispatcher(t)
+	good := baseEntry()
+	d.mu.Lock()
+	errAppend := d.appendDecisionLogLocked(good)
+	d.mu.Unlock()
+	if errAppend != nil {
+		t.Fatalf("append: %v", errAppend)
+	}
+	before, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := baseEntry()
+	bad.ID = ""
+	d.mu.Lock()
+	err = d.rewriteDecisionLogLocked([]DecisionLogEntry{good, bad})
+	d.mu.Unlock()
+	if !errors.Is(err, errBadDecisionLogEntry) {
+		t.Fatalf("rewrite = %v, want the bounds refusal", err)
+	}
+	after, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fail closed: the refused rewrite leaves the old bytes in place,
+	// the way saveStateLocked's failed save does.
+	if string(after) != string(before) {
+		t.Errorf("the refused rewrite changed the log: before %q, after %q", before, after)
+	}
+}
+
+func TestRewriteDecisionLog_FollowerNeverWritesTheOwnersLog(t *testing.T) {
+	owner := owningDispatcher(t)
+	owner.mu.Lock()
+	errAppend := owner.appendDecisionLogLocked(baseEntry())
+	owner.mu.Unlock()
+	if errAppend != nil {
+		t.Fatalf("owner append: %v", errAppend)
+	}
+	before, err := os.ReadFile(decisionsLogPath(owner.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	follower, err := New(Options{StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	// The strongest rewrite a follower could attempt — emptying the
+	// owner's log — declines silently, like every other save.
+	follower.mu.Lock()
+	errRewrite := follower.rewriteDecisionLogLocked(nil)
+	follower.mu.Unlock()
+	if errRewrite != nil {
+		t.Fatalf("a follower's rewrite = %v, want nil: it declines silently, like every other save", errRewrite)
+	}
+	after, err := os.ReadFile(decisionsLogPath(owner.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("the follower's rewrite touched the log: before %q, after %q", before, after)
+	}
+}
+
+func TestRewriteDecisionLog_WrapsAWriteFailure(t *testing.T) {
+	// The same broken state dir as the append's open-failure test: the
+	// rewrite reaches its temp write and fails there instead.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d := &Dispatcher{opts: Options{StateDir: blocked}, lock: f}
+	d.mu.Lock()
+	err = d.rewriteDecisionLogLocked([]DecisionLogEntry{baseEntry()})
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("rewrite = nil, want the write failure")
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || pathErr.Op != "open" {
+		t.Fatalf("rewrite = %v, want the temp write's *os.PathError wrapped, not another shape", err)
+	}
+	if !strings.HasPrefix(err.Error(), "rewrite decision log: ") {
+		t.Errorf("rewrite = %v, want the rewrite's own context wrapped around it", err)
+	}
+}
+
+// entryLine is one entry as the write path would write it — a JSON
+// line and the newline that ends it — for seeding a file whose
+// neighbors are corrupt. The file itself is staged with writeFile,
+// bypassing the write path the way a crash or a bad hand-edit would.
+func entryLine(t *testing.T, e DecisionLogEntry) string {
+	t.Helper()
+	line, err := decisionLogLine(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
+func TestReadDecisionLog_ReturnsEntriesInDiskOrder(t *testing.T) {
+	d := owningDispatcher(t)
+	first, second := baseEntry(), baseEntry()
+	d.mu.Lock()
+	errFirst := d.appendDecisionLogLocked(first)
+	errSecond := d.appendDecisionLogLocked(second)
+	d.mu.Unlock()
+	if errFirst != nil || errSecond != nil {
+		t.Fatalf("append: %v, %v", errFirst, errSecond)
+	}
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	// Disk order, the order the rewrite expects back: oldest first,
+	// newest last.
+	if read.entries[0].ID != first.ID || read.entries[1].ID != second.ID {
+		t.Errorf("the read returned %s, %s, want %s, %s in disk order",
+			read.entries[0].ID, read.entries[1].ID, first.ID, second.ID)
+	}
+	if want := []int{40, 41}; !slices.Equal(read.entries[0].Facts.PRs, want) {
+		t.Errorf("Facts.PRs = %v, want %v: the entry must round-trip whole", read.entries[0].Facts.PRs, want)
+	}
+	if len(read.warnings) != 0 {
+		t.Errorf("the read returned warnings %q, want none for a file the write path wrote", read.warnings)
+	}
+}
+
+func TestReadDecisionLog_MissingOrEmptyLogReadsEmpty(t *testing.T) {
+	t.Run("no log yet", func(t *testing.T) {
+		// A fresh state dir has no log: the first append creates it.
+		// Reading one that isn't there is the empty log, not a failure.
+		d := owningDispatcher(t)
+		d.mu.Lock()
+		read, err := d.readDecisionLogLocked()
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("read: %v, want nil: a fresh state dir is not a failure", err)
+		}
+		if len(read.entries) != 0 || len(read.warnings) != 0 {
+			t.Errorf("read = entries %d, warnings %q, want neither", len(read.entries), read.warnings)
+		}
+	})
+	t.Run("empty file", func(t *testing.T) {
+		// Retention's end state: the rewrite writes an empty file, not
+		// a missing one, and the read must not mistake the terminator
+		// for a corrupt line.
+		d := owningDispatcher(t)
+		writeFile(t, decisionsLogPath(d.o().StateDir), "")
+		d.mu.Lock()
+		read, err := d.readDecisionLogLocked()
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("read: %v, want nil", err)
+		}
+		if len(read.entries) != 0 || len(read.warnings) != 0 {
+			t.Errorf("read = entries %d, warnings %q, want neither", len(read.entries), read.warnings)
+		}
+	})
+}
+
+func TestReadDecisionLog_SkipsMalformedLinesWithWarning(t *testing.T) {
+	// FR-015: a corrupt line costs itself, never its neighbors, and the
+	// skip is visible — logged through the Logf seam the package's tests
+	// capture, and carried back for the surfaces that report it.
+	var logged []string
+	dir := t.TempDir()
+	d := &Dispatcher{opts: Options{StateDir: dir}, logf: func(format string, args ...any) {
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}}
+	a, b := baseEntry(), baseEntry()
+	writeFile(t, decisionsLogPath(dir), entryLine(t, a)+"{ not json\n"+entryLine(t, b))
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v, want nil: a corrupt line is skipped, not fatal (FR-015)", err)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	if read.entries[0].ID != a.ID || read.entries[1].ID != b.ID {
+		t.Errorf("the read returned %s, %s, want %s, %s: the entries around the corrupt line survive it",
+			read.entries[0].ID, read.entries[1].ID, a.ID, b.ID)
+	}
+	if len(read.warnings) != 1 {
+		t.Fatalf("the read returned %d warnings, want 1: %q", len(read.warnings), read.warnings)
+	}
+	const wantPrefix = "decisions-log: skipping corrupt entry line 2: "
+	if !strings.HasPrefix(read.warnings[0], wantPrefix) {
+		t.Errorf("warning = %q, want the %q format research.md Decision 6 fixes", read.warnings[0], wantPrefix)
+	}
+	if len(logged) != 1 || logged[0] != read.warnings[0] {
+		t.Errorf("logged %q, want the same warning the read returned: %q", logged, read.warnings)
+	}
+}
+
+func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
+	// A line can parse as JSON and still be wrong: the shared gate every
+	// writer runs is the reader's gate too, so a hand-edited line past
+	// the bounds reads as corrupt, never as history.
+	dir := t.TempDir()
+	d := &Dispatcher{opts: Options{StateDir: dir}}
+	a, b := baseEntry(), baseEntry()
+	bad := baseEntry()
+	bad.ID = ""
+	raw, err := json.Marshal(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, decisionsLogPath(dir), entryLine(t, a)+string(raw)+"\n"+entryLine(t, b))
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v, want nil", err)
+	}
+	if len(read.entries) != 2 {
+		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+	}
+	if read.entries[0].ID != a.ID || read.entries[1].ID != b.ID {
+		t.Errorf("the read returned %s, %s, want %s, %s", read.entries[0].ID, read.entries[1].ID, a.ID, b.ID)
+	}
+	want := "decisions-log: skipping corrupt entry line 2: invalid decision log entry: id is empty"
+	if len(read.warnings) != 1 || read.warnings[0] != want {
+		t.Errorf("warnings = %q, want exactly [%q]", read.warnings, want)
+	}
+}
+
+func TestReadDecisionLog_TornTailIsSkippedNotFatal(t *testing.T) {
+	// quickstart's corruption-resilience case: a crash mid-append tears
+	// the line it was writing — no closing quote, no newline — and the
+	// entries before it survive (research.md Decision 1's promise).
+	dir := t.TempDir()
+	d := &Dispatcher{opts: Options{StateDir: dir}}
+	a := baseEntry()
+	writeFile(t, decisionsLogPath(dir), entryLine(t, a)+`{"id":"abc`)
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v, want nil: a torn tail is skipped, not fatal", err)
+	}
+	if len(read.entries) != 1 || read.entries[0].ID != a.ID {
+		t.Errorf("the read returned %+v, want the one whole entry %s", read.entries, a.ID)
+	}
+	const wantPrefix = "decisions-log: skipping corrupt entry line 2: "
+	if len(read.warnings) != 1 || !strings.HasPrefix(read.warnings[0], wantPrefix) {
+		t.Errorf("warnings = %q, want one naming line 2 with the %q format", read.warnings, wantPrefix)
+	}
+}
+
+func TestReadDecisionLog_AppendAfterCorruptionPreservesValidEntries(t *testing.T) {
+	// FR-015's second clause: the next valid write MUST NOT overwrite
+	// prior valid entries. The append lands after everything on disk —
+	// the corrupt line included — so nothing is lost; the corrupt line
+	// stays until a rewrite compacts it away.
+	d := owningDispatcher(t)
+	a, b, c := baseEntry(), baseEntry(), baseEntry()
+	writeFile(t, decisionsLogPath(d.o().StateDir), entryLine(t, a)+"{ not json\n"+entryLine(t, b))
+	d.mu.Lock()
+	errAppend := d.appendDecisionLogLocked(c)
+	d.mu.Unlock()
+	if errAppend != nil {
+		t.Fatalf("append into a corrupt log: %v", errAppend)
+	}
+	if lines := logLines(t, d.o().StateDir); len(lines) != 4 {
+		t.Fatalf("the log holds %d lines, want 4 — a, corrupt, b, c — nothing overwritten: %q", len(lines), lines)
+	}
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(read.entries) != 3 {
+		t.Fatalf("the read returned %d entries, want 3: %+v", len(read.entries), read.entries)
+	}
+	if read.entries[0].ID != a.ID || read.entries[1].ID != b.ID || read.entries[2].ID != c.ID {
+		t.Errorf("the read returned %+v, want %s, %s, %s in disk order", read.entries, a.ID, b.ID, c.ID)
+	}
+	if len(read.warnings) != 1 {
+		t.Errorf("warnings = %q, want the one corrupt line still on disk", read.warnings)
+	}
+}
+
+func TestReadDecisionLog_RewriteFromReadCompactsCorruption(t *testing.T) {
+	// The corruption compaction the rewrite's doc names: read the valid
+	// entries, rewrite them back, and the corrupt line is gone while
+	// every valid one survives — per-line skip, never a quarantine that
+	// trades the whole file for one bad line.
+	d := owningDispatcher(t)
+	a, b := baseEntry(), baseEntry()
+	writeFile(t, decisionsLogPath(d.o().StateDir), entryLine(t, a)+"{ not json\n"+entryLine(t, b))
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	errRewrite := d.rewriteDecisionLogLocked(read.entries)
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if errRewrite != nil {
+		t.Fatalf("rewrite: %v", errRewrite)
+	}
+	if len(read.entries) != 2 || read.entries[0].ID != a.ID || read.entries[1].ID != b.ID {
+		t.Fatalf("the read returned %+v, want %s and %s", read.entries, a.ID, b.ID)
+	}
+	if lines := logLines(t, d.o().StateDir); len(lines) != 2 {
+		t.Fatalf("the compacted log holds %d lines, want 2: %q", len(lines), lines)
+	}
+	d.mu.Lock()
+	after, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read after compaction: %v", err)
+	}
+	if len(after.warnings) != 0 {
+		t.Errorf("warnings after compaction = %q, want none: the corrupt line is gone", after.warnings)
+	}
+	if len(after.entries) != 2 || after.entries[0].ID != a.ID || after.entries[1].ID != b.ID {
+		t.Errorf("the compacted log lost entries: %+v", after.entries)
+	}
+}
+
+func TestReadDecisionLog_FollowerReadsTheOwnersLog(t *testing.T) {
+	// Every write declines for a follower; the read must not, or the
+	// follower could never serve the read path (spec Assumptions: the
+	// follower serves the log the way it serves Snapshot).
+	owner := owningDispatcher(t)
+	e := baseEntry()
+	owner.mu.Lock()
+	err := owner.appendDecisionLogLocked(e)
+	owner.mu.Unlock()
+	if err != nil {
+		t.Fatalf("owner append: %v", err)
+	}
+	follower, err := New(Options{StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	follower.mu.Lock()
+	read, err := follower.readDecisionLogLocked()
+	follower.mu.Unlock()
+	if err != nil {
+		t.Fatalf("follower read: %v", err)
+	}
+	if len(read.entries) != 1 || read.entries[0].ID != e.ID {
+		t.Errorf("the follower read %+v, want the owner's entry %s", read.entries, e.ID)
+	}
+	if len(read.warnings) != 0 {
+		t.Errorf("warnings = %q, want none", read.warnings)
+	}
+}
+
+func TestReadDecisionLog_ReportsAReadFailure(t *testing.T) {
+	// The same broken state dir as the append's open-failure test: a
+	// read that cannot happen comes back as an error — fail closed, so a
+	// hub that can't see its history says so instead of reporting an
+	// empty one. No lock is placed: the read asks for no ownership.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &Dispatcher{opts: Options{StateDir: blocked}}
+	d.mu.Lock()
+	_, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("read = nil, want the read failure")
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || pathErr.Op != "open" {
+		t.Fatalf("read = %v, want the read's *os.PathError wrapped, not another shape", err)
+	}
+	if !strings.HasPrefix(err.Error(), "read decision log: ") {
+		t.Errorf("read = %v, want the read's own context wrapped around it", err)
+	}
+}
+
+func TestListDecisions_AnswersAFilterOverTheLog(t *testing.T) {
+	// The list composes the pieces beneath it: the scan that survives
+	// a corrupt line (its warnings riding the page back), the filter
+	// that answers newest first inside the window, and the bounds gate
+	// that refuses a bad query — a repo and a case id that disagree
+	// being a query, not a bad one, selecting empty with no error.
+	d := owningDispatcher(t)
+	rule := entryFor("acme/app", "ci", filterWhen.Add(-3*24*time.Hour))
+	rule.SettledBy = SettledByRule
+	ownerLint := entryFor("acme/app", "lint", filterWhen.Add(-2*time.Hour))
+	ownerLint.SettledBy = SettledByOwner
+	ownerLib := entryFor("acme/lib", "ci", filterWhen.Add(-1*time.Hour))
+	ownerLib.SettledBy = SettledByOwner
+	// Staged oldest first — the disk order the append keeps — with a
+	// corrupt line in the middle, the shape a crash leaves behind
+	// (FR-015).
+	writeFile(t, decisionsLogPath(d.o().StateDir),
+		entryLine(t, rule)+"{ not json\n"+entryLine(t, ownerLint)+entryLine(t, ownerLib))
+
+	d.mu.Lock()
+	page, err := d.listDecisionsLocked(Filter{SettledBy: SettledByOwner}, filterWhen)
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("list = %v, want nil: a corrupt line is skipped, not fatal", err)
+	}
+	if got, want := pageIDs(page.Entries), []string{ownerLib.ID, ownerLint.ID}; !slices.Equal(got, want) {
+		t.Errorf("the page = %v, want %v newest first", got, want)
+	}
+	if page.Total != 2 {
+		t.Errorf("total = %d, want 2", page.Total)
+	}
+	if len(page.Warnings) != 1 || !strings.HasPrefix(page.Warnings[0], "decisions-log: skipping corrupt entry line 2: ") {
+		t.Errorf("warnings = %q, want the one corrupt line carried back", page.Warnings)
+	}
+
+	t.Run("a disagreeing repo and case id select empty with no error", func(t *testing.T) {
+		d.mu.Lock()
+		empty, err := d.listDecisionsLocked(Filter{Repo: "acme/app", CaseID: caseID(CaseSharedFailure, "acme/lib", "ci")}, filterWhen)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("list = %v, want nil: the disagreeing terms are a query, not a refusal (research.md Decision 7)", err)
+		}
+		if len(empty.Entries) != 0 || empty.Total != 0 {
+			t.Errorf("the page = %v (total %d), want empty: the terms select nothing", empty.Entries, empty.Total)
+		}
+	})
+}
+
+func TestListDecisions_RefusesABadFilter(t *testing.T) {
+	// The bounds gate runs before the read — the guard order the
+	// package takes — so a query past the filter's bounds is refused
+	// without touching the file, as ErrBadFilter, wrapped in the
+	// list's own context.
+	d := owningDispatcher(t)
+	d.mu.Lock()
+	_, err := d.listDecisionsLocked(Filter{Limit: maxListLimit + 1}, filterWhen)
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("list = nil, want the bounds refusal")
+	}
+	if !errors.Is(err, ErrBadFilter) {
+		t.Errorf("list = %v, want an error matching %v", err, ErrBadFilter)
+	}
+	if !strings.HasPrefix(err.Error(), "list decisions: ") {
+		t.Errorf("list = %v, want the list's own context wrapped around it", err)
+	}
+}
+
+func TestListDecisions_ReportsAReadFailure(t *testing.T) {
+	// The same broken state dir as the read's failure test: a list
+	// that cannot happen comes back as an error — fail closed, so a
+	// hub that can't see its history says so instead of reporting an
+	// empty page. No ownership is asked: the list serves any reader.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &Dispatcher{opts: Options{StateDir: blocked}}
+	d.mu.Lock()
+	_, err := d.listDecisionsLocked(Filter{}, filterWhen)
+	d.mu.Unlock()
+	if err == nil {
+		t.Fatal("list = nil, want the read failure")
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || pathErr.Op != "open" {
+		t.Fatalf("list = %v, want the read's *os.PathError wrapped, not another shape", err)
+	}
+	if !strings.HasPrefix(err.Error(), "list decisions: ") {
+		t.Errorf("list = %v, want the list's own context wrapped around it", err)
+	}
+}
+
+func TestListDecisions_FollowerServesTheOwnersList(t *testing.T) {
+	// Every write declines for a follower; the list must not, or the
+	// follower could never serve the read path (FR-013): a second
+	// dispatcher on the same state dir answers the filter over what
+	// the owner appended.
+	owner := owningDispatcher(t)
+	e := entryFor("acme/app", "ci", filterWhen.Add(-time.Hour))
+	owner.mu.Lock()
+	err := owner.appendDecisionLogLocked(e)
+	owner.mu.Unlock()
+	if err != nil {
+		t.Fatalf("owner append: %v", err)
+	}
+	follower, err := New(Options{Root: t.TempDir(), StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	follower.mu.Lock()
+	page, err := follower.listDecisionsLocked(Filter{CaseID: caseID(CaseSharedFailure, "acme/app", "ci")}, filterWhen)
+	follower.mu.Unlock()
+	if err != nil {
+		t.Fatalf("follower list: %v", err)
+	}
+	if page.Total != 1 || len(page.Entries) != 1 || page.Entries[0].ID != e.ID {
+		t.Errorf("the follower's page = %v (total %d), want the owner's entry %s", page.Entries, page.Total, e.ID)
+	}
+}
+
+func TestListDecisions_ServesCallersOutsideThePackage(t *testing.T) {
+	// The exported read is the one every reader beyond this package
+	// has — the hub's RPC, the CLI, the MCP tool. It takes the
+	// dispatcher's mutex itself, where the locked variants expect the
+	// caller to hold it, and it answers at the current moment, so the
+	// window is the live reader's own last 180 days (FR-009): the
+	// entry retention holds back never reaches the page on this path
+	// either. Appends racing the read from another goroutine stay
+	// safe; the race detector is the oracle for a read that skipped
+	// the lock.
+	d := owningDispatcher(t)
+	// decided_at validates as UTC, as every written entry is; the
+	// window compares instants, so the local clock never leaks in.
+	fresh := entryFor("acme/app", "ci", time.Now().UTC().Add(-time.Hour))
+	expired := entryFor("acme/app", "lint", time.Now().UTC().Add(-181*24*time.Hour))
+	writeFile(t, decisionsLogPath(d.o().StateDir), entryLine(t, fresh)+entryLine(t, expired))
+
+	page, err := d.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatalf("list = %v, want nil: the entry point serves the plainest ask", err)
+	}
+	if got, want := pageIDs(page.Entries), []string{fresh.ID}; !slices.Equal(got, want) {
+		t.Errorf("the page = %v, want only the in-window entry %v", got, want)
+	}
+	if page.Total != 1 {
+		t.Errorf("total = %d, want 1: retention holds the expired entry back", page.Total)
+	}
+
+	// Appends racing the read: the read keeps answering while another
+	// goroutine appends under the same mutex, and the two sharing it
+	// is what the race detector holds the run to.
+	appends := make(chan struct{})
+	go func() {
+		defer close(appends)
+		for i := 0; i < 20; i++ {
+			e := entryFor("acme/app", "ci", time.Now().UTC().Add(-time.Minute))
+			d.mu.Lock()
+			err := d.appendDecisionLogLocked(e)
+			d.mu.Unlock()
+			if err != nil {
+				t.Errorf("append: %v", err)
+				return
+			}
+		}
+	}()
+	for done := false; !done; {
+		if _, err := d.ListDecisions(Filter{}); err != nil {
+			t.Fatalf("list under appends = %v, want nil", err)
+		}
+		select {
+		case <-appends:
+			done = true
+		default:
+		}
+	}
+	page, err = d.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 21 {
+		t.Errorf("total = %d, want 21: the seeded in-window entry and the twenty appended", page.Total)
+	}
+}

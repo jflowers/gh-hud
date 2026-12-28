@@ -1738,3 +1738,150 @@ func runUsageFromPB(p *pb.RunUsage) *dispatch.RunUsage {
 		Sessions: int(p.GetSessions()), Partial: p.GetPartial(),
 	}
 }
+
+// ---------------------------------------------------------------------------
+// decision log
+
+// Conversions for the durable decision log (#1032, specs/258): the entry a
+// settled case leaves behind, the proposal snapshot and council opinions it
+// froze, the Filter every reader reduces to, and the page the ListDecisions
+// RPC answers with. The wire also carries settlement and applied — the
+// owner's verdict and the decision that was applied — which the domain
+// entry has not grown yet; they map when the settlement capture lands, and
+// the round-trip test fails the day one of them stays unmapped, the same
+// way every other field here does.
+
+// DecisionLogEntryToPB converts a settled decision log entry for the wire.
+func DecisionLogEntryToPB(e dispatch.DecisionLogEntry) *pb.DecisionLogEntry {
+	return &pb.DecisionLogEntry{
+		Id:         e.ID,
+		CaseId:     e.CaseID,
+		Kind:       string(e.Kind),
+		Repo:       e.Repo,
+		Check:      e.Check,
+		Facts:      factsToPB(e.Facts),
+		Brief:      e.Brief,
+		Proposal:   ProposalSnapshotToPB(e.Proposal),
+		Opinions:   mapSlice(e.Opinions, OpinionToPB),
+		SettledBy:  e.SettledBy,
+		RunIds:     strs(e.RunIDs),
+		Outcome:    e.Outcome,
+		DecidedAt:  ts(e.DecidedAt),
+		ObservedAt: tsPtr(e.ObservedAt),
+	}
+}
+
+// DecisionLogEntryFromPB converts a wire entry back.
+func DecisionLogEntryFromPB(p *pb.DecisionLogEntry) dispatch.DecisionLogEntry {
+	return dispatch.DecisionLogEntry{
+		ID:         p.GetId(),
+		CaseID:     p.GetCaseId(),
+		Kind:       dispatch.CaseKind(p.GetKind()),
+		Repo:       p.GetRepo(),
+		Check:      p.GetCheck(),
+		Facts:      factsFromPB(p.GetFacts()),
+		Brief:      p.GetBrief(),
+		Proposal:   ProposalSnapshotFromPB(p.GetProposal()),
+		Opinions:   mapSlice(p.GetOpinions(), OpinionFromPB),
+		SettledBy:  p.GetSettledBy(),
+		RunIDs:     strs(p.GetRunIds()),
+		Outcome:    p.GetOutcome(),
+		DecidedAt:  fromTS(p.GetDecidedAt()),
+		ObservedAt: fromTSPtr(p.GetObservedAt()),
+	}
+}
+
+// ProposalSnapshotToPB converts a frozen proposal for the wire; nil, an
+// entry that settled without one, stays nil.
+func ProposalSnapshotToPB(s *dispatch.ProposalSnapshot) *pb.ProposalSnapshot {
+	if s == nil {
+		return nil
+	}
+	return &pb.ProposalSnapshot{
+		Id:      s.ID,
+		Summary: s.Summary,
+		Options: strs(s.Options),
+		Actions: mapSlice(s.Actions, caseActionToPB),
+		Kind:    string(s.Kind),
+		By:      s.By,
+	}
+}
+
+// ProposalSnapshotFromPB converts a wire snapshot back; nil stays nil.
+func ProposalSnapshotFromPB(p *pb.ProposalSnapshot) *dispatch.ProposalSnapshot {
+	if p == nil {
+		return nil
+	}
+	return &dispatch.ProposalSnapshot{
+		ID:      p.GetId(),
+		Summary: p.GetSummary(),
+		Options: strs(p.GetOptions()),
+		Actions: mapSlice(p.GetActions(), caseActionFromPB),
+		Kind:    dispatch.DecisionKind(p.GetKind()),
+		By:      p.GetBy(),
+	}
+}
+
+// OpinionToPB converts a council opinion for the wire.
+func OpinionToPB(o dispatch.Opinion) *pb.Opinion {
+	return &pb.Opinion{
+		Model:     o.Model,
+		Text:      o.Text,
+		CreatedAt: ts(o.CreatedAt),
+	}
+}
+
+// OpinionFromPB converts a wire opinion back.
+func OpinionFromPB(p *pb.Opinion) dispatch.Opinion {
+	return dispatch.Opinion{
+		Model:     p.GetModel(),
+		Text:      p.GetText(),
+		CreatedAt: fromTS(p.GetCreatedAt()),
+	}
+}
+
+// FilterToPB converts a decision log filter into its request. Values cross
+// as given, bounds and all: the reader's validate is the gate that refuses
+// an out-of-bounds one, never a clamp here that would mask it.
+func FilterToPB(f dispatch.Filter) *pb.ListDecisionsRequest {
+	return &pb.ListDecisionsRequest{
+		Repo:      f.Repo,
+		CaseId:    f.CaseID,
+		Since:     tsPtr(f.Since),
+		Until:     tsPtr(f.Until),
+		SettledBy: f.SettledBy,
+		Outcome:   f.Outcome,
+		Limit:     int32(f.Limit),  //nolint:gosec // G115: a page bound; Filter.validate refuses what is past it
+		Offset:    int32(f.Offset), //nolint:gosec // G115: a page offset; Filter.validate refuses the negative
+	}
+}
+
+// FilterFromPB converts a wire request back into a filter.
+func FilterFromPB(p *pb.ListDecisionsRequest) dispatch.Filter {
+	return dispatch.Filter{
+		Repo:      p.GetRepo(),
+		CaseID:    p.GetCaseId(),
+		Since:     fromTSPtr(p.GetSince()),
+		Until:     fromTSPtr(p.GetUntil()),
+		SettledBy: p.GetSettledBy(),
+		Outcome:   p.GetOutcome(),
+		Limit:     int(p.GetLimit()),
+		Offset:    int(p.GetOffset()),
+	}
+}
+
+// ListDecisionsResponseToPB builds the page a filter answered with: the
+// entries it matched, newest first; the total as it stood before limit and
+// offset carved the page; and the corrupt-line warnings the read skipped.
+func ListDecisionsResponseToPB(entries []dispatch.DecisionLogEntry, total int, warnings []string) *pb.ListDecisionsResponse {
+	return &pb.ListDecisionsResponse{
+		Entries:  mapSlice(entries, DecisionLogEntryToPB),
+		Total:    int32(total), //nolint:gosec // G115: an entry count within the 180-day window
+		Warnings: strs(warnings),
+	}
+}
+
+// ListDecisionsResponseFromPB converts a wire page back into its pieces.
+func ListDecisionsResponseFromPB(p *pb.ListDecisionsResponse) (entries []dispatch.DecisionLogEntry, total int, warnings []string) {
+	return mapSlice(p.GetEntries(), DecisionLogEntryFromPB), int(p.GetTotal()), strs(p.GetWarnings())
+}

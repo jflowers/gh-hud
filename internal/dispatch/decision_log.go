@@ -1,0 +1,1071 @@
+package dispatch
+
+// The durable decision log (issue #1032, specs/258-durable-decision-log):
+// the settled history that survives case close, fact changes and restarts.
+// cases.json holds what is open now and decisions.json what is applied now;
+// decisions-log.jsonl holds what was settled — one immutable entry per
+// settlement, kept for the 180-day retention window and never touched by
+// pruneDecisions or superviseRuns (FR-001). A reopened case settles into a
+// new entry; the old one keeps what it recorded.
+//
+// This file holds the entry's shape, how one is minted, the bounds
+// every entry must pass before it reaches the file, the sanitizer that
+// keeps the untrusted text an entry may carry safe to keep (FR-010),
+// the storage anchor —
+// the log's name, its place in the state dir, the permission it is
+// created with — and the two paths that move entries through it: the
+// write path — the append that settles an entry into the file, stamped
+// with the settlement moment and guarded so a backward clock never
+// inverts the log's order, and the atomic rewrite that compacts it —
+// and the read path — the scan that brings the log back whole, skipping
+// the corrupt lines a crash or a bad hand-edit leaves behind (FR-015),
+// and the list the scan serves: one Filter answered newest first,
+// inside the 180-day window on decided_at, every term conjunctive
+// (FR-009, FR-011). The bounds live here so every writer and reader
+// shares one gate, and the sanitizer beside them so no writer invents
+// its own.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jflowers/gh-hud/internal/atomicfile"
+)
+
+// The log's storage anchor: its file name, its place in the state dir,
+// and the permission it is created with. Every path that touches the
+// log — the append that settles an entry, the rewrites that update or
+// compact it, the read that lists it — builds on these instead of
+// spelling them out, so the file every path opens is the same one,
+// created the same way (FR-013).
+const (
+	// decisionsLogName is the log's file name in the state dir, in the
+	// per-file naming convention casesName and decisionsName set. The
+	// name is research.md Decision 1's: JSON Lines — one entry per
+	// line, newest last on disk — additive beside the live state
+	// files, where a crash can truncate the line it was writing and
+	// nothing before it, which a single-json-array file rewritten on
+	// every append cannot promise.
+	decisionsLogName = "decisions-log.jsonl"
+
+	// decisionsLogMode is the permission the log is created with:
+	// FR-013's 0600, reused from atomicfile.Mode — the exported
+	// constant the state dir's atomic writes already take — rather
+	// than re-declared here, so the log can never drift from the
+	// discipline every other state file follows. The append that
+	// creates the file opens it with this; every rewrite goes through
+	// atomicfile.Write, which writes its temp file with the same
+	// constant.
+	decisionsLogMode = atomicfile.Mode
+)
+
+// decisionsLogPath is where a hub's durable decision log lives:
+// stateDir/decisions-log.jsonl (FR-013), beside cases.json,
+// decisions.json and state.json in the state dir the dispatcher
+// already owns. The state dir arrives as an argument, not off the
+// Dispatcher, so the helper is a pure join — a test can ask where the
+// file is without building a dispatcher first. It never creates the
+// file: that is the first append's job, in decisionsLogMode.
+func decisionsLogPath(stateDir string) string {
+	return filepath.Join(stateDir, decisionsLogName)
+}
+
+// errBadDecisionLogEntry marks an entry that fails the bounds
+// data-model.md fixes for it. The log is append-only and outlives the
+// case it records, so a malformed entry is refused before it reaches the
+// file: nothing that runs later — not a prune, not a compaction — would
+// be able to remove it.
+var errBadDecisionLogEntry = errors.New("invalid decision log entry")
+
+// DecisionLogEntry is the immutable record of one settled case. Its
+// identity fields name the case; Facts holds what the case looked like
+// at the moment it was settled, so later fact changes leave the entry
+// alone (FR-002). ID is a fresh uuid v4 minted at settlement: the
+// proposal id is a hash that isn't stable across restarts, so it can't
+// identify an entry, and a reopened case links its settlements by
+// CaseID, never by reusing an id.
+type DecisionLogEntry struct {
+	// ID uniquely identifies this entry: a uuid v4 minted at settlement.
+	ID string `json:"id"`
+	// CaseID is exactly Case.ID — kind|repo|check — of the settled case.
+	CaseID string `json:"case_id"`
+	// Kind, Repo and Check copy the case's identity so the log can be
+	// filtered by repo or check without parsing CaseID apart.
+	Kind  CaseKind `json:"kind"`
+	Repo  string   `json:"repo"`
+	Check string   `json:"check"`
+	// Facts is the case as observed at decision time (FR-002): its PRs,
+	// whether the failure sat on base, base's commit, and the stamp a
+	// review_reply case was decided under. The PRs slice is a private
+	// copy; later case updates can't reach into a settled entry.
+	Facts CaseFacts `json:"facts"`
+	// Brief is the supervisor's case summary at settlement — what a
+	// human reading the log later reads first. It is built from GitHub
+	// text, so it is untrusted: clipped to maxBriefText runes and run
+	// through the entry's sanitizer before it reaches the file (FR-010).
+	Brief string `json:"brief,omitempty"`
+	// Proposal is the proposal as the supervisor emitted it, frozen
+	// into the settled entry (FR-003) and sanitized with the rest of
+	// the entry's text before it reaches the file (FR-010). Nil is the
+	// entry that settled without a proposal to record.
+	Proposal *ProposalSnapshot `json:"proposal,omitempty"`
+	// Opinions are the council's judgments on the case, each frozen as
+	// emitted (FR-003) and sanitized with the rest of the entry's text
+	// before it reaches the file (FR-010). Empty is the entry that
+	// recorded none.
+	Opinions []Opinion `json:"opinions,omitempty"`
+	// SettledBy records who settled the case — owner, council or rule
+	// (FR-004) — the value the filter's settled_by term selects on.
+	// Nothing fills it in but the settlement capture at the moment the
+	// case settles; empty is an entry that settled without one recorded,
+	// which no settled-by filter matches. validate holds the value set
+	// for what is present, so a hand-edited line carrying a settler the
+	// set doesn't know reads as corrupt, never as history.
+	SettledBy string `json:"settled_by,omitempty"`
+	// RunIDs link the runs behind the decision by id only (FR-006):
+	// everything a run's Record carries — Epic, Pipeline, Prompt,
+	// PieceVerdict — stays on the run, and a reader joins these ids
+	// against Snapshot.runs when it wants the rest (data-model RunLink).
+	// Each id must be ID-like — present and free of whitespace, the
+	// shape runID mints — and is never existence-checked at write time:
+	// a run's retention is independent of the decision's, so a link
+	// whose run has expired is still a valid link, rendered as expired
+	// rather than refused (spec edge case). Empty is the entry settled
+	// without runs to name.
+	RunIDs []string `json:"run_ids,omitempty"`
+	// DecidedAt is the settlement moment, and the retention authority:
+	// the 180-day window (FR-009) and every since/until bound (FR-011)
+	// measure it, never ObservedAt (spec Assumptions). data-model.md
+	// fixes its form — RFC3339Nano, UTC — so the mint stamps
+	// time.Now().UTC(), validate refuses a stamp that isn't UTC or
+	// wouldn't survive that form, and the append path guards it
+	// monotonically (monotonicDecidedAt) so a settlement never sorts
+	// before the history it extends, whatever the clock did.
+	DecidedAt time.Time `json:"decided_at"`
+	// Outcome is what came of the decision, and it is never guessed
+	// (FR-008): absent — the empty string, omitted from the line — or
+	// OutcomeUnknown until gh-hud observes one (OutcomeCheckPassed when
+	// the base check passes), with the set open to future observed
+	// reasons. Absent and unknown mean the same thing; nothing but the
+	// outcome observation hook fills this in.
+	Outcome string `json:"outcome,omitempty"`
+	// ObservedAt is when the outcome became visible. It stays nil —
+	// omitted from the line — while the outcome is unknown, a pairing
+	// validate holds: an observation time without an observed outcome
+	// would be a fabricated observation, the thing FR-008 forbids.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+}
+
+// newDecisionLogEntry mints the entry for a case at the moment it
+// settles: a fresh id, the case's identity, its facts as they stand —
+// settlement is the "observed at decision time" of data-model.md — and
+// the settlement moment itself, DecidedAt, stamped time.Now().UTC() in
+// the RFC3339Nano UTC form data-model.md fixes (the .UTC() also drops
+// the clock's monotonic reading, so the stamp is the wall moment the
+// line on disk will carry). Nothing is observed at settlement, so
+// Outcome and ObservedAt start absent — an outcome is never guessed
+// (FR-008). The entry is not validated here; validate is the gate the
+// write path runs, after the settlement fields still to come have been
+// filled in.
+func newDecisionLogEntry(c Case) DecisionLogEntry {
+	facts := c.CaseFacts
+	// The entry must not alias the live case's PRs: cases keep moving
+	// after a settlement, and the entry is immutable from here on
+	// (sharedFacts clones for the same reason).
+	facts.PRs = slices.Clone(facts.PRs)
+	return DecisionLogEntry{
+		ID:        uuid.NewString(),
+		CaseID:    c.ID,
+		Kind:      c.Kind,
+		Repo:      c.Repo,
+		Check:     c.Check,
+		Facts:     facts,
+		DecidedAt: time.Now().UTC(),
+	}
+}
+
+// validate holds the bounds data-model.md fixes for an entry: its
+// identity, mirroring the ExecuteCaseAction contract, and its moment
+// and outcome. The id must be present (it is minted, never
+// caller-supplied), kind, repo and check must each be there — they are
+// what filters match on — and the case id must both pass the bounds
+// every surface shares (CheckCaseID: non-empty, at most maxCaseID
+// runes, no control characters, a newline being one) and agree with the
+// kind|repo|check copy, so the composite and the fields it was derived
+// from can never drift apart. decided_at must be a stamped moment — not
+// zero, in UTC, and representable as the RFC3339Nano form the line
+// carries — and observed_at must be nil while the outcome is unknown,
+// so a half-observed entry never reads as history. The untrusted text
+// must sit inside its bounds too: the brief within maxBriefText runes,
+// the proposal's snapshot inside its own, each opinion inside its own.
+// settled_by, where the settlement capture recorded one, must be a
+// value its set carries, and every run id must be ID-like — present
+// and free of whitespace — never existence-checked, a run's retention
+// being independent of the decision's.
+// The write path sanitizes into these bounds before it validates, so a
+// refusal here is the read path's — a hand-edited line past a bound
+// reads as corrupt, never as history — and the errors carry counts,
+// never the text, for the same reason the snapshot's and the opinion's
+// own validates do.
+func (e DecisionLogEntry) validate() error {
+	if e.ID == "" {
+		return fmt.Errorf("%w: id is empty", errBadDecisionLogEntry)
+	}
+	if e.Kind == "" {
+		return fmt.Errorf("%w: kind is empty (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	if e.Repo == "" {
+		return fmt.Errorf("%w: repo is empty (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	if e.Check == "" {
+		return fmt.Errorf("%w: check is empty (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	if err := CheckCaseID(e.CaseID); err != nil {
+		return fmt.Errorf("%w: %w", errBadDecisionLogEntry, err)
+	}
+	if want := caseID(e.Kind, e.Repo, e.Check); e.CaseID != want {
+		return fmt.Errorf("%w: case id %s doesn't match kind|repo|check (%s)",
+			errBadDecisionLogEntry, AuditEcho(e.CaseID), AuditEcho(want))
+	}
+	if n := utf8.RuneCountInString(e.Brief); n > maxBriefText {
+		return fmt.Errorf("%w: brief is %d characters long; the bound is %d",
+			errBadDecisionLogEntry, n, maxBriefText)
+	}
+	if e.Proposal != nil {
+		if err := e.Proposal.validate(); err != nil {
+			return fmt.Errorf("%w: proposal: %w", errBadDecisionLogEntry, err)
+		}
+	}
+	for i := range e.Opinions {
+		if err := e.Opinions[i].validate(); err != nil {
+			return fmt.Errorf("%w: opinion %d: %w", errBadDecisionLogEntry, i+1, err)
+		}
+	}
+	// settled_by, when the capture recorded one, must be a value the
+	// set carries: the same owner|council|rule the filters select on,
+	// so a hand-edited line can't invent a fourth settler. The error
+	// echoes through AuditEcho, never raw — a rejected value may hold
+	// anything, and an audit line is no place to find out what.
+	switch e.SettledBy {
+	case "", SettledByOwner, SettledByCouncil, SettledByRule:
+	default:
+		return fmt.Errorf("%w: settled_by %s is not %s, %s or %s",
+			errBadDecisionLogEntry, AuditEcho(e.SettledBy), SettledByOwner, SettledByCouncil, SettledByRule)
+	}
+	// run_ids are links, IDs only (FR-006): each must be ID-like —
+	// present and free of whitespace — and is never existence-checked,
+	// so a run the snapshot no longer holds stays a valid link. The
+	// errors carry the position, never the id: a value the bounds
+	// refused may hold anything, and an audit line is no place to find
+	// out what.
+	for i, id := range e.RunIDs {
+		if id == "" {
+			return fmt.Errorf("%w: run id %d is empty", errBadDecisionLogEntry, i+1)
+		}
+		if strings.ContainsFunc(id, unicode.IsSpace) {
+			return fmt.Errorf("%w: run id %d contains whitespace", errBadDecisionLogEntry, i+1)
+		}
+	}
+	if e.DecidedAt.IsZero() {
+		return fmt.Errorf("%w: decided_at is zero (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	// The exact zone, not a zero offset: a "+00:00" hand-edit and a UTC
+	// stamp tell the same instant but not the same form, and the line on
+	// disk carries the form (time.Time{} reports UTC, so the zero check
+	// above must come first).
+	if e.DecidedAt.Location() != time.UTC {
+		return fmt.Errorf("%w: decided_at is not UTC (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	// RFC3339Nano is the line's form, so the stamp must survive it
+	// whole: a year outside [0,9999] formats but never parses back, and
+	// json.Marshal would refuse it later with far less context.
+	if stamped, err := time.Parse(time.RFC3339Nano, e.DecidedAt.Format(time.RFC3339Nano)); err != nil || !stamped.Equal(e.DecidedAt) {
+		return fmt.Errorf("%w: decided_at is not representable as RFC3339Nano (case id: %s)",
+			errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	// data-model.md: "observed_at nil when outcome unknown" — absent and
+	// OutcomeUnknown are the same never-guessed state (FR-008), so an
+	// observation time on either means a fabricated observation.
+	if e.ObservedAt != nil && (e.Outcome == "" || e.Outcome == OutcomeUnknown) {
+		return fmt.Errorf("%w: observed_at is set while the outcome is unknown (case id: %s)",
+			errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	return nil
+}
+
+// The bounds data-model.md fixes for a proposal snapshot's fields. The
+// emission edges already refuse a longer summary or more options
+// (fullsend_threads.go's answer checks), but the log cannot refuse what
+// was emitted — it must record it, bounded — so the mint clips to these
+// and validate holds them, for whatever wrote the proposal: an agent's
+// answer now, a hand-edited file later.
+const (
+	// maxProposalSummary is the longest summary a snapshot keeps. Counted
+	// in runes because data-model.md's bound is characters, and a byte
+	// count would overcount multibyte text the same way it would a case
+	// id (maxCaseID).
+	maxProposalSummary = 300
+	// maxProposalOptions is how many options a snapshot keeps: the first
+	// maxProposalOptions of what was emitted.
+	maxProposalOptions = 5
+)
+
+// ProposalSnapshot is the proposal as the supervisor emitted it, frozen
+// into a settled entry (FR-003: each entry records the proposal as
+// emitted — its summary and options, and its actions where present).
+// Kind (which kind of answer it was) and By (which agent gave it) ride
+// under that same "as emitted" clause: the accepted spec-review advisory
+// treats them as FR-003's elaboration, since a record of the proposal
+// that lost its kind or its author wouldn't show what was emitted. The
+// kinds data-model.md names — escalate, link_fix, answer, command — are
+// today's; Kind is copied by value, so a kind added later records
+// without a change here. The snapshot is the offer, not the outcome:
+// what was applied is the entry's applied field (FR-005), and the
+// proposal's status, note and run log stay on the live proposal.
+type ProposalSnapshot struct {
+	// ID is the proposal's id when it had one: a proposalID hash, which
+	// data-model.md warns is not stable across restarts. It names the
+	// proposal inside the entry, never the entry itself — a settled
+	// entry carries its own minted ID.
+	ID string `json:"id,omitempty"`
+	// Summary is the proposal's summary, clipped to maxProposalSummary
+	// runes at mint and sanitized with the rest of the entry's text
+	// before it reaches the file (FR-010).
+	Summary string `json:"summary,omitempty"`
+	// Options are the choices the proposal offered, at most
+	// maxProposalOptions of them, sanitized with the summary.
+	Options []string `json:"options,omitempty"`
+	// Actions are the executable steps an escalate offered: a direct
+	// copy that keeps CaseAction's wire tags (data-model.md). Empty is
+	// the old options-only shape, which stays valid.
+	Actions []CaseAction `json:"actions,omitempty"`
+	// Kind is the decision's kind, as emitted.
+	Kind DecisionKind `json:"kind"`
+	// By is the agent that emitted the proposal: the supervisor agent's
+	// name, or gh-hud for a gate proposal.
+	By string `json:"by,omitempty"`
+}
+
+// newProposalSnapshot freezes a proposal as it stands at settlement: id,
+// kind and author copied by value, the summary clipped into its bound,
+// and options and actions copied into slices the snapshot owns — the
+// live proposal keeps moving until the write lands, and a settled entry
+// must not alias it (newDecisionLogEntry clones the case's PRs for the
+// same reason). Sanitizing is not the mint's to do: the write path runs
+// every untrusted field through the same sanitizer before an entry
+// reaches the file (FR-010).
+func newProposalSnapshot(p Proposal) ProposalSnapshot {
+	options := p.Decision.Options
+	if len(options) > maxProposalOptions {
+		options = options[:maxProposalOptions]
+	}
+	var actions []CaseAction
+	if len(p.Decision.Actions) > 0 {
+		actions = make([]CaseAction, len(p.Decision.Actions))
+		for i, a := range p.Decision.Actions {
+			// PRNumbers is CaseAction's only slice field; the rest
+			// copy by value, wire tags and all.
+			a.PRNumbers = slices.Clone(a.PRNumbers)
+			actions[i] = a
+		}
+	}
+	return ProposalSnapshot{
+		ID:      p.ID,
+		Summary: clipRunes(p.Decision.Summary, maxProposalSummary),
+		Options: slices.Clone(options),
+		Actions: actions,
+		Kind:    p.Decision.Kind,
+		By:      p.Decision.By,
+	}
+}
+
+// validate holds the bounds data-model.md fixes for a snapshot: the
+// summary inside maxProposalSummary runes and at most maxProposalOptions
+// options. It wraps errBadDecisionLogEntry because a snapshot past its
+// bounds makes the entry carrying it invalid too, and its errors carry
+// counts, never the text — a summary past its bound may hold anything,
+// and an audit line is no place to find out what.
+func (s ProposalSnapshot) validate() error {
+	if n := utf8.RuneCountInString(s.Summary); n > maxProposalSummary {
+		return fmt.Errorf("%w: proposal summary is %d characters long; the bound is %d",
+			errBadDecisionLogEntry, n, maxProposalSummary)
+	}
+	if len(s.Options) > maxProposalOptions {
+		return fmt.Errorf("%w: proposal has %d options; the bound is %d",
+			errBadDecisionLogEntry, len(s.Options), maxProposalOptions)
+	}
+	return nil
+}
+
+// maxOpinionText is the longest opinion text an entry keeps, counted in
+// runes for the same reason as maxProposalSummary: data-model.md's bound
+// is characters, and a byte count would overcount multibyte text. The
+// size keeps one log line's append a single bounded write (research.md
+// Decision 1) and mirrors the transcript clip of 8000 — it is not a
+// judgement about how much a council member may say, only about how
+// much of it the log keeps.
+const maxOpinionText = 8000
+
+// maxBriefText is the longest brief an entry keeps, counted in runes
+// for the same reason as maxOpinionText: data-model.md's bound is
+// characters, and a byte count would overcount multibyte text. Like the
+// opinion bound it mirrors the transcript clip of 8000 —
+// hub/transcript.go's maxPartText — a brief and an opinion are both
+// prose an agent wrote about a case, and the log keeps the same window
+// of each. data-model.md fixes no number for the brief; this is that
+// mirror, not a judgement about how much of a supervisor's brief
+// deserves keeping.
+const maxBriefText = 8000
+
+// Opinion is one council member's judgment on a case, frozen into a
+// settled entry (FR-003: for a council case, each opinion with its
+// model identifier). It is stored as part of the entry, never
+// separately — the opinion the council gave at settlement is what the
+// log keeps, even after the case it answered has closed.
+type Opinion struct {
+	// Model identifies who gave the opinion: the model id (e.g.
+	// provider/model) the council member ran as.
+	Model string `json:"model"`
+	// Text is the opinion itself, clipped to maxOpinionText runes at
+	// mint and sanitized with the rest of the entry's text before it
+	// reaches the file (FR-010).
+	Text string `json:"text"`
+	// CreatedAt is when the opinion was emitted.
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// newOpinion freezes an opinion as it was emitted: model and timestamp
+// copied by value, the text clipped into its bound. Sanitizing is not
+// the mint's to do, for the same reason as newProposalSnapshot: the
+// write path runs every untrusted field through the same sanitizer
+// before an entry reaches the file (FR-010).
+func newOpinion(model, text string, createdAt time.Time) Opinion {
+	return Opinion{
+		Model:     model,
+		Text:      clipRunes(text, maxOpinionText),
+		CreatedAt: createdAt,
+	}
+}
+
+// validate holds the bound data-model.md fixes for an opinion's text:
+// inside maxOpinionText runes. It wraps errBadDecisionLogEntry because
+// an opinion past its bound makes the entry carrying it invalid too,
+// and its errors carry counts, never the text — an opinion past its
+// bound may hold anything, and an audit line is no place to find out
+// what.
+func (o Opinion) validate() error {
+	if n := utf8.RuneCountInString(o.Text); n > maxOpinionText {
+		return fmt.Errorf("%w: opinion text is %d characters long; the bound is %d",
+			errBadDecisionLogEntry, n, maxOpinionText)
+	}
+	return nil
+}
+
+// ErrBadFilter is when a decision log query misses the bounds
+// data-model.md fixes for it: a settled_by or outcome its value set
+// doesn't carry, a limit outside 1..1000, a negative offset. Every
+// reader — the hub RPC, the CLI, the MCP tool — funnels through one
+// Filter, and an api handler maps this sentinel to an
+// invalid-argument error the way ErrBadCaseID's readers do. A repo or
+// case_id that cannot match anything, even a malformed one, is not
+// this error: it selects the empty set with no error at all
+// (research.md Decision 7, Principle III).
+var ErrBadFilter = errors.New("invalid decision log filter")
+
+// The values a filter's settled_by and outcome may carry — the sets
+// data-model.md fixes for them. They are untyped strings so one set
+// names the value everywhere it appears: the entry fields that record
+// who settled and what came of it (FR-004, FR-008), the filters that
+// select on them, and the enum lists the hub API and MCP tool publish.
+const (
+	SettledByOwner   = "owner"
+	SettledByCouncil = "council"
+	SettledByRule    = "rule"
+
+	OutcomeUnknown     = "unknown"
+	OutcomeCheckPassed = "check_passed"
+)
+
+// The bounds data-model.md fixes for one page of the log, and for how
+// long the log keeps an entry at all.
+const (
+	// defaultListLimit is the page a limit left at zero resolves to:
+	// zero is proto3's unset and the CLI flag's absent, so a reader
+	// that never mentions a limit still asks for a bounded page, never
+	// an unbounded one.
+	defaultListLimit = 100
+	// maxListLimit is the largest page one list may return: big enough
+	// to walk a day of settlements, small enough that one answer stays
+	// a bounded payload even over the 10k entries SC-004 sizes.
+	maxListLimit = 1000
+	// decisionRetention is how long the log keeps an entry after its
+	// decided time, inclusive at the boundary (FR-009): 180 days past
+	// decided_at, never extended by observed_at (spec Assumptions).
+	decisionRetention = 180 * 24 * time.Hour
+)
+
+// Filter is the query object every list of the log answers to. The
+// hub's RPC, the CLI command and the MCP tool all reduce to it
+// (FR-011, FR-012), so one set of bounds governs every reader. Its
+// match terms select entries; Since and Until bound decided_at;
+// Limit and Offset page the result. The zero Filter is a valid query
+// — no match terms, the default window, the default page — which is
+// data-model.md's "empty Filter returns newest-first within window".
+type Filter struct {
+	// Repo matches entries whose repo is exactly this owner/name;
+	// empty matches every repo.
+	Repo string
+	// CaseID matches entries whose case id is exactly this
+	// kind|repo|check. It applies conjunctively with Repo: a case id
+	// whose repo disagrees with Repo selects the empty set, with no
+	// error (research.md Decision 7).
+	CaseID string
+	// Since and Until bound decided_at inclusively. Nil takes that
+	// side's default from the 180-day window; window resolves both.
+	Since, Until *time.Time
+	// SettledBy selects entries by who settled them: owner, council or
+	// rule. Empty matches all three.
+	SettledBy string
+	// Outcome selects entries by what came of them: unknown or
+	// check_passed. Empty matches every outcome.
+	Outcome string
+	// Limit is how many entries one page carries, 1..1000. Zero means
+	// the default page, defaultListLimit.
+	Limit int
+	// Offset skips this many entries into the filtered, newest-first
+	// list before the page begins. Negative never passes validate.
+	Offset int
+}
+
+// validate holds the bounds data-model.md fixes for a query:
+// settled_by and outcome must be values their fields can carry — empty
+// is the match-all form, not a miss — limit must sit inside 1..1000,
+// zero excepted because it is the default page, not a bad ask, and
+// offset must not be negative. Errors echo a rejected value through
+// AuditEcho, never raw: a value the bounds refused may hold anything,
+// and an error line is no place to find out what.
+func (f Filter) validate() error {
+	switch f.SettledBy {
+	case "", SettledByOwner, SettledByCouncil, SettledByRule:
+	default:
+		return fmt.Errorf("%w: settled_by %s is not %s, %s or %s",
+			ErrBadFilter, AuditEcho(f.SettledBy), SettledByOwner, SettledByCouncil, SettledByRule)
+	}
+	switch f.Outcome {
+	case "", OutcomeUnknown, OutcomeCheckPassed:
+	default:
+		return fmt.Errorf("%w: outcome %s is not %s or %s",
+			ErrBadFilter, AuditEcho(f.Outcome), OutcomeUnknown, OutcomeCheckPassed)
+	}
+	if f.Limit < 0 || f.Limit > maxListLimit {
+		return fmt.Errorf("%w: limit %d is outside 1..%d (0 means the default %d)",
+			ErrBadFilter, f.Limit, maxListLimit, defaultListLimit)
+	}
+	if f.Offset < 0 {
+		return fmt.Errorf("%w: offset %d is negative", ErrBadFilter, f.Offset)
+	}
+	return nil
+}
+
+// window resolves the inclusive bounds a read at now applies to
+// decided_at. A nil Since or Until takes that side's default from the
+// 180-day window — now-180d and now (data-model.md Filter rules). The
+// lower bound never reaches past the retention floor, even when Since
+// asks for more: entries older than 180 days MUST NOT be returned on
+// any path (FR-009), so a reader comparing decided_at against these
+// bounds alone cannot leak past retention. An explicit Until is kept
+// as given, even one before Since — the bounds apply conjunctively,
+// and an inverted window simply matches nothing.
+func (f Filter) window(now time.Time) (since, until time.Time) {
+	since = now.Add(-decisionRetention)
+	if f.Since != nil && f.Since.After(since) {
+		since = *f.Since
+	}
+	until = now
+	if f.Until != nil {
+		until = *f.Until
+	}
+	return since, until
+}
+
+// listLimit is the filter's page size with its default applied: zero —
+// proto3's unset, the CLI flag's absent — resolves to defaultListLimit;
+// anything else passes through as given, already bounded to
+// 1..maxListLimit by validate.
+func (f Filter) listLimit() int {
+	if f.Limit == 0 {
+		return defaultListLimit
+	}
+	return f.Limit
+}
+
+// clipRunes cuts s to n runes, marking the cut with an ellipsis, so text
+// kept in an entry — a proposal's summary, an opinion's text — stays
+// inside its bound even when what was emitted ran past it. The clip the
+// rest of dispatch uses is byte-based and folds whitespace; this one
+// counts runes, because a byte cut would split a multibyte rune and
+// write invalid UTF-8 — maxCaseID's bound counts characters for the same
+// reason — and leaves whitespace to the sanitizer (FR-010). The marker
+// lands inside the bound, so a clipped string is exactly n runes and the
+// mint's clip agrees with validate's bound.
+func clipRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n-1]) + "…"
+}
+
+// controlCharToSpace maps every control character — the C0 range and
+// DEL, a newline, a NUL, an ANSI escape among them — to the space a
+// sanitized field carries in its place, leaving everything else
+// untouched. It is the mapping internal/releases/plan.go's sanitizeLog
+// and internal/hub/release.go's logSafe share — and model.LogSafeText's
+// logUnsafeRune starts from — restated here the way LogSafeText itself
+// restates the hub's (model cannot import hub; this spec's scope is
+// internal/dispatch alone): no package exports the mapping, and every
+// holder bakes a different bound around it.
+func controlCharToSpace(r rune) rune {
+	if r < 0x20 || r == 0x7f {
+		return ' '
+	}
+	return r
+}
+
+// sanitizeDecisionText is FR-010's redactor for the text an entry may
+// carry from somewhere untrusted — the brief, a proposal's summary and
+// options, an opinion's text: the control characters controlCharToSpace
+// moves become spaces, and what survives is clipped into the bound the
+// field fixes — the transcript clip hub/transcript.go applies to every
+// part, restated here as clipRunes so each field keeps its own bound: a
+// brief rides maxBriefText, a summary or an option maxProposalSummary,
+// an opinion maxOpinionText. research.md Decision 3 forbids minting a
+// new token pattern here — no regex this file owns has to keep step
+// with the shapes GitHub mints — so a token that rides in on untrusted
+// text is bounded out exactly the way the walk logger's fixture proves:
+// TestWalkLogging_RedactsTokens plants ghp_ plus 36 characters past the
+// cut and shows the bound alone keeps it out, and a control character
+// inside one breaks it without a pattern at all.
+func sanitizeDecisionText(s string, n int) string {
+	return clipRunes(strings.Map(controlCharToSpace, s), n)
+}
+
+// The write path: how a gated entry reaches the file, and how the file is
+// rebuilt. research.md Decision 2 fixes the discipline. An append is one
+// os.OpenFile(O_CREATE|O_APPEND|O_WRONLY) write of the entry as a JSON
+// line and a Sync, under the dispatcher mutex the spec assumes serializes
+// every write: a crash can tear the line being written — the reader
+// discards that tail — but never an entry before it, and O_APPEND keeps a
+// late write from landing anywhere but the end. A rewrite — an outcome
+// update, a retention prune, a corruption compaction — rebuilds the whole
+// file through atomicfile.Write's temp-and-rename, so a reader sees the
+// old log or the new one, never half of either, and a rewrite that fails
+// leaves the old bytes in place. Both are owner-gated like every save the
+// dispatcher has: a follower never writes the owner's state (FR-013).
+
+// sanitized returns the entry as the file may keep it: every field that
+// may carry untrusted text — the brief, the proposal's summary and
+// options, each opinion's text — goes through sanitizeDecisionText into
+// its bound, and a proposal carrying more than maxProposalOptions
+// options keeps the first of them. The identity fields are untouched:
+// FR-010 names the text fields, and a bad identity is the gate's to
+// refuse, never the sanitizer's to rewrite. The receiver is not
+// mutated — the caller keeps the entry exactly as it was emitted, so
+// every slice the copy would otherwise alias is rebuilt — and
+// decisionLogLine runs this before validate, so the write path records
+// what was emitted, bounded, rather than refusing it (FR-001: the log
+// cannot refuse what was emitted — it must record it, bounded). The
+// read path validates without sanitizing, so a hand-edited line past a
+// bound reads as corrupt, never as silently rewritten history.
+func (e DecisionLogEntry) sanitized() DecisionLogEntry {
+	e.Brief = sanitizeDecisionText(e.Brief, maxBriefText)
+	if e.Proposal != nil {
+		p := *e.Proposal
+		p.Summary = sanitizeDecisionText(p.Summary, maxProposalSummary)
+		if len(p.Options) > maxProposalOptions {
+			p.Options = p.Options[:maxProposalOptions]
+		}
+		if len(p.Options) > 0 {
+			options := make([]string, len(p.Options))
+			for i, opt := range p.Options {
+				options[i] = sanitizeDecisionText(opt, maxProposalSummary)
+			}
+			p.Options = options
+		}
+		e.Proposal = &p
+	}
+	if len(e.Opinions) > 0 {
+		opinions := make([]Opinion, len(e.Opinions))
+		for i, o := range e.Opinions {
+			o.Text = sanitizeDecisionText(o.Text, maxOpinionText)
+			opinions[i] = o
+		}
+		e.Opinions = opinions
+	}
+	return e
+}
+
+// decisionLogLine is the one way an entry becomes log bytes: it runs the
+// entry through the gate every writer shares — sanitize, then validate,
+// the bounds data-model.md fixes — and marshals what survives into the
+// file's line shape, the JSON object and the newline that ends it. The
+// append and the rewrite both go through it, so the file only ever gains
+// whole, valid lines, and a refusal happens before any file is touched.
+// The validate error arrives bare — it already names the entry — and a
+// marshal failure names the case it couldn't flatten; the write path
+// adds the operation around both.
+func decisionLogLine(e DecisionLogEntry) ([]byte, error) {
+	e = e.sanitized()
+	if err := e.validate(); err != nil {
+		return nil, err
+	}
+	line, err := json.Marshal(e)
+	if err != nil {
+		return nil, fmt.Errorf("marshal entry for case %s: %w", AuditEcho(e.CaseID), err)
+	}
+	return append(line, '\n'), nil
+}
+
+// monotonicDecidedAt is the guard data-model.md fixes for decided_at
+// when the hub's clock moves backward between two writes (spec edge
+// case). The log is ordered by when its entries settled — newest last
+// on disk, newest first in every read — and retention (FR-009) and the
+// since/until bounds (FR-011) all trust that order, so a settlement
+// stamped before the last entry's would invert it. When the stamp to
+// store sits before the newest entry's decided_at, the guard moves it
+// to that entry's decided_at plus one nanosecond — the smallest step
+// that keeps the log strictly moving forward. A stamp equal to the last
+// entry's is kept: the order doesn't invert, and the guard fires only
+// on strictly-before. A zero stamp passes through untouched: the mint
+// always stamps, so zero is a missing stamp — a bug for validate to
+// refuse — never a moment for the guard to manufacture. Only appends
+// run this; a rewrite re-settles nothing, and moving a settled entry's
+// moment would rewrite history.
+func monotonicDecidedAt(decided, lastDecided time.Time) time.Time {
+	if decided.IsZero() || !decided.Before(lastDecided) {
+		return decided
+	}
+	return lastDecided.Add(time.Nanosecond)
+}
+
+// lastDecisionAtLocked is the newest decided_at the log holds — the
+// moment the monotonic guard measures a new settlement against. It is
+// the last entry the read returns: entries settle newest-last on disk,
+// and the corrupt lines the read skips order nothing. A missing or
+// empty log is the zero time, which the guard reads as "nothing to sit
+// before". The read is the same one every reader takes, so the guard
+// measures against exactly the history a reader would see — not an
+// in-memory copy a restart could have missed — and a read that cannot
+// happen fails closed: a hub that cannot see its last moment must not
+// append a possibly-inverted one. d.mu is held.
+func (d *Dispatcher) lastDecisionAtLocked() (time.Time, error) {
+	read, err := d.readDecisionLogLocked()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(read.entries) == 0 {
+		return time.Time{}, nil
+	}
+	return read.entries[len(read.entries)-1].DecidedAt, nil
+}
+
+// appendDecisionLogLocked settles one entry into the log: the entry
+// becomes a JSON line and is appended to decisions-log.jsonl through
+// os.OpenFile with O_CREATE|O_APPEND|O_WRONLY in decisionsLogMode, then
+// Synced, so the settlement is on disk before the call returns — a
+// restart, or a crash, finds it there (FR-013, research.md Decision 2).
+// O_APPEND is what makes the write one whole line at the end of the file;
+// Sync is what makes it durable. Before the line is built, the entry's
+// DecidedAt passes the monotonic clock guard: it is measured against the
+// newest entry the log already holds — read under the same d.mu this
+// append holds, so no other write can interleave — and a stamp that sits
+// before it, the shape a hub whose clock moved backward is in, settles
+// at that entry's decided_at plus one nanosecond, so the log's ordering
+// never inverts. The return is nil for a follower, which never writes
+// the owner's state. d.mu is held.
+func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return nil // a follower never writes the owner's state
+	}
+	last, err := d.lastDecisionAtLocked()
+	if err != nil {
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	e.DecidedAt = monotonicDecidedAt(e.DecidedAt, last)
+	line, err := decisionLogLine(e)
+	if err != nil {
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	f, err := os.OpenFile(decisionsLogPath(d.o().StateDir), os.O_CREATE|os.O_APPEND|os.O_WRONLY, decisionsLogMode)
+	if err != nil {
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	if _, err := f.Write(line); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("append decision log: %w", err)
+	}
+	return nil
+}
+
+// rewriteDecisionLogLocked replaces the log's bytes with entries, one
+// JSON line each in the order given — the log's disk order, oldest first,
+// newest last — through atomicfile.Write's temp-and-rename (research.md
+// Decision 2). It is how an outcome is updated, how expired entries are
+// pruned, and how corrupt lines are compacted away: every rewrite
+// rebuilds the file from whole entries, so a reader mid-rewrite sees the
+// old log or the new one, and a failed rewrite leaves the old bytes in
+// place. Every entry passes the shared gate first — the file never gains
+// a line the bounds would refuse — and an empty list writes an empty
+// file, retention's end state, not a missing one. The return is nil for a
+// follower, which never writes the owner's state. d.mu is held.
+func (d *Dispatcher) rewriteDecisionLogLocked(entries []DecisionLogEntry) error {
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return nil // a follower never writes the owner's state
+	}
+	var buf bytes.Buffer
+	for _, e := range entries {
+		line, err := decisionLogLine(e)
+		if err != nil {
+			return fmt.Errorf("rewrite decision log: %w", err)
+		}
+		buf.Write(line)
+	}
+	if err := atomicfile.Write(decisionsLogPath(d.o().StateDir), buf.Bytes()); err != nil {
+		return fmt.Errorf("rewrite decision log: %w", err)
+	}
+	return nil
+}
+
+// The read path: how the log comes back. FR-015 fixes what a scan does
+// with a file a crash or a hand-edit left imperfect — a torn tail, a
+// corrupt middle line, an entry past the bounds: the bad line is
+// skipped, nothing around it is lost, and the skip is visible — a
+// warning per line, through the logger every operational line in this
+// package takes, and back in the read for the surfaces that report it
+// (the hub RPC's warnings field). The next write preserves what the
+// scan returned: an append lands after it, and a rewrite built from the
+// scan compacts the bad lines away. Nothing here writes — a follower,
+// which reads the owner's log without ever writing it, depends on that
+// (FR-013).
+
+// decisionLogRead is what one scan of the log brings back: the entries
+// whose lines parsed and passed the shared bounds gate, in the file's
+// order — oldest first, newest last, the order the rewrite expects back
+// — and one warning per line skipped, the same text the scan logged.
+// len(warnings) is the corrupt-line count research.md Decision 6 keeps.
+type decisionLogRead struct {
+	// entries are the whole entries the log holds, in disk order.
+	entries []DecisionLogEntry
+	// warnings is one rendered warning per corrupt line skipped, in
+	// line order.
+	warnings []string
+}
+
+// readDecisionLogLocked reads the whole log, one entry per line in the
+// file's order, with the corruption handling FR-015 fixes. A line that
+// doesn't parse as an entry, or parses into one the shared bounds
+// refuse, is skipped: a warning names the line and why through the
+// logger (dispatch.go's Logf seam, the one every operational line in
+// this package takes), the read carries the same warning back, and the
+// entries around the bad line come back whole — never a quarantine
+// that trades the whole file for one bad line. The newline that ends
+// every written line is a terminator, not a line of its own: a file
+// ending in one is fully read, while a torn tail — a crash mid-append —
+// ends without one and is skipped like any other corrupt line. A
+// missing log is a fresh state dir, not a failure: no entries, no
+// warnings. Any other read failure comes back as an error, fail
+// closed: a hub that cannot read its history must say so, never report
+// an empty one. Nothing is written and no ownership is asked: the
+// follower serves this read (FR-013). d.mu is held.
+func (d *Dispatcher) readDecisionLogLocked() (decisionLogRead, error) {
+	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return decisionLogRead{}, nil
+		}
+		return decisionLogRead{}, fmt.Errorf("read decision log: %w", err)
+	}
+	lines := bytes.Split(data, []byte{'\n'})
+	// The segment past the last newline is the terminator's far side,
+	// not a line: an empty file is no lines at all, and a torn tail
+	// ends without a newline so its partial line stays for the skip.
+	if n := len(lines); n > 0 && len(lines[n-1]) == 0 {
+		lines = lines[:n-1]
+	}
+	var read decisionLogRead
+	for i, line := range lines {
+		var e DecisionLogEntry
+		err := json.Unmarshal(line, &e)
+		if err == nil {
+			err = e.validate()
+		}
+		if err != nil {
+			// research.md Decision 6's visible warning, rendered once:
+			// the line number and the reason it was skipped, logged
+			// through the seam and carried back for the read surfaces
+			// that report it.
+			warn := fmt.Sprintf("decisions-log: skipping corrupt entry line %d: %v", i+1, err)
+			d.logger()("%s", warn)
+			read.warnings = append(read.warnings, warn)
+			continue
+		}
+		read.entries = append(read.entries, e)
+	}
+	return read, nil
+}
+
+// The list path: how a Filter is answered. FR-011's readers — the hub
+// RPC, the CLI command, the MCP tool — all reduce to one Filter, and
+// this is the one place that applies it. The scan's whole entries come
+// back as a page: newest first, the order every reader answers in;
+// inside the 180-day window on decided_at, inclusive at both edges and
+// never passed at the retention floor, so nothing older than 180 days
+// returns on any path (FR-009); every match term conjunctive, a repo
+// and a case id that disagree selecting the empty set with no error
+// (research.md Decision 7); and the page carved by limit and offset
+// after the total is counted. Nothing here writes and no ownership is
+// asked: a follower serves the list the way it serves the scan
+// (FR-013).
+
+// DecisionLogPage is one page of a filtered read of the log: the
+// entries a query matched, newest first and already paged; how many
+// matched in all, before the page was carved; and the corrupt-line
+// warnings the scan beneath raised, carried back for the surfaces that
+// report them (the hub RPC's warnings field).
+type DecisionLogPage struct {
+	// Entries is the page: the matched entries, newest first, inside
+	// limit and past offset.
+	Entries []DecisionLogEntry
+	// Total is how many entries matched in all — every match term and
+	// the window applied, limit and offset not.
+	Total int
+	// Warnings is one rendered warning per corrupt line the scan
+	// skipped while gathering the entries, in line order.
+	Warnings []string
+}
+
+// filterDecisions applies a validated Filter to the log's entries and
+// returns the page it selects. entries arrive in disk order — oldest
+// first, newest last, the order the scan returns and the monotonic
+// guard maintains at every append — and the page comes back newest
+// first: one reversal of that order, the settlement sequence the guard
+// keeps honest. The window bounds decided_at inclusively —
+// now-180d ≤ decided_at ≤ until, with the 180-day floor never passed
+// even when Since asks for more, so entries older than retention match
+// nothing on any path (FR-009). Every match term applies
+// conjunctively: repo exact, case id exact — a case id whose repo
+// disagrees with the repo term selects the empty set with no error,
+// never a cross-repo leak (research.md Decision 7) — settled_by exact
+// against what the entry recorded, and outcome through
+// outcomeMatches, its one equivalence. Offset skips into the
+// newest-first matches before the page begins and limit caps what the
+// page carries; total counts the matches before either touched
+// anything. f must have passed validate: the window, limit and offset
+// resolution here trust the bounds it already held.
+func filterDecisions(entries []DecisionLogEntry, f Filter, now time.Time) (paged []DecisionLogEntry, total int) {
+	since, until := f.window(now)
+	var matched []DecisionLogEntry
+	for _, e := range entries {
+		// The window first: it is the bound every entry must pass,
+		// whatever else the query asks for.
+		if e.DecidedAt.Before(since) || e.DecidedAt.After(until) {
+			continue
+		}
+		if f.Repo != "" && e.Repo != f.Repo {
+			continue
+		}
+		if f.CaseID != "" && e.CaseID != f.CaseID {
+			continue
+		}
+		if f.SettledBy != "" && e.SettledBy != f.SettledBy {
+			continue
+		}
+		if f.Outcome != "" && !outcomeMatches(e.Outcome, f.Outcome) {
+			continue
+		}
+		matched = append(matched, e)
+	}
+	// Newest first: disk order is oldest-first, so one reversal is the
+	// list's order — the newest settlement leads the page.
+	slices.Reverse(matched)
+	total = len(matched)
+	if f.Offset < total {
+		paged = matched[f.Offset:]
+		if n := f.listLimit(); n < len(paged) {
+			paged = paged[:n]
+		}
+	}
+	return paged, total
+}
+
+// outcomeMatches is the outcome term's equality. Absent and unknown are
+// the same never-guessed state on an entry (FR-008), so a filter asking
+// for unknown matches both; every observed outcome matches itself
+// exactly. filterOutcome is never empty here — the term only asks once
+// something is asked for.
+func outcomeMatches(entryOutcome, filterOutcome string) bool {
+	if entryOutcome == "" {
+		entryOutcome = OutcomeUnknown
+	}
+	return entryOutcome == filterOutcome
+}
+
+// listDecisionsLocked answers one Filter against the log: the filter's
+// bounds first — the guard order every bounds check in this package
+// takes, so a bad query is refused before any file is read (ErrBadFilter,
+// mapped by its readers the way ErrBadCaseID's are) — then the scan,
+// then filterDecisions over what the scan brought back, with the
+// scan's warnings riding along for the surfaces that report them. now
+// is the moment the window measures against: the hub passes the
+// current moment, a test a fixed one. Nothing is written and no
+// ownership is asked: the follower serves this list the way it serves
+// the scan (FR-013). d.mu is held.
+func (d *Dispatcher) listDecisionsLocked(f Filter, now time.Time) (DecisionLogPage, error) {
+	if err := f.validate(); err != nil {
+		return DecisionLogPage{}, fmt.Errorf("list decisions: %w", err)
+	}
+	read, err := d.readDecisionLogLocked()
+	if err != nil {
+		return DecisionLogPage{}, fmt.Errorf("list decisions: %w", err)
+	}
+	entries, total := filterDecisions(read.entries, f, now)
+	return DecisionLogPage{Entries: entries, Total: total, Warnings: read.warnings}, nil
+}
+
+// ListDecisions answers one Filter against the log for the readers
+// beyond this package — the hub's RPC, the CLI command, the MCP tool,
+// which all reduce to it (FR-011, FR-012). It is the read path's one
+// entry point: it takes the dispatcher's mutex itself, where the
+// locked variant above expects the caller to hold it, and it measures
+// the window against the current moment, the one a live reader asking
+// for the last 180 days is owed (FR-009). Nothing is written and no
+// ownership is asked: a follower serves the list the way it serves the
+// scan (FR-013).
+func (d *Dispatcher) ListDecisions(f Filter) (DecisionLogPage, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.listDecisionsLocked(f, time.Now())
+}

@@ -105,6 +105,14 @@ service HubService {
   rpc ExecuteCaseAction(ExecuteCaseActionRequest) returns (ExecuteCaseActionResponse);
   rpc CancelPendingAction(CancelPendingActionRequest) returns (CancelPendingActionResponse);
 
+  // The durable decision log (#1032): every decision a case was settled
+  // by (the owner, a council or a rule), kept after the case closes or
+  // its facts change. Read-only, newest first, within the last 180 days
+  // of decided time; a hub that follows another gh-hud serves it too.
+  // Filters are conjunctive: a repo and a case id that disagree answer
+  // nothing, not an error.
+  rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
+
   // Epics (Snapshot.epics), by ref (owner/repo#N).
   rpc EnrollEpic(EnrollEpicRequest) returns (EnrollEpicResponse);
   rpc ApproveEpic(ApproveEpicRequest) returns (ApproveEpicResponse);
@@ -548,6 +556,30 @@ message CancelPendingActionResponse {
   string result = 1; // one line: what was cancelled, or why nothing was
   // status: "cancelled" (stopped before its side effect) or "error".
   string status = 2;
+}
+
+message ListDecisionsRequest {
+  string repo = 1;    // owner/name; "" is all
+  string case_id = 2; // an exact Case.id; "" is all
+  // since and until bound decided_at, inclusively. An unset since means
+  // the oldest the log keeps: entries older than 180 days are never
+  // returned. An unset until means now.
+  google.protobuf.Timestamp since = 3;
+  google.protobuf.Timestamp until = 4;
+  string settled_by = 5; // open set: owner, council, rule
+  string outcome = 6;    // open set: unknown, check_passed
+  int32 limit = 7;       // 1 to 1000; 0 asks for 100
+  int32 offset = 8;
+}
+
+message ListDecisionsResponse {
+  repeated DecisionLogEntry entries = 1; // newest first
+  // total is the matching entries before limit and offset, within the
+  // 180-day window.
+  int32 total = 2;
+  // warnings are corrupt or partial log lines the read skipped; the
+  // valid entries around them still answer.
+  repeated string warnings = 3;
 }
 
 message EnrollEpicRequest {
@@ -1322,6 +1354,63 @@ message Proposal {
   bool no_answer = 5;
   string note = 6;
   string log = 7; // the run's output file on the hub's machine
+}
+
+// DecisionLogEntry is one settled case's record in the durable decision
+// log (#1032, dispatch.DecisionLogEntry), kept after the case closes or
+// its facts change. Facts, brief and proposal are as they were when the
+// case was settled; a reopened case settles into a new entry, and the
+// old one keeps what it recorded.
+message DecisionLogEntry {
+  string id = 1;      // fresh at settlement; a reopened case gets a new one
+  string case_id = 2; // Case.id (kind|repo|check)
+  string kind = 3;    // the case's kind, open set (Case.kind)
+  string repo = 4;    // owner/name, copied so filters need not parse case_id
+  string check = 5;
+  CaseFacts facts = 6; // as the case stood when it was settled
+  // brief is what the supervisor or council was given about the case.
+  string brief = 7;
+  // proposal is the proposal as it was emitted; applied may differ (the
+  // owner's different choice).
+  ProposalSnapshot proposal = 8;
+  // opinions are a council case's opinions, each with the model that
+  // gave it; empty when none were.
+  repeated Opinion opinions = 9;
+  string settled_by = 10; // open set: owner, council, rule
+  string settlement = 11; // open set: approved, rejected, different_choice, applied
+  // applied is the decision that was applied, when one was; unset when
+  // nothing was (a rejected proposal).
+  Decision applied = 12;
+  // run_ids link the settlement's runs by id only: what a run did stays
+  // on the run (Snapshot.runs), and an id no longer there is still a
+  // valid link.
+  repeated string run_ids = 13;
+  // outcome is open set: "unknown" until observed (never guessed), or
+  // "check_passed" once a refresh saw the failing check pass.
+  string outcome = 14;
+  google.protobuf.Timestamp decided_at = 15; // when the case was settled
+  google.protobuf.Timestamp observed_at = 16; // unset until the outcome was seen
+}
+
+// ProposalSnapshot is the proposal a settled case was decided on, as the
+// supervisor emitted it (dispatch.ProposalSnapshot).
+message ProposalSnapshot {
+  string id = 1; // Proposal.id
+  string summary = 2;
+  repeated string options = 3;
+  // actions are the concrete steps the proposal offered (#322), as
+  // CaseAction; only what its kind uses is set.
+  repeated CaseAction actions = 4;
+  string kind = 5; // the decision kind it proposed, open set (Decision.kind)
+  string by = 6;   // the supervisor agent that proposed it
+}
+
+// Opinion is one council member's or the supervisor's judgment on a case
+// (dispatch.Opinion), stored as part of an entry, not separately.
+message Opinion {
+  string model = 1; // the model identifier, e.g. provider/model
+  string text = 2;  // the judgment, clipped
+  google.protobuf.Timestamp created_at = 3; // when it was given
 }
 
 // Epic is an enrolled epic (epic.Epic).

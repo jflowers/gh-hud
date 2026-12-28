@@ -78,12 +78,13 @@ func privatePeer(addr string) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
 }
 
-// agentCalls are what the agent token may call: reading the hub, starting
-// and queueing work, enrolling, rereading or dropping epics, driving the
-// fleet and toolkit rollouts, starting or cancelling Dewey reindex passes,
-// and pruning branches. Everything else is yours: approving epic plans and
-// supervisor proposals, clearing gates, opening windows on the hub, and
-// nudging maintainers (it pings people in Slack in your name).
+// agentCalls are what the agent token may call: reading the hub and its
+// decision log, starting and queueing work, enrolling, rereading or
+// dropping epics, driving the fleet and toolkit rollouts, starting or
+// cancelling Dewey reindex passes, and pruning branches. Everything else
+// is yours: approving epic plans and supervisor proposals, clearing gates,
+// opening windows on the hub, and nudging maintainers (it pings people in
+// Slack in your name).
 // A procedure added to the API is refused until it is listed here.
 var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceGetSnapshotProcedure: false,
@@ -99,6 +100,9 @@ var agentCalls = map[string]bool{
 	ghhudv1connect.HubServiceReadPaneProcedure:       false,
 	ghhudv1connect.HubServiceTranscriptProcedure:     false,
 	ghhudv1connect.HubServiceNudgeStatusProcedure:    false,
+	// The decision log only reads, and the spec grants the agent that
+	// read (specs/258: "an owner or an agent with read access").
+	ghhudv1connect.HubServiceListDecisionsProcedure: false,
 	// ReleasePlan only reads; CutRelease is left out on purpose: a
 	// release is yours.
 	ghhudv1connect.HubServiceReleasePlanProcedure: false,

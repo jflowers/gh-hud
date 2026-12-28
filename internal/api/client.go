@@ -454,6 +454,23 @@ func (c *Client) CancelPendingAction(ctx context.Context, caseID string, actionI
 	}, nil
 }
 
+// ListDecisions reads the hub's durable decision log through the RPC
+// that shares its name (#1032): the filter crosses as given — the
+// hub's validate is the gate, never a clamp here — and the page comes
+// back as the entries the filter matched, the total as it stood
+// before limit and offset carved them, and the corrupt-line warnings
+// the hub's read skipped.
+func (c *Client) ListDecisions(ctx context.Context, filter dispatch.Filter) (dispatch.DecisionLogPage, error) {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.rpc.ListDecisions(ctx, connect.NewRequest(FilterToPB(filter)))
+	if err != nil {
+		return dispatch.DecisionLogPage{}, fromConnect(err)
+	}
+	entries, total, warnings := ListDecisionsResponseFromPB(resp.Msg)
+	return dispatch.DecisionLogPage{Entries: entries, Total: total, Warnings: warnings}, nil
+}
+
 func (c *Client) EnrollEpic(ctx context.Context, target string) (string, error) {
 	ctx, cancel := withDeadline(ctx, callTimeout)
 	defer cancel()

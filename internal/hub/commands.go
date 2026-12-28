@@ -486,6 +486,21 @@ func (h *Hub) CancelPendingAction(ctx context.Context, caseID string, actionInde
 	return res, nil
 }
 
+// ListDecisions reads the durable decision log (#1032): every settled
+// case's record, newest first inside the filter's window — the history
+// that survives the case closing or its facts changing (FR-001). The
+// dispatcher owns the log; reading asks for no ownership, so a hub
+// that follows dispatch serves the owner's log as-is (FR-013). A hub
+// with no dispatcher says ErrNoDispatch, and nothing changes, so
+// nothing is published.
+func (h *Hub) ListDecisions(_ context.Context, f dispatch.Filter) (dispatch.DecisionLogPage, error) {
+	d, err := h.disp()
+	if err != nil {
+		return dispatch.DecisionLogPage{}, err
+	}
+	return d.ListDecisions(f)
+}
+
 // EnrollEpic adds an epic and starts reading it; it returns the epic's ref.
 func (h *Hub) EnrollEpic(_ context.Context, target string) (string, error) {
 	d, err := h.disp()
