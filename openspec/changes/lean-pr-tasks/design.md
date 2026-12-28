@@ -218,8 +218,38 @@ unbound-force and zero-dot-force passes `nameguard`.
   a feedback-triage 1.2.0, is an unbound-force schema change outside
   this proposal; field-outcomes would then prefer it to the time rule,
   and the hub writer would fill it.
-- Whether `Model` for opencode runs comes from the session export
-  already read for `Usage`, or needs its own read.
+- Settled: opencode's `Model` comes from the session export already
+  read for the outcome (the last assistant message's `providerID` and
+  `modelID`), with no read of its own.
+
+## Implementation Notes
+
+What the implementation settled that the decisions above left open:
+
+- **Thread entries** carry `classification` (data-driven or subjective,
+  required by 1.1.0) and `why` (rendered as `decision_reasoning`)
+  besides D5's fields. The hub fills the rest of each 1.1.0 item: tier
+  1, no evidence, no divisor agents, and `recommendation` accept for a
+  data-driven finding, author-decides for a subjective one. Context's
+  `backlog_item_id` is `PR-<N>`.
+- **The review-thread read** is one GraphQL query (`reviewThreads`, 100
+  a page), not REST: only GraphQL gives the thread id the toolkit writes
+  as `thread_id`, with each comment's `originalLine` and author
+  association (mapped to `reviewer_role`). A thread is found by any of
+  its comments; reviewer and line are its first comment's.
+- **A push that keeps the pre-run head** (D4): `EndHead` descends from
+  `StartHead`, or every commit reachable from `StartHead` but not
+  `EndHead` has a patch-equivalent in `EndHead` (`git cherry`) or a
+  commit there with the same author and subject (a rebase that resolved
+  a conflict in it). A commit with neither is named as dropped.
+- **`nothing` on a feedback run** may still list threads (replies,
+  rejections, questions, filed issues), and its artifact is written; a
+  feedback `nothing` with no threads writes none.
+- **`DispatchCorrelation`** takes the newest `review-council` dispatch
+  artifact whose input context names the PR; `address-feedback`'s own
+  council dispatches don't count.
+- **A lean run's record holds its start head from creation**, so a run
+  on the hub that ends at once is still judged against it.
 
 ## Migration Plan
 
