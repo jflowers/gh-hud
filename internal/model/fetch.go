@@ -213,7 +213,10 @@ func FetchAll(ctx context.Context, c *gh.Client, cfg *config.Config) *FetchResul
 	// train, learnings approval and auto-dispatch act only on items the
 	// dashboard has, and a first page alone drops the least recently
 	// updated, the ones most likely stuck (#184, #198).
-	prSection("review-requested", orgs+"review-requested:@me", CatRQ, MyPRsCap)
+	// Review requests count only when they name me: review-requested: also
+	// matches a request to any team I'm in, which CODEOWNERS adds to most
+	// PRs of some orgs.
+	prSection("review-requested", orgs+"user-review-requested:@me", CatRQ, MyPRsCap)
 	prSection("assigned-prs", orgs+"assignee:@me", CatRQ, MyPRsCap)
 	// my_prs_everywhere widens the search, so the one in orgs would only
 	// read the same PRs again. With no orgs, my-prs already is everywhere.

@@ -90,7 +90,7 @@ func (k Kind) String() string {
 type Cats uint8
 
 const (
-	CatRQ    Cats = 1 << iota // PRs needing my review (review-requested/assigned)
+	CatRQ    Cats = 1 << iota // PRs needing my review (requested from me by name, or assigned)
 	CatMy                     // PRs I authored
 	CatISS                    // issues assigned to / mentioning me
 	CatCI                     // actions: failing runs, failing checks

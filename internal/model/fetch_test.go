@@ -69,3 +69,29 @@ func TestFetchAll_NamesSkippedChecks(t *testing.T) {
 		})
 	}
 }
+
+// A request to a team I'm in isn't one for me, so Review searches for
+// requests that name me.
+func TestFetchAll_ReviewRequestsNameMe(t *testing.T) {
+	const want = "org:acme user-review-requested:@me is:pr is:open sort:updated-desc"
+	c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+		if args[1] == "user" {
+			return []byte(`{"login":"me"}`), nil
+		}
+		if args[1] != "graphql" {
+			return []byte(`[]`), nil
+		}
+		if slices.Equal(ghVars(args)["searchQuery"], []string{want}) {
+			return []byte(`{"data":{"search":{"issueCount":1,"nodes":[{"number":7,"url":"https://github.com/acme/r/pull/7",
+				"author":{"login":"alice"},"repository":{"nameWithOwner":"acme/r"}}]}}}`), nil
+		}
+		return []byte(`{"data":{}}`), nil
+	})
+	res := FetchAll(t.Context(), c, &config.Config{Orgs: []string{"acme"}, Limit: 15, FetchTimeoutSecs: 60})
+	if len(res.Errors) != 0 {
+		t.Fatalf("errors = %v; want none", res.Errors)
+	}
+	if len(res.Items) != 1 || res.Items[0].Num != 7 || res.Items[0].Cats&CatRQ == 0 {
+		t.Fatalf("items = %+v; want only PR 7, in Review", res.Items)
+	}
+}
