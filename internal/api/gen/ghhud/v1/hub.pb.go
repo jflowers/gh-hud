@@ -6817,10 +6817,31 @@ type Run struct {
 	Ripwire    string `protobuf:"bytes,33,opt,name=ripwire,proto3" json:"ripwire,omitempty"`
 	LegendSeen bool   `protobuf:"varint,34,opt,name=legend_seen,json=legendSeen,proto3" json:"legend_seen,omitempty"`
 	// usage: what the run and its subagents spent, read from their opencode
-	// sessions when it finished; unset until read, and for lean runs.
-	Usage         *RunUsage `protobuf:"bytes,35,opt,name=usage,proto3" json:"usage,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// sessions when it finished, or for a lean run from its log's result
+	// event; unset until read.
+	Usage *RunUsage `protobuf:"bytes,35,opt,name=usage,proto3" json:"usage,omitempty"`
+	// harness: what ran it, "opencode" or "lean"; empty for a run recorded
+	// before the field, or from an older hub.
+	Harness string `protobuf:"bytes,36,opt,name=harness,proto3" json:"harness,omitempty"`
+	// model: the model the run used; empty when unknown.
+	Model string `protobuf:"bytes,37,opt,name=model,proto3" json:"model,omitempty"`
+	// result: how it ended, "done", "nothing" (a lean run's task needed no
+	// change) or "failed"; empty while running or when unknown.
+	Result string `protobuf:"bytes,38,opt,name=result,proto3" json:"result,omitempty"`
+	// pr: the pull request the run opened or pushed to; 0 for none or
+	// unknown.
+	Pr int64 `protobuf:"varint,39,opt,name=pr,proto3" json:"pr,omitempty"`
+	// end_head: HEAD after the run (40 hex), before any cleanup.
+	EndHead string `protobuf:"bytes,40,opt,name=end_head,json=endHead,proto3" json:"end_head,omitempty"`
+	// round: the feedback-triage round the hub wrote for a lean feedback
+	// run; 0 otherwise.
+	Round int64 `protobuf:"varint,41,opt,name=round,proto3" json:"round,omitempty"`
+	// dispatch_correlation: for a feedback run, the correlation id of the
+	// review dispatch it answered, read at launch from its checkout; empty
+	// when none was there.
+	DispatchCorrelation string `protobuf:"bytes,42,opt,name=dispatch_correlation,json=dispatchCorrelation,proto3" json:"dispatch_correlation,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -7096,6 +7117,55 @@ func (x *Run) GetUsage() *RunUsage {
 		return x.Usage
 	}
 	return nil
+}
+
+func (x *Run) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *Run) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Run) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *Run) GetPr() int64 {
+	if x != nil {
+		return x.Pr
+	}
+	return 0
+}
+
+func (x *Run) GetEndHead() string {
+	if x != nil {
+		return x.EndHead
+	}
+	return ""
+}
+
+func (x *Run) GetRound() int64 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *Run) GetDispatchCorrelation() string {
+	if x != nil {
+		return x.DispatchCorrelation
+	}
+	return ""
 }
 
 // RunUsage is what a run's opencode sessions spent, summed over the run's
@@ -13890,7 +13960,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05ws_id\x18\x10 \x01(\tR\x04wsId\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\bR\ablocked\x12?\n" +
 	"\rblocked_since\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\fblockedSince\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xdc\a\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\x98\t\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
@@ -13931,7 +14001,14 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\aripwire\x18! \x01(\tR\aripwire\x12\x1f\n" +
 	"\vlegend_seen\x18\" \x01(\bR\n" +
 	"legendSeen\x12(\n" +
-	"\x05usage\x18# \x01(\v2\x12.ghhud.v1.RunUsageR\x05usage\"\xba\x02\n" +
+	"\x05usage\x18# \x01(\v2\x12.ghhud.v1.RunUsageR\x05usage\x12\x18\n" +
+	"\aharness\x18$ \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18% \x01(\tR\x05model\x12\x16\n" +
+	"\x06result\x18& \x01(\tR\x06result\x12\x0e\n" +
+	"\x02pr\x18' \x01(\x03R\x02pr\x12\x19\n" +
+	"\bend_head\x18( \x01(\tR\aendHead\x12\x14\n" +
+	"\x05round\x18) \x01(\x03R\x05round\x121\n" +
+	"\x14dispatch_correlation\x18* \x01(\tR\x13dispatchCorrelation\"\xba\x02\n" +
 	"\bRunUsage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\x03R\x06output\x12\x1c\n" +

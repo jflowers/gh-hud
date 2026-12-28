@@ -252,6 +252,28 @@ type Record struct {
 	// Opencode is the machine's `opencode --version` when the run started
 	// (as last polled, see opencodeVersion); "" when unknown.
 	Opencode string `json:"opencode,omitempty"`
+	// Harness is what ran the run: HarnessOpencode or HarnessLean; ""
+	// only on a record from before the field (run-record-harness).
+	Harness string `json:"harness,omitempty"`
+	// Model is the model the run used: opencode's from its session,
+	// a lean run's from its log's init event; "" when unknown.
+	Model string `json:"model,omitempty"`
+	// Result is how the run ended: "done", "nothing" (a lean run's task
+	// needed no change) or "failed"; "" while running or when unknown.
+	Result string `json:"result,omitempty"`
+	// PR is the pull request the run opened or pushed to; 0 for none or
+	// unknown.
+	PR int `json:"pr,omitempty"`
+	// EndHead is HEAD after the run (40 hex), before any cleanup.
+	EndHead string `json:"end_head,omitempty"`
+	// Round is the feedback-triage round the hub wrote for a lean
+	// feedback run (lean_pr.go); 0 otherwise.
+	Round int `json:"round,omitempty"`
+	// DispatchCorrelation is, for a feedback run, the correlation id of
+	// the review dispatch it answered, read at launch from the newest
+	// review dispatch artifact for the PR in its checkout; "" when none
+	// was there.
+	DispatchCorrelation string `json:"dispatch_correlation,omitempty"`
 	// Unread: the outcome couldn't be read because the machine didn't
 	// answer; it's read again later (reread.go), RereadTries times so far.
 	Unread      bool       `json:"unread,omitempty"`
@@ -479,6 +501,9 @@ type Dispatcher struct {
 	// request it names (hooks for tests; nil uses the real ones).
 	leanReady func(ctx context.Context, m Machine) error
 	leanPull  func(ctx context.Context, repo string, pr int) (lean.Pull, string, error)
+	// leanTriage reads what a lean feedback run's artifact step checks
+	// on GitHub (lean_pr.go; the zero value reads GitHub).
+	leanTriage triageGitHub
 	// export runs `opencode export` (exportSession; stubbed in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions (a hook for tests).
@@ -1293,12 +1318,16 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	mark(ctx, "toolchain")
 	at.step = "launch"
 	startHead := strings.TrimSpace(orEmpty(m.Run(ctx, co.Dir, "git", "rev-parse", "HEAD")))
+	corr := ""
+	if task == TaskFeedback && it.Kind == model.KindPR {
+		corr = reviewCorrelation(ctx, m, co.Dir, it.Num)
+	}
 
 	if taskAgent(run) != "" {
-		rec, err := d.dispatchLean(ctx, run, it, m, co, title, stash, auto)
+		rec, err := d.dispatchLean(ctx, run, it, m, co, title, stash, auto, runStart{head: startHead, corr: corr})
 		if err == nil {
 			mark(ctx, "launch")
-			rec = d.setStart(rec, startHead, "")
+			rec = d.setStart(rec, startHead, "", corr)
 			d.invalidateScan(co.Dir)
 		}
 		return rec, err
@@ -1308,7 +1337,7 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 		if !errors.Is(err, errHerdrDown) {
 			if err == nil {
 				mark(ctx, "launch")
-				rec = d.setStart(rec, startHead, d.opencodeVersion(m))
+				rec = d.setStart(rec, startHead, d.opencodeVersion(m), corr)
 				d.invalidateScan(co.Dir)
 			}
 			return rec, err
@@ -1327,17 +1356,19 @@ func (d *Dispatcher) dispatchCore(ctx context.Context, task Task, it model.Item,
 	rec, err := d.dispatchLocal(task, it, co, name, args, title, stash, auto, setup)
 	if err == nil {
 		mark(ctx, "launch")
-		rec = d.setStart(rec, startHead, d.opencodeVersion(m))
+		rec = d.setStart(rec, startHead, d.opencodeVersion(m), corr)
 		d.invalidateScan(co.Dir)
 	}
 	return rec, err
 }
 
 // setStart stores the commit the agent started from, so the after-run
-// inspection can list what the run pushed, and the machine's opencode
-// version, so the run says which opencode it ran on.
-func (d *Dispatcher) setStart(rec Record, head, opencode string) Record {
+// inspection can list what the run pushed, the machine's opencode
+// version, so the run says which opencode it ran on, the harness that
+// runs it, and a feedback run's review dispatch (corr).
+func (d *Dispatcher) setStart(rec Record, head, opencode, corr string) Record {
 	rec.StartHead, rec.Opencode = head, opencode
+	rec.Harness, rec.DispatchCorrelation = harnessOf(rec), corr
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for i := range d.records {
@@ -1345,6 +1376,12 @@ func (d *Dispatcher) setStart(rec Record, head, opencode string) Record {
 			continue
 		}
 		changed := false
+		if d.records[i].Harness == "" {
+			d.records[i].Harness, changed = rec.Harness, true
+		}
+		if d.records[i].DispatchCorrelation == "" && corr != "" {
+			d.records[i].DispatchCorrelation, changed = corr, true
+		}
 		if d.records[i].StartHead == "" && head != "" {
 			d.records[i].StartHead, changed = head, true
 		}

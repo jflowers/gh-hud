@@ -499,7 +499,8 @@ public interface RunOrBuilder extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -509,11 +510,142 @@ public interface RunOrBuilder extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
    * @return The usage.
    */
   io.github.jflowers.ghhud.api.v1.RunUsage getUsage();
+
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  java.lang.String getHarness();
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  com.google.protobuf.ByteString
+      getHarnessBytes();
+
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @return The model.
+   */
+  java.lang.String getModel();
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  com.google.protobuf.ByteString
+      getModelBytes();
+
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @return The result.
+   */
+  java.lang.String getResult();
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @return The bytes for result.
+   */
+  com.google.protobuf.ByteString
+      getResultBytes();
+
+  /**
+   * <pre>
+   * pr: the pull request the run opened or pushed to; 0 for none or
+   * unknown.
+   * </pre>
+   *
+   * <code>int64 pr = 39 [json_name = "pr"];</code>
+   * @return The pr.
+   */
+  long getPr();
+
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @return The endHead.
+   */
+  java.lang.String getEndHead();
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @return The bytes for endHead.
+   */
+  com.google.protobuf.ByteString
+      getEndHeadBytes();
+
+  /**
+   * <pre>
+   * round: the feedback-triage round the hub wrote for a lean feedback
+   * run; 0 otherwise.
+   * </pre>
+   *
+   * <code>int64 round = 41 [json_name = "round"];</code>
+   * @return The round.
+   */
+  long getRound();
+
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @return The dispatchCorrelation.
+   */
+  java.lang.String getDispatchCorrelation();
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @return The bytes for dispatchCorrelation.
+   */
+  com.google.protobuf.ByteString
+      getDispatchCorrelationBytes();
 }

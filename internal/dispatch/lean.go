@@ -62,8 +62,8 @@ func (d *Dispatcher) leanFor(task Task, it model.Item) (config.AgentConfig, erro
 	switch {
 	case !ok:
 		return cfg, fmt.Errorf("no [agents.%s] configured", agent)
-	case TaskBase(task) != TaskIssue:
-		return cfg, fmt.Errorf("%s only takes issues, not %s", agent, TaskBase(task))
+	case !cfg.Takes(string(TaskBase(task))):
+		return cfg, fmt.Errorf("[agents.%s] doesn't take %s", agent, TaskBase(task))
 	case !cfg.Covers(it.Repo):
 		return cfg, fmt.Errorf("[agents.%s] doesn't cover %s", agent, it.Repo)
 	}
@@ -132,8 +132,11 @@ func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Check
 	if wantsOrgRules(it) {
 		rules = string(orgRulesMD)
 	}
+	prompt, err := lean.Prompt(string(TaskBase(task)), it, d.resumeNote(m, co.Dir, it.Ref()))
+	if err != nil {
+		return nil, "", err
+	}
 	session := lean.NewSessionID()
-	prompt := lean.Prompt(it, d.resumeNote(m, co.Dir, it.Ref()))
 	return lean.Args(cfg, session, title, rules, prompt), session, nil
 }
 
@@ -142,25 +145,36 @@ func leanLogName(task Task, it model.Item) string {
 	return fmt.Sprintf("%d-%s-%s.jsonl", time.Now().UnixNano(), sanitize(string(task)), sanitize(it.Ref()))
 }
 
-// leanRecord is the record of a lean run that just started.
-func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, session, log string, auto bool) Record {
+// runStart is what a run's record holds from its launch: the commit it
+// started on and, for feedback, the review dispatch it answers.
+type runStart struct {
+	head, corr string
+}
+
+// leanRecord is the record of a lean run that just started. It holds
+// start from the outset, so a run that ends at once is still judged
+// against its start head.
+func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, session, log string, auto bool, start runStart) Record {
 	base := TaskBase(task)
 	return Record{
-		Task:        base,
-		Agent:       taskAgent(task),
-		Ref:         it.Ref(),
-		Repo:        it.Repo,
-		Num:         it.Num,
-		Dir:         co.Dir,
-		Workspace:   co.Workspace,
-		Log:         log,
-		Title:       title,
-		SessionID:   session,
-		StartedAt:   time.Now().UTC(),
-		Stash:       stash,
-		Fingerprint: fingerprint(base, it),
-		Auto:        auto,
-		Start:       startState(it),
+		Harness:             HarnessLean,
+		StartHead:           start.head,
+		DispatchCorrelation: start.corr,
+		Task:                base,
+		Agent:               taskAgent(task),
+		Ref:                 it.Ref(),
+		Repo:                it.Repo,
+		Num:                 it.Num,
+		Dir:                 co.Dir,
+		Workspace:           co.Workspace,
+		Log:                 log,
+		Title:               title,
+		SessionID:           session,
+		StartedAt:           time.Now().UTC(),
+		Stash:               stash,
+		Fingerprint:         fingerprint(base, it),
+		Auto:                auto,
+		Start:               startState(it),
 	}
 }
 
@@ -169,9 +183,9 @@ func leanRecord(task Task, it model.Item, co ghws.Checkout, title, stash, sessio
 // identity with its pid: a failed capture is only logged (FR-003 governs
 // the zero token), while a failed save is the dispatch's error — the
 // record stays in memory either way and is reaped when the child ends.
-func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
+func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool, start runStart) (Record, error) {
 	if !m.Local {
-		return d.dispatchLeanRemote(ctx, task, it, m, co, title, stash, auto)
+		return d.dispatchLeanRemote(ctx, task, it, m, co, title, stash, auto, start)
 	}
 	args, session, err := d.leanArgs(task, it, m, co, title)
 	if err != nil {
@@ -203,7 +217,7 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 	if err := cmd.Start(); err != nil {
 		return Record{}, fmt.Errorf("start claude: %w", err)
 	}
-	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
+	rec := leanRecord(task, it, co, title, stash, session, logPath, auto, start)
 	rec.PID, rec.Runner = cmd.Process.Pid, "local"
 	// Capture the process identity while the pid is live, before the run
 	// is recorded: ProcStart then persists atomically with PID and
@@ -243,7 +257,7 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 // writes the launcher beside the run's log there, has a fresh tab's shell
 // run it, and records the run once the launcher has written its process
 // group.
-func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool) (Record, error) {
+func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, title, stash string, auto bool, start runStart) (Record, error) {
 	args, session, err := d.leanArgs(task, it, m, co, title)
 	if err != nil {
 		return Record{}, err
@@ -283,7 +297,7 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 		leanRemove(ctx, m, logPath)
 		return Record{}, err
 	}
-	rec := leanRecord(task, it, co, title, stash, session, logPath, auto)
+	rec := leanRecord(task, it, co, title, stash, session, logPath, auto, start)
 	rec.Machine, rec.PID = m.key(), pgid
 	rec.Runner, rec.WSID, rec.PaneID = "herdr", wsID, paneID
 	d.mu.Lock()
@@ -615,13 +629,33 @@ func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(con
 		}
 	}
 	v, pr := lean.Judge(log, exit)
-	o := outcome{code: v.Code, summary: truncateRunes(v.Summary, summaryMax), reason: truncateRunes(v.Reason, 300)}
+	o := outcome{
+		code: v.Code, summary: truncateRunes(v.Summary, summaryMax), reason: truncateRunes(v.Reason, 300),
+		status: v.Status, pr: pr, threads: v.Threads, model: v.Model, usage: leanUsage(v.Usage),
+	}
 	stopped := exit == nil || *exit == 128+int(syscall.SIGTERM)
 	if stopped && time.Since(r.StartedAt) > maxRun {
-		return leanFailed(o.summary, "stopped after "+maxRun.String())
+		f := leanFailed(o.summary, "stopped after "+maxRun.String())
+		f.model, f.usage = o.model, o.usage
+		return f
 	}
 	if pr == 0 {
 		return o
+	}
+	fail := func(why string) outcome {
+		o.code, o.reason, o.status = leanFailed("", why).code, truncateRunes(why, 300), lean.StatusFailed
+		return o
+	}
+	if r.Task.onPRHead() {
+		// A PR task answers for its own PR; what it pushed is judged
+		// once the checkout is inspected (judgeLeanAfter).
+		if pr != r.Num {
+			return fail(fmt.Sprintf("the agent named pull request #%d, not this run's #%d", pr, r.Num))
+		}
+		return o
+	}
+	if o.status == lean.StatusNothing {
+		return fail("the agent reported nothing to do, but an issue run must open a pull request")
 	}
 	if read == nil {
 		read = lean.ReadPull
@@ -629,11 +663,22 @@ func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(con
 	p, me, err := read(ctx, r.Repo, pr)
 	switch {
 	case err != nil:
-		return outcome{summary: o.summary, reason: fmt.Sprintf("couldn't check pull request #%d: %v", pr, err)}
+		return outcome{summary: o.summary, reason: fmt.Sprintf("couldn't check pull request #%d: %v", pr, err), model: o.model, usage: o.usage}
 	case p.State != "open" && p.MergedAt == nil:
-		return leanFailed(o.summary, fmt.Sprintf("the agent named pull request #%d, which is closed", pr))
+		return fail(fmt.Sprintf("the agent named pull request #%d, which is closed", pr))
 	case !strings.EqualFold(p.User.Login, me) || p.UpdatedAt.Before(r.StartedAt.Add(-tuiSessionSkew)):
-		return leanFailed(o.summary, fmt.Sprintf("the agent named pull request #%d, which this run didn't open or update", pr))
+		return fail(fmt.Sprintf("the agent named pull request #%d, which this run didn't open or update", pr))
 	}
 	return o
+}
+
+// leanUsage is a lean run's usage as a RunUsage; nil stays nil.
+func leanUsage(u *lean.Usage) *RunUsage {
+	if u == nil {
+		return nil
+	}
+	return &RunUsage{
+		Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+		Cost: u.Cost, Steps: u.Turns, ToolCalls: u.ToolCalls, Sessions: 1,
+	}
 }

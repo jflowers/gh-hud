@@ -336,7 +336,7 @@ func TestLocalVersionOnUsageAndRecord(t *testing.T) {
 	d.mu.Lock()
 	d.records = append(d.records, rec)
 	d.mu.Unlock()
-	rec = d.setStart(rec, "abc", d.opencodeVersion(local))
+	rec = d.setStart(rec, "abc", d.opencodeVersion(local), "")
 	if rec.Opencode != "1.14.2" || d.snapshot()[0].Opencode != "1.14.2" || d.snapshot()[0].StartHead != "abc" {
 		t.Errorf("record = %+v / %+v", rec, d.snapshot()[0])
 	}

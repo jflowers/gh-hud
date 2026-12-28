@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -249,6 +250,31 @@ func TestRunUsageRoundTrip(t *testing.T) {
 		if back == nil || *back != in {
 			t.Errorf("RunUsage did not survive the wire: got %+v, want %+v", back, in)
 		}
+	}
+}
+
+// TestRunHarnessFieldsRoundTrip pins the run-record-harness fields through
+// a real marshal, each non-zero, and their absence from an older hub.
+func TestRunHarnessFieldsRoundTrip(t *testing.T) {
+	in := dispatch.Run{
+		Harness: "lean", Model: "claude-x-1", Result: "nothing", PR: 40,
+		EndHead: strings.Repeat("a", 40), Round: 3,
+		DispatchCorrelation: "22222222-2222-4222-8222-222222222222",
+	}
+	b, err := proto.Marshal(RunToPB(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pb.Run{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		t.Fatal(err)
+	}
+	if back := RunFromPB(p); !reflect.DeepEqual(back, in) {
+		t.Errorf("run did not survive the wire: got %+v, want %+v", back, in)
+	}
+	// An older hub sends none of them: the run reads as before.
+	if back := RunFromPB(&pb.Run{Id: "x"}); back.Harness != "" || back.Result != "" || back.PR != 0 || back.Round != 0 {
+		t.Errorf("an older hub's run = %+v", back)
 	}
 }
 

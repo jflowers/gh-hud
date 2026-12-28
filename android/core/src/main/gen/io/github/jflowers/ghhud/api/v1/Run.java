@@ -44,6 +44,11 @@ public  final class Run extends
     agent_ = "";
     arm_ = "";
     ripwire_ = "";
+    harness_ = "";
+    model_ = "";
+    result_ = "";
+    endHead_ = "";
+    dispatchCorrelation_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -1845,7 +1850,8 @@ public  final class Run extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -1857,7 +1863,8 @@ public  final class Run extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -1869,7 +1876,8 @@ public  final class Run extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -1882,7 +1890,8 @@ public  final class Run extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -1902,7 +1911,8 @@ public  final class Run extends
   /**
    * <pre>
    * usage: what the run and its subagents spent, read from their opencode
-   * sessions when it finished; unset until read, and for lean runs.
+   * sessions when it finished, or for a lean run from its log's result
+   * event; unset until read.
    * </pre>
    *
    * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -1910,6 +1920,443 @@ public  final class Run extends
   private void clearUsage() {
     usage_ = null;
     bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
+  public static final int HARNESS_FIELD_NUMBER = 36;
+  private java.lang.String harness_;
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  @java.lang.Override
+  public java.lang.String getHarness() {
+    return harness_;
+  }
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHarnessBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(harness_);
+  }
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @param value The harness to set.
+   */
+  private void setHarness(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    harness_ = value;
+  }
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   */
+  private void clearHarness() {
+
+    harness_ = getDefaultInstance().getHarness();
+  }
+  /**
+   * <pre>
+   * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+   * before the field, or from an older hub.
+   * </pre>
+   *
+   * <code>string harness = 36 [json_name = "harness"];</code>
+   * @param value The bytes for harness to set.
+   */
+  private void setHarnessBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    harness_ = value.toStringUtf8();
+
+  }
+
+  public static final int MODEL_FIELD_NUMBER = 37;
+  private java.lang.String model_;
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @return The model.
+   */
+  @java.lang.Override
+  public java.lang.String getModel() {
+    return model_;
+  }
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @return The bytes for model.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getModelBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(model_);
+  }
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @param value The model to set.
+   */
+  private void setModel(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    model_ = value;
+  }
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   */
+  private void clearModel() {
+
+    model_ = getDefaultInstance().getModel();
+  }
+  /**
+   * <pre>
+   * model: the model the run used; empty when unknown.
+   * </pre>
+   *
+   * <code>string model = 37 [json_name = "model"];</code>
+   * @param value The bytes for model to set.
+   */
+  private void setModelBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    model_ = value.toStringUtf8();
+
+  }
+
+  public static final int RESULT_FIELD_NUMBER = 38;
+  private java.lang.String result_;
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @return The result.
+   */
+  @java.lang.Override
+  public java.lang.String getResult() {
+    return result_;
+  }
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @return The bytes for result.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getResultBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(result_);
+  }
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @param value The result to set.
+   */
+  private void setResult(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    result_ = value;
+  }
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   */
+  private void clearResult() {
+
+    result_ = getDefaultInstance().getResult();
+  }
+  /**
+   * <pre>
+   * result: how it ended, "done", "nothing" (a lean run's task needed no
+   * change) or "failed"; empty while running or when unknown.
+   * </pre>
+   *
+   * <code>string result = 38 [json_name = "result"];</code>
+   * @param value The bytes for result to set.
+   */
+  private void setResultBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    result_ = value.toStringUtf8();
+
+  }
+
+  public static final int PR_FIELD_NUMBER = 39;
+  private long pr_;
+  /**
+   * <pre>
+   * pr: the pull request the run opened or pushed to; 0 for none or
+   * unknown.
+   * </pre>
+   *
+   * <code>int64 pr = 39 [json_name = "pr"];</code>
+   * @return The pr.
+   */
+  @java.lang.Override
+  public long getPr() {
+    return pr_;
+  }
+  /**
+   * <pre>
+   * pr: the pull request the run opened or pushed to; 0 for none or
+   * unknown.
+   * </pre>
+   *
+   * <code>int64 pr = 39 [json_name = "pr"];</code>
+   * @param value The pr to set.
+   */
+  private void setPr(long value) {
+    
+    pr_ = value;
+  }
+  /**
+   * <pre>
+   * pr: the pull request the run opened or pushed to; 0 for none or
+   * unknown.
+   * </pre>
+   *
+   * <code>int64 pr = 39 [json_name = "pr"];</code>
+   */
+  private void clearPr() {
+
+    pr_ = 0L;
+  }
+
+  public static final int END_HEAD_FIELD_NUMBER = 40;
+  private java.lang.String endHead_;
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @return The endHead.
+   */
+  @java.lang.Override
+  public java.lang.String getEndHead() {
+    return endHead_;
+  }
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @return The bytes for endHead.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getEndHeadBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(endHead_);
+  }
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @param value The endHead to set.
+   */
+  private void setEndHead(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    endHead_ = value;
+  }
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   */
+  private void clearEndHead() {
+
+    endHead_ = getDefaultInstance().getEndHead();
+  }
+  /**
+   * <pre>
+   * end_head: HEAD after the run (40 hex), before any cleanup.
+   * </pre>
+   *
+   * <code>string end_head = 40 [json_name = "endHead"];</code>
+   * @param value The bytes for endHead to set.
+   */
+  private void setEndHeadBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    endHead_ = value.toStringUtf8();
+
+  }
+
+  public static final int ROUND_FIELD_NUMBER = 41;
+  private long round_;
+  /**
+   * <pre>
+   * round: the feedback-triage round the hub wrote for a lean feedback
+   * run; 0 otherwise.
+   * </pre>
+   *
+   * <code>int64 round = 41 [json_name = "round"];</code>
+   * @return The round.
+   */
+  @java.lang.Override
+  public long getRound() {
+    return round_;
+  }
+  /**
+   * <pre>
+   * round: the feedback-triage round the hub wrote for a lean feedback
+   * run; 0 otherwise.
+   * </pre>
+   *
+   * <code>int64 round = 41 [json_name = "round"];</code>
+   * @param value The round to set.
+   */
+  private void setRound(long value) {
+    
+    round_ = value;
+  }
+  /**
+   * <pre>
+   * round: the feedback-triage round the hub wrote for a lean feedback
+   * run; 0 otherwise.
+   * </pre>
+   *
+   * <code>int64 round = 41 [json_name = "round"];</code>
+   */
+  private void clearRound() {
+
+    round_ = 0L;
+  }
+
+  public static final int DISPATCH_CORRELATION_FIELD_NUMBER = 42;
+  private java.lang.String dispatchCorrelation_;
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @return The dispatchCorrelation.
+   */
+  @java.lang.Override
+  public java.lang.String getDispatchCorrelation() {
+    return dispatchCorrelation_;
+  }
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @return The bytes for dispatchCorrelation.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDispatchCorrelationBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(dispatchCorrelation_);
+  }
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @param value The dispatchCorrelation to set.
+   */
+  private void setDispatchCorrelation(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    dispatchCorrelation_ = value;
+  }
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   */
+  private void clearDispatchCorrelation() {
+
+    dispatchCorrelation_ = getDefaultInstance().getDispatchCorrelation();
+  }
+  /**
+   * <pre>
+   * dispatch_correlation: for a feedback run, the correlation id of the
+   * review dispatch it answered, read at launch from its checkout; empty
+   * when none was there.
+   * </pre>
+   *
+   * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+   * @param value The bytes for dispatchCorrelation to set.
+   */
+  private void setDispatchCorrelationBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    dispatchCorrelation_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.Run parseFrom(
@@ -3877,7 +4324,8 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -3889,7 +4337,8 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -3901,7 +4350,8 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -3914,7 +4364,8 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -3928,7 +4379,8 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
@@ -3941,13 +4393,465 @@ public  final class Run extends
     /**
      * <pre>
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * </pre>
      *
      * <code>.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];</code>
      */
     public Builder clearUsage() {  copyOnWrite();
       instance.clearUsage();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * </pre>
+     *
+     * <code>string harness = 36 [json_name = "harness"];</code>
+     * @return The harness.
+     */
+    @java.lang.Override
+    public java.lang.String getHarness() {
+      return instance.getHarness();
+    }
+    /**
+     * <pre>
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * </pre>
+     *
+     * <code>string harness = 36 [json_name = "harness"];</code>
+     * @return The bytes for harness.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHarnessBytes() {
+      return instance.getHarnessBytes();
+    }
+    /**
+     * <pre>
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * </pre>
+     *
+     * <code>string harness = 36 [json_name = "harness"];</code>
+     * @param value The harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarness(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHarness(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * </pre>
+     *
+     * <code>string harness = 36 [json_name = "harness"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHarness() {
+      copyOnWrite();
+      instance.clearHarness();
+      return this;
+    }
+    /**
+     * <pre>
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * </pre>
+     *
+     * <code>string harness = 36 [json_name = "harness"];</code>
+     * @param value The bytes for harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarnessBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHarnessBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * model: the model the run used; empty when unknown.
+     * </pre>
+     *
+     * <code>string model = 37 [json_name = "model"];</code>
+     * @return The model.
+     */
+    @java.lang.Override
+    public java.lang.String getModel() {
+      return instance.getModel();
+    }
+    /**
+     * <pre>
+     * model: the model the run used; empty when unknown.
+     * </pre>
+     *
+     * <code>string model = 37 [json_name = "model"];</code>
+     * @return The bytes for model.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getModelBytes() {
+      return instance.getModelBytes();
+    }
+    /**
+     * <pre>
+     * model: the model the run used; empty when unknown.
+     * </pre>
+     *
+     * <code>string model = 37 [json_name = "model"];</code>
+     * @param value The model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModel(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setModel(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * model: the model the run used; empty when unknown.
+     * </pre>
+     *
+     * <code>string model = 37 [json_name = "model"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearModel() {
+      copyOnWrite();
+      instance.clearModel();
+      return this;
+    }
+    /**
+     * <pre>
+     * model: the model the run used; empty when unknown.
+     * </pre>
+     *
+     * <code>string model = 37 [json_name = "model"];</code>
+     * @param value The bytes for model to set.
+     * @return This builder for chaining.
+     */
+    public Builder setModelBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setModelBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * </pre>
+     *
+     * <code>string result = 38 [json_name = "result"];</code>
+     * @return The result.
+     */
+    @java.lang.Override
+    public java.lang.String getResult() {
+      return instance.getResult();
+    }
+    /**
+     * <pre>
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * </pre>
+     *
+     * <code>string result = 38 [json_name = "result"];</code>
+     * @return The bytes for result.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getResultBytes() {
+      return instance.getResultBytes();
+    }
+    /**
+     * <pre>
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * </pre>
+     *
+     * <code>string result = 38 [json_name = "result"];</code>
+     * @param value The result to set.
+     * @return This builder for chaining.
+     */
+    public Builder setResult(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setResult(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * </pre>
+     *
+     * <code>string result = 38 [json_name = "result"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearResult() {
+      copyOnWrite();
+      instance.clearResult();
+      return this;
+    }
+    /**
+     * <pre>
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * </pre>
+     *
+     * <code>string result = 38 [json_name = "result"];</code>
+     * @param value The bytes for result to set.
+     * @return This builder for chaining.
+     */
+    public Builder setResultBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setResultBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * pr: the pull request the run opened or pushed to; 0 for none or
+     * unknown.
+     * </pre>
+     *
+     * <code>int64 pr = 39 [json_name = "pr"];</code>
+     * @return The pr.
+     */
+    @java.lang.Override
+    public long getPr() {
+      return instance.getPr();
+    }
+    /**
+     * <pre>
+     * pr: the pull request the run opened or pushed to; 0 for none or
+     * unknown.
+     * </pre>
+     *
+     * <code>int64 pr = 39 [json_name = "pr"];</code>
+     * @param value The pr to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPr(long value) {
+      copyOnWrite();
+      instance.setPr(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * pr: the pull request the run opened or pushed to; 0 for none or
+     * unknown.
+     * </pre>
+     *
+     * <code>int64 pr = 39 [json_name = "pr"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPr() {
+      copyOnWrite();
+      instance.clearPr();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * </pre>
+     *
+     * <code>string end_head = 40 [json_name = "endHead"];</code>
+     * @return The endHead.
+     */
+    @java.lang.Override
+    public java.lang.String getEndHead() {
+      return instance.getEndHead();
+    }
+    /**
+     * <pre>
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * </pre>
+     *
+     * <code>string end_head = 40 [json_name = "endHead"];</code>
+     * @return The bytes for endHead.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getEndHeadBytes() {
+      return instance.getEndHeadBytes();
+    }
+    /**
+     * <pre>
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * </pre>
+     *
+     * <code>string end_head = 40 [json_name = "endHead"];</code>
+     * @param value The endHead to set.
+     * @return This builder for chaining.
+     */
+    public Builder setEndHead(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setEndHead(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * </pre>
+     *
+     * <code>string end_head = 40 [json_name = "endHead"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearEndHead() {
+      copyOnWrite();
+      instance.clearEndHead();
+      return this;
+    }
+    /**
+     * <pre>
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * </pre>
+     *
+     * <code>string end_head = 40 [json_name = "endHead"];</code>
+     * @param value The bytes for endHead to set.
+     * @return This builder for chaining.
+     */
+    public Builder setEndHeadBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setEndHeadBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * round: the feedback-triage round the hub wrote for a lean feedback
+     * run; 0 otherwise.
+     * </pre>
+     *
+     * <code>int64 round = 41 [json_name = "round"];</code>
+     * @return The round.
+     */
+    @java.lang.Override
+    public long getRound() {
+      return instance.getRound();
+    }
+    /**
+     * <pre>
+     * round: the feedback-triage round the hub wrote for a lean feedback
+     * run; 0 otherwise.
+     * </pre>
+     *
+     * <code>int64 round = 41 [json_name = "round"];</code>
+     * @param value The round to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRound(long value) {
+      copyOnWrite();
+      instance.setRound(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * round: the feedback-triage round the hub wrote for a lean feedback
+     * run; 0 otherwise.
+     * </pre>
+     *
+     * <code>int64 round = 41 [json_name = "round"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRound() {
+      copyOnWrite();
+      instance.clearRound();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * </pre>
+     *
+     * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+     * @return The dispatchCorrelation.
+     */
+    @java.lang.Override
+    public java.lang.String getDispatchCorrelation() {
+      return instance.getDispatchCorrelation();
+    }
+    /**
+     * <pre>
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * </pre>
+     *
+     * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+     * @return The bytes for dispatchCorrelation.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDispatchCorrelationBytes() {
+      return instance.getDispatchCorrelationBytes();
+    }
+    /**
+     * <pre>
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * </pre>
+     *
+     * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+     * @param value The dispatchCorrelation to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDispatchCorrelation(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDispatchCorrelation(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * </pre>
+     *
+     * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDispatchCorrelation() {
+      copyOnWrite();
+      instance.clearDispatchCorrelation();
+      return this;
+    }
+    /**
+     * <pre>
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * </pre>
+     *
+     * <code>string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];</code>
+     * @param value The bytes for dispatchCorrelation to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDispatchCorrelationBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDispatchCorrelationBytes(value);
       return this;
     }
 
@@ -4003,14 +4907,22 @@ public  final class Run extends
             "ripwire_",
             "legendSeen_",
             "usage_",
+            "harness_",
+            "model_",
+            "result_",
+            "pr_",
+            "endHead_",
+            "round_",
+            "dispatchCorrelation_",
           };
           java.lang.String info =
-              "\u0000#\u0000\u0001\u0001##\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000*\u0000\u0001\u0001**\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u1009" +
               "\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0007\u0019" +
               "\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208\u001f\u0208" +
-              " \u0208!\u0208\"\u0007#\u1009\u0003";
+              " \u0208!\u0208\"\u0007#\u1009\u0003$\u0208%\u0208&\u0208\'\u0002(\u0208)\u0002*\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -99,6 +99,15 @@ type Run struct {
 	Opencode string
 	// Agent is the lean agent that ran it (Record.Agent); "" is opencode.
 	Agent string
+	// Harness, Model, Result, PR, EndHead, Round and DispatchCorrelation
+	// are the Record's (run-record-harness).
+	Harness             string
+	Model               string
+	Result              string
+	PR                  int
+	EndHead             string
+	Round               int
+	DispatchCorrelation string
 }
 
 // runID identifies a record across snapshots.
@@ -168,6 +177,8 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
 			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode, Agent: r.Agent,
 			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen, Usage: r.Usage,
+			Harness: r.Harness, Model: r.Model, Result: r.Result, PR: r.PR, EndHead: r.EndHead,
+			Round: r.Round, DispatchCorrelation: r.DispatchCorrelation,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}
@@ -189,6 +200,14 @@ type outcome struct {
 	finding     *Finding  // the agent's finding line, unchecked (findings.go)
 	findingErr  error     // why its finding line doesn't parse
 	usage       *RunUsage // what the run and its subagents spent (usage.go)
+	model       string    // the model the run used; "" when unknown
+	// Of a lean run (lean.go, lean_pr.go): its run-result status, the PR
+	// it named, and a feedback run's thread decisions (unchecked).
+	status  string
+	pr      int
+	threads []lean.Thread
+	// round is the feedback-triage round the hub wrote for the run.
+	round int
 }
 
 // exportedSession is the slice of `opencode export` the outcome needs.
@@ -198,6 +217,9 @@ type exportedSession struct {
 			Role   string          `json:"role"`
 			Error  json.RawMessage `json:"error"`
 			Finish string          `json:"finish"`
+			// The model an assistant message came from.
+			ProviderID string `json:"providerID"`
+			ModelID    string `json:"modelID"`
 		} `json:"info"`
 		Parts []struct {
 			Type  string `json:"type"`
@@ -278,6 +300,11 @@ func judgeSession(out string) (outcome, error) {
 		return outcome{}, fmt.Errorf("opencode export: %w", err)
 	}
 	var o outcome
+	for i := len(s.Messages) - 1; i >= 0 && o.model == ""; i-- {
+		if info := s.Messages[i].Info; info.Role == "assistant" && info.ModelID != "" {
+			o.model = strings.TrimPrefix(info.ProviderID+"/"+info.ModelID, "/")
+		}
+	}
 	for i := len(s.Messages) - 1; i >= 0 && o.summary == ""; i-- {
 		if s.Messages[i].Info.Role != "assistant" {
 			continue
@@ -551,6 +578,9 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	if discard != "" {
 		insp.err = strings.TrimPrefix(insp.err+"; "+discard, "; ")
 	}
+	if r.Agent != "" && !cancelled {
+		o = d.judgeLeanAfter(ctx, m, r, o, insp)
+	}
 
 	now := time.Now().UTC()
 	d.mu.Lock()
@@ -573,6 +603,12 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 		if o.usage != nil {
 			rec.Usage = o.usage
 		}
+		if o.model != "" {
+			rec.Model = o.model
+		}
+		rec.Result = runResult(*rec, o)
+		rec.PR = runPR(*rec, o, insp)
+		rec.Round = o.round
 		insp.apply(rec)
 		applyFinding(rec, o)
 	}
@@ -590,11 +626,18 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 
 // inspection is the after-run state of a checkout.
 type inspection struct {
-	branch  string
-	left    []string
-	pushed  []string
-	cleaned bool
-	err     string
+	branch string
+	// head is HEAD after the run, before any cleanup moved it.
+	head string
+	left []string
+	// pushed lists the run's own pushes, then any learnings PR the
+	// cleanup opened; runPushed is the run's own alone.
+	pushed    []string
+	runPushed []string
+	// runBranch is the branch the run left, before any cleanup.
+	runBranch string
+	cleaned   bool
+	err       string
 	// indexHealth is the Dewey index health check's result ("" when it
 	// didn't run or the checkout isn't a vault).
 	indexHealth string
@@ -602,6 +645,9 @@ type inspection struct {
 
 func (in inspection) apply(rec *Record) {
 	rec.Branch = in.branch
+	if in.head != "" {
+		rec.EndHead = in.head
+	}
 	rec.Left = in.left
 	rec.Pushed = in.pushed
 	rec.Cleaned = in.cleaned
@@ -640,6 +686,7 @@ func inspectScript(dir, start string, started time.Time) string {
 	s := "cd -- " + shellQuoteTilde(dir) + " || exit 1\n" +
 		restoreSiblingScript("", "") + "\n" +
 		"printf 'branch\\t%s\\n' \"$(git rev-parse --abbrev-ref HEAD)\"\n" +
+		"printf 'head\\t%s\\n' \"$(git rev-parse HEAD)\"\n" +
 		"git status --porcelain --untracked-files=all | " + churnGrep + " | sed 's/^/dirty\\t/'\n" +
 		"git log HEAD --not --remotes --format='unpushed%x09%h %s' | head -20\n"
 	switch {
@@ -680,6 +727,10 @@ func parseInspect(out string) inspection {
 		switch kind {
 		case "branch":
 			in.branch = rest
+		case "head":
+			if validSHA(rest) {
+				in.head = rest
+			}
 		case "dirty":
 			in.left = append(in.left, "uncommitted "+strings.TrimSpace(rest))
 		case "unpushed":
@@ -733,6 +784,7 @@ func (d *Dispatcher) inspect(ctx context.Context, m Machine, r Record) inspectio
 		return inspection{err: err.Error()}
 	}
 	in := parseInspect(out)
+	in.runPushed, in.runBranch = slices.Clone(in.pushed), in.branch
 	if len(in.left) > 0 {
 		return in
 	}
