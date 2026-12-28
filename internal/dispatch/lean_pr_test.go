@@ -47,7 +47,23 @@ func fakeTriage() triageGitHub {
 			}
 			return "", errors.New("HTTP 404")
 		},
+		pull: func(_ context.Context, repo string, num int, _ bool) (pullState, error) {
+			if repo != "acme/r" || num != 12 {
+				return pullState{}, errors.New("asked for the wrong PR")
+			}
+			return pullState{Head: shaA, Checks: "SUCCESS", Base: "main"}, nil
+		},
 	}
+}
+
+// onPR12 is fakeTriage's review threads on acme/r#12.
+func onPR12(t *testing.T) []prThread {
+	t.Helper()
+	th, err := fakeTriage().threads(context.Background(), "acme/r", 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
 }
 
 func goldenThreads() []lean.Thread {
@@ -64,7 +80,7 @@ func goldenThreads() []lean.Thread {
 // doesn't define (FR-007, FR-010).
 func TestRenderTriage_MatchesToolkit(t *testing.T) {
 	r := Record{Repo: "acme/r", Num: 12}
-	items, err := triageItems(context.Background(), fakeTriage(), r, goldenThreads(), []string{"aaaaaaa fix it"})
+	items, err := triageItems(context.Background(), fakeTriage(), r, onPR12(t), goldenThreads(), []string{"aaaaaaa fix it"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,15 +106,18 @@ func TestTriageItems_Refused(t *testing.T) {
 		mod(&t)
 		return []lean.Thread{t}
 	}
-	broken := fakeTriage()
-	broken.threads = func(context.Context, string, int) ([]prThread, error) { return nil, errors.New("offline") }
+	many := make([]lean.Thread, maxTriageThreads+1)
+	for i := range many {
+		many[i] = lean.Thread{CommentID: int64(i + 1), Decision: "reply", Classification: "subjective"}
+	}
 	for _, tc := range []struct {
 		name    string
 		g       triageGitHub
 		threads []lean.Thread
 		want    string
 	}{
-		{"threads unreadable", broken, th(func(*lean.Thread) {}), "read the review threads of #12: offline"},
+		{"too many", fakeTriage(), many, "the run listed 101 threads, more than 100"},
+		{"why too long", fakeTriage(), th(func(t *lean.Thread) { t.Why = strings.Repeat("é", maxTriageWhy+1) }), "comment 901: why is longer than 1000 characters"},
 		{"comment from another PR", fakeTriage(), th(func(t *lean.Thread) { t.CommentID = 777 }), "comment 777 isn't a review comment on #12"},
 		{"listed twice", fakeTriage(), append(th(func(*lean.Thread) {}), th(func(*lean.Thread) {})...), "comment 901 is listed twice"},
 		{"bad decision", fakeTriage(), th(func(t *lean.Thread) { t.Decision = "ignore" }), `comment 901: decision "ignore" isn't one of accept, modify, reject, ask, file, reply`},
@@ -109,9 +128,10 @@ func TestTriageItems_Refused(t *testing.T) {
 		{"file without issue", fakeTriage(), th(func(t *lean.Thread) { t.Decision, t.Commit = "file", "" }), "comment 901: file names no issue"},
 		{"issue on a reply", fakeTriage(), th(func(t *lean.Thread) { t.Decision, t.Commit, t.Issue = "reply", "", 44 }), "comment 901: only a file decision names an issue"},
 		{"no such issue", fakeTriage(), th(func(t *lean.Thread) { t.Decision, t.Commit, t.Issue = "file", "", 45 }), "comment 901: issue #45: HTTP 404"},
+		{"why at the limit is fine but the comment isn't on the PR", fakeTriage(), th(func(t *lean.Thread) { t.CommentID, t.Why = 777, strings.Repeat("é", maxTriageWhy) }), "comment 777 isn't a review comment on #12"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			items, err := triageItems(context.Background(), tc.g, r, tc.threads, pushed)
+			items, err := triageItems(context.Background(), tc.g, r, onPR12(t), tc.threads, pushed)
 			if err == nil || err.Error() != tc.want || items != nil {
 				t.Errorf("triageItems = %v, %v; want %q", items, err, tc.want)
 			}
@@ -122,7 +142,7 @@ func TestTriageItems_Refused(t *testing.T) {
 // A reply on a thread names the thread's first comment's author and line.
 func TestTriageItems_ThreadByLaterComment(t *testing.T) {
 	threads := []lean.Thread{{CommentID: 905, Decision: "reply", Classification: "subjective"}}
-	items, err := triageItems(context.Background(), fakeTriage(), Record{Repo: "acme/r", Num: 12}, threads, nil)
+	items, err := triageItems(context.Background(), fakeTriage(), Record{Repo: "acme/r", Num: 12}, onPR12(t), threads, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,10 +242,97 @@ func TestWriteLeanTriage(t *testing.T) {
 			t.Error("wrote an artifact for an invalid list")
 		}
 	})
-	t.Run("nothing decided", func(t *testing.T) {
+	resolve := func(d *Dispatcher, ids ...string) {
+		d.leanTriage.threads = func(ctx context.Context, repo string, num int) ([]prThread, error) {
+			th, err := fakeTriage().threads(ctx, repo, num)
+			for i := range th {
+				th[i].Resolved = slices.Contains(ids, th[i].ID)
+			}
+			return th, err
+		}
+	}
+	t.Run("nothing decided, every thread resolved", func(t *testing.T) {
 		d, r, _ := newCheckout(t, true)
+		resolve(d, "PRRT_one", "PRRT_two")
 		if round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, outcome{status: lean.StatusNothing}, in); round != 0 || err != nil {
 			t.Errorf("round %d, %v; want 0, nil", round, err)
+		}
+	})
+	// FR-011 (#987): nothing to do can't leave an unresolved thread
+	// unanswered, scaffold or not.
+	t.Run("nothing decided, a thread unanswered", func(t *testing.T) {
+		for _, scaffold := range []bool{true, false} {
+			d, r, _ := newCheckout(t, scaffold)
+			resolve(d, "PRRT_one")
+			round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, outcome{status: lean.StatusNothing}, in)
+			if err == nil || err.Error() != "the agent reported nothing to do, but it answered none of the unresolved threads PRRT_two" || round != 0 {
+				t.Errorf("scaffold %v: round %d, %v; want the refusal", scaffold, round, err)
+			}
+		}
+	})
+	t.Run("nothing decided, threads answered by replies", func(t *testing.T) {
+		d, r, art := newCheckout(t, true)
+		replies := outcome{status: lean.StatusNothing, threads: []lean.Thread{
+			{CommentID: 905, Decision: "reply", Classification: "subjective"},
+			{CommentID: 902, Decision: "reject", Classification: "subjective"},
+		}}
+		if round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, replies, in); round != 3 || err != nil {
+			t.Errorf("round %d, %v; want 3", round, err)
+		}
+		if _, err := os.Stat(filepath.Join(art, "pr-12-round-3.json")); err != nil {
+			t.Error(err)
+		}
+	})
+	// #990: a read that fails writes nothing, and the outcome is unchecked.
+	t.Run("threads unreadable", func(t *testing.T) {
+		d, r, art := newCheckout(t, true)
+		d.leanTriage.threads = func(context.Context, string, int) ([]prThread, error) { return nil, errors.New("offline") }
+		round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, ok, in)
+		var unchecked uncheckedError
+		if !errors.As(err, &unchecked) || err.Error() != "read the review threads of #12: offline" || round != 0 {
+			t.Errorf("round %d, %v; want the unchecked read", round, err)
+		}
+		if _, err := os.Stat(filepath.Join(art, "pr-12-round-3.json")); !os.IsNotExist(err) {
+			t.Error("wrote an artifact without the read")
+		}
+	})
+	t.Run("checkout gone is unchecked", func(t *testing.T) {
+		d, r, _ := newCheckout(t, true)
+		r.Dir = filepath.Join(r.Dir, "gone")
+		round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, ok, in)
+		var unchecked uncheckedError
+		if !errors.As(err, &unchecked) || !strings.HasPrefix(err.Error(), "find the next round: ") || round != 0 {
+			t.Errorf("round %d, %v; want the unchecked round lookup", round, err)
+		}
+	})
+	t.Run("write refused is unchecked", func(t *testing.T) {
+		d, r, art := newCheckout(t, true)
+		if err := os.Chmod(art, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(art, 0o755) })
+		round, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, ok, in)
+		var unchecked uncheckedError
+		if !errors.As(err, &unchecked) || !strings.HasPrefix(err.Error(), "write round 3: ") || round != 0 {
+			t.Errorf("round %d, %v; want the unchecked write", round, err)
+		}
+		if _, err := os.Stat(filepath.Join(art, "pr-12-round-3.json")); !os.IsNotExist(err) {
+			t.Error("wrote round 3 into a read-only directory")
+		}
+	})
+	t.Run("too many threads read nothing", func(t *testing.T) {
+		d, r, _ := newCheckout(t, true)
+		d.leanTriage.threads = func(context.Context, string, int) ([]prThread, error) {
+			t.Error("read GitHub for a list over the cap")
+			return nil, nil
+		}
+		long := ok
+		long.threads = make([]lean.Thread, maxTriageThreads+1)
+		for i := range long.threads {
+			long.threads[i] = lean.Thread{CommentID: int64(i + 1), Decision: "reply", Classification: "subjective"}
+		}
+		if _, err := d.writeLeanTriage(context.Background(), d.localMachine(), r, long, in); err == nil || err.Error() != "the run listed 101 threads, more than 100" {
+			t.Errorf("err = %v, want the cap", err)
 		}
 	})
 	t.Run("pushed but listed nothing", func(t *testing.T) {
@@ -707,4 +814,132 @@ func TestGHIssueURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A ci or rebase run's "nothing" is checked against GitHub (FR-011, #987).
+func TestCheckNothing(t *testing.T) {
+	nothing := func() outcome { z := 0; return outcome{code: &z, status: lean.StatusNothing, summary: "s"} }
+	for _, tc := range []struct {
+		name   string
+		task   Task
+		st     pullState
+		err    error
+		code   int // -1 unknown
+		reason string
+	}{
+		{"ci green", TaskCI, pullState{Head: shaA, Checks: "SUCCESS"}, nil, 0, ""},
+		{"ci no checks", TaskCI, pullState{Head: shaA}, nil, 0, ""},
+		{"ci failing", TaskCI, pullState{Head: shaA, Checks: "FAILURE"}, nil, 1, "the agent reported nothing to do, but the head's checks are failure"},
+		{"ci erroring", TaskCI, pullState{Head: shaA, Checks: "ERROR"}, nil, 1, "the agent reported nothing to do, but the head's checks are error"},
+		{"ci pending", TaskCI, pullState{Head: shaA, Checks: "PENDING"}, nil, -1, "couldn't check the agent's nothing-to-do: the head's checks are still running"},
+		{"head moved", TaskCI, pullState{Head: shaB, Checks: "SUCCESS"}, nil, -1, "couldn't check the agent's nothing-to-do: #12's head moved to bbbbbbb during the run"},
+		{"read fails", TaskRebase, pullState{}, errors.New("HTTP 502"), -1, "couldn't check the agent's nothing-to-do on #12: HTTP 502"},
+		{"rebase current", TaskRebase, pullState{Head: shaA, Base: "main", Checks: "FAILURE"}, nil, 0, ""},
+		{"rebase behind", TaskRebase, pullState{Head: shaA, Base: "main", Behind: 3}, nil, 1, "the agent reported nothing to do, but the branch is 3 commit(s) behind main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked []bool
+			g := triageGitHub{pull: func(_ context.Context, repo string, num int, behind bool) (pullState, error) {
+				if repo != "acme/r" || num != 12 {
+					t.Errorf("read %s#%d", repo, num)
+				}
+				asked = append(asked, behind)
+				return tc.st, tc.err
+			}}
+			o := checkNothing(context.Background(), g, Record{Task: tc.task, Repo: "acme/r", Num: 12, StartHead: shaA}, nothing())
+			code := -1
+			if o.code != nil {
+				code = *o.code
+			}
+			if code != tc.code || o.reason != tc.reason || o.summary != "s" {
+				t.Errorf("code %d reason %q summary %q; want %d %q", code, o.reason, o.summary, tc.code, tc.reason)
+			}
+			if !slices.Equal(asked, []bool{tc.task == TaskRebase}) {
+				t.Errorf("reads %v, want one, behind only for rebase", asked)
+			}
+		})
+	}
+}
+
+// judgeLeanAfter checks a ci run's nothing, and turns a feedback triage
+// that couldn't be checked into an unknown outcome, a refused one into a
+// failure (#987, #990).
+func TestJudgeLeanAfter_NothingAndUnchecked(t *testing.T) {
+	ok := func(status string) outcome { z := 0; return outcome{code: &z, status: status} }
+	in := inspection{head: shaA}
+	t.Run("ci nothing on failing checks", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		d.leanTriage = fakeTriage()
+		d.leanTriage.pull = func(context.Context, string, int, bool) (pullState, error) {
+			return pullState{Head: shaA, Checks: "FAILURE"}, nil
+		}
+		o := d.judgeLeanAfter(context.Background(), d.localMachine(), Record{Task: TaskCI, Repo: "acme/r", Num: 12, StartHead: shaA}, ok(lean.StatusNothing), in)
+		if o.code == nil || *o.code != 1 || o.reason != "the agent reported nothing to do, but the head's checks are failure" {
+			t.Errorf("code %v reason %q; want the failure", o.code, o.reason)
+		}
+	})
+	t.Run("feedback unreadable is unknown", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		o := d.judgeLeanAfter(context.Background(), d.localMachine(), Record{Task: TaskFeedback, Repo: "acme/r", Num: 12, Dir: t.TempDir(), StartHead: shaA}, ok(lean.StatusNothing), in)
+		if o.code != nil || o.reason != "couldn't check the feedback triage: read the review threads of #12: test: GitHub isn't reachable" {
+			t.Errorf("code %v reason %q; want unknown", o.code, o.reason)
+		}
+	})
+	t.Run("feedback refused is failed", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		d.leanTriage = fakeTriage()
+		o := d.judgeLeanAfter(context.Background(), d.localMachine(), Record{Task: TaskFeedback, Repo: "acme/r", Num: 12, Dir: t.TempDir(), StartHead: shaA}, ok(lean.StatusNothing), in)
+		if o.code == nil || *o.code != 1 || o.reason != "feedback triage: the agent reported nothing to do, but it answered none of the unresolved threads PRRT_one, PRRT_two" {
+			t.Errorf("code %v reason %q; want the refusal", o.code, o.reason)
+		}
+	})
+}
+
+func TestGHPullState(t *testing.T) {
+	pr := `{"data":{"repository":{"pullRequest":{"headRefOid":"` + shaA + `","baseRefName":"release/1","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}}}}`
+	t.Run("checks only", func(t *testing.T) {
+		var calls int
+		c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+			calls++
+			if !slices.Contains(args, "num=12") {
+				t.Errorf("gh %q", args)
+			}
+			return []byte(pr), nil
+		})
+		st, err := ghPullState(context.Background(), c, "acme/r", 12, false)
+		if err != nil || st != (pullState{Head: shaA, Checks: "FAILURE", Base: "release/1"}) || calls != 1 {
+			t.Errorf("= %+v, %v after %d calls", st, err, calls)
+		}
+	})
+	t.Run("behind", func(t *testing.T) {
+		c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+			if args[1] == "graphql" {
+				return []byte(pr), nil
+			}
+			if want := []string{"api", "repos/acme/r/compare/release%2F1..." + shaA}; !slices.Equal(args, want) {
+				t.Errorf("gh %q, want %q", args, want)
+			}
+			return []byte(`{"behind_by":2}`), nil
+		})
+		st, err := ghPullState(context.Background(), c, "acme/r", 12, true)
+		if err != nil || st.Behind != 2 {
+			t.Errorf("= %+v, %v; want 2 behind", st, err)
+		}
+	})
+	t.Run("refusals", func(t *testing.T) {
+		for _, tc := range []struct{ name, graphql, compare, want string }{
+			{"no head", `{"data":{"repository":{"pullRequest":{"headRefOid":"","baseRefName":"main"}}}}`, "", `#12 has head "" and base "main"`},
+			{"no behind_by", pr, `{}`, "comparing #12 with release/1 gave no behind_by"},
+		} {
+			c := gh.NewWithRunner(func(_ context.Context, args ...string) ([]byte, error) {
+				if args[1] == "graphql" {
+					return []byte(tc.graphql), nil
+				}
+				return []byte(tc.compare), nil
+			})
+			if _, err := ghPullState(context.Background(), c, "acme/r", 12, true); err == nil || err.Error() != tc.want {
+				t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+			}
+		}
+	})
 }

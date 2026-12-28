@@ -2520,9 +2520,15 @@ and never starts itself.
   during the run, and a push that drops a commit the branch had before the
   run fails it (a rebase keeps a commit by its patch, or by its author and
   subject when it resolved a conflict). A PR task can also end `nothing`:
-  CI was already green, no thread was open, the branch was current. That
-  counts as a success, recorded apart from `done`; `nothing` with commits
-  pushed is recorded as `done`. One that takes over 4 hours is stopped. `[dispatch] lean_max_run` (default
+  CI was already green, no thread was open, the branch was current. The
+  hub checks that on GitHub first: a `ci` head's checks haven't failed, a
+  `rebase` branch isn't behind its base, every unresolved thread of a
+  `feedback` PR is answered in the run's list. GitHub saying otherwise
+  fails the run; a claim it can't check (a failed read, checks still
+  running, a head that moved) leaves the outcome unknown. A checked
+  `nothing` counts as a success, recorded apart from `done`; `nothing`
+  with commits pushed is recorded as `done`. One that takes over 4 hours
+  is stopped. `[dispatch] lean_max_run` (default
   `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
   A worker's run never depended on the hub's process. A local run the
@@ -2547,8 +2553,11 @@ and never starts itself.
   artifact `/uf.address-feedback` would, at the next free round in
   `.uf/artifacts/feedback-triage/`. Each item carries the line as it was
   reviewed and the time the hub wrote it, so field-outcomes joins it to its
-  review by time. An entry that doesn't check out writes nothing and fails
-  the run.
+  review by time. A list of more than 100 entries, a comment named twice
+  or a reason over 1000 characters is refused before anything is read. An
+  entry that doesn't check out writes nothing and fails the run; a GitHub
+  read or a write that fails writes nothing and leaves the outcome
+  unknown.
 
 Every run's record, opencode or lean, says what ran it (`harness`), the
 `model`, how it ended (`result`: `done`, `nothing` or `failed`), the `pr`

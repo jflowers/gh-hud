@@ -89,6 +89,14 @@ the branch was current). `lean.Judge` returns it as a distinct
 verdict; the Record keeps it as `Result = "nothing"`, never folded
 into `done`. It counts as a success for retries and back-off.
 
+The hub checks the claim before it counts (FR-011): a `ci` head's
+check rollup isn't failing (GraphQL `statusCheckRollup`), a `rebase`
+branch is 0 commits behind its base (the REST compare's `behind_by`),
+and every unresolved review thread of a `feedback` PR is answered in
+`threads` (the same review-thread read D5 makes). GitHub saying
+otherwise fails the run. A failed read, pending checks, or a PR head
+that isn't the run's start head leaves the outcome unknown.
+
 ### D4: Judging a PR task
 
 For `feedback`, `ci` and `rebase`, `readLean` adds to today's checks:
@@ -113,7 +121,10 @@ The `feedback` result line carries the decisions:
 "issue": N}]` (`commit` and `issue` only where they apply). After the
 run, the hub:
 
-1. Validates each entry: `comment_id` is a review comment on the PR
+1. Refuses a list of more than 100 entries, a `comment_id` named
+   twice, or a `why` over 1000 characters, before reading anything
+   from GitHub, so a looping or hostile log can't spend the budget.
+   Then validates each entry: `comment_id` is a review comment on the PR
    (read back from the GitHub API, not trusted from the log),
    `decision` is in the 1.1.0 enum, `commit` is 40 hex characters and
    in `Pushed`, `issue` exists in the repo.
@@ -123,7 +134,13 @@ run, the hub:
    `writeFeedbackTriageArtifact` does.
 3. Writes it atomically into the checkout's
    `.uf/artifacts/feedback-triage/`, only where the repo has the uf
-   scaffold (`.uf/` exists).
+   scaffold (`.uf/` exists): a temp file in the same directory under
+   umask 077, renamed into place, so the file is 0600 and a reader
+   never sees half of it.
+
+When a GitHub read (the review threads, a filed issue) or the write
+fails, nothing is written and the run's outcome is unknown, with the
+failure as its reason: the hub can't say the triage happened.
 
 The envelope carries `pr_number`, `pr_url` (the PR's own), `branch`,
 `round` and items with `thread_id`, `reviewer`, `file`, `line`,
@@ -182,6 +199,10 @@ Lean runs fill `Usage` from the `result` event: tokens into
 into `Steps`, `Sessions = 1`. Duration is `FinishedAt - StartedAt`.
 `SessionID` already holds the lean session id.
 
+The proto fields are `Run` 36 to 42, in the table's order. They're
+reserved for this change; council-issue-batches' `Batch` and
+`Skipped` take the next free numbers after them.
+
 Each new field is a new proto field on `Run`, with a line in
 `internal/api/convert.go`, a non-zero value in a round-trip test, and
 `make proto`. A client that doesn't know them ignores them; a hub that
@@ -207,8 +228,11 @@ unbound-force and zero-dot-force passes `nameguard`.
 - **The hub writes another team's schema.** The artifact writer must
   track feedback-triage's version; a golden test pins the envelope to
   a file `writeFeedbackTriageArtifact` produced.
-- **GitHub budget.** D5's read-back is one REST call for the PR's
-  review comments per feedback run, not per thread.
+- **GitHub budget.** D5's read-back is one GraphQL read of the PR's
+  review threads per feedback run (100 a page, at most 10 pages), not
+  per thread, plus one issue read per `file` entry, capped by the
+  100-entry list. A `nothing` from ci reads one PR state; from rebase,
+  that plus one compare.
 
 ## Open Questions
 
@@ -257,4 +281,8 @@ What the implementation settled that the decisions above left open:
 2. A dotfiles PR sets `tasks = ["issue", "feedback", "ci", "rebase"]`.
 3. Compare a handful of PR tasks per kind against uf runs, using the
    new Record fields.
-4. Rollback: drop the values from `tasks`. The Record fields stay.
+4. Rollback: drop the values from `tasks`. Lean PR runs already
+   started finish, or are cancelled, as any run is. The Record fields
+   stay in state and stay readable. A hub downgraded below this change
+   stops sending them, and clients show them as empty: they're
+   additive.

@@ -13,10 +13,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/lean"
@@ -71,15 +73,74 @@ func (d *Dispatcher) judgeLeanAfter(ctx context.Context, m Machine, r Record, o 
 	if !r.Task.onPRHead() || o.code == nil || *o.code != 0 {
 		return o
 	}
-	if o = judgeLeanPush(ctx, m, r, o, in); o.code == nil || *o.code != 0 || r.Task != TaskFeedback {
+	if o = judgeLeanPush(ctx, m, r, o, in); o.code == nil || *o.code != 0 {
+		return o
+	}
+	if r.Task != TaskFeedback {
+		if o.status == lean.StatusNothing {
+			return checkNothing(ctx, d.triageGH(), r, o)
+		}
 		return o
 	}
 	round, err := d.writeLeanTriage(ctx, m, r, o, in)
-	if err != nil {
-		return leanFailedAs(o, "feedback-triage artifact: "+err.Error())
+	var unchecked uncheckedError
+	switch {
+	case errors.As(err, &unchecked):
+		return leanUnknownAs(o, "couldn't check the feedback triage: "+unchecked.Error())
+	case err != nil:
+		return leanFailedAs(o, "feedback triage: "+err.Error())
 	}
 	o.round = round
 	return o
+}
+
+// uncheckedError is a GitHub read or checkout write the triage step
+// couldn't make: the run's outcome is then unknown, not failed (#990).
+type uncheckedError struct{ err error }
+
+func (e uncheckedError) Error() string { return e.err.Error() }
+func (e uncheckedError) Unwrap() error { return e.err }
+
+// leanUnknownAs is o with an unknown outcome for why, keeping the model
+// and usage it read from the log.
+func leanUnknownAs(o outcome, why string) outcome {
+	return outcome{summary: o.summary, reason: why, model: o.model, usage: o.usage, status: o.status}
+}
+
+// checkNothing checks a ci or rebase run's "nothing" against GitHub
+// before it counts as a success (FR-011, #987): a ci run's head must have
+// no failing checks, a rebase run's branch none of its base's commits
+// missing. A head that moved during the run, a check still going or a
+// read that fails leaves the outcome unknown.
+func checkNothing(ctx context.Context, g triageGitHub, r Record, o outcome) outcome {
+	st, err := g.pull(ctx, r.Repo, r.Num, r.Task == TaskRebase)
+	switch {
+	case err != nil:
+		return leanUnknownAs(o, fmt.Sprintf("couldn't check the agent's nothing-to-do on #%d: %v", r.Num, err))
+	case r.StartHead != "" && st.Head != r.StartHead:
+		return leanUnknownAs(o, fmt.Sprintf("couldn't check the agent's nothing-to-do: #%d's head moved to %s during the run", r.Num, shortSHA(st.Head)))
+	}
+	if r.Task == TaskRebase {
+		if st.Behind > 0 {
+			return leanFailedAs(o, fmt.Sprintf("the agent reported nothing to do, but the branch is %d commit(s) behind %s", st.Behind, st.Base))
+		}
+		return o
+	}
+	switch st.Checks {
+	case "", "SUCCESS":
+		return o
+	case "PENDING", "EXPECTED":
+		return leanUnknownAs(o, "couldn't check the agent's nothing-to-do: the head's checks are still running")
+	}
+	return leanFailedAs(o, fmt.Sprintf("the agent reported nothing to do, but the head's checks are %s", strings.ToLower(st.Checks)))
+}
+
+// shortSHA is a commit's first seven characters.
+func shortSHA(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
 }
 
 // leanFailedAs is o failed for why, keeping the model and usage it read
@@ -343,6 +404,7 @@ type triageArtifact struct {
 type prThread struct {
 	ID       string // the thread's node id (the toolkit's thread_id)
 	Path     string
+	Resolved bool
 	Comments []prComment
 }
 
@@ -370,11 +432,22 @@ func reviewerRole(c prComment) string {
 	return "external"
 }
 
-// triageGitHub is what the artifact step reads from GitHub (hooks for
-// tests; the zero value reads GitHub through gh).
+// triageGitHub is what judging a lean PR task reads from GitHub (hooks
+// for tests; the zero value reads GitHub through gh).
 type triageGitHub struct {
 	threads func(ctx context.Context, repo string, num int) ([]prThread, error)
 	issue   func(ctx context.Context, repo string, num int) (string, error) // its html_url
+	// pull is the PR's head and its checks' rollup state; with behind, how
+	// many of its base's commits the head lacks too.
+	pull func(ctx context.Context, repo string, num int, behind bool) (pullState, error)
+}
+
+// pullState is what checkNothing reads about a PR.
+type pullState struct {
+	Head   string // the head commit
+	Checks string // the head's check rollup: SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or "" for none
+	Base   string // the base branch
+	Behind int    // the base's commits the head lacks, when asked
 }
 
 // reviewThreadsQuery reads a PR's review threads, a page at a time.
@@ -384,7 +457,7 @@ const reviewThreadsQuery = `query($owner: String!, $name: String!, $num: Int!, $
       reviewThreads(first: 100, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id path
+          id path isResolved
           comments(first: 100) {
             nodes { databaseId originalLine authorAssociation author { __typename login } }
           }
@@ -416,6 +489,7 @@ type threadPage struct {
 type threadNode struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
+	Resolved bool   `json:"isResolved"`
 	Comments struct {
 		Nodes []struct {
 			DatabaseID        int64  `json:"databaseId"`
@@ -431,7 +505,7 @@ type threadNode struct {
 
 // thread is n as a prThread.
 func (n threadNode) thread() prThread {
-	t := prThread{ID: n.ID, Path: n.Path}
+	t := prThread{ID: n.ID, Path: n.Path, Resolved: n.Resolved}
 	for _, cm := range n.Comments.Nodes {
 		c := prComment{ID: cm.DatabaseID, Association: cm.AuthorAssociation}
 		if cm.OriginalLine != nil {
@@ -486,6 +560,67 @@ func ghIssueURL(ctx context.Context, c *gh.Client, repo string, num int) (string
 	return is.HTMLURL, nil
 }
 
+// pullStateQuery reads a PR's head, base and the head's check rollup.
+const pullStateQuery = `query($owner: String!, $name: String!, $num: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $num) {
+      headRefOid baseRefName
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
+  }
+}`
+
+// ghPullState reads a PR's pullState through c; with behind, it also
+// compares the head against the base.
+func ghPullState(ctx context.Context, c *gh.Client, repo string, num int, behind bool) (pullState, error) {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return pullState{}, fmt.Errorf("repo %q isn't owner/name", repo)
+	}
+	var page struct {
+		Repository struct {
+			PullRequest struct {
+				HeadRefOid  string `json:"headRefOid"`
+				BaseRefName string `json:"baseRefName"`
+				Commits     struct {
+					Nodes []struct {
+						Commit struct {
+							StatusCheckRollup *struct {
+								State string `json:"state"`
+							} `json:"statusCheckRollup"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	if err := c.Graphql(ctx, pullStateQuery, map[string]any{"owner": owner, "name": name, "num": num}, &page); err != nil {
+		return pullState{}, err
+	}
+	p := page.Repository.PullRequest
+	st := pullState{Head: p.HeadRefOid, Base: p.BaseRefName}
+	if !validSHA(st.Head) || st.Base == "" {
+		return pullState{}, fmt.Errorf("#%d has head %q and base %q", num, st.Head, st.Base)
+	}
+	if n := p.Commits.Nodes; len(n) > 0 && n[0].Commit.StatusCheckRollup != nil {
+		st.Checks = n[0].Commit.StatusCheckRollup.State
+	}
+	if !behind {
+		return st, nil
+	}
+	var cmp struct {
+		BehindBy *int `json:"behind_by"`
+	}
+	if err := c.REST(ctx, fmt.Sprintf("repos/%s/compare/%s...%s", repo, url.PathEscape(st.Base), st.Head), &cmp); err != nil {
+		return pullState{}, err
+	}
+	if cmp.BehindBy == nil {
+		return pullState{}, fmt.Errorf("comparing #%d with %s gave no behind_by", num, st.Base)
+	}
+	st.Behind = *cmp.BehindBy
+	return st, nil
+}
+
 // triageGH is the dispatcher's GitHub reads for the artifact step.
 func (d *Dispatcher) triageGH() triageGitHub {
 	g := d.leanTriage
@@ -499,30 +634,52 @@ func (d *Dispatcher) triageGH() triageGitHub {
 			return ghIssueURL(ctx, gh.New(), repo, num)
 		}
 	}
+	if g.pull == nil {
+		g.pull = func(ctx context.Context, repo string, num int, behind bool) (pullState, error) {
+			return ghPullState(ctx, gh.New(), repo, num, behind)
+		}
+	}
 	return g
 }
 
-// triageItems checks a feedback run's threads against GitHub and the
-// commits the run pushed, and turns them into 1.1.0 items. Any entry
-// that doesn't check out refuses the whole list.
-func triageItems(ctx context.Context, g triageGitHub, r Record, threads []lean.Thread, pushed []string) ([]triageItem, error) {
-	onPR, err := g.threads(ctx, r.Repo, r.Num)
-	if err != nil {
-		return nil, fmt.Errorf("read the review threads of #%d: %w", r.Num, err)
+// Bounds on a feedback run's thread list (#989), checked before any of it
+// reaches GitHub: a looping or hostile log can't spend the budget.
+const (
+	maxTriageThreads = 100
+	maxTriageWhy     = 1000 // runes
+)
+
+// checkThreadList refuses a thread list that's too long, names a comment
+// twice, or has an entry that doesn't fit 1.1.0 and what the run pushed.
+func checkThreadList(threads []lean.Thread, pushed []string) error {
+	if len(threads) > maxTriageThreads {
+		return fmt.Errorf("the run listed %d threads, more than %d", len(threads), maxTriageThreads)
 	}
 	seen := map[int64]bool{}
-	items := make([]triageItem, 0, len(threads))
 	for _, t := range threads {
 		if seen[t.CommentID] {
-			return nil, fmt.Errorf("comment %d is listed twice", t.CommentID)
+			return fmt.Errorf("comment %d is listed twice", t.CommentID)
 		}
 		seen[t.CommentID] = true
+		if err := checkThread(t, pushed); err != nil {
+			return fmt.Errorf("comment %d: %w", t.CommentID, err)
+		}
+	}
+	return nil
+}
+
+// triageItems turns a feedback run's checked threads into 1.1.0 items on
+// the PR's threads onPR. Any entry that doesn't check out refuses the
+// whole list; an issue that can't be read is unchecked.
+func triageItems(ctx context.Context, g triageGitHub, r Record, onPR []prThread, threads []lean.Thread, pushed []string) ([]triageItem, error) {
+	if err := checkThreadList(threads, pushed); err != nil {
+		return nil, err
+	}
+	items := make([]triageItem, 0, len(threads))
+	for _, t := range threads {
 		th, ok := threadOf(onPR, t.CommentID)
 		if !ok {
 			return nil, fmt.Errorf("comment %d isn't a review comment on #%d", t.CommentID, r.Num)
-		}
-		if err := checkThread(t, pushed); err != nil {
-			return nil, fmt.Errorf("comment %d: %w", t.CommentID, err)
 		}
 		it := triageItemFor(th, t)
 		if t.Decision == "file" {
@@ -536,6 +693,32 @@ func triageItems(ctx context.Context, g triageGitHub, r Record, threads []lean.T
 		items = append(items, it)
 	}
 	return items, nil
+}
+
+// checkAnswered refuses a "nothing" feedback run that left an unresolved
+// thread on onPR unanswered (FR-011).
+func checkAnswered(o outcome, onPR []prThread) error {
+	if open := unanswered(onPR, o.threads); o.status == lean.StatusNothing && len(open) > 0 {
+		return fmt.Errorf("the agent reported nothing to do, but it answered none of the unresolved threads %s", strings.Join(open, ", "))
+	}
+	return nil
+}
+
+// unanswered are the ids of the unresolved threads on onPR that no entry
+// of threads names.
+func unanswered(onPR []prThread, threads []lean.Thread) []string {
+	listed := map[int64]bool{}
+	for _, t := range threads {
+		listed[t.CommentID] = true
+	}
+	var open []string
+	for _, th := range onPR {
+		if th.Resolved || slices.ContainsFunc(th.Comments, func(c prComment) bool { return listed[c.ID] }) {
+			continue
+		}
+		open = append(open, th.ID)
+	}
+	return open
 }
 
 // checkThread refuses a thread entry whose decision, classification,
@@ -554,6 +737,8 @@ func checkThread(t lean.Thread, pushed []string) error {
 		return errors.New("file names no issue")
 	case t.Decision != "file" && t.Issue != 0:
 		return errors.New("only a file decision names an issue")
+	case utf8.RuneCountInString(t.Why) > maxTriageWhy:
+		return fmt.Errorf("why is longer than %d characters", maxTriageWhy)
 	}
 	return nil
 }
@@ -675,30 +860,57 @@ func triageWriteScript(dir string, num, round int, body []byte) string {
 		"printf '%s' " + shellQuote(string(body)) + " >\"$t\" && mv \"$t\" \"$f\" || { rm -f \"$t\"; exit 1; }\n"
 }
 
-// writeLeanTriage writes a lean feedback run's feedback-triage artifact
-// into its checkout and returns its round: 0, with nothing written, where
-// the repo has no uf scaffold or the run decided no thread and pushed
-// nothing. An invalid threads list writes nothing and is an error.
-func (d *Dispatcher) writeLeanTriage(ctx context.Context, m Machine, r Record, o outcome, in inspection) (int, error) {
-	if len(o.threads) == 0 {
-		if o.status == lean.StatusNothing {
-			return 0, nil
-		}
-		return 0, errors.New("the run pushed fixes but listed no threads")
-	}
+// nextTriageRound is the next free feedback-triage round for r's PR in
+// its checkout, or 0 where the repo has no uf scaffold.
+func nextTriageRound(ctx context.Context, m Machine, r Record) (int, error) {
 	out, err := m.shell(ctx, triageRoundScript(r.Dir, r.Num))
 	if err != nil {
-		return 0, fmt.Errorf("find the next round: %w", err)
+		return 0, uncheckedError{fmt.Errorf("find the next round: %w", err)}
 	}
-	out = strings.TrimSpace(out)
-	if out == "none" {
+	if out = strings.TrimSpace(out); out == "none" {
 		return 0, nil
 	}
 	round, err := strconv.Atoi(strings.TrimPrefix(out, "round "))
 	if err != nil || round < 1 {
-		return 0, fmt.Errorf("find the next round: got %q", out)
+		return 0, uncheckedError{fmt.Errorf("find the next round: got %q", out)}
 	}
-	items, err := triageItems(ctx, d.triageGH(), r, o.threads, in.runPushed)
+	return round, nil
+}
+
+// writeLeanTriage writes a lean feedback run's feedback-triage artifact
+// into its checkout and returns its round: 0, with nothing written, where
+// the repo has no uf scaffold or the run decided no thread. A "nothing"
+// run must also have answered every unresolved thread (FR-011). An
+// invalid threads list writes nothing and is an error; a read or write
+// that fails is an uncheckedError (FR-012).
+func (d *Dispatcher) writeLeanTriage(ctx context.Context, m Machine, r Record, o outcome, in inspection) (int, error) {
+	if err := checkThreadList(o.threads, in.runPushed); err != nil {
+		return 0, err
+	}
+	if len(o.threads) == 0 && o.status != lean.StatusNothing {
+		return 0, errors.New("the run pushed fixes but listed no threads")
+	}
+	round, err := nextTriageRound(ctx, m, r)
+	if err != nil {
+		return 0, err
+	}
+	// One read serves both the nothing-to-do check and the items; a
+	// repo without the scaffold reads GitHub only for the check.
+	if o.status != lean.StatusNothing && round == 0 {
+		return 0, nil
+	}
+	g := d.triageGH()
+	onPR, err := g.threads(ctx, r.Repo, r.Num)
+	if err != nil {
+		return 0, uncheckedError{fmt.Errorf("read the review threads of #%d: %w", r.Num, err)}
+	}
+	if err := checkAnswered(o, onPR); err != nil {
+		return 0, err
+	}
+	if len(o.threads) == 0 || round == 0 {
+		return 0, nil
+	}
+	items, err := triageItems(ctx, g, r, onPR, o.threads, in.runPushed)
 	if err != nil {
 		return 0, err
 	}
@@ -707,7 +919,7 @@ func (d *Dispatcher) writeLeanTriage(ctx context.Context, m Machine, r Record, o
 		return 0, err
 	}
 	if _, err := m.shell(ctx, triageWriteScript(r.Dir, r.Num, round, body)); err != nil {
-		return 0, fmt.Errorf("write round %d: %w", round, err)
+		return 0, uncheckedError{fmt.Errorf("write round %d: %w", round, err)}
 	}
 	return round, nil
 }

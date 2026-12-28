@@ -86,3 +86,11 @@ directions, and a client MUST work with a hub that doesn't send it.
 
 - **WHEN** a Record with every new field set goes to proto and back
 - **THEN** every field is equal
+
+## MODIFIED Requirements
+
+None.
+
+## REMOVED Requirements
+
+None — no prior requirements are removed.

@@ -197,6 +197,7 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	d.leanTriage = triageGitHub{
 		threads: func(context.Context, string, int) ([]prThread, error) { return nil, noGH },
 		issue:   func(context.Context, string, int) (string, error) { return "", noGH },
+		pull:    func(context.Context, string, int, bool) (pullState, error) { return pullState{}, noGH },
 	}
 	// Nor the real home: the org-names rule is written by its own tests.
 	d.prepareRules = func(context.Context, Machine) error { return nil }

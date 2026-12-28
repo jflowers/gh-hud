@@ -2,9 +2,9 @@
 
 ## Requirement Numbering
 
-- `lean-pr-tasks-FR-001` … `lean-pr-tasks-FR-010` are allocated by
+- `lean-pr-tasks-FR-001` … `lean-pr-tasks-FR-012` are allocated by
   this change.
-- `lean-pr-tasks-FR-011` … `lean-pr-tasks-FR-020` are reserved for
+- `lean-pr-tasks-FR-013` … `lean-pr-tasks-FR-020` are reserved for
   future requirements.
 - Sibling capabilities: dispatch-lean-lifecycle; lean-issue-batches
   (its task becomes a `tasks` value, design D1).
@@ -74,13 +74,54 @@ name the tool.
 
 A run ending `run-result: {"status": "nothing", …}` MUST be recorded
 with `Result = "nothing"`, distinct from `done` and `failed`, and MUST
-count as success for retries.
+count as success for retries, once FR-011's check has passed.
 
 #### Scenario: CI already green
 
-- **GIVEN** a `ci@claude` run that pushed nothing
+- **GIVEN** a `ci@claude` run that pushed nothing on a head whose
+  checks passed
 - **WHEN** it ends with status `nothing`
 - **THEN** the Record's Result is `nothing`
+
+### Requirement: A nothing claim is checked against GitHub
+
+`lean-pr-tasks-FR-011`
+
+The hub MUST check a `nothing` claim against GitHub, not take it on the
+agent's word: for `ci`, the PR head's checks have not failed; for
+`rebase`, the branch lacks none of its base's commits; for `feedback`,
+every unresolved review thread is answered by an entry of the run's
+`threads`. A claim GitHub contradicts MUST fail the run with the
+reason. A claim the hub can't check MUST leave the outcome unknown,
+never success.
+
+#### Scenario: CI still red
+
+- **GIVEN** a `ci@claude` run that pushed nothing on a head whose
+  checks failed
+- **WHEN** it ends with status `nothing`
+- **THEN** the run fails, and the reason says the checks are failing
+
+#### Scenario: Branch still behind
+
+- **GIVEN** a `rebase@claude` run that pushed nothing on a branch 3
+  commits behind its base
+- **WHEN** it ends with status `nothing`
+- **THEN** the run fails, and the reason names the base and the count
+
+#### Scenario: Feedback left a thread open
+
+- **GIVEN** a `feedback@claude` run that pushed nothing and listed no
+  entry for an unresolved thread
+- **WHEN** it ends with status `nothing`
+- **THEN** the run fails, and the reason names the thread
+
+#### Scenario: Checks still running
+
+- **GIVEN** a `ci@claude` run that pushed nothing on a head whose
+  checks are pending
+- **WHEN** it ends with status `nothing`
+- **THEN** the outcome is unknown, and the reason says why
 
 ### Requirement: The PR named is the item's own
 
@@ -140,6 +181,31 @@ MUST write nothing and fail the artifact step with a reason.
 - **WHEN** the run finishes
 - **THEN** no artifact is written and the outcome says why
 
+### Requirement: The thread list is bounded and its reads fail closed
+
+`lean-pr-tasks-FR-012`
+
+A `threads` list with more than 100 entries, a comment named twice, or
+a `why` longer than 1000 characters MUST be refused before anything is
+read from GitHub. When a GitHub read or the artifact's write fails, the
+hub MUST write nothing and MUST leave the run's outcome unknown, with a
+reason naming the failure.
+
+#### Scenario: Thread list too long
+
+- **GIVEN** a run whose `threads` list has 101 entries
+- **WHEN** it finishes
+- **THEN** nothing is read from GitHub, no artifact is written, and
+  the run fails with the count
+
+#### Scenario: Review threads can't be read
+
+- **GIVEN** a run whose `threads` are valid, and a GitHub read that
+  fails with a rate limit
+- **WHEN** it finishes
+- **THEN** no artifact is written, and the outcome is unknown with the
+  read's error as its reason
+
 ### Requirement: The triage artifact joins its review by time
 
 `lean-pr-tasks-FR-010`
@@ -184,3 +250,11 @@ Replies and issues a lean run posts in the bot orgs MUST pass
 
 - **WHEN** each lean prompt is checked by `nameguard.Check`
 - **THEN** none is refused
+
+## MODIFIED Requirements
+
+None.
+
+## REMOVED Requirements
+
+None — no prior requirements are removed.
