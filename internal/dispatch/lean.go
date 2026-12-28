@@ -365,7 +365,8 @@ func (d *Dispatcher) leanMaxRun() time.Duration {
 }
 
 // reapLeanLocked stops lean runs past the configured cap (leanMaxRun),
-// and finishes the ones whose process ended with nobody waiting for it:
+// SIGKILLs a stopped or cancelled one that outlasts leanGrace after its
+// SIGTERM, and finishes the ones whose process ended with nobody waiting for it:
 // on the hub, because the hub that started them has restarted since; on
 // a worker, always (a probe over ssh asks). A run from before this hub
 // started is killed only once its pid's identity verifies (FR-002) —
@@ -375,10 +376,14 @@ func (d *Dispatcher) leanMaxRun() time.Duration {
 func (d *Dispatcher) reapLeanLocked(now time.Time) {
 	maxRun := d.leanMaxRun()
 	for _, r := range d.records {
-		if r.Agent == "" || finished(r) {
+		if r.Agent == "" {
 			continue
 		}
 		id := runID(r)
+		if finished(r) {
+			delete(d.leanTermed, id)
+			continue
+		}
 		if r.Machine != "" {
 			if d.leanOwned[id] || d.leanProbing[id] || now.Sub(d.leanProbed[id]) < d.leanProbeEvery {
 				continue
@@ -390,20 +395,8 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 			go d.probeLean(r, d.leanStopLocked(id, now, now.Sub(r.StartedAt) > maxRun))
 			continue
 		}
-		// A pid of 1 or less is state corruption, not a child: never
-		// signal it.
-		if now.Sub(r.StartedAt) > maxRun && r.PID > 1 {
-			// A run this hub started is its own child; one from before
-			// hubStartTime is a previous incarnation's, and its pid may
-			// have been reused by another process since, so identity
-			// gates the kill (FR-002/FR-003) — except where the platform
-			// cannot supply identity at all, where FR-004's bounded window
-			// gates it instead.
-			if reason := d.leanSuppressReason(r, now); reason != "" {
-				d.suppressLeanKillLocked(r, id, reason, now)
-				continue
-			}
-			_ = killLeanGroup(-r.PID, syscall.SIGTERM)
+		if d.stopLocalLeanLocked(r, id, now, now.Sub(r.StartedAt) > maxRun) {
+			continue
 		}
 		if d.leanOwned[id] {
 			continue
@@ -420,6 +413,35 @@ func (d *Dispatcher) reapLeanLocked(now time.Time) {
 		d.ownLeanLocked(id)
 		go d.finishRecord(r, nil, false)
 	}
+}
+
+// stopLocalLeanLocked signals local run r what leanLocalStopLocked says
+// it's owed, over when it's past the cap; it reports whether it finished
+// the run instead. A pid of 1 or less is state corruption, not a child:
+// never signal it. A run this hub started is its own child; one from
+// before hubStartTime is a previous incarnation's, and its pid may have
+// been reused by another process since, so identity gates the signal
+// (FR-002/FR-003) — except where the platform cannot supply identity at
+// all, where FR-004's bounded window gates it instead. A run past the cap
+// that fails the gate finishes unsignalled; a cancelled one under the cap
+// gets no SIGKILL and is left to end as before. d.mu is held.
+func (d *Dispatcher) stopLocalLeanLocked(r Record, id string, now time.Time, over bool) bool {
+	stop := d.leanLocalStopLocked(id, now, over, r.Cancelled)
+	if stop == lean.Look || r.PID <= 1 {
+		return false
+	}
+	if reason := d.leanSuppressReason(r, now); reason != "" {
+		if over {
+			d.suppressLeanKillLocked(r, id, reason, now)
+		}
+		return over
+	}
+	sig := syscall.SIGTERM
+	if stop == lean.Kill {
+		sig = syscall.SIGKILL
+	}
+	_ = killLeanGroup(-r.PID, sig)
+	return false
 }
 
 // killLeanGroup sends sig to the process group a lean run was started
@@ -523,8 +545,8 @@ func (d *Dispatcher) bgCtx() context.Context {
 	return context.Background()
 }
 
-// leanGrace is how long a remote lean run has between SIGTERM and
-// SIGKILL: leanKillGrace, or cancelGone on a dispatcher New didn't build.
+// leanGrace is how long a lean run has between SIGTERM and SIGKILL:
+// leanKillGrace, or cancelGone on a dispatcher New didn't build.
 func (d *Dispatcher) leanGrace() time.Duration {
 	if d.leanKillGrace > 0 {
 		return d.leanKillGrace
@@ -532,8 +554,9 @@ func (d *Dispatcher) leanGrace() time.Duration {
 	return cancelGone
 }
 
-// leanStopLocked is what the probe of remote run id sends: nothing while
-// the run is under its cap, SIGTERM once it's over, and SIGKILL once the
+// leanStopLocked is what the reaper sends lean run id, by the probe on a
+// worker or straight to the process group on the hub: nothing while the
+// run is under its cap, SIGTERM once it's over, and SIGKILL once the
 // first SIGTERM is leanGrace old, for a run that traps or ignores it. The
 // first SIGTERM is remembered here, so a hub that restarted sends SIGTERM
 // again before it kills. d.mu is held.
@@ -547,11 +570,41 @@ func (d *Dispatcher) leanStopLocked(id string, now time.Time, over bool) lean.St
 		}
 		return lean.Term
 	}
+	d.noteLeanTermLocked(id, now)
+	return lean.Term
+}
+
+// noteLeanTermLocked records that run id was sent SIGTERM at, the start
+// of its grace before SIGKILL. d.mu is held.
+func (d *Dispatcher) noteLeanTermLocked(id string, at time.Time) {
 	if d.leanTermed == nil {
 		d.leanTermed = map[string]time.Time{}
 	}
-	d.leanTermed[id] = now
-	return lean.Term
+	d.leanTermed[id] = at
+}
+
+// leanLocalStopLocked is what the reaper sends a local run id: what
+// leanStopLocked sends once the run is over its cap, and otherwise, for
+// a cancelled run, SIGKILL once the cancel's SIGTERM is leanGrace old,
+// for a run that traps or ignores it, and nothing before that. cancelRun
+// records when it sent the SIGTERM; a hub that restarted since starts
+// the grace on its first pass. d.mu is held.
+func (d *Dispatcher) leanLocalStopLocked(id string, now time.Time, over, cancelled bool) lean.Stop {
+	if over {
+		return d.leanStopLocked(id, now, true)
+	}
+	if !cancelled {
+		return lean.Look
+	}
+	t, ok := d.leanTermed[id]
+	if !ok {
+		d.noteLeanTermLocked(id, now)
+		return lean.Look
+	}
+	if now.Sub(t) >= d.leanGrace() {
+		return lean.Kill
+	}
+	return lean.Look
 }
 
 // probeLean asks a remote lean run's machine whether it's still going,

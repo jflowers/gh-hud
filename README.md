@@ -2500,6 +2500,10 @@ and never starts itself.
   headless, in the same checkouts and slots as other runs. Install
   `claude` and log in on each first (`claude auth login`); a dispatch is
   refused on a machine where `claude` is missing or logged out.
+  On the hub, a cancel or the `lean_max_run` cap stops the run's process
+  group with SIGTERM. A group still there 15 seconds after the first
+  SIGTERM gets SIGKILL at the hub's next check, so an agent that traps or
+  ignores SIGTERM can't hold its checkout and slot.
 - **Which `claude`:** the first one on `PATH`, looked up for each run: the
   hub process's `PATH` on the hub, the ssh login's on a worker, the
   terminal's when a transcript opens. gh-hud doesn't pin or check the
