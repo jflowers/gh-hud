@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/releases"
@@ -298,7 +299,6 @@ func TestReleaseAnswer_Decision(t *testing.T) {
 		{Kind: "release", Tag: "v1.3", Summary: "s"},
 		{Kind: "release", Tag: "v1.3.0; rm -rf", Summary: "s"},
 		{Kind: "release", Tag: "v1.3.0"},
-		{Kind: "release", Tag: "v1.3.0", Summary: strings.Repeat("x", 301)},
 		{Kind: "wrap_up", Summary: "s"},
 		{Kind: "wrap_up", Issues: []int{0}, Summary: "s"},
 		{Kind: "wrap_up", Issues: make([]int, 11), Summary: "s"},
@@ -307,6 +307,103 @@ func TestReleaseAnswer_Decision(t *testing.T) {
 		if _, err := bad.decision(c, rc); err == nil {
 			t.Errorf("took %+v", bad)
 		}
+	}
+}
+
+// supervisor-answer-FR-002 (task 2.3): the release answer gets the same
+// deal checkDecision gives an escalate summary — over 300 runes clips,
+// marker inside the bound, instead of refusing — so the 301-rune answer
+// the old byte count lost now becomes a decision. The composed summary
+// carries the clipped sum and ends in the marker; the prefix can still
+// push it past 300, as it always could for a sum that fit. The clip is
+// rune-aware: multi-byte text measures in characters and the cut leaves
+// whole runes behind. The trim comes first here too: decision
+// TrimSpaces the summary before it bounds, so whitespace around an
+// over-long body never reaches the composed text. The other bounds
+// still refuse: an answer over the options bound is refused with the
+// text it has always carried.
+func TestReleaseAnswer_OverLongSummaryClips(t *testing.T) {
+	c := Case{ID: "release_due|acme/tool|v1.2.0", Kind: CaseReleaseDue, Repo: "acme/tool", Check: "v1.2.0", CaseFacts: CaseFacts{Stamp: "v1.2.0"}}
+	rc := releaseCase{Repo: "acme/tool", Latest: "v1.2.0", Next: "v1.3.0"}
+
+	for _, tc := range []struct {
+		name    string
+		summary string
+		want    string
+	}{
+		{"301 ascii runes clip to 289 plus the marker",
+			strings.Repeat("x", 301),
+			strings.Repeat("x", 289) + clippedMarker},
+		{"301 two-byte runes clip by rune count, not bytes",
+			strings.Repeat("é", 301),
+			strings.Repeat("é", 289) + clippedMarker},
+		{"301 four-byte emoji clip on rune boundaries",
+			strings.Repeat("🎉", 301),
+			strings.Repeat("🎉", 289) + clippedMarker},
+		{"300 two-byte runes pass whole where the byte count refused",
+			strings.Repeat("é", 300),
+			strings.Repeat("é", 300)},
+		{"whitespace around an over-long body trims before the clip",
+			" \n\t" + strings.Repeat("x", 301) + " \n\t",
+			strings.Repeat("x", 289) + clippedMarker},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dec, err := releaseAnswer{Kind: "release", Tag: "v1.3.0", Summary: tc.summary}.decision(c, rc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "Release v1.3.0 now: " + tc.want; dec.Summary != want {
+				t.Errorf("summary = %q, want %q", dec.Summary, want)
+			}
+			if !utf8.ValidString(dec.Summary) {
+				t.Errorf("summary = %q, want whole runes, not a split one", dec.Summary)
+			}
+		})
+	}
+
+	// The wrap_up branch composes from the same clipped sum.
+	dec, err := releaseAnswer{Kind: "wrap_up", Issues: []int{12}, Summary: strings.Repeat("x", 301)}.decision(c, rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Wrap up #12 first, then release: " + strings.Repeat("x", 289) + clippedMarker; dec.Summary != want {
+		t.Errorf("wrap_up clipped summary = %q, want %q", dec.Summary, want)
+	}
+
+	// The options bound still refuses even though the summary beside it now
+	// clips — with the text it has always carried.
+	if _, err := (releaseAnswer{Kind: "release", Tag: "v1.3.0", Summary: "s",
+		Options: []string{"one", "two", "three", "four", "five", "six"}}).decision(c, rc); err == nil ||
+		err.Error() != "summary over 300 characters or more than 5 options" {
+		t.Errorf("options refusal = %v, want %q", err, "summary over 300 characters or more than 5 options")
+	}
+}
+
+// supervisor-answer-FR-002, scenario "Other bounds still refuse" (task
+// 2.4): clipping the summary loosened nothing else. An answer that is
+// both over-long and otherwise invalid is refused for the other reason —
+// the clip happens, then the next bound fires with the text it has
+// always carried: six options after a 301-rune summary are still too
+// many, and a stale tag beside one is still stale.
+func TestReleaseAnswer_OverLongSummaryStillMeetsOtherBounds(t *testing.T) {
+	c := Case{ID: "release_due|acme/tool|v1.2.0", Kind: CaseReleaseDue, Repo: "acme/tool", Check: "v1.2.0", CaseFacts: CaseFacts{Stamp: "v1.2.0"}}
+	rc := releaseCase{Repo: "acme/tool", Latest: "v1.2.0", Next: "v1.3.0"}
+	for _, tc := range []struct {
+		name string
+		ans  releaseAnswer
+		want string
+	}{
+		{"six options", releaseAnswer{Kind: "release", Tag: "v1.3.0", Summary: strings.Repeat("x", 301),
+			Options: []string{"one", "two", "three", "four", "five", "six"}},
+			"summary over 300 characters or more than 5 options"},
+		{"stale tag", releaseAnswer{Kind: "release", Tag: "v1.2.0", Summary: strings.Repeat("x", 301)},
+			`tag "v1.2.0" isn't a vX.Y.Z newer than v1.2.0`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.ans.decision(c, rc); err == nil || err.Error() != tc.want {
+				t.Errorf("refusal = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -363,15 +460,176 @@ func TestRunReleaseCase(t *testing.T) {
 		t.Errorf("ExecuteCaseAction = %v, want ErrReleaseAction", err)
 	}
 
-	// No answer: an escalation that still offers the cut.
+	// No answer: an escalation that still offers the cut, its refusal as it
+	// stood in both the summary and the proposal's note — the single-refusal
+	// shape, with no "retry refused" fragment for a retry that never ran.
 	d.releaseAsk = func(context.Context, string, string, string, func([]byte) error) (string, error) {
 		return "", errors.New("timed out")
 	}
 	d.runReleaseCase(c, rc)
 	got = releaseCases(d)
-	if got[0].Decision == nil || !strings.HasPrefix(got[0].Decision.Summary, "the supervisor found no answer: timed out") ||
+	if got[0].Decision == nil || got[0].Decision.Summary != "the supervisor found no answer: timed out" ||
 		got[0].Decision.Actions[0].Tag != "v1.3.0" {
 		t.Errorf("no answer: %+v", got[0].Decision)
+	}
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	d.mu.Unlock()
+	if len(ps) != 1 || !ps[0].NoAnswer || ps[0].Note != "timed out" {
+		t.Errorf("no-answer proposal = %+v, want its note to carry the refusal", ps)
+	}
+}
+
+// supervisor-answer-FR-003 (#1030) on the release path, at the join's worst
+// case: both answers were refused — a tag that isn't a version, whose
+// refusal echoes the agent's own 250 characters, then a retry with no
+// fence — and the first piece fills its refusalNoteBound bytes, past which
+// the 200-byte clip the summary used to apply cut the join, hiding why the
+// retry failed. noAnswerSummary clips to refusalJoinBound instead, which
+// fits the whole join, so the release proposal's note and the escalation
+// standing on the case both say why each answer was refused, and the
+// proposal's JSON carries both texts.
+func TestRunReleaseCase_NoAnswerKeepsBothRefusals(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"kind": "release", "tag": strings.Repeat("g", 250), "summary": "s"}),
+		agentText("I'd rather wait for the owner."),
+	}}
+	d, _ := releaseDispatcher(t, dueRepo())
+	d.supervisorRun = f.run
+	c := releaseCases(d)[0]
+	d.mu.Lock()
+	d.supRunning = map[string]bool{c.ID: true}
+	rc := d.train.release[c.ID]
+	d.mu.Unlock()
+	d.runReleaseCase(c, rc)
+
+	wantNote := "refused: tag \"" + strings.Repeat("g", 194) +
+		"…; retry refused: the answer has no fenced json block"
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	d.mu.Unlock()
+	if len(ps) != 1 {
+		t.Fatalf("proposals = %+v, want the one no-answer proposal", ps)
+	}
+	p := ps[0]
+	if !p.NoAnswer || p.Decision.Kind != DecideEscalate {
+		t.Fatalf("proposal = %+v, want the no-answer escalation", p)
+	}
+	if p.Note != wantNote {
+		t.Errorf("note = %q, want %q", p.Note, wantNote)
+	}
+	if p.Decision.Summary != "the supervisor found no answer: "+wantNote {
+		t.Errorf("summary = %q, want the whole join under the prefix", p.Decision.Summary)
+	}
+	if len(p.Decision.Actions) != 1 || p.Decision.Actions[0].Tag != "v1.3.0" {
+		t.Errorf("actions = %+v, want the escalation to still offer the cut", p.Decision.Actions)
+	}
+	got := releaseCases(d)
+	if len(got) != 1 || got[0].Decision == nil || got[0].Decision.Summary != "the supervisor found no answer: "+wantNote {
+		t.Errorf("case decision = %+v, want the escalation to stand on the case with the whole join", got)
+	}
+	blob, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"refused: tag", "retry refused: the answer has no fenced json block"} {
+		if !strings.Contains(string(blob), want) {
+			t.Errorf("the proposal's JSON lacks %q; both refusals must persist", want)
+		}
+	}
+}
+
+// supervisor-answer-FR-004 (#1030), task 3.3: the golden replay of the
+// 2026-12-26 release_due incident. The supervisor answered gh-hud's case
+// — latest v0.8.0, the unreleased commits calling for v0.8.1 — correctly
+// twice, and lost the decision to formatting both times: first a fenced
+// json block whose summary ran past the bound (refused "summary over 300
+// characters or more than 5 options"), then the one retry returned the
+// same object bare, no fence anywhere (refused "the answer has no fenced
+// json block"), and the case ended at "the supervisor found no answer".
+// Replayed through runReleaseCase, the two answers land the decision
+// instead: kind escalate with a release action whose tag is v0.8.1, the
+// proposal not NoAnswer, and the stored summary ends in the clipped
+// marker — the answer that stands is the over-long one, and the clip is
+// what lets it stand at all. The day's run logs aren't checked in, so
+// the two answers below reconstruct the incident's shapes. The contract
+// is the outcome, not the path: nothing here asserts which attempt won,
+// and the fake's second answer simply goes unconsumed when the first
+// lands.
+func TestRelease20261226ReplayGetsV0_8_1(t *testing.T) {
+	// gh-hud as its release_due case held it that day: v0.8.0 out, 25
+	// unreleased commits, fixes only — so the patch, v0.8.1.
+	hud := releases.Repo{Repo: "jflowers/gh-hud", Latest: "v0.8.0", Ahead: 25, Rules: releases.DefaultRules(),
+		Pending:    releases.Pending{Fixes: 2, Oldest: time.Now().Add(-48 * time.Hour)},
+		CompareURL: "https://github.com/jflowers/gh-hud/compare/v0.8.0...main",
+		LastRun:    &releases.Run{Status: "completed", Conclusion: "success"}}
+	// The recorded first answer's summary: release-note prose past the
+	// 300-rune bound, which the parsing as it stood that day refused.
+	// The fixture must stay the incident's over-long answer: a summary
+	// that fits would stop replaying it.
+	replaySummary := "The 25 unreleased commits are fixes only, so v0.8.1 is a patch: " +
+		"the supervisor's answer parsing no longer loses a valid decision to formatting, " +
+		"the proto and the hub's API are unchanged so every client keeps talking to its hub, " +
+		"and gaze's ceilings and the coverage floor stay green across the fix commits, " +
+		"so cutting the patch now clears the queue before the next feature lands."
+	if utf8.RuneCountInString(replaySummary) <= maxSummaryRunes {
+		t.Fatalf("the replay summary is %d runes, want past %d — the fixture must stay the incident's over-long answer",
+			utf8.RuneCountInString(replaySummary), maxSummaryRunes)
+	}
+	// The recorded retry: the same right object with none of the fence —
+	// the whole final message exactly one JSON object — and a summary
+	// within the bound.
+	bare, _ := json.Marshal(map[string]any{"kind": "release", "tag": "v0.8.1",
+		"summary": "the unreleased work is fixes only and the API is stable, so the v0.8.1 patch is safe to cut now"})
+	// Both answers in the `opencode run --format json` event-stream shape
+	// agentJSON parses, each in the session its run reported: the retry
+	// continued the first run's session, keeping what the agent found.
+	// The fake hands the answers back either way; the session lines are
+	// here so the replay reads like the day's streams.
+	f := &fakeSupervisor{answers: [][]byte{
+		inSession(answer(map[string]any{"kind": "release", "tag": "v0.8.1", "summary": replaySummary}), "sess-1"),
+		inSession(agentText(string(bare)), "sess-1"),
+	}}
+	d, _ := releaseDispatcher(t, hud)
+	d.supervisorRun = f.run
+	cs := releaseCases(d)
+	if len(cs) != 1 || cs[0].ID != "release_due|jflowers/gh-hud|v0.8.0" {
+		t.Fatalf("cases = %+v, want gh-hud's release case at v0.8.0", cs)
+	}
+	c := cs[0]
+	d.mu.Lock()
+	d.supRunning = map[string]bool{c.ID: true}
+	rc := d.train.release[c.ID]
+	d.mu.Unlock()
+	if rc.Repo != "jflowers/gh-hud" || rc.Latest != "v0.8.0" || rc.Next != "v0.8.1" {
+		t.Fatalf("release case = %+v, want v0.8.0 with the commits calling for v0.8.1", rc)
+	}
+	d.runReleaseCase(c, rc)
+
+	// The outcome FR-004 names, not the path: the answer stands, the
+	// decision is the release, and the clipped marker rides along.
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	d.mu.Unlock()
+	if len(ps) != 1 {
+		t.Fatalf("proposals = %+v, want the one release proposal", ps)
+	}
+	p := ps[0]
+	if p.NoAnswer {
+		t.Fatalf("proposal = %+v, want the supervisor's answer to stand, not the no-answer escalation", p)
+	}
+	keep := maxSummaryRunes - utf8.RuneCountInString(clippedMarker)
+	want := "Release v0.8.1 now: " + string([]rune(replaySummary)[:keep]) + clippedMarker
+	if p.Decision.Kind != DecideEscalate || p.Decision.Summary != want {
+		t.Errorf("decision = %+v, want the release escalation carrying the clipped summary %q", p.Decision, want)
+	}
+	if len(p.Decision.Actions) != 1 ||
+		!reflect.DeepEqual(p.Decision.Actions[0], CaseAction{Kind: CaseActionRelease, Label: "Cut Release v0.8.1…", Repo: "jflowers/gh-hud", Tag: "v0.8.1"}) {
+		t.Errorf("actions = %+v, want the cut for v0.8.1 on jflowers/gh-hud", p.Decision.Actions)
+	}
+	got := releaseCases(d)
+	if len(got) != 1 || got[0].Supervising || got[0].Decision == nil || got[0].Decision.Summary != want {
+		t.Errorf("case after the answer = %+v, want the decision standing on the case", got)
 	}
 }
 

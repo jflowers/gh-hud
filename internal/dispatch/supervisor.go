@@ -42,6 +42,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jflowers/gh-hud/internal/atomicfile"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -162,9 +163,48 @@ func baseOIDs(tp *trainPlan) map[string]string {
 // (FR-005).
 const maxDecisionActions = 9
 
+// maxSummaryRunes is the ceiling on a summary a supervisor or a release
+// answer carries: 300 characters counted as runes — the unit the
+// package's other text bounds count in (maxActionLabel, maxCaseID) —
+// with the clipped marker inside the count, so what lands never runs
+// past the bound (supervisor-answer-FR-002).
+const maxSummaryRunes = 300
+
+// clippedMarker ends a summary the bound cut short. One fixed spelling —
+// the spec's "e.g." pinned to a single form — so a stage, a case note and
+// a test all know a clipped summary by its tail.
+const clippedMarker = "… [clipped]"
+
+// clipSummary bounds a summary at maxSummaryRunes runes, marker included:
+// one that fits comes back unchanged with clipped false; a longer one
+// keeps every leading rune that fits beside clippedMarker inside the
+// bound, then ends with the marker — exactly maxSummaryRunes runes in
+// all — and reports clipped true. Both the count and the cut are
+// rune-aware — multi-byte text is measured in characters and never split
+// mid-rune — unlike the byte-oriented clip (supervisor_run.go), which
+// bounds error text and stage reasons, where the budget isn't a contract.
+//
+// s MUST be the trimmed summary: both checkers TrimSpace before they
+// bound (checkDecision's empty-summary test, releaseAnswer.decision's
+// own trim), and clipSummary never trims itself — leading or trailing
+// space would spend the bound. A caller that clips stores the returned
+// text as its summary and notes the clip from the flag.
+func clipSummary(s string) (string, bool) {
+	if utf8.RuneCountInString(s) <= maxSummaryRunes {
+		return s, false
+	}
+	keep := maxSummaryRunes - utf8.RuneCountInString(clippedMarker)
+	return string([]rune(s)[:keep]) + clippedMarker, true
+}
+
 // checkDecision reports why a decision doesn't fit the case as it stands,
-// or nil when it does.
-func (tp *trainPlan) checkDecision(dec Decision, open map[string]model.Item) error {
+// or nil when it does. dec is the decision under check, by pointer: a
+// summary past the bound is clipped into it (supervisor-answer-FR-002),
+// and the clipped text must survive in the value the caller keeps — the
+// answer askSupervisor returns, the inbox decision supervise stores, the
+// store acceptDecision keeps, the live copy applyDecisions holds.
+// pruneDecisions only filters, so its copy is its own.
+func (tp *trainPlan) checkDecision(dec *Decision, open map[string]model.Item) error {
 	kind, rest, _ := strings.Cut(dec.Case, "|")
 	repo, check, ok := strings.Cut(rest, "|")
 	if !ok || CaseKind(kind) != CaseSharedFailure {
@@ -188,10 +228,25 @@ func (tp *trainPlan) checkDecision(dec Decision, open map[string]model.Item) err
 			return fmt.Errorf("%s#%d isn't an open PR gh-hud can see", repo, dec.FixPR)
 		}
 	case DecideEscalate:
-		if strings.TrimSpace(dec.Summary) == "" {
+		summary := strings.TrimSpace(dec.Summary)
+		if summary == "" {
 			return errors.New("escalate needs a summary")
 		}
-		if len(dec.Summary) > 300 || len(dec.Options) > 5 {
+		// supervisor-answer-FR-002: a summary past the bound is a
+		// presentation problem, not a malformed answer, so it clips —
+		// marker inside the 300 — instead of refusing, and the decision
+		// reaches the owner. The marker in the stored summary is the
+		// clip's whole provenance: Decision has no Note field, and a
+		// clipped flag threaded out to Proposal.Note would need a new
+		// channel where the marker already tells the tale. Every other
+		// bound below still refuses.
+		if s, clipped := clipSummary(summary); clipped {
+			dec.Summary = s
+		}
+		// The options bound keeps its long-standing refusal text — the
+		// retry brief and the tests quote it — even though the summary
+		// half of the message now clips instead of refusing.
+		if len(dec.Options) > 5 {
 			return errors.New("escalate: summary over 300 characters or more than 5 options")
 		}
 		if len(dec.Actions) > maxDecisionActions {
@@ -230,7 +285,7 @@ func (tp *trainPlan) applyDecisions(items []model.Item, decs []Decision) {
 	tp.open = open
 	bases := baseOIDs(tp)
 	for _, dec := range decs {
-		if tp.checkDecision(dec, open) != nil {
+		if tp.checkDecision(&dec, open) != nil {
 			continue
 		}
 		if dec.Kind == DecideEscalate {
@@ -389,7 +444,7 @@ func (d *Dispatcher) supervise(items []model.Item) ([]string, bool) {
 		}
 		var dec Decision
 		if err = json.Unmarshal(data, &dec); err == nil {
-			err = tp.checkDecision(dec, open)
+			err = tp.checkDecision(&dec, open)
 		}
 		if err != nil {
 			refusal, _ := json.MarshalIndent(map[string]string{"decision": string(data), "error": err.Error()}, "", "  ")
@@ -423,7 +478,7 @@ func (d *Dispatcher) pruneDecisions(tp *trainPlan, open map[string]model.Item) {
 	defer d.mu.Unlock()
 	n := len(d.decisions)
 	d.decisions = slices.DeleteFunc(d.decisions, func(dec Decision) bool {
-		return tp.checkDecision(dec, open) != nil
+		return tp.checkDecision(&dec, open) != nil
 	})
 	if len(d.decisions) != n {
 		d.saveDecisionsLocked()

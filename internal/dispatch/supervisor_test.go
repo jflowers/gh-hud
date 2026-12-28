@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/gh"
@@ -242,9 +243,10 @@ func TestCheckDecision_ActionsOnlyOnEscalate(t *testing.T) {
 }
 
 // T007 (data-model.md, Decision.actions): nine actions is a decision's
-// hard ceiling — the TUI has a keybind for each (FR-012) — and the old
-// escalate limits still come first: an oversized summary is refused for
-// the summary, not the actions.
+// hard ceiling — the TUI has a keybind for each (FR-012) — and an
+// over-long summary no longer shadows it: supervisor-answer-FR-002 clips
+// the summary, so the same decision is refused for its ten actions, not
+// its verbosity.
 func TestCheckDecision_ActionCeiling(t *testing.T) {
 	d, items := supervisedCase(t)
 	case1 := "shared_failure|acme/r|OSV"
@@ -254,10 +256,12 @@ func TestCheckDecision_ActionCeiling(t *testing.T) {
 		tooMany[i] = caseActionOf(CaseActionReinspect)
 	}
 
-	// The old limits still lead (data-model.md: they still apply).
+	// The summary no longer refuses (supervisor-answer-FR-002 clips it),
+	// so the ceiling leads: refused for the ten actions, not the
+	// verbosity.
 	refuseDecision(t, d, items, "verbose.json", Decision{Case: case1, Kind: DecideEscalate,
 		Summary: strings.Repeat("no plan survives ", 20), Options: []string{"wait"}, Actions: tooMany},
-		"escalate: summary over 300 characters")
+		"10 actions is over the 9 the TUI has keybinds for")
 
 	// Ten actions is over the ceiling even when each is well-formed.
 	refuseDecision(t, d, items, "ten.json", Decision{Case: case1, Kind: DecideEscalate,
@@ -340,6 +344,159 @@ func TestCheckDecision_ActionCaseScope(t *testing.T) {
 	d.AutoMerge(context.Background(), items)
 	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision == nil || len(cs[0].Decision.Actions) != 1 {
 		t.Fatalf("cases = %+v, want the case still undecided", cs)
+	}
+}
+
+// supervisor-answer-FR-002 (task 2.1): the summary bound clips instead
+// of refusing, and the clip is a contract, not a display budget. The
+// bound is 300 characters — runes, so multi-byte text measures the same
+// as ASCII — and the marker sits inside it: a clipped summary keeps 289
+// runes of text, ends with the marker and is exactly 300 runes, never a
+// rune split. What fits passes whole, flag down — including summaries
+// whose byte count runs past 300 while their rune count doesn't, which
+// the byte check checkDecision used to refuse.
+func TestClipSummary_BoundsSummariesAtThreeHundredRunes(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		in          string
+		want        string
+		wantClipped bool
+	}{
+		{"empty passes whole", "", "", false},
+		{"301 ascii runes clip to exactly 300",
+			strings.Repeat("a", 301),
+			strings.Repeat("a", 289) + clippedMarker, true},
+		{"300 ascii runes pass whole",
+			strings.Repeat("b", 300), strings.Repeat("b", 300), false},
+		{"300 two-byte runes pass whole despite 600 bytes",
+			strings.Repeat("é", 300), strings.Repeat("é", 300), false},
+		{"299 ascii runes and one 4-byte emoji pass whole",
+			strings.Repeat("c", 299) + "🎉", strings.Repeat("c", 299) + "🎉", false},
+		{"a two-byte rune at the cut stays whole",
+			strings.Repeat("d", 288) + strings.Repeat("é", 13),
+			strings.Repeat("d", 288) + "é" + clippedMarker, true},
+		{"a 4-byte emoji at the cut stays whole",
+			strings.Repeat("e", 286) + strings.Repeat("🎉", 15),
+			strings.Repeat("e", 286) + strings.Repeat("🎉", 3) + clippedMarker, true},
+		{"all two-byte runes clip by rune count",
+			strings.Repeat("é", 301),
+			strings.Repeat("é", 289) + clippedMarker, true},
+		{"a 400-rune summary keeps its head and marks its tail",
+			strings.Repeat("OSV check fails on main. ", 16),
+			strings.Repeat("OSV check fails on main. ", 11) + "OSV check fail" + clippedMarker, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, clipped := clipSummary(tc.in)
+			if got != tc.want {
+				t.Errorf("clipSummary = %q, want %q", got, tc.want)
+			}
+			if clipped != tc.wantClipped {
+				t.Errorf("clipped = %v, want %v", clipped, tc.wantClipped)
+			}
+			if !tc.wantClipped {
+				return
+			}
+			// The clip's own contract, pinned whatever the row: the
+			// bound holds with the marker inside it, and the cut left
+			// whole runes behind.
+			if n := utf8.RuneCountInString(got); n != maxSummaryRunes {
+				t.Errorf("clipped summary is %d runes, want exactly %d", n, maxSummaryRunes)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("clipped summary = %q, want whole runes, not a split one", got)
+			}
+		})
+	}
+}
+
+// supervisor-answer-FR-002 (task 2.2): the bound clips at checkDecision,
+// where the old byte count refused, and the clip lands where the caller
+// keeps it — the decision supervise stores and the train replays carries
+// exactly 300 runes ending in the marker. The trim comes first: the
+// checker TrimSpaces the summary before the bound, so whitespace wrapped
+// around an over-long body never survives into the stored text. The
+// marker is the clip's whole provenance; Decision has no Note field. The
+// other bounds still refuse: a decision over both bounds is refused for
+// its options, with the same text as before.
+func TestCheckDecision_OverLongSummaryClips(t *testing.T) {
+	case1 := "shared_failure|acme/r|OSV"
+	for _, tc := range []struct {
+		name    string
+		summary string
+		want    string
+	}{
+		{"301 ascii runes clip to exactly 300 with the marker",
+			strings.Repeat("n", 301),
+			strings.Repeat("n", 289) + clippedMarker},
+		{"301 two-byte runes clip by rune count, not bytes",
+			strings.Repeat("é", 301),
+			strings.Repeat("é", 289) + clippedMarker},
+		{"300 two-byte runes pass whole where the byte count refused",
+			strings.Repeat("é", 300),
+			strings.Repeat("é", 300)},
+		{"whitespace around an over-long body trims before the clip",
+			" \n\t" + strings.Repeat("n", 301) + " \n\t",
+			strings.Repeat("n", 289) + clippedMarker},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, items := supervisedCase(t)
+			dropDecision(t, d, "long.json", Decision{Case: case1, Kind: DecideEscalate, By: "test",
+				Summary: tc.summary, Options: []string{"decide"}})
+			d.AutoMerge(context.Background(), items)
+			cs := d.Cases()
+			if len(cs) != 1 || cs[0].Decision == nil || cs[0].Decision.Kind != DecideEscalate {
+				t.Fatalf("cases = %+v, want the over-long escalate accepted", cs)
+			}
+			if got := cs[0].Decision.Summary; got != tc.want {
+				t.Errorf("stored summary = %q, want %q", got, tc.want)
+			}
+			if n := utf8.RuneCountInString(cs[0].Decision.Summary); n != maxSummaryRunes {
+				t.Errorf("stored summary is %d runes, want exactly %d", n, maxSummaryRunes)
+			}
+			if !slices.Equal(cs[0].Decision.Options, []string{"decide"}) {
+				t.Errorf("options = %v, want them untouched by the clip", cs[0].Decision.Options)
+			}
+		})
+	}
+
+	// The options bound still refuses even though the summary beside it
+	// now clips: the refusal names the options, with the text it has
+	// always carried.
+	d, items := supervisedCase(t)
+	refuseDecision(t, d, items, "many.json", Decision{Case: case1, Kind: DecideEscalate, By: "test",
+		Summary: strings.Repeat("n", 301),
+		Options: []string{"wait it out", "retest", "bump the dep", "re-run", "close", "ignore"}},
+		"escalate: summary over 300 characters or more than 5 options")
+}
+
+// supervisor-answer-FR-002, scenario "Other bounds still refuse" (task
+// 2.4): the clip loosened the summary bound alone, and the refusals
+// ahead of it never moved. A decision whose case doesn't parse, or
+// parses to a kind that isn't shared_failure, is "no such case"; one
+// for a well-formed case the train doesn't hold open is "is closed";
+// and a link_fix without fix_pr keeps its own refusal. Each carries a
+// fix_pr the train can't see, so the pinned bound is the one that
+// fires: delete it and the next refusal answers with different text.
+func TestCheckDecision_CaseAndFixPRBoundsStillRefuse(t *testing.T) {
+	case1 := "shared_failure|acme/r|OSV"
+	for _, tc := range []struct {
+		name string
+		dec  Decision
+		want string
+	}{
+		{"malformed case id", Decision{Case: "bogus", Kind: DecideLinkFix, FixPR: 77, By: "test"},
+			`no such case "bogus"`},
+		{"case kind isn't shared_failure", Decision{Case: "release_due|acme/r|v1.2.0", Kind: DecideLinkFix, FixPR: 77, By: "test"},
+			`no such case "release_due|acme/r|v1.2.0"`},
+		{"case isn't open", Decision{Case: "shared_failure|acme/r|Nope", Kind: DecideLinkFix, FixPR: 77, By: "test"},
+			`case "shared_failure|acme/r|Nope" is closed`},
+		{"link_fix without fix_pr", Decision{Case: case1, Kind: DecideLinkFix, By: "test"},
+			"link_fix needs fix_pr"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, items := supervisedCase(t)
+			refuseDecision(t, d, items, "refuse.json", tc.dec, tc.want)
+		})
 	}
 }
 
