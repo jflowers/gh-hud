@@ -336,7 +336,7 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 		return Record{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
 	}
 	name, p, ok := d.pipelineFor(e.Ref, row.Item)
-	if ok && p.Runner(config.StepIssue) == config.RunnerFullsend {
+	if ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend {
 		return d.startFullsendPiece(ctx, *e, node, row.Item)
 	}
 	run, err := d.stepTask(name, p, ok, config.StepIssue, row.Item)
