@@ -457,21 +457,6 @@ func (s *Scan) add(e event) {
 	}
 }
 
-// scanned is the log's result event, and the model and usage it reports.
-func (s *Scan) scanned() (*event, Verdict) {
-	if len(s.line) > 0 || s.skip {
-		s.endLine()
-	}
-	res, v := s.res, s.v
-	if res != nil {
-		v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: s.tools}
-		if u := res.Usage; u != nil {
-			v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
-		}
-	}
-	return res, v
-}
-
 // stderr is what the CLI wrote to the log besides its events (its
 // stderr, or the launch script's own complaint), as Scan saw it stream
 // by: each line trimmed, blank lines and JSON ones (events, whole or
@@ -485,9 +470,19 @@ func (s *Scan) stderr() string {
 }
 
 // Judge is Judge (the function) over the log written so far: a last line
-// with no newline counts.
+// with no newline counts. It reads the log's result event and the model
+// and usage it reports.
 func (s *Scan) Judge(exit *int) (Verdict, int) {
-	res, v := s.scanned()
+	if len(s.line) > 0 || s.skip {
+		s.endLine()
+	}
+	res, v := s.res, s.v
+	if res != nil {
+		v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: s.tools}
+		if u := res.Usage; u != nil {
+			v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
+		}
+	}
 	fail := func(summary, why string) (Verdict, int) {
 		one := 1
 		v.Code, v.Summary, v.Reason, v.Status = &one, summary, why, StatusFailed
