@@ -648,4 +648,27 @@ public interface RunOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDispatchCorrelationBytes();
+
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   * @return Whether the trial field is set.
+   */
+  boolean hasTrial();
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   * @return The trial.
+   */
+  io.github.jflowers.ghhud.api.v1.TrialCheck getTrial();
 }

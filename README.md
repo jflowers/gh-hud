@@ -2921,9 +2921,21 @@ exclude = ["acme/big-monorepo", "rebase"]   # repos, owners or task names kept o
   reasoning and cache tokens, opencode's cost, model calls (`steps`), tool
   calls, and the bash calls that ran ripwire (`ripwire_calls`). It's
   `usage` in `hud_run`. `partial` means a subagent session couldn't be
-  read, or there were more than 50, so the sums are low. Review council
-  runs that uf's `dispatch_review_runs` starts aren't opencode sessions:
-  their tokens are in the run's `.uf/artifacts/dispatch/` file, not here.
+  read, or there were more than 50, so the sums are low. The review
+  council's runs are opencode child sessions of the review run, so they're
+  counted in its usage.
+- **Checks on the work.** Exit code alone counts nearly every run ok in
+  both arms, so a trial run also records `trial`, what its work came to:
+  - A **review** run: the `verdict` of the review it posted (`APPROVED`,
+    `CHANGES_REQUESTED`, `COMMENTED`, or `COMMENT` for a plain comment) and
+    its inline comments, the `findings`. Findings written only in the
+    review's body aren't counted. It comes from the same GitHub query that
+    checks the run posted anything.
+  - A **feedback** or **issue** run: the `pr` its work is on, whether it
+    `landed` (`merged`, `closed`, or `open` when it's still open 14 days
+    after the run; `unknown` when GitHub never answered), and the
+    feedback `rounds` the PR took after the run. An hourly pass settles
+    these, with one batched GitHub query for every run still waiting.
 
 ## Auto-merge
 

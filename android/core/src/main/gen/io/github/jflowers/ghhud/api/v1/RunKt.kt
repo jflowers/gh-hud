@@ -1085,6 +1085,51 @@ public object RunKt {
     public fun clearDispatchCorrelation() {
       _builder.clearDispatchCorrelation()
     }
+
+    /**
+     * ```
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * ```
+     *
+     * `.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];`
+     */
+    public var trial: io.github.jflowers.ghhud.api.v1.TrialCheck
+      @kotlin.jvm.JvmName("getTrial")
+        get() = _builder.trial
+      @kotlin.jvm.JvmName("setTrial")
+        set(value) {
+        _builder.trial = value
+      }
+    /**
+     * ```
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * ```
+     *
+     * `.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];`
+     */
+    public fun clearTrial() {
+      _builder.clearTrial()
+    }
+    /**
+     * ```
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * ```
+     *
+     * `.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];`
+     * @return Whether the trial field is set.
+     */
+    public fun hasTrial(): kotlin.Boolean {
+      return _builder.hasTrial()
+    }
+
+    public val RunKt.Dsl.trialOrNull: io.github.jflowers.ghhud.api.v1.TrialCheck?
+      get() = _builder.trialOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =
@@ -1101,4 +1146,7 @@ public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.findingOrNull: io.github
 
 public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
   get() = if (hasUsage()) getUsage() else null
+
+public val io.github.jflowers.ghhud.api.v1.RunOrBuilder.trialOrNull: io.github.jflowers.ghhud.api.v1.TrialCheck?
+  get() = if (hasTrial()) getTrial() else null
 

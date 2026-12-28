@@ -253,6 +253,48 @@ func TestRunUsageRoundTrip(t *testing.T) {
 	}
 }
 
+// TestTrialCheckRoundTrip pins the ripwire trial check through a real
+// marshal on a Run: every field non-zero, findings' zero kept apart from
+// unset, and nil staying unset.
+func TestTrialCheckRoundTrip(t *testing.T) {
+	settled := time.Date(2026, 12, 28, 9, 30, 0, 0, time.UTC)
+	zero, three := 0, 3
+	for _, in := range []*dispatch.TrialCheck{
+		{Verdict: "CHANGES_REQUESTED", Findings: &three, PR: 271, Landed: "merged", Rounds: 2, SettledAt: &settled},
+		{Verdict: "APPROVED", Findings: &zero}, // a clean review: zero findings, not unknown
+		{Verdict: "COMMENT"},                   // a plain comment: findings unknown
+		nil,
+	} {
+		b, err := proto.Marshal(RunToPB(dispatch.Run{Trial: in}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &pb.Run{}
+		if err := proto.Unmarshal(b, p); err != nil {
+			t.Fatal(err)
+		}
+		back := RunFromPB(p).Trial
+		if in == nil {
+			if back != nil {
+				t.Errorf("nil trial came back as %+v", *back)
+			}
+			continue
+		}
+		if back == nil {
+			t.Fatalf("trial %+v came back nil", *in)
+		}
+		if back.Verdict != in.Verdict || back.PR != in.PR || back.Landed != in.Landed || back.Rounds != in.Rounds {
+			t.Errorf("trial = %+v, want %+v", *back, *in)
+		}
+		if (back.Findings == nil) != (in.Findings == nil) || (in.Findings != nil && *back.Findings != *in.Findings) {
+			t.Errorf("findings = %v, want %v", back.Findings, in.Findings)
+		}
+		if (back.SettledAt == nil) != (in.SettledAt == nil) || (in.SettledAt != nil && !back.SettledAt.Equal(*in.SettledAt)) {
+			t.Errorf("settled_at = %v, want %v", back.SettledAt, in.SettledAt)
+		}
+	}
+}
+
 // TestRunHarnessFieldsRoundTrip pins the run-record-harness fields through
 // a real marshal, each non-zero, and their absence from an older hub.
 func TestRunHarnessFieldsRoundTrip(t *testing.T) {

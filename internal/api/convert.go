@@ -503,6 +503,7 @@ func RunToPB(r dispatch.Run) *pb.Run {
 		Ripwire:             r.Ripwire,
 		LegendSeen:          r.LegendSeen,
 		Usage:               runUsageToPB(r.Usage),
+		Trial:               trialToPB(r.Trial),
 		Harness:             r.Harness,
 		Model:               r.Model,
 		Result:              r.Result,
@@ -551,6 +552,7 @@ func RunFromPB(p *pb.Run) dispatch.Run {
 		Ripwire:             p.GetRipwire(),
 		LegendSeen:          p.GetLegendSeen(),
 		Usage:               runUsageFromPB(p.GetUsage()),
+		Trial:               trialFromPB(p.GetTrial()),
 		Harness:             p.GetHarness(),
 		Model:               p.GetModel(),
 		Result:              p.GetResult(),
@@ -1671,6 +1673,32 @@ func CutResultToPB(r *releases.CutResult) *pb.CutReleaseResponse {
 func CutResultFromPB(m *pb.CutReleaseResponse) *releases.CutResult {
 	return &releases.CutResult{Plan: ReleasePlanFromPB(m.GetPlan()), RunURL: m.GetRunUrl(), WorkflowURL: m.GetWorkflowUrl(), RunErr: m.GetRunError(),
 		Ref: m.GetRef(), CleanupErr: m.GetCleanupError()}
+}
+
+// trialToPB converts a run's ripwire trial check; nil stays unset.
+func trialToPB(t *dispatch.TrialCheck) *pb.TrialCheck {
+	if t == nil {
+		return nil
+	}
+	p := &pb.TrialCheck{Verdict: t.Verdict, Pr: int64(t.PR), Landed: t.Landed, Rounds: int64(t.Rounds), SettledAt: tsPtr(t.SettledAt)}
+	if t.Findings != nil {
+		n := int64(*t.Findings)
+		p.Findings = &n
+	}
+	return p
+}
+
+// trialFromPB converts a wire trial check back; unset is nil.
+func trialFromPB(p *pb.TrialCheck) *dispatch.TrialCheck {
+	if p == nil {
+		return nil
+	}
+	t := &dispatch.TrialCheck{Verdict: p.GetVerdict(), PR: int(p.GetPr()), Landed: p.GetLanded(), Rounds: int(p.GetRounds()), SettledAt: fromTSPtr(p.GetSettledAt())}
+	if p.Findings != nil {
+		n := int(p.GetFindings())
+		t.Findings = &n
+	}
+	return t
 }
 
 // runUsageToPB converts a run's usage; nil stays unset.

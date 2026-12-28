@@ -2359,6 +2359,83 @@ public  final class Run extends
 
   }
 
+  public static final int TRIAL_FIELD_NUMBER = 43;
+  private io.github.jflowers.ghhud.api.v1.TrialCheck trial_;
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   */
+  @java.lang.Override
+  public boolean hasTrial() {
+    return ((bitField0_ & 0x00000010) != 0);
+  }
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.TrialCheck getTrial() {
+    return trial_ == null ? io.github.jflowers.ghhud.api.v1.TrialCheck.getDefaultInstance() : trial_;
+  }
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   */
+  private void setTrial(io.github.jflowers.ghhud.api.v1.TrialCheck value) {
+    java.util.Objects.requireNonNull(value);
+    trial_ = value;
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeTrial(io.github.jflowers.ghhud.api.v1.TrialCheck value) {
+    java.util.Objects.requireNonNull(value);
+    if (trial_ != null &&
+        trial_ != io.github.jflowers.ghhud.api.v1.TrialCheck.getDefaultInstance()) {
+      trial_ =
+        io.github.jflowers.ghhud.api.v1.TrialCheck.newBuilder(trial_).mergeFrom(value).buildPartial();
+    } else {
+      trial_ = value;
+    }
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * trial: the ripwire trial's check on the run's work: what a review run
+   * posted, whether a feedback or issue run's work landed (#626); unset
+   * outside the trial, until known, and from an older hub.
+   * </pre>
+   *
+   * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+   */
+  private void clearTrial() {
+    trial_ = null;
+    bitField0_ = (bitField0_ & ~0x00000010);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Run parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -4855,6 +4932,89 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    @java.lang.Override
+    public boolean hasTrial() {
+      return instance.hasTrial();
+    }
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.TrialCheck getTrial() {
+      return instance.getTrial();
+    }
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    public Builder setTrial(io.github.jflowers.ghhud.api.v1.TrialCheck value) {
+      copyOnWrite();
+      instance.setTrial(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    public Builder setTrial(
+        io.github.jflowers.ghhud.api.v1.TrialCheck.Builder builderForValue) {
+      copyOnWrite();
+      instance.setTrial(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    public Builder mergeTrial(io.github.jflowers.ghhud.api.v1.TrialCheck value) {
+      copyOnWrite();
+      instance.mergeTrial(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * trial: the ripwire trial's check on the run's work: what a review run
+     * posted, whether a feedback or issue run's work landed (#626); unset
+     * outside the trial, until known, and from an older hub.
+     * </pre>
+     *
+     * <code>.ghhud.v1.TrialCheck trial = 43 [json_name = "trial"];</code>
+     */
+    public Builder clearTrial() {  copyOnWrite();
+      instance.clearTrial();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -4914,15 +5074,16 @@ public  final class Run extends
             "endHead_",
             "round_",
             "dispatchCorrelation_",
+            "trial_",
           };
           java.lang.String info =
-              "\u0000*\u0000\u0001\u0001**\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0000+\u0000\u0001\u0001++\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u1009" +
               "\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0007\u0019" +
               "\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208\u001f\u0208" +
               " \u0208!\u0208\"\u0007#\u1009\u0003$\u0208%\u0208&\u0208\'\u0002(\u0208)\u0002*\u0208" +
-              "";
+              "+\u1009\u0004";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
