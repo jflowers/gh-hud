@@ -576,3 +576,37 @@ func TestLeanPgid_ContextEndIsNotLaunchFailure(t *testing.T) {
 		}
 	})
 }
+
+// A run under bypassPermissions is logged as it launches, naming the run
+// and the machine; one under auto logs nothing.
+func TestLeanArgs_LogsBypassPermissions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("sets up git checkouts")
+	}
+	for _, tc := range []struct {
+		mode string
+		want []string
+	}{
+		{"bypassPermissions", []string{"dispatch: lean run with bypassPermissions, no permission checks: task=issue@claude ref=acme/r#7 machine=hub"}},
+		{"auto", nil},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			d, co := leanDispatcher(t, "")
+			d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}, PermissionMode: tc.mode}}
+			var logs []string
+			d.logf = func(format string, args ...any) {
+				logs = append(logs, fmt.Sprintf(format, args...))
+			}
+			args, _, err := d.leanArgs(leanTask, leanItem(), d.localMachine(), co, "title")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i := slices.Index(args, "--permission-mode"); i < 0 || i+1 >= len(args) || args[i+1] != tc.mode {
+				t.Errorf("argv %q, want --permission-mode %s", args, tc.mode)
+			}
+			if !slices.Equal(logs, tc.want) {
+				t.Errorf("logged %q, want %q", logs, tc.want)
+			}
+		})
+	}
+}

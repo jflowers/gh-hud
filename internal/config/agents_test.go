@@ -139,3 +139,13 @@ func TestAgentConfig_RunsOnHubByDefault(t *testing.T) {
 		t.Errorf("no machines: RunsOn(hub) = %v, RunsOn(mini2) = %v; want the hub only", a.RunsOn(HubMachine), a.RunsOn("mini2"))
 	}
 }
+
+func TestAgents_BypassPermissions(t *testing.T) {
+	cfg, err := loadAgents(t, "[agents.claude]\nmodel = \"opus\"\nrepos = [\"acme/r\"]\npermission_mode = \"bypassPermissions\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Agents["claude"].PermissionMode; got != PermissionModeBypass {
+		t.Errorf("permission_mode = %q, want %s", got, PermissionModeBypass)
+	}
+}

@@ -136,6 +136,11 @@ func (d *Dispatcher) leanArgs(task Task, it model.Item, m Machine, co ghws.Check
 	if err != nil {
 		return nil, "", err
 	}
+	if cfg.PermissionMode == config.PermissionModeBypass {
+		// Nothing checks what this run does, so say so where an audit
+		// of the hub's log would look.
+		d.logger()("dispatch: lean run with %s, no permission checks: task=%s ref=%s machine=%s", config.PermissionModeBypass, task, it.Ref(), machineLabel(m))
+	}
 	session := lean.NewSessionID()
 	return lean.Args(cfg, session, title, rules, prompt), session, nil
 }

@@ -23,6 +23,11 @@ var DefaultAgentTasks = []string{"issue"}
 // when [agents.<name>] names none.
 const DefaultPermissionMode = "auto"
 
+// PermissionModeBypass is the permission mode that turns Claude Code's
+// permission checks off: the agent can run any command and write any
+// file the hub's (or worker's) user can.
+const PermissionModeBypass = "bypassPermissions"
+
 // AgentConfig is one [agents.<name>] table: a coding agent other than
 // opencode that takes a short prompt instead of a uf command
 // (dispatch/lean.go). It runs on the machines the Machines field names, started by
@@ -91,7 +96,7 @@ func checkAgents(agents map[string]AgentConfig, machines []Machine) error {
 		if a.PermissionMode == "" {
 			a.PermissionMode = DefaultPermissionMode
 		}
-		if modes := []string{"auto", "bypassPermissions"}; !slices.Contains(modes, a.PermissionMode) {
+		if modes := []string{DefaultPermissionMode, PermissionModeBypass}; !slices.Contains(modes, a.PermissionMode) {
 			return fmt.Errorf("[agents.%s]: permission_mode %q: want %s", name, a.PermissionMode, strings.Join(modes, " or "))
 		}
 		// Fresh slices, so the caller's tables are never written through.
