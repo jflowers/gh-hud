@@ -1115,4 +1115,30 @@ public interface ItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getBaseBranchBytes();
+
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @return The reviewReplyStamp.
+   */
+  java.lang.String getReviewReplyStamp();
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @return The bytes for reviewReplyStamp.
+   */
+  com.google.protobuf.ByteString
+      getReviewReplyStampBytes();
 }

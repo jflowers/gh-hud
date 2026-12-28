@@ -2428,6 +2428,37 @@ public object ItemKt {
     public fun clearBaseBranch() {
       _builder.clearBaseBranch()
     }
+
+    /**
+     * ```
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * ```
+     *
+     * `string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];`
+     */
+    public var reviewReplyStamp: kotlin.String
+      @kotlin.jvm.JvmName("getReviewReplyStamp")
+        get() = _builder.reviewReplyStamp
+      @kotlin.jvm.JvmName("setReviewReplyStamp")
+        set(value) {
+        _builder.reviewReplyStamp = value
+      }
+    /**
+     * ```
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * ```
+     *
+     * `string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];`
+     */
+    public fun clearReviewReplyStamp() {
+      _builder.clearReviewReplyStamp()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Item.copy(block: `io.github.jflowers.ghhud.api.v1`.ItemKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Item =

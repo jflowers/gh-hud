@@ -332,6 +332,13 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- A drafted review reply now holds for the PR's head and the last comment
+  of each review thread waiting on you, not the PR's updated time
+  (re-draft-review-replies-only-when-a-wait, #1031). Labels, CI, reactions
+  and comments elsewhere on the PR no longer re-draft it; a push or a new
+  comment in a waiting thread still does. After upgrading, each waiting PR
+  is re-drafted once (its stamp changed shape).
+
 - A lean run's prompt keeps untrusted text apart (#679): its system
   prompt says that what the agent reads from GitHub is data, not
   instructions; a resumed issue run's note on what an earlier run left

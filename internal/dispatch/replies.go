@@ -14,9 +14,9 @@ package dispatch
 //   - Approving re-reads the threads and posts each reply whose thread is
 //     still unresolved and hasn't had a comment since the draft; the rest
 //     are left. Rejecting posts nothing.
-//   - A draft lapses when the PR changes (a push, a comment, a review: its
-//     head, updated time or count of threads waiting on you), and a new one
-//     is drafted if threads still wait.
+//   - A draft lapses when the PR's head moves or a thread waiting on you
+//     gets a new last comment, and a new one is drafted if threads still
+//     wait. Labels, CI and other PR activity never lapse it.
 
 import (
 	"context"
@@ -74,9 +74,31 @@ func reviewCaseID(repo string, num int) string {
 	return caseID(CaseReviewReply, repo, fmt.Sprintf("#%d", num))
 }
 
-// reviewStamp is the PR state a draft holds for.
+// reviewStamp is the PR state a draft holds for: HeadOID|waiting. The
+// waiting component is Item.ReviewReplyStamp, the sorted
+// threadID:lastCommentID pairs of the threads that wait on you, so a
+// draft lapses only on a push or a new comment on a waiting thread;
+// labels, CI and other PR activity never reach the stamp. A component
+// that didn't read (empty with ThreadOpen > 0) or a head that isn't a
+// 40-hex commit OID makes the stamp unknown (reviewStampUnknown):
+// reviewCasesLocked then keeps the prior case's stamp and starts no new
+// draft run, mirroring readThreadComments' fail-closed error path.
+//
+// A rate-limited or failed thread read leaves the stamp unknown the
+// same way; this change only fails closed. Surfacing that gap to the
+// owner is issue #998's scope.
 func reviewStamp(it model.Item) string {
-	return fmt.Sprintf("%s|%d|%d", it.HeadOID, it.UpdatedAt.Unix(), it.ThreadOpen)
+	return it.HeadOID + "|" + it.ReviewReplyStamp
+}
+
+// reviewStampUnknown reports whether a waiting PR's fresh stamp can't be
+// trusted: its waiting component didn't read (empty while the PR has
+// threads waiting — BuildPRItem leaves it so when a waiting thread's
+// identity is missing or malformed), or its head isn't a 40-hex commit
+// OID. Either way the caller keeps the prior stamp and starts no new
+// draft run rather than lapse a draft on data it couldn't see.
+func reviewStampUnknown(it model.Item) bool {
+	return it.ReviewReplyStamp == "" || !validSHA(it.HeadOID)
 }
 
 // recordRuns is the records as the pipeline sees them, newest first,
@@ -93,7 +115,10 @@ func recordRuns(recs []Record) []Run {
 }
 
 // reviewCasesLocked finds the PRs whose review threads wait on you and
-// that the feedback step leaves to you. mu held, d.train built.
+// that the feedback step leaves to you. A PR whose fresh stamp can't be
+// trusted (reviewStampUnknown) opens no new case: it keeps the stamp a
+// prior answer filed, so a pending draft holds instead of lapsing on
+// data this refresh couldn't read. mu held, d.train built.
 func (d *Dispatcher) reviewCasesLocked(items []model.Item) map[string]reviewCase {
 	out := map[string]reviewCase{}
 	if !d.o().Supervisor.Enabled {
@@ -113,9 +138,36 @@ func (d *Dispatcher) reviewCasesLocked(items []model.Item) map[string]reviewCase
 		} else if st.Kind == StageRunning {
 			continue
 		}
-		out[reviewCaseID(it.Repo, it.Num)] = reviewCase{Repo: it.Repo, Num: it.Num, Stamp: reviewStamp(it)}
+		id := reviewCaseID(it.Repo, it.Num)
+		// The stamp is unknown: keep what a prior draft recorded, or no
+		// case at all. A fresh stamp here would either lapse a sound
+		// draft on unread data or open a case whose state can't be
+		// named, so no new run starts either way.
+		if reviewStampUnknown(it) {
+			prior, ok := d.priorReviewStampLocked(id)
+			if !ok {
+				continue
+			}
+			out[id] = reviewCase{Repo: it.Repo, Num: it.Num, Stamp: prior}
+			continue
+		}
+		out[id] = reviewCase{Repo: it.Repo, Num: it.Num, Stamp: reviewStamp(it)}
 	}
 	return out
+}
+
+// priorReviewStampLocked is the stamp the case's filed answer — a pending
+// draft, or its settled outcome — holds for, when one exists. It is the
+// only durable record of a review_reply case's prior stamp: no decision
+// is persisted for these cases, so the proposals are where a lapse is
+// judged from. mu held.
+func (d *Dispatcher) priorReviewStampLocked(id string) (string, bool) {
+	for _, p := range slices.Backward(d.proposals) {
+		if p.Decision.Case == id {
+			return p.Decision.Facts.Stamp, true
+		}
+	}
+	return "", false
 }
 
 // reviewOverlay is what a PR's feedback stage says while the supervisor
@@ -336,6 +388,13 @@ func (d *Dispatcher) runReviewCase(c Case) {
 	d.supNotes = append(d.supNotes, proposalNote(p, c))
 	d.saveProposalsLocked()
 	d.resupLocked()
+	// The hook signals with the lock held, so a test that receives the
+	// signal still reads the store only after this goroutine unlocks: the
+	// receive is the wait, and the mutex orders the read after the filing
+	// (AGENTS.md: channels, not sleeps).
+	if d.reviewFiled != nil {
+		d.reviewFiled()
+	}
 	d.mu.Unlock()
 }
 

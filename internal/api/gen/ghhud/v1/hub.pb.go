@@ -5846,9 +5846,14 @@ type Item struct {
 	MyApprovedAt string `protobuf:"bytes,70,opt,name=my_approved_at,json=myApprovedAt,proto3" json:"my_approved_at,omitempty"`
 	// The branch the PR merges into: the default branch, or another PR's
 	// head when the PR is stacked on it.
-	BaseBranch    string `protobuf:"bytes,71,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BaseBranch string `protobuf:"bytes,71,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// The waiting component of the review-reply stamp: sorted
+	// `threadID:lastCommentID` pairs joined with `|`, empty when no
+	// waiting thread; a partial thread read prefixes `more|`. The head OID
+	// is never part of it — dispatch composes `head|component`.
+	ReviewReplyStamp string `protobuf:"bytes,72,opt,name=review_reply_stamp,json=reviewReplyStamp,proto3" json:"review_reply_stamp,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Item) Reset() {
@@ -6374,6 +6379,13 @@ func (x *Item) GetMyApprovedAt() string {
 func (x *Item) GetBaseBranch() string {
 	if x != nil {
 		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *Item) GetReviewReplyStamp() string {
+	if x != nil {
+		return x.ReviewReplyStamp
 	}
 	return ""
 }
@@ -7987,11 +7999,16 @@ func (x *Case) GetNote() string {
 
 // CaseFacts are what a case looked like.
 type CaseFacts struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Prs           []int64                `protobuf:"varint,1,rep,packed,name=prs,proto3" json:"prs,omitempty"`
-	OnBase        bool                   `protobuf:"varint,2,opt,name=on_base,json=onBase,proto3" json:"on_base,omitempty"`
-	BaseOid       string                 `protobuf:"bytes,3,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
-	Stamp         string                 `protobuf:"bytes,4,opt,name=stamp,proto3" json:"stamp,omitempty"` // review_reply: the PR's head, updated time and open threads
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Prs     []int64                `protobuf:"varint,1,rep,packed,name=prs,proto3" json:"prs,omitempty"`
+	OnBase  bool                   `protobuf:"varint,2,opt,name=on_base,json=onBase,proto3" json:"on_base,omitempty"`
+	BaseOid string                 `protobuf:"bytes,3,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
+	// review_reply: the PR's head plus the last-comment ids of the threads
+	// waiting on you. An opaque comparison token: only whether it changed
+	// matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+	// pairs Item.review_reply_stamp carries) is the review-reply stamp's
+	// (#1031) to define and change; a client must not parse it.
+	Stamp         string `protobuf:"bytes,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13936,7 +13953,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x03R\x05total\"B\n" +
 	"\fSectionError\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xa8\x13\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xd6\x13\n" +
 	"\x04Item\x12&\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x12.ghhud.v1.ItemKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -14029,7 +14046,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"review_ask\x18E \x01(\v2\x17.ghhud.v1.ItemReviewAskR\treviewAsk\x12$\n" +
 	"\x0emy_approved_at\x18F \x01(\tR\fmyApprovedAt\x12\x1f\n" +
 	"\vbase_branch\x18G \x01(\tR\n" +
-	"baseBranch\"R\n" +
+	"baseBranch\x12,\n" +
+	"\x12review_reply_stamp\x18H \x01(\tR\x10reviewReplyStamp\"R\n" +
 	"\n" +
 	"ItemReview\x12\x16\n" +
 	"\x06author\x18\x01 \x01(\tR\x06author\x12\x14\n" +

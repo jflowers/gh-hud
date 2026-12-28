@@ -94,10 +94,11 @@ func TestBotThreadResolvedByBot(t *testing.T) {
 	}
 }
 
-// The query reads the last comment's body, for the review-resolve marker.
+// The query reads the last comment's body, for the review-resolve marker,
+// and its id, for the review reply stamp.
 func TestThreadsQueryReadsLastBody(t *testing.T) {
-	if !strings.Contains(threadCommentsQuery, "last: comments(last: 1) { nodes { author { login __typename } body } }") {
-		t.Error("threadCommentsQuery doesn't read the last thread comment's body")
+	if !strings.Contains(threadCommentsQuery, "last: comments(last: 1) { nodes { author { login __typename } body id } }") {
+		t.Error("threadCommentsQuery doesn't read the last thread comment's body and id")
 	}
 }
 

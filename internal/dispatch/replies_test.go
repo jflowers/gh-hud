@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -11,13 +12,17 @@ import (
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
-// reviewPR is a PR of yours with a review thread waiting on you.
+// reviewPR is a PR of yours with a review thread waiting on you. Its head
+// is a commit OID and its waiting component read, so a case opens on it;
+// tests that want the stamp to read as unknown change one of those.
 func reviewPR() model.Item {
 	it := trainPR(1)
 	it.Title = "feat: cache the index"
 	it.Thread, it.ThreadOpen, it.WaitingOn = 2, 1, "me"
 	it.ReviewDecision = "REVIEW_REQUIRED"
 	it.UpdatedAt = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	it.HeadOID = strings.Repeat("a", 40)
+	it.ReviewReplyStamp = "T1:IC_1"
 	return it
 }
 
@@ -130,7 +135,7 @@ func TestReviewCaseOpensWhenFeedbackStops(t *testing.T) {
 	feedbackStopped(d, pr)
 	d.updateTrain([]model.Item{pr})
 	cs := reviewCases(d)
-	if len(cs) != 1 || cs[0].ID != "review_reply|acme/r|#1" || cs[0].PR != 1 || cs[0].Stamp == "" {
+	if len(cs) != 1 || cs[0].ID != "review_reply|acme/r|#1" || cs[0].PR != 1 || cs[0].Stamp != strings.Repeat("a", 40)+"|T1:IC_1" {
 		t.Fatalf("cases: %+v", cs)
 	}
 	answered := pr
@@ -154,6 +159,299 @@ func TestReviewCaseOpensWhenFeedbackStops(t *testing.T) {
 	if cs := reviewCases(off); len(cs) != 0 {
 		t.Fatalf("supervisor off: %+v", cs)
 	}
+}
+
+// The unknown rule: a waiting PR whose fresh stamp can't be trusted — the
+// waiting component didn't read, or the head isn't a commit OID — keeps a
+// prior draft's stamp, opens no new case without one, and starts no run.
+// A readable stamp opens the case at exactly the head and the waiting
+// threads' last comments (re-draft-review-replies-only-when-a-wait,
+// FR-001).
+func TestReviewCases(t *testing.T) {
+	priorStamp := strings.Repeat("b", 40) + "|T1:IC_0"
+
+	t.Run("unread stamp, no prior case", func(t *testing.T) {
+		f := &fakeSupervisor{}
+		d := repliesDispatcher(t, "propose", f, &fakeThreads{})
+		pr := reviewPR()
+		pr.ReviewReplyStamp = "" // a waiting thread's identity didn't read
+		feedbackStopped(d, pr)
+		d.updateTrain([]model.Item{pr})
+		if cs := reviewCases(d); len(cs) != 0 {
+			t.Fatalf("the stamp is unknown, but a case opened: %+v", cs)
+		}
+		d.superviseRuns()
+		d.mu.Lock()
+		running := len(d.supRunning)
+		d.mu.Unlock()
+		if running != 0 || len(f.calls()) != 0 {
+			t.Fatalf("%d runs in flight, %d recorded, all on an unknown stamp", running, len(f.calls()))
+		}
+	})
+
+	t.Run("unread stamp, prior draft", func(t *testing.T) {
+		f := &fakeSupervisor{}
+		d := repliesDispatcher(t, "propose", f, &fakeThreads{})
+		pr := reviewPR()
+		pr.ReviewReplyStamp = ""
+		feedbackStopped(d, pr)
+		filedDraft(d, priorStamp)
+		d.updateTrain([]model.Item{pr})
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != priorStamp {
+			t.Fatalf("the prior stamp wasn't kept: %+v", cs)
+		}
+		if cs[0].Proposal == nil || cs[0].Proposal.ID != "prior" {
+			t.Fatalf("the prior draft didn't ride the case: %+v", cs)
+		}
+		d.superviseRuns()
+		d.mu.Lock()
+		running := len(d.supRunning)
+		var kept *Proposal
+		for i := range d.proposals {
+			if d.proposals[i].Decision.Case == "review_reply|acme/r|#1" {
+				kept = &d.proposals[i]
+			}
+		}
+		d.mu.Unlock()
+		if running != 0 || kept == nil || kept.ID != "prior" {
+			t.Fatalf("the draft didn't hold: %d runs in flight, kept %+v", running, kept)
+		}
+	})
+
+	t.Run("unread stamp, two prior drafts keep the newest", func(t *testing.T) {
+		// priorReviewStampLocked scans the proposals backward, so the
+		// newest filed stamp for the case is the one an unknown refresh
+		// keeps — a re-filed draft must never fall back to an older one.
+		older := strings.Repeat("b", 40) + "|T1:IC_old"
+		newer := strings.Repeat("b", 40) + "|T1:IC_new"
+		f := &fakeSupervisor{}
+		d := repliesDispatcher(t, "propose", f, &fakeThreads{})
+		pr := reviewPR()
+		pr.ReviewReplyStamp = ""
+		feedbackStopped(d, pr)
+		filedDraft(d, older)
+		filedDraft(d, newer)
+		d.updateTrain([]model.Item{pr})
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != newer {
+			t.Fatalf("the newest prior stamp wasn't kept: %+v", cs)
+		}
+		d.superviseRuns()
+		d.mu.Lock()
+		running := len(d.supRunning)
+		d.mu.Unlock()
+		if running != 0 || len(f.calls()) != 0 {
+			t.Fatalf("%d runs in flight, %d recorded; the newest draft must hold on an unknown stamp", running, len(f.calls()))
+		}
+	})
+
+	t.Run("head not a commit OID", func(t *testing.T) {
+		for _, head := range []string{"abc", "", strings.Repeat("g", 40)} {
+			t.Run(fmt.Sprintf("head %q", head), func(t *testing.T) {
+				// The waiting component read; the head can't be named,
+				// so the stamp is unknown all the same.
+				f := &fakeSupervisor{}
+				d := repliesDispatcher(t, "propose", f, &fakeThreads{})
+				pr := reviewPR()
+				pr.HeadOID = head
+				feedbackStopped(d, pr)
+				d.updateTrain([]model.Item{pr})
+				if cs := reviewCases(d); len(cs) != 0 {
+					t.Fatalf("a case opened on a head that isn't a commit: %+v", cs)
+				}
+				d.superviseRuns()
+				d.mu.Lock()
+				running := len(d.supRunning)
+				d.mu.Unlock()
+				if running != 0 || len(f.calls()) != 0 {
+					t.Fatalf("%d runs in flight, %d recorded, all on an unknown stamp", running, len(f.calls()))
+				}
+
+				d2 := repliesDispatcher(t, "propose", &fakeSupervisor{}, &fakeThreads{})
+				pr2 := reviewPR()
+				pr2.HeadOID = head
+				feedbackStopped(d2, pr2)
+				filedDraft(d2, priorStamp)
+				d2.updateTrain([]model.Item{pr2})
+				if cs := reviewCases(d2); len(cs) != 1 || cs[0].Stamp != priorStamp {
+					t.Fatalf("the prior stamp wasn't kept: %+v", cs)
+				}
+			})
+		}
+	})
+
+	t.Run("readable stamp", func(t *testing.T) {
+		d := repliesDispatcher(t, "propose", &fakeSupervisor{}, &fakeThreads{})
+		pr := reviewPR() // 40-hex head, waiting component T1:IC_1
+		feedbackStopped(d, pr)
+		d.updateTrain([]model.Item{pr})
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].ID != "review_reply|acme/r|#1" || cs[0].Stamp != strings.Repeat("a", 40)+"|T1:IC_1" {
+			t.Fatalf("cases: %+v", cs)
+		}
+	})
+}
+
+// The stamp a draft holds for is the PR's head and its waiting threads'
+// last comments, so a refresh whose only changes are PR activity — a
+// label, a check result, a reaction, a comment outside the waiting
+// threads — leaves the stamp identical and the pending draft standing
+// (re-draft-review-replies-only-when-a-wait, FR-002; the heart of #1031:
+// the old stamp's UpdatedAt component was the bug). A reaction and an
+// unrelated issue comment never reach the Item beyond UpdatedAt — neither
+// touches a waiting thread's last-comment id — so their rows carry the
+// bump alone, which is all the model boundary sees of them. The last row
+// is the teeth: the same refresh with the head moved does lapse the draft
+// and start a new run, so the holds above aren't vacuous.
+func TestReviewStamp_IgnoresLabelsAndCI(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	stamp := head + "|T1:IC_1"
+	// bump is what any PR activity does to the Item's stamp inputs beyond
+	// its own field: UpdatedAt moves, nothing the stamp reads does.
+	later := time.Date(2026, 11, 27, 10, 30, 0, 0, time.UTC)
+	bump := func(it *model.Item) { it.UpdatedAt = later }
+
+	rows := []struct {
+		name    string
+		base    func(*model.Item) // the PR state the draft was filed at
+		refresh func(*model.Item) // the activity between the two refreshes
+	}{
+		{
+			name: "label added",
+			refresh: func(it *model.Item) {
+				bump(it)
+				it.Labels = append(it.Labels, "needs-review")
+			},
+		},
+		{
+			// The CI flip of FR-002's scenario: the coarse CI signal moves
+			// pending→failing while every required check passes (only a
+			// non-required check failed), so the ci step doesn't take the
+			// PR either — the flip reaches the CI field, which the stamp
+			// never reads.
+			name: "the CI signal flips pending to failing",
+			base: func(it *model.Item) { it.CI = model.CIPending; it.ChecksRequired = true },
+			refresh: func(it *model.Item) {
+				bump(it)
+				it.CI = model.CIFail
+			},
+		},
+		{
+			// A reaction on the waiting thread's comment is not a comment:
+			// the refresh reads nothing of it beyond the UpdatedAt bump.
+			name:    "reaction on the waiting thread's comment",
+			refresh: bump,
+		},
+		{
+			// A comment outside the waiting threads leaves their
+			// last-comment ids alone; the Item carries only the bump.
+			name:    "unrelated issue comment",
+			refresh: bump,
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			f := &fakeSupervisor{}
+			d := repliesDispatcher(t, "propose", f, &fakeThreads{})
+			pr := reviewPR()
+			if row.base != nil {
+				row.base(&pr)
+			}
+			feedbackStopped(d, pr)
+			filedDraft(d, stamp)
+			d.updateTrain([]model.Item{pr})
+
+			refreshed := pr
+			row.refresh(&refreshed)
+			// The changed PR runs its feedback step again and stops at
+			// "needs you" once more — the state the stamp decides from.
+			feedbackStopped(d, refreshed)
+			d.updateTrain([]model.Item{refreshed})
+
+			cs := reviewCases(d)
+			if len(cs) != 1 || cs[0].Stamp != stamp {
+				t.Fatalf("cases = %+v; the draft still holds for %q", cs, stamp)
+			}
+			if cs[0].Proposal == nil || cs[0].Proposal.ID != "prior" {
+				t.Fatalf("the pending draft doesn't ride the case: %+v", cs)
+			}
+			d.superviseRuns()
+			d.mu.Lock()
+			running := len(d.supRunning)
+			var live *Proposal
+			for i := range d.proposals {
+				if d.proposals[i].Decision.Case == "review_reply|acme/r|#1" {
+					live = &d.proposals[i]
+				}
+			}
+			d.mu.Unlock()
+			if running != 0 || len(f.calls()) != 0 {
+				t.Fatalf("%d runs in flight, %d recorded; %q must not re-draft", running, len(f.calls()), row.name)
+			}
+			if live == nil || live.ID != "prior" || live.Status != ProposalPending || live.Decision.Facts.Stamp != stamp {
+				t.Fatalf("the pending draft didn't survive the refresh: %+v", live)
+			}
+		})
+	}
+
+	t.Run("a head move lapses the draft", func(t *testing.T) {
+		// The gate parks the re-draft's agent run until the assertions are
+		// made, so "a run started" is observed, not raced; filed hands the
+		// run's filing to the test, so the wait after the gate is a
+		// receive (gatedDraft), not a poll.
+		gate := make(chan struct{})
+		f := &fakeSupervisor{gate: gate, filed: make(chan struct{})}
+		gh := &fakeThreads{}
+		gh.set(waitingThreads()...)
+		d := repliesDispatcher(t, "propose", f, gh)
+		pr := reviewPR()
+		feedbackStopped(d, pr)
+		filedDraft(d, stamp)
+		d.updateTrain([]model.Item{pr})
+
+		pushed := pr
+		pushed.HeadOID = strings.Repeat("c", 40)
+		bump(&pushed)
+		feedbackStopped(d, pushed)
+		d.updateTrain([]model.Item{pushed})
+
+		moved := strings.Repeat("c", 40) + "|T1:IC_1"
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != moved {
+			t.Fatalf("cases = %+v; the moved head must stamp %q", cs, moved)
+		}
+		d.superviseRuns()
+		d.mu.Lock()
+		running := len(d.supRunning)
+		var kept *Proposal
+		for i := range d.proposals {
+			if d.proposals[i].Decision.Case == "review_reply|acme/r|#1" {
+				kept = &d.proposals[i]
+			}
+		}
+		d.mu.Unlock()
+		if kept != nil {
+			t.Fatalf("the head moved, but the draft held: %+v", kept)
+		}
+		if running != 1 {
+			t.Fatalf("%d runs in flight; the moved head must start a new draft run", running)
+		}
+		close(gate)
+		if p := gatedDraft(t, f, d, "review_reply|acme/r|#1"); p.ID == "prior" || p.Decision.Facts.Stamp != moved {
+			t.Fatalf("the re-draft didn't take over the case: %+v", p)
+		}
+	})
+}
+
+// filedDraft records a pending draft on the review case at stamp, as a
+// supervisor run that already finished would have.
+func filedDraft(d *Dispatcher, stamp string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.proposals = append(d.proposals, Proposal{ID: "prior", Status: ProposalPending,
+		Decision: Decision{Case: "review_reply|acme/r|#1", Kind: DecideAnswer,
+			Facts: CaseFacts{PRs: []int{1}, Stamp: stamp}}})
 }
 
 // pendingDraft waits for the supervisor's draft on the case.
@@ -181,6 +479,371 @@ func pendingDraft(t *testing.T, d *Dispatcher, id string) Proposal {
 	}
 	t.Fatal("no draft")
 	return Proposal{}
+}
+
+// draftState is a consistent snapshot of the supervisor's state on one
+// review case: how many runs are in flight across the dispatcher, and the
+// proposal riding the case, copied out under the lock, if any.
+func draftState(d *Dispatcher, id string) (int, Proposal, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	running := len(d.supRunning)
+	var kept Proposal
+	var ok bool
+	for i := range d.proposals {
+		if d.proposals[i].Decision.Case == id {
+			kept, ok = d.proposals[i], true
+		}
+	}
+	return running, kept, ok
+}
+
+// gatedDraft waits for the gated run's filing and returns the case's
+// proposal then — pendingDraft's wait and assertions on the fake's filed
+// channel instead of a poll. The run goroutine signals the channel
+// (reviewFiled) with the dispatcher's lock held, so the receive is the
+// wait and the store read below happens only once the filing is unlocked
+// and visible; the deadline only turns a lost signal into a named
+// failure instead of a hang.
+func gatedDraft(t *testing.T, f *fakeSupervisor, d *Dispatcher, id string) Proposal {
+	t.Helper()
+	select {
+	case <-f.filed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the gated run never filed its draft")
+		return Proposal{}
+	}
+	running, p, ok := draftState(d, id)
+	if running != 0 || !ok {
+		t.Fatalf("case %s: no filed draft rides it, %d runs in flight", id, running)
+	}
+	return p
+}
+
+// draftedWaitingCase opens the review_reply case on reviewPR — a PR of
+// yours whose T1 waits on you at a×40|T1:IC_1 — with a pending draft
+// already filed for that stamp, as a finished supervisor run would have
+// left it. f answers (and gates) the re-draft runs the subtest starts.
+func draftedWaitingCase(t *testing.T, f *fakeSupervisor) (*Dispatcher, model.Item) {
+	t.Helper()
+	gh := &fakeThreads{}
+	gh.set(waitingThreads()...)
+	d := repliesDispatcher(t, "propose", f, gh)
+	pr := reviewPR()
+	feedbackStopped(d, pr)
+	filedDraft(d, reviewStamp(pr))
+	d.updateTrain([]model.Item{pr})
+	cs := reviewCases(d)
+	if len(cs) != 1 || cs[0].Stamp != reviewStamp(pr) || cs[0].Proposal == nil || cs[0].Proposal.ID != "prior" {
+		t.Fatalf("setup: the case must open at %q with the pending draft riding it: %+v", reviewStamp(pr), cs)
+	}
+	return d, pr
+}
+
+// The lapse matrix (re-draft-review-replies-only-when-a-wait, FR-003 and
+// FR-004): a draft holds for the PR's head and the last comments of the
+// threads waiting on you, so a head move, a new comment on a waiting
+// thread, or a new thread that waits changes the stamp, drops the pending
+// draft and starts exactly one re-draft run — the gate parks each
+// re-draft's agent run while the drop and the run count are read, so
+// nothing is raced. The owner's own reply leaves nothing waiting: the case
+// closes, the draft is dropped and no run starts. The head-move row in
+// TestReviewStamp_IgnoresLabelsAndCI gives that test's holds their teeth;
+// these rows stand on their own, each from fresh state.
+func TestReviewStamp_LapsesOnHeadOrWaitingChange(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	stamp := head + "|T1:IC_1"
+	caseID := "review_reply|acme/r|#1"
+	later := time.Date(2026, 11, 27, 10, 30, 0, 0, time.UTC)
+
+	t.Run("a head move changes the stamp and lapses the draft", func(t *testing.T) {
+		gate := make(chan struct{})
+		f := &fakeSupervisor{gate: gate, filed: make(chan struct{})}
+		d, pr := draftedWaitingCase(t, f)
+
+		pushed := pr
+		pushed.HeadOID = strings.Repeat("b", 40)
+		pushed.UpdatedAt = later // a push moves the PR's time too; the stamp must not need it
+		feedbackStopped(d, pushed)
+		d.updateTrain([]model.Item{pushed})
+
+		moved := strings.Repeat("b", 40) + "|T1:IC_1"
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != moved {
+			t.Fatalf("cases = %+v; the moved head must stamp %q", cs, moved)
+		}
+		d.superviseRuns()
+		running, kept, ok := draftState(d, caseID)
+		if ok {
+			t.Fatalf("the head moved, but the draft held: %+v", kept)
+		}
+		if running != 1 {
+			t.Fatalf("%d runs in flight; the moved head must start one new draft run", running)
+		}
+		close(gate)
+		if p := gatedDraft(t, f, d, caseID); p.ID == "prior" || p.Decision.Facts.Stamp != moved {
+			t.Fatalf("the re-draft didn't take over the case at the moved stamp: %+v", p)
+		}
+	})
+
+	t.Run("a new comment on the waiting thread changes the stamp and lapses the draft", func(t *testing.T) {
+		gate := make(chan struct{})
+		f := &fakeSupervisor{gate: gate, filed: make(chan struct{})}
+		d, pr := draftedWaitingCase(t, f)
+
+		replied := pr
+		replied.ReviewReplyStamp = "T1:IC_2" // the reviewer's answer is T1's last comment now
+		replied.UpdatedAt = later            // and the comment moved the PR's time
+		feedbackStopped(d, replied)
+		d.updateTrain([]model.Item{replied})
+
+		newStamp := head + "|T1:IC_2"
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != newStamp {
+			t.Fatalf("cases = %+v; the new comment must stamp %q", cs, newStamp)
+		}
+		d.superviseRuns()
+		running, kept, ok := draftState(d, caseID)
+		if ok {
+			t.Fatalf("the waiting thread got a new comment, but the draft held: %+v", kept)
+		}
+		if running != 1 {
+			t.Fatalf("%d runs in flight; the new comment must start one new draft run", running)
+		}
+		close(gate)
+		if p := gatedDraft(t, f, d, caseID); p.ID == "prior" || p.Decision.Facts.Stamp != newStamp {
+			t.Fatalf("the re-draft didn't take over the case at the new comment's stamp: %+v", p)
+		}
+	})
+
+	t.Run("the owner's reply closes the case", func(t *testing.T) {
+		f := &fakeSupervisor{}
+		d, pr := draftedWaitingCase(t, f)
+
+		answered := pr
+		answered.ThreadOpen = 0        // the owner's reply made T1's last comment theirs
+		answered.ReviewReplyStamp = "" // so the waiting component lost its only pair
+		answered.UpdatedAt = later
+		feedbackStopped(d, answered)
+		d.updateTrain([]model.Item{answered})
+		if cs := reviewCases(d); len(cs) != 0 {
+			t.Fatalf("nothing waits on you, but: %+v", cs)
+		}
+		d.superviseRuns()
+		running, kept, ok := draftState(d, caseID)
+		if ok {
+			t.Fatalf("the case closed, but the draft held: %+v", kept)
+		}
+		if running != 0 || len(f.calls()) != 0 {
+			t.Fatalf("%d runs in flight, %d recorded; a closed case starts no run", running, len(f.calls()))
+		}
+	})
+
+	t.Run("a new waiting thread grows the stamp and lapses the draft", func(t *testing.T) {
+		gate := make(chan struct{})
+		f := &fakeSupervisor{gate: gate, filed: make(chan struct{})}
+		d, pr := draftedWaitingCase(t, f)
+
+		grown := pr
+		grown.Thread, grown.ThreadOpen = 3, 2 // a reviewer opened T2: unresolved, human, not answered
+		grown.ReviewReplyStamp = "T1:IC_1|T2:IC_9"
+		grown.UpdatedAt = later
+		feedbackStopped(d, grown)
+		d.updateTrain([]model.Item{grown})
+
+		grownStamp := head + "|T1:IC_1|T2:IC_9" // pairs sorted by thread id, as BuildPRItem joins them
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != grownStamp {
+			t.Fatalf("cases = %+v; the new waiting thread must stamp %q", cs, grownStamp)
+		}
+		d.superviseRuns()
+		running, kept, ok := draftState(d, caseID)
+		if ok {
+			t.Fatalf("a new thread waits, but the draft held: %+v", kept)
+		}
+		if running != 1 {
+			t.Fatalf("%d runs in flight; the new waiting thread must start one new draft run", running)
+		}
+		close(gate)
+		if p := gatedDraft(t, f, d, caseID); p.ID == "prior" || p.Decision.Facts.Stamp != grownStamp {
+			t.Fatalf("the re-draft didn't take over the case at the grown stamp: %+v", p)
+		}
+	})
+
+	t.Run("a force-push back to the old head re-drafts at the earlier stamp", func(t *testing.T) {
+		gate := make(chan struct{})
+		f := &fakeSupervisor{gate: gate, filed: make(chan struct{}), answers: [][]byte{
+			answer(map[string]any{"summary": "Answered at the pushed head.",
+				"replies": []map[string]any{{"thread": "T1", "body": "The index is rebuilt per run."}}}),
+			answer(map[string]any{"summary": "Answered back at the old head.",
+				"replies": []map[string]any{{"thread": "T1", "body": "Still rebuilt per run."}}}),
+		}}
+		d, pr := draftedWaitingCase(t, f)
+
+		pushed := pr
+		pushed.HeadOID = strings.Repeat("b", 40)
+		pushed.UpdatedAt = later
+		feedbackStopped(d, pushed)
+		d.updateTrain([]model.Item{pushed})
+		moved := strings.Repeat("b", 40) + "|T1:IC_1"
+		d.superviseRuns()
+		if running, _, ok := draftState(d, caseID); ok || running != 1 {
+			t.Fatalf("the moved head must drop the draft (held %t) and start one run (%d in flight)", ok, running)
+		}
+		close(gate)
+		if p := gatedDraft(t, f, d, caseID); p.Decision.Facts.Stamp != moved {
+			t.Fatalf("the re-draft at the pushed head: %+v", p)
+		}
+
+		back := pr // force-pushed to the old head, same waiting T1:IC_1
+		back.UpdatedAt = time.Date(2026, 11, 27, 11, 15, 0, 0, time.UTC)
+		feedbackStopped(d, back)
+		d.updateTrain([]model.Item{back})
+		cs := reviewCases(d)
+		if len(cs) != 1 || cs[0].Stamp != stamp {
+			t.Fatalf("cases = %+v; the returned head must stamp the earlier %q", cs, stamp)
+		}
+		d.superviseRuns()
+		if _, kept, ok := draftState(d, caseID); ok && kept.Decision.Facts.Stamp == moved {
+			t.Fatalf("the head came back, but the pushed-head draft held: %+v", kept)
+		}
+		p := gatedDraft(t, f, d, caseID)
+		if p.Decision.Facts.Stamp != stamp {
+			t.Fatalf("the re-draft didn't take over the case at the earlier stamp: %+v", p)
+		}
+		if calls, left := len(f.calls()), f.answersLeft(); calls != 2 || left != 0 {
+			t.Fatalf("%d runs recorded, %d answers left; two lapses must start exactly two runs", calls, left)
+		}
+	})
+}
+
+// A failed thread read fails closed (FR-005,
+// re-draft-review-replies-only-when-a-wait): a PR whose case was healthy —
+// open at a×40|T1:IC_1 with a pending draft riding — fails its thread read
+// on the next refresh, and the case keeps exactly the prior stamp, the
+// draft still rides it, and no new run starts. The failure is modeled at
+// the Item boundary the way the code propagates it: the readThreadComments
+// batch came back without the waiting thread's last comment, which is what
+// BuildPRItem sees — the thread still counts in ThreadOpen but contributes
+// no pair, so the component reads unknown (empty with ThreadOpen > 0; the
+// model's own semantics are TestReviewReplyStamp's, internal/model). The
+// head read fine; only the comments didn't. Surfacing that gap is #998's
+// scope; this change only fails closed. A failed read on a PR with no
+// prior case opens no case and starts no run — that half is TestReviewCases'
+// "unread stamp, no prior case" subtest.
+func TestReviewStamp_ThreadReadErrorFailsClosed(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	stamp := head + "|T1:IC_1"
+	caseID := "review_reply|acme/r|#1"
+
+	f := &fakeSupervisor{}
+	d, pr := draftedWaitingCase(t, f) // the case is open at stamp, draft "prior" riding
+
+	// The next refresh reads the PR itself fine — the head didn't move,
+	// its activity moved UpdatedAt — but its thread-comment batch failed,
+	// so the waiting thread's Last data is missing and BuildPRItem stamps
+	// no pair for it: ThreadOpen still counts it, the component is empty.
+	// The changed PR runs its feedback step again and stops at "needs you"
+	// once more — the state the stamp decides from.
+	unread := pr
+	unread.ReviewReplyStamp = "" // the waiting thread's last comment didn't read
+	unread.UpdatedAt = time.Date(2026, 11, 27, 10, 30, 0, 0, time.UTC)
+	feedbackStopped(d, unread)
+	d.updateTrain([]model.Item{unread})
+
+	cs := reviewCases(d)
+	if len(cs) != 1 || cs[0].Stamp != stamp {
+		t.Fatalf("cases = %+v; the failed read must keep the prior stamp %q", cs, stamp)
+	}
+	if cs[0].Proposal == nil || cs[0].Proposal.ID != "prior" {
+		t.Fatalf("the pending draft doesn't ride the case: %+v", cs)
+	}
+
+	d.superviseRuns()
+	running, kept, ok := draftState(d, caseID)
+	if running != 0 || len(f.calls()) != 0 {
+		t.Fatalf("%d runs in flight, %d recorded; a failed thread read must start no draft run", running, len(f.calls()))
+	}
+	if !ok || kept.ID != "prior" || kept.Status != ProposalPending || kept.Decision.Facts.Stamp != stamp {
+		t.Fatalf("the pending draft didn't hold through the failed read: %+v", kept)
+	}
+}
+
+// The D4 migration (re-draft-review-replies-only-when-a-wait, design.md):
+// a draft filed before the upgrade holds the old
+// HeadOID|UpdatedAt|ThreadOpen stamp its proposal persisted, and the
+// upgraded code computes HeadOID|waiting instead. On the first refresh
+// after upgrade the persisted stamp can't equal the fresh one — the
+// format changed under it — so the draft lapses by FR-003's semantics
+// and re-drafts exactly once, the fresh proposal carrying the
+// new-format stamp; the second refresh at the same state finds that
+// stamp already persisted and holds, so the one-time burst ends there.
+// In production the burst is bounded by supervisorMaxRunning (one case
+// at a time); here the gated fakeSupervisor parks the one re-draft so
+// the lapse is observed, not raced.
+func TestReviewStampMigration(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	// fresh is what the upgraded reviewStamp computes for this PR;
+	// oldStamp is what the pre-upgrade hub persisted for the same PR —
+	// HeadOID|UpdatedAt.Unix()|ThreadOpen, D4's format. It is filed
+	// straight into the proposal rather than computed: reviewStamp now
+	// emits the new format, so no code path produces this string
+	// anymore. That is the point — the persisted artifact predates the
+	// upgrade.
+	fresh := head + "|T1:IC_1"
+	oldStamp := head + "|1795775400|1"
+	caseID := "review_reply|acme/r|#1"
+
+	gate := make(chan struct{})
+	f := &fakeSupervisor{gate: gate, filed: make(chan struct{}), answers: [][]byte{answer(map[string]any{
+		"summary": "Answered the LRU question.",
+		"replies": []map[string]any{{"thread": "T1", "body": "The index is rebuilt per run."}},
+	})}}
+	gh := &fakeThreads{}
+	gh.set(waitingThreads()...)
+	d := repliesDispatcher(t, "propose", f, gh)
+	pr := reviewPR() // head a×40, waiting T1:IC_1: the state both refreshes see
+	feedbackStopped(d, pr)
+	filedDraft(d, oldStamp)
+
+	// First refresh after upgrade: the fresh stamp is readable, so the
+	// case names the new-format state, not the old stamp the draft holds.
+	d.updateTrain([]model.Item{pr})
+	cs := reviewCases(d)
+	if len(cs) != 1 || cs[0].Stamp != fresh {
+		t.Fatalf("cases = %+v; the first refresh after upgrade must stamp the fresh %q", cs, fresh)
+	}
+	d.superviseRuns()
+	running, kept, ok := draftState(d, caseID)
+	if ok {
+		t.Fatalf("the old-format stamp must lapse the draft, but it held: %+v", kept)
+	}
+	if running != 1 {
+		t.Fatalf("%d runs in flight; the migration burst is one re-draft run, no more", running)
+	}
+	close(gate)
+	p := gatedDraft(t, f, d, caseID)
+	if p.ID == "prior" || p.Status != ProposalPending || p.Decision.Facts.Stamp != fresh {
+		t.Fatalf("the re-draft didn't take over the case at the new-format stamp: %+v", p)
+	}
+	if calls := len(f.calls()); calls != 1 {
+		t.Fatalf("%d runs recorded; the migration re-drafts exactly once", calls)
+	}
+
+	// Second refresh at the same state: the persisted stamp is the fresh
+	// one now, so the re-drafted proposal holds and no further run starts.
+	d.updateTrain([]model.Item{pr})
+	if cs := reviewCases(d); len(cs) != 1 || cs[0].Stamp != fresh || cs[0].Proposal == nil || cs[0].Proposal.ID != p.ID {
+		t.Fatalf("cases = %+v; the second refresh must keep the case at %q with the re-draft riding", cs, fresh)
+	}
+	d.superviseRuns()
+	running, kept, ok = draftState(d, caseID)
+	if running != 0 || len(f.calls()) != 1 {
+		t.Fatalf("%d runs in flight, %d recorded; a second refresh at the same state must not re-draft again", running, len(f.calls()))
+	}
+	if !ok || kept.ID == "prior" || kept.Status != ProposalPending || kept.Decision.Facts.Stamp != fresh {
+		t.Fatalf("the re-drafted proposal didn't survive the second refresh: %+v", kept)
+	}
 }
 
 // The supervisor drafts a reply to the thread waiting on you, it waits for

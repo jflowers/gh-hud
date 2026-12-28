@@ -171,7 +171,11 @@ public  final class CaseFacts extends
   private java.lang.String stamp_;
   /**
    * <pre>
-   * review_reply: the PR's head, updated time and open threads
+   * review_reply: the PR's head plus the last-comment ids of the threads
+   * waiting on you. An opaque comparison token: only whether it changed
+   * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+   * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+   * (#1031) to define and change; a client must not parse it.
    * </pre>
    *
    * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -183,7 +187,11 @@ public  final class CaseFacts extends
   }
   /**
    * <pre>
-   * review_reply: the PR's head, updated time and open threads
+   * review_reply: the PR's head plus the last-comment ids of the threads
+   * waiting on you. An opaque comparison token: only whether it changed
+   * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+   * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+   * (#1031) to define and change; a client must not parse it.
    * </pre>
    *
    * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -196,7 +204,11 @@ public  final class CaseFacts extends
   }
   /**
    * <pre>
-   * review_reply: the PR's head, updated time and open threads
+   * review_reply: the PR's head plus the last-comment ids of the threads
+   * waiting on you. An opaque comparison token: only whether it changed
+   * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+   * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+   * (#1031) to define and change; a client must not parse it.
    * </pre>
    *
    * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -210,7 +222,11 @@ public  final class CaseFacts extends
   }
   /**
    * <pre>
-   * review_reply: the PR's head, updated time and open threads
+   * review_reply: the PR's head plus the last-comment ids of the threads
+   * waiting on you. An opaque comparison token: only whether it changed
+   * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+   * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+   * (#1031) to define and change; a client must not parse it.
    * </pre>
    *
    * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -221,7 +237,11 @@ public  final class CaseFacts extends
   }
   /**
    * <pre>
-   * review_reply: the PR's head, updated time and open threads
+   * review_reply: the PR's head plus the last-comment ids of the threads
+   * waiting on you. An opaque comparison token: only whether it changed
+   * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+   * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+   * (#1031) to define and change; a client must not parse it.
    * </pre>
    *
    * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -483,7 +503,11 @@ public  final class CaseFacts extends
 
     /**
      * <pre>
-     * review_reply: the PR's head, updated time and open threads
+     * review_reply: the PR's head plus the last-comment ids of the threads
+     * waiting on you. An opaque comparison token: only whether it changed
+     * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+     * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+     * (#1031) to define and change; a client must not parse it.
      * </pre>
      *
      * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -495,7 +519,11 @@ public  final class CaseFacts extends
     }
     /**
      * <pre>
-     * review_reply: the PR's head, updated time and open threads
+     * review_reply: the PR's head plus the last-comment ids of the threads
+     * waiting on you. An opaque comparison token: only whether it changed
+     * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+     * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+     * (#1031) to define and change; a client must not parse it.
      * </pre>
      *
      * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -508,7 +536,11 @@ public  final class CaseFacts extends
     }
     /**
      * <pre>
-     * review_reply: the PR's head, updated time and open threads
+     * review_reply: the PR's head plus the last-comment ids of the threads
+     * waiting on you. An opaque comparison token: only whether it changed
+     * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+     * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+     * (#1031) to define and change; a client must not parse it.
      * </pre>
      *
      * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -523,7 +555,11 @@ public  final class CaseFacts extends
     }
     /**
      * <pre>
-     * review_reply: the PR's head, updated time and open threads
+     * review_reply: the PR's head plus the last-comment ids of the threads
+     * waiting on you. An opaque comparison token: only whether it changed
+     * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+     * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+     * (#1031) to define and change; a client must not parse it.
      * </pre>
      *
      * <code>string stamp = 4 [json_name = "stamp"];</code>
@@ -536,7 +572,11 @@ public  final class CaseFacts extends
     }
     /**
      * <pre>
-     * review_reply: the PR's head, updated time and open threads
+     * review_reply: the PR's head plus the last-comment ids of the threads
+     * waiting on you. An opaque comparison token: only whether it changed
+     * matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+     * pairs Item.review_reply_stamp carries) is the review-reply stamp's
+     * (#1031) to define and change; a client must not parse it.
      * </pre>
      *
      * <code>string stamp = 4 [json_name = "stamp"];</code>

@@ -586,6 +586,13 @@ type Dispatcher struct {
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
+	// reviewFiled is called when a review-reply run goroutine has filed
+	// its case's proposal, with d.mu held — a test hook (nil is a no-op),
+	// the same seam as supervisorRun, so a gated test waits on a channel
+	// instead of polling for the run to end. Holding the lock across the
+	// call is what orders a waiting test's next read after the filing;
+	// the hook must not call back into d.
+	reviewFiled func()
 	// caseGitHub runs the case actions' GitHub side effects
 	// (supervisor_execute.go): re-runs, re-checks, comments. A hook for
 	// tests (T010's fake); nil falls back to the real client.

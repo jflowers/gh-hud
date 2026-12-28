@@ -19,14 +19,16 @@ import (
 const threadFields = `id isResolved isOutdated`
 
 // threadCommentsQuery reads the comments an Item needs from review threads:
-// who opened each one, and its last word.
+// who opened each one, and its last word. The last comment's id rides along
+// for the review reply stamp, which re-drafts a reply when a waiting
+// thread's last comment changes.
 const threadCommentsQuery = `
 query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on PullRequestReviewThread {
       id
       comments(first: 1) { nodes { author { login __typename } } }
-      last: comments(last: 1) { nodes { author { login __typename } body } }
+      last: comments(last: 1) { nodes { author { login __typename } body id } }
     }
   }
 }`
@@ -72,6 +74,7 @@ type threadNode struct {
 		Nodes []struct {
 			Author threadAuthor `json:"author"`
 			Body   string       `json:"body"`
+			ID     string       `json:"id"`
 		} `json:"nodes"`
 	} `json:"last"`
 }
