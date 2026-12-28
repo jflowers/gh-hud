@@ -95,7 +95,7 @@ printf '%s\n' '`+leanDone+`'
 		t.Error("no session ID")
 	}
 	argv, _ := os.ReadFile(out + "/argv")
-	for _, want := range []string{"--model\nopus\n", "--permission-mode\nauto\n", "--permission-prompts\nnone\n", "--strict-mcp-config\n", "--session-id\n" + rec.SessionID + "\n", "Resolve https://github.com/acme/r/issues/7 and", `"Closes #7"`} {
+	for _, want := range []string{"--model\nopus\n", "--permission-mode\nauto\n", "--permission-prompts\nnone\n", "--strict-mcp-config\n", "--append-system-prompt\n" + lean.Boundary + "\n", "--session-id\n" + rec.SessionID + "\n", "Resolve https://github.com/acme/r/issues/7 and", `"Closes #7"`} {
 		if !strings.Contains(string(argv), want) {
 			t.Errorf("argv lacks %q:\n%s", want, argv)
 		}
