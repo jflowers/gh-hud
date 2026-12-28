@@ -2471,10 +2471,14 @@ can still dispatch any task by hand on any PR or issue.
 
 ### Lean agents
 
-`[agents.claude]` adds Claude Code as a second way to work an issue. It gets
-one short prompt ([`internal/lean/prompts/issue.md`](internal/lean/prompts/issue.md))
-instead of a uf command: read the issue, implement it, test it, review the
-diff and open a PR, with no spec files. The issue has to say what's wanted.
+`[agents.claude]` adds Claude Code as a second way to work an issue, and,
+where you list them, a PR's next step. Each task gets one short prompt
+([`internal/lean/prompts/`](internal/lean/prompts/)) instead of a uf
+command. For an issue: read it, implement it, test it, review the diff and
+open a PR, with no spec files; the issue has to say what's wanted. For a
+PR, on its head branch: `feedback` decides and answers each unresolved
+review thread and pushes the fixes, `ci` reproduces and fixes failing
+checks, `rebase` brings the branch up to date with its base.
 
 ```toml
 [agents.claude]
@@ -2482,11 +2486,14 @@ model = "opus"                # required; never left to the CLI's default
 repos = ["jflowers/gh-hud"]   # and orgs, exclude_repos; none set = nowhere
 # permission_mode = "auto"    # or "bypassPermissions"
 # machines = ["mini2"]        # "hub" or [[machines]] names; none set = the hub
+# tasks = ["issue", "feedback", "ci", "rebase"]  # none set = ["issue"]
 ```
 
 The agent menu, the apps' Start dialog, `gh-hud dispatch --task` and
-`hud_dispatch` then offer `issue@claude` on those repos' issues. It is
-never the suggested task and never starts itself.
+`hud_dispatch` then offer `issue@claude` on those repos' issues, and
+`feedback@claude`, `ci@claude` or `rebase@claude` on their PRs for each task
+`tasks` lists. `review` is refused. A lean task is never the suggested task
+and never starts itself.
 
 - **Where:** the machines `machines` names (the hub when it names none),
   headless, in the same checkouts and slots as other runs. Install
@@ -2507,9 +2514,15 @@ never the suggested task and never starts itself.
   CLI's login rather than an API key from the machine's environment.
 - **Access:** no MCP servers. Nobody answers a question or a permission
   prompt: an action the permission mode doesn't allow is denied.
-- **Outcome:** the agent ends with a `run-result:` line. A run is ok only if
-  the PR it names is on GitHub, yours, and opened or updated by the run. One
-  that takes over 4 hours is stopped. `[dispatch] lean_max_run` (default
+- **Outcome:** the agent ends with a `run-result:` line. An issue run is ok
+  only if the PR it names is on GitHub, yours, and opened or updated by the
+  run. A PR-task run must name its own PR. Its `done` needs a commit pushed
+  during the run, and a push that drops a commit the branch had before the
+  run fails it (a rebase keeps a commit by its patch, or by its author and
+  subject when it resolved a conflict). A PR task can also end `nothing`:
+  CI was already green, no thread was open, the branch was current. That
+  counts as a success, recorded apart from `done`; `nothing` with commits
+  pushed is recorded as `done`. One that takes over 4 hours is stopped. `[dispatch] lean_max_run` (default
   `"4h"`) sets the cap; a run it stops says so (`stopped after 2h0m0s`).
 - **After a hub restart** the run goes on, and the hub finishes its record.
   A worker's run never depended on the hub's process. A local run the
@@ -2527,8 +2540,25 @@ never the suggested task and never starts itself.
   cancel still signals without the identity check, but refuses a pid
   outside the sane range — one or less, or above `2^22` — instead of
   signaling it. Worker probes are unchanged.
+- **Feedback triage:** a lean `feedback` run lists its decision on each
+  thread in its `run-result:` line. In a repo with the uf scaffold
+  (`.uf/`), the hub checks each against the PR's review threads on GitHub
+  and the commits the run pushed, then writes the feedback-triage 1.1.0
+  artifact `/uf.address-feedback` would, at the next free round in
+  `.uf/artifacts/feedback-triage/`. Each item carries the line as it was
+  reviewed and the time the hub wrote it, so field-outcomes joins it to its
+  review by time. An entry that doesn't check out writes nothing and fails
+  the run.
 
-Epics, auto-dispatch and PR tasks stay on opencode.
+Every run's record, opencode or lean, says what ran it (`harness`), the
+`model`, how it ended (`result`: `done`, `nothing` or `failed`), the `pr`
+it opened or pushed to, and `end_head`. A feedback run also records the
+`round` of its triage artifact and `dispatch_correlation`, the
+correlation id of the newest review dispatch for the PR in its checkout
+when it started. A lean run's `usage` comes from its log: tokens, the
+CLI's cost, turns as steps. `gh-hud runs -json` and the hub API carry them.
+
+Epics and auto-dispatch stay on opencode.
 
 ### Machines
 

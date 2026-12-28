@@ -1,4 +1,4 @@
-# gh-hud — plan: working an issue with Claude Code (issue@claude)
+# gh-hud — plan: working an issue, or a PR's next step, with Claude Code (issue@claude, feedback@claude, ci@claude, rebase@claude)
 
 The lean agent lets a configured `[agents.<name>]` work an issue with a
 Claude Code CLI instead of an opencode session: gh-hud launches `claude`
@@ -39,6 +39,15 @@ tests spawn real child processes; they skip under `-short`.
 | Worker: placement through the candidate loop lands on the configured machine; Sessions lists a running agent with no pane | integration, fake `ssh` and `herdr` | `internal/dispatch`: `TestLeanRemote_PlacedByDispatch`, `TestLeanRemote_SessionsShowsRunning` |
 | Worker: launcher hardening — refuses a stolen log, private exclusive script writes, hostile env tokens scrubbed, probe kill forms locked (init's group never signalled), dash compatibility | integration, real `sh`, fake `claude` | `internal/lean`: `TestLauncher_RefusesAStolenLog`, `TestWriteScript_PrivateAndExclusive`, `TestUnsetEnv_HostileToken`, `TestProbeScript_KillForms`, `TestProbe_Gone`, `TestProbe_GuardRejectsInitGroup`, `TestProbe_Dash` |
 | Worker: shell quoting — a hostile token can't splice a quoted word or a case arm | unit | `internal/lean`: `TestQuote`, `TestCaseTokenSafe`, `TestCasePattern` |
+| PR tasks: `tasks` defaults to issues, refuses `review` and unknowns, leaves its input alone; a PR task is offered only when listed | unit | `internal/config`: `TestAgents_Tasks`, `TestAgents_Refused`, `TestAgentConfig_Takes`, `TestCheckAgents_LeavesInputAlone`; `internal/dispatch`: `TestLean_PRTasksOfferedOnlyWhenListed` |
+| PR tasks: a prompt per task, an unknown task refused, every prompt clean under nameguard | unit | `internal/lean`: `TestPrompt_PerTask`, `TestPrompt_UnknownTask`, `TestPrompt_NameGuard` |
+| PR tasks: `nothing`, threads, model and usage read from the log | unit over log bytes | `internal/lean`: `TestJudgeLean`, `TestJudge_ThreadsModelUsage`, `TestJudge_NoResultNoUsage` |
+| PR tasks: the named PR is the item's own; an issue run can't end `nothing` | unit over the finished record | `internal/dispatch`: `TestReadLean_PRTasks` |
+| PR tasks: done needs a push, `nothing` with a push is done, a push keeps the pre-run head's commits (fast-forward, rebase, conflict-resolved rebase pass; a dropped commit fails) | unit, real git | `internal/dispatch`: `TestJudgeLeanPush`, `TestDroppedCommits` |
+| PR tasks: runs on the PR head and records harness, model, result, PR, end head and usage; done with nothing pushed fails; feedback records its review dispatch and triage round | integration, fake `claude` and `gh`, real git | `internal/dispatch`: `TestLean_CIRunOnThePRHead`, `TestLean_DoneWithoutPushFails`, `TestLean_FeedbackRunLeavesItsRound` |
+| PR tasks: never in the auto plan | unit | `internal/dispatch`: `TestAutoPlan_NeverLean` |
+| Triage artifact: byte for byte the toolkit's render; every refusal; next free round, 0600, no temp left; no scaffold, no write | unit, golden from the toolkit's own renderer | `internal/dispatch`: `TestRenderTriage_MatchesToolkit`, `TestTriageItems_Refused`, `TestTriageItems_ThreadByLaterComment`, `TestReviewerRole`, `TestWriteLeanTriage` |
+| Record: harness and correlation at launch, result and PR, opencode's model, the fields on the wire | unit | `internal/dispatch`: `TestSetStart_HarnessAndCorrelation`, `TestRunResultAndPR`, `TestJudgeSession_Model`, `TestReviewCorrelation`; `internal/api`: `TestRunHarnessFieldsRoundTrip` |
 
 ## Declared deferrals
 

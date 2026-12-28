@@ -8,6 +8,19 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The lean agent takes a PR's next step by hand (lean-pr-tasks):
+  `[agents.claude] tasks` lists what it may take (`issue`, `feedback`,
+  `ci`, `rebase`; default `["issue"]`, so nothing changes until you list
+  more). Each task has its own prompt and runs on the PR's head. A PR task
+  can end `nothing` when there was nothing to change; `done` needs a push
+  that keeps every commit the branch had. A lean `feedback` run leaves the
+  feedback-triage 1.1.0 artifact the toolkit would, checked against the
+  PR's review threads.
+- Every run record says what ran it and how it went (run-record-harness):
+  `harness`, `model`, `result`, `pr`, `end_head`, and for feedback `round`
+  and `dispatch_correlation`, on state, `gh-hud runs -json` and the hub
+  API. Lean runs now record their usage from the log.
+
 - A fleet rollout drains a machine only for changes that reach it. For a
   range beyond tool pins, gh-hud asks the machine what would change there
   (`fleet-apply --plan`), and asks the dotfiles repo's
