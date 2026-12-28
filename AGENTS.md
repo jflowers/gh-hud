@@ -82,10 +82,11 @@ Reviews flag these more than anything else:
 - Tests must not read the developer's own git config, `gh` login or state
   directory.
 
-CI fails under the coverage floor in `ci.yml`, over the Gaze ceilings there
-(CRAPload and GazeCRAPload), or when vibe-check finds a package's coupling or
-cohesion got worse. All three block the merge. Raise a floor or lower a
-ceiling as numbers improve; never loosen one to merge.
+CI fails under the coverage floor in `ci.yml`, when Gaze's gate finds a
+function the PR added, or made worse, with a CRAP or GazeCRAP score over the
+thresholds in `.gaze.yaml` (15), or when vibe-check finds a package's
+coupling or cohesion got worse. All three block the merge. Raise the floor
+as coverage grows; never lower it or raise a threshold to merge.
 
 ## Making a change
 

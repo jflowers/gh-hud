@@ -3776,9 +3776,16 @@ job summary (it needs the `OPENCODE_CONFIG_CONTENT` secret, and skips with
 a notice without it). The report is for reading and isn't part of `CI OK`.
 
 Two quality gates run on code pull requests, and `CI OK` needs both, so
-either one blocks the merge. `Gaze Gate` scores the same coverage without
-AI and fails when CRAPload goes over 235 or GazeCRAPload over 71, main's own
-numbers: a PR can't add a risky function without fixing one.
+either one blocks the merge, as does a gate that was skipped or cancelled.
+`Gaze Gate` is gaze's reusable gate, without AI. It judges what the PR
+changed, not the repo's totals: it scores the packages the PR touched at the
+PR and at its base commit, and fails when the PR adds a function with a CRAP
+or GazeCRAP score over 15 or makes one worse while it is over 15. A PR that
+touches a function already over 15 without making it worse passes. The
+thresholds are `baseline.*` in `.gaze.yaml`. The base side's coverage comes
+from a `Base coverage` job that runs the same test command on the base
+commit, alongside the PR's tests; coverage missing on either side fails the
+gate.
 `structural-gate` runs vibe-check on the base and the head and fails when a
 package's coupling or cohesion gets worse. It needs a vibe-check release
 built with gh-hud's Go or newer; see the job's comment.
