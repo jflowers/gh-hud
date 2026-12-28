@@ -635,27 +635,27 @@ func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(con
 	}
 	stopped := exit == nil || *exit == 128+int(syscall.SIGTERM)
 	if stopped && time.Since(r.StartedAt) > maxRun {
-		f := leanFailed(o.summary, "stopped after "+maxRun.String())
-		f.model, f.usage = o.model, o.usage
-		return f
+		return leanFailedAs(o, "stopped after "+maxRun.String())
 	}
 	if pr == 0 {
 		return o
 	}
-	fail := func(why string) outcome {
-		o.code, o.reason, o.status = leanFailed("", why).code, truncateRunes(why, 300), lean.StatusFailed
+	return checkLeanPR(ctx, r, o, read)
+}
+
+// checkLeanPR checks the pull request a successful run named: a PR task
+// must name its own (what it pushed is judged once the checkout is
+// inspected, judgeLeanAfter); an issue run's must be open or merged, the
+// operator's, and updated by the run. read nil uses GitHub.
+func checkLeanPR(ctx context.Context, r Record, o outcome, read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
+	pr := o.pr
+	switch {
+	case r.Task.onPRHead() && pr != r.Num:
+		return leanFailedAs(o, fmt.Sprintf("the agent named pull request #%d, not this run's #%d", pr, r.Num))
+	case r.Task.onPRHead():
 		return o
-	}
-	if r.Task.onPRHead() {
-		// A PR task answers for its own PR; what it pushed is judged
-		// once the checkout is inspected (judgeLeanAfter).
-		if pr != r.Num {
-			return fail(fmt.Sprintf("the agent named pull request #%d, not this run's #%d", pr, r.Num))
-		}
-		return o
-	}
-	if o.status == lean.StatusNothing {
-		return fail("the agent reported nothing to do, but an issue run must open a pull request")
+	case o.status == lean.StatusNothing:
+		return leanFailedAs(o, "the agent reported nothing to do, but an issue run must open a pull request")
 	}
 	if read == nil {
 		read = lean.ReadPull
@@ -665,9 +665,9 @@ func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(con
 	case err != nil:
 		return outcome{summary: o.summary, reason: fmt.Sprintf("couldn't check pull request #%d: %v", pr, err), model: o.model, usage: o.usage}
 	case p.State != "open" && p.MergedAt == nil:
-		return fail(fmt.Sprintf("the agent named pull request #%d, which is closed", pr))
+		return leanFailedAs(o, fmt.Sprintf("the agent named pull request #%d, which is closed", pr))
 	case !strings.EqualFold(p.User.Login, me) || p.UpdatedAt.Before(r.StartedAt.Add(-tuiSessionSkew)):
-		return fail(fmt.Sprintf("the agent named pull request #%d, which this run didn't open or update", pr))
+		return leanFailedAs(o, fmt.Sprintf("the agent named pull request #%d, which this run didn't open or update", pr))
 	}
 	return o
 }

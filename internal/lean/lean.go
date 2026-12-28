@@ -299,6 +299,41 @@ type Verdict struct {
 // written) say. A run that claims a pull request returns its number, for
 // the caller to check.
 func Judge(log []byte, exit *int) (Verdict, int) {
+	res, v := scan(log)
+	fail := func(summary, why string) (Verdict, int) {
+		one := 1
+		v.Code, v.Summary, v.Reason, v.Status = &one, summary, why, StatusFailed
+		return v, 0
+	}
+	if res == nil {
+		why := "the agent was stopped before it finished"
+		if exit != nil {
+			why = fmt.Sprintf("claude exited %d without a result", *exit)
+		}
+		return fail("", why)
+	}
+	summary := strings.TrimSpace(res.Result)
+	if res.IsError || (exit != nil && *exit != 0) {
+		why := summary
+		if why == "" {
+			why = "claude reported an error"
+		}
+		return fail(summary, why)
+	}
+	r, err := parseResult(res.Result)
+	if err == nil {
+		err = r.check()
+	}
+	if err != nil {
+		return fail(summary, err.Error())
+	}
+	zero := 0
+	v.Code, v.Summary, v.Status, v.Threads = &zero, summary, r.Status, r.Threads
+	return v, r.PR
+}
+
+// scan reads a log's result event, and the model and usage it reports.
+func scan(log []byte) (*event, Verdict) {
 	var res *event
 	var v Verdict
 	tools := 0
@@ -312,44 +347,26 @@ func Judge(log []byte, exit *int) (Verdict, int) {
 			tools += toolUses(e)
 		}
 	}
-	fail := func(summary, why string) (Verdict, int) {
-		one := 1
-		v.Code, v.Summary, v.Reason, v.Status = &one, summary, why, StatusFailed
-		return v, 0
-	}
-	if res == nil {
-		why := "the agent was stopped before it finished"
-		if exit != nil {
-			why = fmt.Sprintf("claude exited %d without a result", *exit)
+	if res != nil {
+		v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: tools}
+		if u := res.Usage; u != nil {
+			v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
 		}
-		return fail("", why)
 	}
-	v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: tools}
-	if u := res.Usage; u != nil {
-		v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
-	}
-	summary := strings.TrimSpace(res.Result)
-	if res.IsError || (exit != nil && *exit != 0) {
-		why := summary
-		if why == "" {
-			why = "claude reported an error"
-		}
-		return fail(summary, why)
-	}
-	r, err := parseResult(res.Result)
+	return res, v
+}
+
+// check refuses a run-result line that isn't a success naming a PR.
+func (r result) check() error {
 	switch {
-	case err != nil:
-		return fail(summary, err.Error())
 	case r.Status == StatusFailed:
-		return fail(summary, "the agent couldn't finish: "+r.Why)
+		return errors.New("the agent couldn't finish: " + r.Why)
 	case r.Status != StatusDone && r.Status != StatusNothing:
-		return fail(summary, fmt.Sprintf("the agent's %s line has status %q", resultLine, r.Status))
+		return fmt.Errorf("the agent's %s line has status %q", resultLine, r.Status)
 	case r.PR <= 0:
-		return fail(summary, "the agent's "+resultLine+" line names no pull request")
+		return errors.New("the agent's " + resultLine + " line names no pull request")
 	}
-	zero := 0
-	v.Code, v.Summary, v.Status, v.Threads = &zero, summary, r.Status, r.Threads
-	return v, r.PR
+	return nil
 }
 
 // toolUses counts the tool calls in an assistant event.
