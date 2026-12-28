@@ -400,6 +400,15 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A PR no longer stays stuck at "ran, nothing changed" when the failing
+  check that held its review clears. Passing on a re-run doesn't update the
+  PR, so auto-dispatch saw nothing new and never reviewed it again. It now
+  reviews once more when every check passes on the commit it last reviewed.
+- Reviews of this repo block only on the quality gates `CI OK` needs, the
+  Gaze Gate and the Structural Gate (`.uf/quality-gates.yaml`). A Gaze AI
+  Report whose runner died used to turn an approval into a change request,
+  though `main` doesn't require it.
+
 - A lean run on the hub that traps or ignores SIGTERM no longer outlives
   a cancel or the `lean_max_run` cap. Both sent only SIGTERM, which the
   run's wrapper traps until the agent is gone, so a wedged agent kept its

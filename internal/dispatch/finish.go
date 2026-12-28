@@ -70,6 +70,10 @@ type Run struct {
 	// Fingerprint is the PR/issue state the run started from (task, ref,
 	// updated-at); the auto pipeline compares it to the current state.
 	Fingerprint string
+
+	// start is the PR state the run started from (Record.Start); nil for
+	// an issue. Only the hub works out stages, so clients aren't sent it.
+	start *StartState
 	// HumanNeeded: the agent handed a decision to a person (auto-question's
 	// escalation) and stopped; the run counts as failed.
 	HumanNeeded bool
@@ -174,7 +178,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 			SessionID: r.SessionID, PaneID: r.PaneID, WSID: r.WSID, Log: r.Log,
 			Reason: reason, Summary: r.Summary, Left: r.Left, Pushed: r.Pushed,
-			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint,
+			Branch: r.Branch, Cleaned: r.Cleaned, Fingerprint: r.Fingerprint, start: r.Start,
 			HumanNeeded: r.HumanNeeded, Moot: r.Moot, IndexHealth: r.IndexHealth, Opencode: r.Opencode, Agent: r.Agent,
 			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen, Usage: r.Usage,
 			Harness: r.Harness, Model: r.Model, Result: r.Result, PR: r.PR, EndHead: r.EndHead,

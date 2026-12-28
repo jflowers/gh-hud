@@ -520,6 +520,13 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 		// A finding that lapsed (the base, the checks or the fix PR moved
 		// on) no longer explains the run, so the step can run again.
 		lapsed := task == TaskCI && last.Finding != nil
+		// A review can hold its verdict on a check main doesn't require,
+		// which no ci step is due for. Once the checks pass on the same
+		// commit the review is worth another go. The new run starts from
+		// passing checks, so this can't repeat.
+		if task == TaskReview && last.Status == RunOK && checksCleared(last.start, it) {
+			lapsed = true
+		}
 		if task == TaskCI && last.FindingPending && last.Fingerprint == fingerprint(task, it) {
 			return Stage{Kind: StageWait, Task: task, Reason: "supervisor reading the run"}
 		}

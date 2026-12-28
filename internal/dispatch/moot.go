@@ -63,6 +63,14 @@ func startState(it model.Item) *StartState {
 	return &StartState{Head: it.HeadOID, Merge: it.Merge, CI: it.CI, OtherAppr: it.OtherAppr}
 }
 
+// checksCleared reports whether the PR had a failing check when a run
+// started from s and has none now, on the same commit. A check that passes
+// on a re-run doesn't move the PR's UpdatedAt, so the fingerprint misses it.
+func checksCleared(s *StartState, it model.Item) bool {
+	return s != nil && s.Head != "" && s.Head == it.HeadOID &&
+		s.CI == model.CIFail && it.CI == model.CIOK
+}
+
 // mootReason is why r's task is no longer needed given the current item,
 // or "" when it still is. Closed and merged items aren't in the items, so
 // mootClosed covers them.
