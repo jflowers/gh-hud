@@ -148,7 +148,7 @@ true >"$log" 2>/dev/null || done_ 1
 ` + stopTrap + `ps -o pgid= -p $$ | tr -d ' ' >"$log.pgid.tmp" && mv "$log.pgid.tmp" "$log.pgid"
 ` + unsetEnv(dropTokens) + `cd -- ` + Quote(dir) + ` || done_ 1
 bin=$(command -v claude) || { echo "claude isn't installed" >>"$log"; done_ 127; }
-"$bin" ` + strings.Join(q, " ") + ` </dev/null >>"$log" 2>&1 &
+agent_ "$bin" ` + strings.Join(q, " ") + ` </dev/null >>"$log" 2>&1 &
 ` + stopStarted + `tail -n +1 -f "$log" 2>/dev/null &
 show=$!
 while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done

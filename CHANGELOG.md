@@ -407,6 +407,10 @@ under [Unreleased] until a release tags them.
   is 15 seconds old, as a worker's run already did. A cancel from before
   a hub restart gets the same grace from the restarted hub's first check.
 
+- Cancelling a lean run just as it starts now stops its agent within
+  seconds. bash 3.2, macOS's `sh`, could throw the stop away while the
+  launcher set its trap, or put it off until the agent had ended, so the
+  agent worked on until the hub's SIGKILL.
 - A lean run that exits without the CLI's result says why: its failure
   reason carries what claude wrote to stderr (`claude exited 1 without a
   result: Error: Invalid API key`), wherever a run's failure reason
