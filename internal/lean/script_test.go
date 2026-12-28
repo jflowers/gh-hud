@@ -137,3 +137,97 @@ func TestScript_StopRightAfterStart(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// stoppedRun runs body as a launcher's sh -c in its own process group and
+// waits for it. A launcher that lost its stop runs its 30s agent to the
+// end, so it is killed, and reported, long before that.
+func stoppedRun(t *testing.T, body string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("sh", append([]string{"-c", body, "sh"}, args...)...) //nolint:gosec // G204: the test's own launcher
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+		t.Fatal("the stop was lost: the agent ran on")
+	}
+}
+
+func TestScript_StopWhileTheTrapIsSet(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns live children")
+	}
+	bin, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep isn't installed")
+	}
+	// bash 3.2 ignores TERM for a moment as it installs a TERM trap. Here
+	// the launcher ignores it by itself and the whole group is stopped
+	// right then, so the stop always lands in that moment.
+	if strings.Count(Script, stopTrap) != 1 {
+		t.Fatalf("the launcher doesn't set its trap once:\n%s", Script)
+	}
+	body := strings.Replace(Script, stopTrap, "trap '' TERM; kill -TERM 0\n"+stopTrap, 1)
+	exit := filepath.Join(t.TempDir(), "run.exit")
+	stoppedRun(t, body, exit, bin, "30")
+	if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
+		t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+	}
+}
+
+// A stop just before the launcher blocks in wait runs its trap only once
+// the agent has ended (bash 3.2), so by then the group's own TERM has to
+// end the agent. The launcher's wait is replaced by one that first sends
+// TERM to the agent alone, and the agent's process swallows TERM for its
+// first second, as it does for an instant while it still has the
+// launcher's trap. A launcher that doesn't wait for it loses the stop.
+func TestStop_AgentTakesTERMOnceTheLauncherWaits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns live children")
+	}
+	const lateStop = `wait() {
+	if [ "$1" = "$pid" ] && [ -z "$sent" ]; then sent=1; sleep 0.3; kill -TERM "$pid"; fi
+	command wait "$@"
+}
+`
+	slowStart := func(t *testing.T, launcher string) string {
+		t.Helper()
+		const fn = "agent_() { "
+		if strings.Count(launcher, fn) != 1 {
+			t.Fatalf("the launcher doesn't define agent_ once:\n%s", launcher)
+		}
+		return lateStop + strings.Replace(launcher, fn, fn+"trap '' TERM; sleep 1; ", 1)
+	}
+	t.Run("local", func(t *testing.T) {
+		// sleep, unlike nativeClaude's Go, keeps ignoring a TERM it was
+		// started with ignored, so agent_ has to reset it.
+		bin, err := exec.LookPath("sleep")
+		if err != nil {
+			t.Skip("sleep isn't installed")
+		}
+		exit := filepath.Join(t.TempDir(), "run.exit")
+		stoppedRun(t, slowStart(t, Script), exit, bin, "30")
+		if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
+			t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+		}
+	})
+	t.Run("worker", func(t *testing.T) {
+		nativeClaude(t)
+		dir := t.TempDir()
+		script := filepath.Join(dir, "run.jsonl.sh")
+		if err := os.WriteFile(script, []byte(slowStart(t, Launcher(dir, []string{"30"}))), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stoppedRun(t, `exec sh "$1"`, script)
+		exit := ExitFile(filepath.Join(dir, "run.jsonl"))
+		if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
+			t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+		}
+	})
+}

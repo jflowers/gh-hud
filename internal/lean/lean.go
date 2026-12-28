@@ -48,8 +48,10 @@ const (
 	// stopTrap has it outlive a cancel's SIGTERM until the agent is
 	// gone, so nothing is still writing when the checkout is cleaned up,
 	// and passes the stop on however it lands around the agent's start.
+	// The hub can stop it from the moment sh starts, so stopWitness and
+	// stopWitnessed cover the stop that lands while the trap is being set.
 	Script = `f=$1; shift
-` + stopTrap + `"$@" &
+` + stopWitness + stopTrap + stopWitnessed + `agent_ "$@" &
 ` + stopStarted + `while :; do wait "$pid"; rc=$?; kill -0 "$pid" 2>/dev/null || break; done
 kill $nudge 2>/dev/null
 echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
@@ -57,28 +59,56 @@ echo "$rc" >"$f.tmp" && mv "$f.tmp" "$f"; exit "$rc"`
 
 // stopTrap is the shell that keeps a launcher alive through a stop
 // (SIGTERM to its process group) and passes the stop on to the agent it
-// starts. One TERM isn't enough: a stop that lands while the launcher is
-// forking (macOS doesn't restart fork for a pending signal) never reaches
-// the newborn child, and one that lands just after can be lost while the
-// child still has this trap. So once the agent's pid is known, a stop
-// starts a helper that re-sends TERM after a second and then after gaps
-// that grow. An agent that traps TERM to shut down defers a TERM that
-// lands mid-trap and starts the trap over; at a fixed one-second cadence
-// that resonates with a trap a second or longer, and the agent never
-// gets a quiet window to finish. The gaps stay small besides: the helper
-// is killed mid-sleep once the agent is gone, and that orphaned sleep
-// must not linger in the group a stop leaves behind. The launcher runs
-// stopStarted right after the agent's fork, then waits.
-const stopTrap = `stop= pid= nudge=
+// starts with agent_. The group's TERM isn't enough: a stop that lands
+// while the launcher is forking (macOS doesn't restart fork for a pending
+// signal) never reaches the newborn child, and one that lands just after
+// is lost while the child still has this trap. So once the agent's pid is
+// known, a stop starts a helper that re-sends TERM after a second and then
+// after gaps that grow. An agent that traps TERM to shut down defers a
+// TERM that lands mid-trap and starts the trap over; at a fixed one-second
+// cadence that resonates with a trap a second or longer, and the agent
+// never gets a quiet window to finish. The gaps stay small besides: the
+// helper is killed mid-sleep once the agent is gone, and that orphaned
+// sleep must not linger in the group a stop leaves behind.
+//
+// The trap itself can come too late: bash 3.2, macOS's sh, doesn't look
+// for a pending trap as wait blocks, so a stop that lands just before runs
+// the trap only once the agent has ended. agent_ therefore gives TERM its
+// default action back and then tells the launcher so with USR1. A stop
+// after that ends the agent directly; one before it is handled while the
+// launcher is still in stopStarted, which it runs right after the agent's
+// fork and before it waits.
+const stopTrap = `stop= pid= nudge= up=
 nudge_() { [ -n "$nudge" ] || { ( for g in 1 1.5 3; do sleep "$g"; kill -TERM "$pid" 2>/dev/null || exit; done ) & nudge=$!; }; }
+agent_() { trap - TERM; kill -USR1 $$; exec "$@"; }
+trap 'up=1' USR1
 trap 'stop=1; [ -z "$pid" ] || nudge_' TERM
 `
 
 // stopStarted follows the agent's fork in a launcher that set stopTrap:
-// it notes the agent's pid and passes on a stop that came before it.
+// it notes the agent's pid, waits until the group's TERM can end the agent
+// (or the agent is gone), and passes on a stop that came before that. The
+// redirect hides the shell's "Terminated" line for a sleep the stop ends.
 const stopStarted = `pid=$!
+until [ -n "$up" ] || ! kill -0 "$pid"; do sleep 0.01; done 2>/dev/null
 [ -z "$stop" ] || nudge_
 `
+
+// stopWitness and stopWitnessed go before and after stopTrap in a launcher
+// that can be stopped before its trap is set. bash 3.2 ignores a signal
+// while it installs that signal's trap, so a stop landing then is thrown
+// away. The witness is forked first and has no trap, so that stop ends it:
+// a status of 143 rather than the KILL's 137 says there was one. It sleeps
+// only a second because a stop during its own fork can leave it orphaned.
+//
+//nolint:gosec // G101: shell scripts; they hold no credential
+const (
+	stopWitness = `sleep 1 & witness=$!
+`
+	stopWitnessed = `{ kill -KILL "$witness"; wait "$witness"; } 2>/dev/null
+[ $? -ne 143 ] || stop=1
+`
+)
 
 // Boundary is the rule every lean run gets in its system prompt. The
 // prompt names an item; the agent then reads that item's text, and the
