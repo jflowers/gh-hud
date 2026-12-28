@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os/exec"
 	"regexp"
@@ -553,7 +554,7 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	}
 	switch {
 	case r.Agent != "":
-		o = readLean(ctx, r, d.leanMaxRun(), func(ctx context.Context, path string) ([]byte, error) { return leanFile(ctx, m, path) }, d.leanPull)
+		o = readLean(ctx, r, d.leanMaxRun(), func(ctx context.Context, path string, w io.Writer) error { return leanStream(ctx, m, path, w) }, d.leanPull)
 	case !o.unreachable:
 		o = d.readOutcome(ctx, m, r.Dir, id)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 
@@ -143,8 +144,18 @@ func machineScript(dir string, argv []string) string {
 // quoted ssh command argument so the remote shell cannot mis-split it,
 // and everything it starts ends when gh-hud stops waiting.
 func (m Machine) runScript(ctx context.Context, script string) (string, error) {
-	var out, errb strings.Builder
-	if err := sshCommand(ctx, m, script, &out, &errb); err != nil {
+	var out strings.Builder
+	if err := m.streamScript(ctx, script, &out); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+// streamScript is runScript writing the script's stdout to w as it comes,
+// for output too big to hold whole.
+func (m Machine) streamScript(ctx context.Context, script string, w io.Writer) error {
+	var errb strings.Builder
+	if err := sshCommand(ctx, m, script, w, &errb); err != nil {
 		msg := strings.TrimSpace(errb.String())
 		if msg == "" {
 			msg = err.Error()
@@ -154,11 +165,11 @@ func (m Machine) runScript(ctx context.Context, script string) (string, error) {
 		// auth); a timeout kills it. Either way the command never ran.
 		var ee *exec.ExitError
 		if ctx.Err() != nil || errors.As(err, &ee) && ee.ExitCode() == 255 {
-			return "", unreachableError(msg)
+			return unreachableError(msg)
 		}
-		return "", errors.New(msg)
+		return errors.New(msg)
 	}
-	return out.String(), nil
+	return nil
 }
 
 // errUnreachable marks an ssh failure where the command never ran on the

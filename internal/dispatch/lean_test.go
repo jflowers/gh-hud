@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -489,8 +490,10 @@ func TestLean_PlacedOnItsMachines(t *testing.T) {
 // The transcript rendering's exactness test lives in internal/lean
 // (TestLeanTranscript), next to the protocol code it exercises.
 
-// readLocal reads a lean run's files on the hub.
-func readLocal(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) }
+// readLocal streams a lean run's files on the hub.
+func readLocal(ctx context.Context, path string, w io.Writer) error {
+	return leanStream(ctx, Machine{Local: true}, path, w)
+}
 
 // leanPgid must never hand back a group of 1 or less. The worker writes
 // the pgid file, so a corrupt or planted one can read as 1, and a probe

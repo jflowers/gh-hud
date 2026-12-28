@@ -415,6 +415,12 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Lean run logs on the hub no longer pile up or spike its memory (#671).
+  The state dir's `logs/` keeps the newest 50 lean logs and their exit
+  status files, never pruning a run still going, and a finished run's
+  log is judged as it streams, from the hub's disk or a worker's over
+  ssh, instead of read whole.
+
 - A PR no longer stays stuck at "ran, nothing changed" when the failing
   check that held its review clears. Passing on a re-run doesn't update the
   PR, so auto-dispatch saw nothing new and never reviewed it again. It now

@@ -25,9 +25,11 @@ package dispatch
 // lives in internal/lean; this file is dispatch's side of it.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,6 +122,67 @@ func leanFile(ctx context.Context, m Machine, path string) ([]byte, error) {
 	}
 	out, err := m.Run(ctx, "", "cat", path)
 	return []byte(out), err
+}
+
+// leanStream copies a lean run's file on the machine that ran it to w as
+// it reads it, so a log of any size is never held whole (#671).
+func leanStream(ctx context.Context, m Machine, path string, w io.Writer) error {
+	if !m.Local {
+		return m.streamScript(ctx, machineScript("", []string{"cat", path}), w)
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: a run's own log, named by leanLogName
+	if err != nil {
+		return err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	_, err = io.Copy(w, f)
+	return err
+}
+
+// leanKeepLogs is how many lean run logs the hub's logs directory keeps,
+// with their exit-status files; a run still going keeps its log however
+// old it is.
+const leanKeepLogs = 50
+
+// pruneLeanLogs removes the oldest lean run logs in dir, beyond the
+// newest leanKeepLogs, with the exit-status files beside them; a log in
+// live, a run not finished, stays. The opencode logs sharing dir aren't
+// lean's to prune. Names start with the time in nanoseconds, so their
+// order is the runs'.
+func pruneLeanLogs(dir string, live map[string]bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var logs []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".jsonl") && e.Type().IsRegular() {
+			logs = append(logs, filepath.Join(dir, e.Name()))
+		}
+	}
+	if len(logs) <= leanKeepLogs {
+		return
+	}
+	for _, log := range logs[:len(logs)-leanKeepLogs] {
+		if live[log] {
+			continue
+		}
+		for _, p := range []string{log, lean.ExitFile(log), lean.ExitFile(log) + ".tmp"} {
+			_ = os.Remove(p)
+		}
+	}
+}
+
+// liveLeanLogsLocked is the logs of the lean runs not finished yet.
+// d.mu is held.
+func (d *Dispatcher) liveLeanLogsLocked() map[string]bool {
+	live := map[string]bool{}
+	for _, r := range d.records {
+		if r.Agent != "" && !finished(r) {
+			live[r.Log] = true
+		}
+	}
+	return live
 }
 
 // leanArgs is the run's claude argv, and its session.
@@ -244,7 +307,9 @@ func (d *Dispatcher) dispatchLean(ctx context.Context, task Task, it model.Item,
 	// error becomes the dispatch's, while the record above stays in
 	// memory for the reaper.
 	saveErr := d.saveStateLocked()
+	live := d.liveLeanLogsLocked()
 	d.mu.Unlock()
+	pruneLeanLogs(logsDir, live)
 	// The child runs on both paths, and the in-memory record must be
 	// reaped when it ends, so exactly one goroutine waits on it whether
 	// the save worked or not.
@@ -681,21 +746,22 @@ func leanFailed(summary, reason string) outcome {
 }
 
 // readLean is a finished lean run's outcome; maxRun is the cap the run
-// was stopped under (Options.LeanMaxRun). file reads the run's files
-// where it ran. read overrides how the pull request a run claims is
+// was stopped under (Options.LeanMaxRun). stream copies the run's files
+// where it ran, so the log is judged as it comes, never held whole. read overrides how the pull request a run claims is
 // checked; nil uses GitHub.
-func readLean(ctx context.Context, r Record, maxRun time.Duration, file func(context.Context, string) ([]byte, error), read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
-	log, err := file(ctx, r.Log)
-	if err != nil {
+func readLean(ctx context.Context, r Record, maxRun time.Duration, stream func(context.Context, string, io.Writer) error, read func(context.Context, string, int) (lean.Pull, string, error)) outcome {
+	var scan lean.Scan
+	if err := stream(ctx, r.Log, &scan); err != nil {
 		return outcome{reason: "read the run's log: " + err.Error()}
 	}
 	var exit *int
-	if b, err := file(ctx, lean.ExitFile(r.Log)); err == nil {
-		if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+	var b bytes.Buffer
+	if err := stream(ctx, lean.ExitFile(r.Log), &b); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(b.String())); err == nil {
 			exit = &n
 		}
 	}
-	v, pr := lean.Judge(log, exit)
+	v, pr := scan.Judge(exit)
 	o := outcome{
 		code: v.Code, summary: truncateRunes(v.Summary, summaryMax), reason: truncateRunes(v.Reason, 300),
 		status: v.Status, pr: pr, threads: v.Threads, model: v.Model, usage: leanUsage(v.Usage),
