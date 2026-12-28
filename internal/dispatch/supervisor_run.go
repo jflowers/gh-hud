@@ -714,6 +714,19 @@ func noAnswerSummary(err error) string {
 	return "the supervisor found no answer: " + clip(err.Error(), refusalJoinBound)
 }
 
+// ensureSupervisorFile writes want to path unless the file there already
+// holds it, so every run starts from the agent and auto-question config
+// this build ships. A write that fails refuses the run with failMsg.
+func ensureSupervisorFile(path string, want []byte, failMsg string) error {
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, want) {
+		return nil
+	}
+	if !writeAtomic(path, want) {
+		return errors.New(failMsg)
+	}
+	return nil
+}
+
 // askAgent runs the read-only hud-supervisor agent on a brief until check
 // accepts its output, at most twice: a refused answer gets exactly one
 // retry (FR-005), never more — its prompt is the refused-answer heading
@@ -739,17 +752,13 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 		}
 	}
 	agentFile := filepath.Join(cfgDir, "agents", supervisorAgentName+".md")
-	if old, err := os.ReadFile(agentFile); err != nil || !bytes.Equal(old, supervisorAgentMD) {
-		if !writeAtomic(agentFile, supervisorAgentMD) {
-			return "", errors.New("can't write the supervisor agent")
-		}
+	if err := ensureSupervisorFile(agentFile, supervisorAgentMD, "can't write the supervisor agent"); err != nil {
+		return "", err
 	}
 	aqFile := filepath.Join(cfgDir, autoQuestionFile)
 	aq := supervisorAutoQuestion(d.o().Supervisor)
-	if old, err := os.ReadFile(aqFile); err != nil || !bytes.Equal(old, aq) {
-		if !writeAtomic(aqFile, aq) {
-			return "", errors.New("can't write the supervisor's auto-question config")
-		}
+	if err := ensureSupervisorFile(aqFile, aq, "can't write the supervisor's auto-question config"); err != nil {
+		return "", err
 	}
 	run := d.supervisorRun
 	if run == nil {
@@ -781,17 +790,24 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 		if ctx.Err() != nil {
 			break
 		}
-		refusal := "## Your previous answer was refused\n" + perr.Error() +
-			"\nAnswer again: end with exactly one fenced json block holding one allowed answer.\n"
-		// Retry in the same session, so the agent keeps what it found; a
-		// run that left no session starts over with the whole brief.
-		if session = agentSession(out); session != "" {
-			prompt = refusal
-		} else {
-			prompt = brief + "\n\n" + refusal
-		}
+		session = agentSession(out)
+		prompt = retryPrompt(brief, perr, session)
 	}
 	return logPath, joinRefusals(firstErr, lastErr)
+}
+
+// retryPrompt is the prompt for the one retry a refused answer gets
+// (FR-005): the refused-answer heading plus check's error. In the session
+// the run reported it goes alone, so the agent keeps what it found and
+// need only fix the answer; a run that left no session starts over with
+// the whole brief ahead of it.
+func retryPrompt(brief string, perr error, session string) string {
+	refusal := "## Your previous answer was refused\n" + perr.Error() +
+		"\nAnswer again: end with exactly one fenced json block holding one allowed answer.\n"
+	if session != "" {
+		return refusal
+	}
+	return brief + "\n\n" + refusal
 }
 
 // autoQuestionFile is the auto-question plugin's config file in an
