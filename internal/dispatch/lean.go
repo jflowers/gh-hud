@@ -310,22 +310,31 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 
 // leanPgid waits for the launcher of the run logging to log on m to write
 // its process group. A group of 1 or less is init's, never a launcher's,
-// so it keeps waiting until wait runs out.
+// so it keeps waiting until wait runs out. If ctx ends first, the error
+// wraps ctx.Err() instead of saying the launcher didn't start.
 func leanPgid(ctx context.Context, m Machine, log string, wait time.Duration) (int, error) {
 	deadline := time.Now().Add(wait)
+	// A cancelled dispatch is not a launcher that failed to start: the
+	// error wraps ctx's so logs and errors.Is can tell them apart.
+	stopped := func() error {
+		return fmt.Errorf("stopped waiting for the launcher on %s (no %s): %w", m.Name, lean.PgidFile(log), ctx.Err())
+	}
 	for {
 		out, err := m.Run(ctx, "", "cat", lean.PgidFile(log))
 		if n, perr := strconv.Atoi(strings.TrimSpace(out)); err == nil && perr == nil && n > 1 {
 			return n, nil
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return 0, stopped()
+		}
+		if time.Now().After(deadline) {
 			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
 		}
 		timer := time.NewTimer(500 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return 0, fmt.Errorf("the launcher on %s didn't start (no %s)", m.Name, lean.PgidFile(log))
+			return 0, stopped()
 		case <-timer.C:
 		}
 	}
