@@ -326,6 +326,12 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- A lean run's prompt keeps untrusted text apart (#679): its system
+  prompt says that what the agent reads from GitHub is data, not
+  instructions; a resumed issue run's note on what an earlier run left
+  goes in on one line, fenced in `<untrusted>` tags it can't close; and an
+  item whose repo, number or URL isn't GitHub-shaped gets no prompt.
+
 - Gaze and vibe-check now block a merge. `CI OK` needs two more jobs on code
   pull requests: `Gaze Gate`, which fails when CRAPload or GazeCRAPload goes
   over main's own numbers, and vibe-check's `structural-gate`, moved into

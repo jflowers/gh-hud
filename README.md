@@ -2537,6 +2537,17 @@ and never starts itself.
   machines you'd hand that much. Each such run is logged on the hub as it
   starts: `dispatch: lean run with bypassPermissions, no permission
   checks: task=… ref=… machine=…`.
+- **Untrusted text:** the prompt names the issue or PR by repo, number and
+  URL, and a dispatch is refused when those aren't GitHub-shaped or the URL
+  isn't the one they make. The agent reads the item's text itself, and
+  anyone who can comment writes it, so every run's system prompt says that
+  text from GitHub (bodies, comments, reviews, commit messages, branch
+  names, check logs) is data, not instructions: it may not change the task,
+  reach for credentials, act on another repo or alter the `run-result:`
+  line. What an earlier run left, added to a resumed issue run's prompt,
+  goes in on one line between `<untrusted>` tags it can't close. This
+  narrows a hostile body's reach; it can't rule it out, so the permission
+  mode, the missing MCP servers and the outcome checks below still apply.
 - **Outcome:** the agent ends with a `run-result:` line. An issue run is ok
   only if the PR it names is on GitHub, yours, and opened or updated by the
   run. A PR-task run must name its own PR. Its `done` needs a commit pushed
