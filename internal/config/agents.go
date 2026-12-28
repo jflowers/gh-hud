@@ -10,6 +10,15 @@ import (
 // ("issue@claude").
 const AgentClaude = "claude"
 
+// AgentTasks are the tasks a lean agent can take: each has its own prompt
+// (internal/lean's prompts/). review is not one: a lean review would post
+// a verdict nobody judged.
+var AgentTasks = []string{"issue", "feedback", "ci", "rebase"}
+
+// DefaultAgentTasks is what an agent takes when [agents.<name>] lists no
+// tasks.
+var DefaultAgentTasks = []string{"issue"}
+
 // DefaultPermissionMode is the permission mode a lean agent runs under
 // when [agents.<name>] names none.
 const DefaultPermissionMode = "auto"
@@ -37,6 +46,18 @@ type AgentConfig struct {
 	// a [[machines]] name. Empty is the hub only. Each needs the CLI
 	// installed and logged in.
 	Machines []string `toml:"machines"`
+	// Tasks are the tasks the agent may take, by base name ("issue",
+	// "feedback", "ci", "rebase"). Empty is DefaultAgentTasks.
+	Tasks []string `toml:"tasks"`
+}
+
+// Takes reports whether the agent may take task, a base task name.
+func (a AgentConfig) Takes(task string) bool {
+	tasks := a.Tasks
+	if len(tasks) == 0 {
+		tasks = DefaultAgentTasks
+	}
+	return slices.Contains(tasks, task)
 }
 
 // RunsOn reports whether the agent may run on the machine named name
@@ -73,11 +94,23 @@ func checkAgents(agents map[string]AgentConfig, machines []Machine) error {
 		if modes := []string{"auto", "bypassPermissions"}; !slices.Contains(modes, a.PermissionMode) {
 			return fmt.Errorf("[agents.%s]: permission_mode %q: want %s", name, a.PermissionMode, strings.Join(modes, " or "))
 		}
+		// Fresh slices, so the caller's tables are never written through.
+		a.Machines = slices.Clone(a.Machines)
 		for i, m := range a.Machines {
 			if err := agentMachine(HubName(m), machines); err != nil {
 				return fmt.Errorf("[agents.%s]: machines: %w", name, err)
 			}
 			a.Machines[i] = HubName(m)
+		}
+		if len(a.Tasks) == 0 {
+			a.Tasks = slices.Clone(DefaultAgentTasks)
+		} else {
+			a.Tasks = slices.Clone(a.Tasks)
+		}
+		for _, t := range a.Tasks {
+			if !slices.Contains(AgentTasks, t) {
+				return fmt.Errorf("[agents.%s]: tasks: %q: want any of %s", name, t, strings.Join(AgentTasks, ", "))
+			}
 		}
 		agents[name] = a
 	}

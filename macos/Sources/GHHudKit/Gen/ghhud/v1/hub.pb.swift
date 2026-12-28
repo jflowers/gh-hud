@@ -3179,7 +3179,8 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
   }
 
   /// usage: what the run and its subagents spent, read from their opencode
-  /// sessions when it finished; unset until read, and for lean runs.
+  /// sessions when it finished, or for a lean run from its log's result
+  /// event; unset until read.
   public var usage: Ghhud_V1_RunUsage {
     get {_storage._usage ?? Ghhud_V1_RunUsage()}
     set {_uniqueStorage()._usage = newValue}
@@ -3188,6 +3189,54 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
   public var hasUsage: Bool {_storage._usage != nil}
   /// Clears the value of `usage`. Subsequent reads from it will return its default value.
   public mutating func clearUsage() {_uniqueStorage()._usage = nil}
+
+  /// harness: what ran it, "opencode" or "lean"; empty for a run recorded
+  /// before the field, or from an older hub.
+  public var harness: String {
+    get {_storage._harness}
+    set {_uniqueStorage()._harness = newValue}
+  }
+
+  /// model: the model the run used; empty when unknown.
+  public var model: String {
+    get {_storage._model}
+    set {_uniqueStorage()._model = newValue}
+  }
+
+  /// result: how it ended, "done", "nothing" (a lean run's task needed no
+  /// change) or "failed"; empty while running or when unknown.
+  public var result: String {
+    get {_storage._result}
+    set {_uniqueStorage()._result = newValue}
+  }
+
+  /// pr: the pull request the run opened or pushed to; 0 for none or
+  /// unknown.
+  public var pr: Int64 {
+    get {_storage._pr}
+    set {_uniqueStorage()._pr = newValue}
+  }
+
+  /// end_head: HEAD after the run (40 hex), before any cleanup.
+  public var endHead: String {
+    get {_storage._endHead}
+    set {_uniqueStorage()._endHead = newValue}
+  }
+
+  /// round: the feedback-triage round the hub wrote for a lean feedback
+  /// run; 0 otherwise.
+  public var round: Int64 {
+    get {_storage._round}
+    set {_uniqueStorage()._round = newValue}
+  }
+
+  /// dispatch_correlation: for a feedback run, the correlation id of the
+  /// review dispatch it answered, read at launch from its checkout; empty
+  /// when none was there.
+  public var dispatchCorrelation: String {
+    get {_storage._dispatchCorrelation}
+    set {_uniqueStorage()._dispatchCorrelation = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -10485,7 +10534,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10523,6 +10572,13 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _ripwire: String = String()
     var _legendSeen: Bool = false
     var _usage: Ghhud_V1_RunUsage? = nil
+    var _harness: String = String()
+    var _model: String = String()
+    var _result: String = String()
+    var _pr: Int64 = 0
+    var _endHead: String = String()
+    var _round: Int64 = 0
+    var _dispatchCorrelation: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10568,6 +10624,13 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _ripwire = source._ripwire
       _legendSeen = source._legendSeen
       _usage = source._usage
+      _harness = source._harness
+      _model = source._model
+      _result = source._result
+      _pr = source._pr
+      _endHead = source._endHead
+      _round = source._round
+      _dispatchCorrelation = source._dispatchCorrelation
     }
   }
 
@@ -10621,6 +10684,13 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 33: try { try decoder.decodeSingularStringField(value: &_storage._ripwire) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._legendSeen) }()
         case 35: try { try decoder.decodeSingularMessageField(value: &_storage._usage) }()
+        case 36: try { try decoder.decodeSingularStringField(value: &_storage._harness) }()
+        case 37: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 38: try { try decoder.decodeSingularStringField(value: &_storage._result) }()
+        case 39: try { try decoder.decodeSingularInt64Field(value: &_storage._pr) }()
+        case 40: try { try decoder.decodeSingularStringField(value: &_storage._endHead) }()
+        case 41: try { try decoder.decodeSingularInt64Field(value: &_storage._round) }()
+        case 42: try { try decoder.decodeSingularStringField(value: &_storage._dispatchCorrelation) }()
         default: break
         }
       }
@@ -10738,6 +10808,27 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       try { if let v = _storage._usage {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
       } }()
+      if !_storage._harness.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._harness, fieldNumber: 36)
+      }
+      if !_storage._model.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._model, fieldNumber: 37)
+      }
+      if !_storage._result.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._result, fieldNumber: 38)
+      }
+      if _storage._pr != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._pr, fieldNumber: 39)
+      }
+      if !_storage._endHead.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._endHead, fieldNumber: 40)
+      }
+      if _storage._round != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._round, fieldNumber: 41)
+      }
+      if !_storage._dispatchCorrelation.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._dispatchCorrelation, fieldNumber: 42)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10782,6 +10873,13 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._ripwire != rhs_storage._ripwire {return false}
         if _storage._legendSeen != rhs_storage._legendSeen {return false}
         if _storage._usage != rhs_storage._usage {return false}
+        if _storage._harness != rhs_storage._harness {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._result != rhs_storage._result {return false}
+        if _storage._pr != rhs_storage._pr {return false}
+        if _storage._endHead != rhs_storage._endHead {return false}
+        if _storage._round != rhs_storage._round {return false}
+        if _storage._dispatchCorrelation != rhs_storage._dispatchCorrelation {return false}
         return true
       }
       if !storagesAreEqual {return false}

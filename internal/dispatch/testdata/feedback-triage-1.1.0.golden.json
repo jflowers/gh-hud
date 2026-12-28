@@ -1,0 +1,70 @@
+{
+  "hero": "cobalt-crush",
+  "version": "1.0.0",
+  "timestamp": "2026-12-28T10:11:12.345Z",
+  "artifact_type": "feedback-triage",
+  "schema_version": "1.1.0",
+  "context": {
+    "branch": "feat/x",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "backlog_item_id": "PR-12"
+  },
+  "payload": {
+    "pr_number": 12,
+    "pr_url": "https://github.com/acme/r/pull/12",
+    "branch": "feat/x",
+    "round": 3,
+    "items": [
+      {
+        "thread_id": "PRRT_one",
+        "reviewer": "rev",
+        "reviewer_role": "maintainer",
+        "file": "a/b.go",
+        "line": 40,
+        "classification": "data-driven",
+        "tier": 1,
+        "evidence": [],
+        "recommendation": "accept",
+        "decision": "accept",
+        "decision_reasoning": "It was <wrong> & fixed",
+        "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "filed_issue_number": null,
+        "filed_issue_url": null,
+        "divisor_agents_used": [],
+        "tier2_unavailable": false,
+        "conflict_flag": false
+      },
+      {
+        "thread_id": "PRRT_two",
+        "reviewer": "bot[bot]",
+        "reviewer_role": "bot",
+        "file": null,
+        "line": null,
+        "classification": "subjective",
+        "tier": 1,
+        "evidence": [],
+        "recommendation": "author-decides",
+        "decision": "file",
+        "decision_reasoning": null,
+        "commit_sha": null,
+        "filed_issue_number": 44,
+        "filed_issue_url": "https://github.com/acme/r/issues/44",
+        "divisor_agents_used": [],
+        "tier2_unavailable": false,
+        "conflict_flag": false
+      }
+    ],
+    "summary": {
+      "total_items": 2,
+      "accepted": 1,
+      "modified": 0,
+      "rejected": 0,
+      "asked": 0,
+      "filed": 1,
+      "replied": 0,
+      "tier1_count": 2,
+      "tier2_count": 0,
+      "divisor_agents_invoked": []
+    }
+  }
+}

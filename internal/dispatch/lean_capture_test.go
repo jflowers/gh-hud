@@ -28,7 +28,7 @@ func TestLeanCapture_LocalRunCarriesIdentityRemoteRunDoesNot(t *testing.T) {
 			gotPID = pid
 			return 7, nil
 		})
-		rec, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		rec, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false, runStart{})
 		if err != nil {
 			t.Fatalf("dispatchLean: %v", err)
 		}
@@ -98,7 +98,7 @@ printf '%s\n' '`+leanDone+`'
 		withProcHook(t, func(_ int) (uint64, error) {
 			return 0, errors.New("boom: unreadable")
 		})
-		rec, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		rec, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false, runStart{})
 		if err != nil {
 			t.Fatalf("dispatchLean: %v, want the run recorded despite the failed capture", err)
 		}
@@ -134,7 +134,7 @@ printf '%s\n' '`+leanDone+`'
 		if err := os.Mkdir(state+".tmp", 0o700); err != nil {
 			t.Fatal(err)
 		}
-		_, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		_, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false, runStart{})
 		want := fmt.Sprintf("record the run: save state: open %s: is a directory", state+".tmp")
 		if err == nil || err.Error() != want {
 			t.Fatalf("dispatchLean error = %v, want %q", err, want)

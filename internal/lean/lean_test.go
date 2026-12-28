@@ -4,8 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/nameguard"
 )
 
 const leanDone = `{"type":"result","is_error":false,"result":"Opened it.\nrun-result: {\"status\":\"done\",\"pr\":12}"}`
@@ -24,6 +29,9 @@ func TestJudgeLean(t *testing.T) {
 		{"done", "noise on stderr\n" + leanDone, n(0), 0, 12, ""},
 		{"failed", res(`run-result: {\"status\":\"failed\",\"why\":\"no access\"}`), n(0), 1, 0, "the agent couldn't finish: no access"},
 		{"done without a pr", res(`run-result: {\"status\":\"done\"}`), n(0), 1, 0, "the agent's run-result: line names no pull request"},
+		{"nothing", res(`run-result: {\"status\":\"nothing\",\"pr\":12,\"why\":\"green\"}`), n(0), 0, 12, ""},
+		{"nothing without a pr", res(`run-result: {\"status\":\"nothing\"}`), n(0), 1, 0, "the agent's run-result: line names no pull request"},
+		{"unknown status", res(`run-result: {\"status\":\"skipped\",\"pr\":12}`), n(0), 1, 0, `the agent's run-result: line has status "skipped"`},
 		{"malformed result line", res(`run-result: {\"status\":`), n(0), 1, 0, "the agent's run-result: line doesn't parse: unexpected end of JSON input"},
 		{"no line", res("All good."), n(0), 1, 0, "the agent ended without a run-result: line"},
 		{"cli error", `{"type":"result","is_error":true,"result":"Not logged in"}`, n(1), 1, 0, "Not logged in"},
@@ -31,9 +39,110 @@ func TestJudgeLean(t *testing.T) {
 		{"killed", `{"type":"assi`, nil, 1, 0, "the agent was stopped before it finished"},
 	}
 	for _, tc := range tests {
-		v, pr := Judge([]byte(tc.log), tc.exit)
-		if v.Code == nil || *v.Code != tc.code || pr != tc.pr || v.Reason != tc.reason {
-			t.Errorf("%s: code %v pr %d reason %q, want %d %d %q", tc.name, v.Code, pr, v.Reason, tc.code, tc.pr, tc.reason)
+		t.Run(tc.name, func(t *testing.T) {
+			v, pr := Judge([]byte(tc.log), tc.exit)
+			if v.Code == nil || *v.Code != tc.code || pr != tc.pr || v.Reason != tc.reason {
+				t.Errorf("code %v pr %d reason %q, want %d %d %q", v.Code, pr, v.Reason, tc.code, tc.pr, tc.reason)
+			}
+			want := StatusFailed
+			if tc.code == 0 {
+				want = tc.name // the passing rows are named for their status
+			}
+			if v.Status != want {
+				t.Errorf("status %q, want %q", v.Status, want)
+			}
+		})
+	}
+}
+
+// A feedback run's threads, the model from the init event and the usage
+// from the result event all come back from Judge.
+func TestJudge_ThreadsModelUsage(t *testing.T) {
+	log := `{"type":"system","subtype":"init","model":"claude-x-1"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{}},{"type":"text","text":"hi"},{"type":"tool_use","id":"b","name":"Edit","input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"c","name":"Bash","input":{}}]}}
+{"type":"result","is_error":false,"num_turns":12,"total_cost_usd":0.42,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40},"result":"Done.\nrun-result: {\"status\":\"done\",\"pr\":12,\"threads\":[{\"comment_id\":901,\"decision\":\"accept\",\"classification\":\"data-driven\",\"why\":\"right\",\"commit\":\"` + strings.Repeat("a", 40) + `\"},{\"comment_id\":902,\"decision\":\"file\",\"classification\":\"subjective\",\"why\":\"later\",\"issue\":44}]}"}
+`
+	zero := 0
+	v, pr := Judge([]byte(log), &zero)
+	if pr != 12 || v.Status != StatusDone {
+		t.Fatalf("pr %d status %q (%s), want 12 done", pr, v.Status, v.Reason)
+	}
+	want := []Thread{
+		{CommentID: 901, Decision: "accept", Classification: "data-driven", Why: "right", Commit: strings.Repeat("a", 40)},
+		{CommentID: 902, Decision: "file", Classification: "subjective", Why: "later", Issue: 44},
+	}
+	if !slices.Equal(v.Threads, want) {
+		t.Errorf("threads = %+v, want %+v", v.Threads, want)
+	}
+	if v.Model != "claude-x-1" {
+		t.Errorf("model = %q, want claude-x-1", v.Model)
+	}
+	wantUsage := Usage{Input: 100, Output: 20, CacheRead: 300, CacheWrite: 40, Cost: 0.42, Turns: 12, ToolCalls: 3}
+	if v.Usage == nil || *v.Usage != wantUsage {
+		t.Errorf("usage = %+v, want %+v", v.Usage, wantUsage)
+	}
+}
+
+// A log with no result event has no usage (run-record-harness FR-003),
+// but still names its model.
+func TestJudge_NoResultNoUsage(t *testing.T) {
+	v, _ := Judge([]byte(`{"type":"system","subtype":"init","model":"m"}`+"\n"), nil)
+	if v.Usage != nil || v.Model != "m" {
+		t.Errorf("usage %+v model %q, want nil and m", v.Usage, v.Model)
+	}
+}
+
+func TestPrompt_PerTask(t *testing.T) {
+	it := model.Item{Repo: "acme/r", Num: 7, URL: "https://github.com/acme/r/pull/7"}
+	for task, want := range map[string]string{
+		"issue":    "Resolve https://github.com/acme/r/pull/7 and open a pull request.",
+		"feedback": "Address the review feedback on pull request https://github.com/acme/r/pull/7.",
+		"ci":       "Fix the failing checks on pull request https://github.com/acme/r/pull/7.",
+		"rebase":   "Bring pull request https://github.com/acme/r/pull/7 up to date with its base branch.",
+	} {
+		t.Run(task, func(t *testing.T) {
+			p, err := Prompt(task, it, "An earlier run left work.")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(p, want) {
+				t.Errorf("prompt starts %q, want %q", strings.SplitN(p, "\n", 2)[0], want)
+			}
+			if !strings.HasSuffix(p, "\nAn earlier run left work.\n") {
+				t.Error("the note isn't appended")
+			}
+			for _, ph := range []string{"{url}", "{repo}", "{num}"} {
+				if strings.Contains(p, ph) {
+					t.Errorf("%s is left unfilled", ph)
+				}
+			}
+			// Every prompt ends with the run-result line it wants.
+			if !strings.Contains(p, `run-result: {"status": "failed", "why": "<one sentence>"}`) {
+				t.Error("no failed result line")
+			}
+		})
+	}
+}
+
+// A task with no prompt is refused, never given another's (FR-003).
+func TestPrompt_UnknownTask(t *testing.T) {
+	for _, task := range []string{"review", "", "../issue", "issue@claude"} {
+		if p, err := Prompt(task, model.Item{}, ""); err == nil || p != "" {
+			t.Errorf("Prompt(%q) = %q, %v; want an error", task, p, err)
+		}
+	}
+}
+
+// Every prompt passes nameguard for a guarded repo (FR-009).
+func TestPrompt_NameGuard(t *testing.T) {
+	for _, task := range config.AgentTasks {
+		p, err := Prompt(task, model.Item{Repo: "unbound-force/x", Num: 1, URL: "https://github.com/unbound-force/x/pull/1"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := nameguard.Check("unbound-force/x", p); err != nil {
+			t.Errorf("%s: %v", task, err)
 		}
 	}
 }

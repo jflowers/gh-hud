@@ -144,7 +144,7 @@ func TestLean_RefusedOffItsMachines(t *testing.T) {
 func TestLean_LaunchFailures(t *testing.T) {
 	launch := func(t *testing.T, d *Dispatcher, co ghws.Checkout) error {
 		t.Helper()
-		_, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false)
+		_, err := d.dispatchLean(context.Background(), leanTask, leanItem(), d.localMachine(), co, "title", "", false, runStart{})
 		if recs := d.snapshot(); len(recs) != 0 {
 			t.Fatalf("failure left %d records, want none", len(recs))
 		}
@@ -431,6 +431,35 @@ func TestLean_OfferedOnlyWhereConfigured(t *testing.T) {
 	pr := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 8}
 	if err := d.canQueue("review@claude", pr, KindTasks(pr.Kind)); err == nil {
 		t.Error("queued a review")
+	}
+}
+
+// A PR task is offered only when [agents.claude] lists it (FR-001); the
+// default list is issues alone.
+func TestLean_PRTasksOfferedOnlyWhenListed(t *testing.T) {
+	pr := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 8, Merge: "⚠️", CI: model.CIFail}
+	for _, tc := range []struct {
+		name  string
+		tasks []string
+		want  []Task
+	}{
+		{"default", nil, []Task{TaskRebase, TaskCI}},
+		{"ci listed", []string{"issue", "ci"}, []Task{TaskRebase, TaskCI, "ci@claude"}},
+		{"both listed", []string{"rebase", "ci"}, []Task{TaskRebase, TaskCI, "rebase@claude", "ci@claude"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}, Tasks: tc.tasks}}
+			d.opts.Tasks = config.DefaultDispatch()
+			if got := d.QueueChoices(pr); !slices.Equal(got, tc.want) {
+				t.Errorf("choices = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Agents = map[string]config.AgentConfig{"claude": {Model: "opus", Repos: []string{"acme/r"}}}
+	if err := d.canQueue("ci@claude", pr, KindTasks(pr.Kind)); err == nil || err.Error() != "[agents.claude] doesn't take ci" {
+		t.Errorf("canQueue = %v, want [agents.claude] doesn't take ci", err)
 	}
 }
 

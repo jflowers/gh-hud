@@ -192,6 +192,12 @@ func newTestDispatcher(t *testing.T, dirty string) *Dispatcher {
 	// Nor herdr: the host's own live agents (a fleet machine runs gh-hud's
 	// agents) would land in busyDirs. A test that wants agents sets its own.
 	d.busyAgents = func(context.Context, Machine) ([]herdrAgent, map[string]string, error) { return nil, nil, nil }
+	// Nor for a lean feedback run's artifact step.
+	noGH := errors.New("test: GitHub isn't reachable")
+	d.leanTriage = triageGitHub{
+		threads: func(context.Context, string, int) ([]prThread, error) { return nil, noGH },
+		issue:   func(context.Context, string, int) (string, error) { return "", noGH },
+	}
 	// Nor the real home: the org-names rule is written by its own tests.
 	d.prepareRules = func(context.Context, Machine) error { return nil }
 	// Nor the host's opencode database: a test that wants a run's session

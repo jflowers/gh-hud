@@ -19,7 +19,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,8 +34,10 @@ import (
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
-//go:embed prompts/issue.md
-var issuePrompt string
+// prompts are the prompts by base task: prompts/<task>.md.
+//
+//go:embed prompts/*.md
+var prompts embed.FS
 
 const (
 	// resultLine starts the line a lean agent ends its run with.
@@ -76,14 +78,22 @@ const stopStarted = `pid=$!
 [ -z "$stop" ] || nudge_
 `
 
-// Prompt is the prompt for an issue; note says what an earlier run left,
-// "" for nothing.
-func Prompt(it model.Item, note string) string {
-	p := strings.NewReplacer("{url}", it.URL, "{repo}", it.Repo, "{num}", strconv.Itoa(it.Num)).Replace(issuePrompt)
+// Prompt is the prompt for task (a base task: "issue", "feedback", "ci"
+// or "rebase") on it; note says what an earlier run left, "" for nothing.
+// A task with no prompt is an error, never another task's prompt.
+func Prompt(task string, it model.Item, note string) (string, error) {
+	if !slices.Contains(config.AgentTasks, task) {
+		return "", fmt.Errorf("no lean prompt for task %q", task)
+	}
+	b, err := prompts.ReadFile("prompts/" + task + ".md")
+	if err != nil {
+		return "", fmt.Errorf("no lean prompt for task %q: %w", task, err)
+	}
+	p := strings.NewReplacer("{url}", it.URL, "{repo}", it.Repo, "{num}", strconv.Itoa(it.Num)).Replace(string(b))
 	if note = strings.TrimSpace(note); note != "" {
 		p += "\n" + note + "\n"
 	}
-	return p
+	return p, nil
 }
 
 // Args is Claude Code's argv. The prompt comes last.
@@ -164,10 +174,21 @@ func ExitFile(log string) string { return log + ".exit" }
 // event is the slice of a stream-json line gh-hud reads.
 type event struct {
 	Type      string    `json:"type"`
+	Subtype   string    `json:"subtype"`
 	Timestamp time.Time `json:"timestamp"`
+	// Of the opening "system" "init" event.
+	Model string `json:"model"`
 	// Of the closing "result" event.
-	IsError bool   `json:"is_error"`
-	Result  string `json:"result"`
+	IsError   bool    `json:"is_error"`
+	Result    string  `json:"result"`
+	NumTurns  int     `json:"num_turns"`
+	TotalCost float64 `json:"total_cost_usd"`
+	Usage     *struct {
+		Input      int64 `json:"input_tokens"`
+		Output     int64 `json:"output_tokens"`
+		CacheRead  int64 `json:"cache_read_input_tokens"`
+		CacheWrite int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
 	Message struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
@@ -202,11 +223,43 @@ func events(log []byte) []event {
 	}
 }
 
+// Statuses a run-result line can carry.
+const (
+	StatusDone    = "done"
+	StatusNothing = "nothing" // the task needed no change
+	StatusFailed  = "failed"
+)
+
+// Thread is one review thread a feedback run decided, as its run-result
+// line lists it. Nothing in it is trusted until checked against GitHub.
+type Thread struct {
+	// CommentID is the REST id of the thread's first review comment.
+	CommentID int64 `json:"comment_id"`
+	// Decision is accept, modify, reject, ask, file or reply.
+	Decision string `json:"decision"`
+	// Classification is data-driven or subjective.
+	Classification string `json:"classification"`
+	Why            string `json:"why"`
+	// Commit is the fix's full sha, for accept and modify.
+	Commit string `json:"commit,omitempty"`
+	// Issue is the issue filed, for file.
+	Issue int `json:"issue,omitempty"`
+}
+
 // result is the run-result line.
 type result struct {
-	Status string `json:"status"`
-	PR     int    `json:"pr"`
-	Why    string `json:"why"`
+	Status  string   `json:"status"`
+	PR      int      `json:"pr"`
+	Why     string   `json:"why"`
+	Threads []Thread `json:"threads"`
+}
+
+// Usage is what a run spent, from its log's result event.
+type Usage struct {
+	Input, Output, CacheRead, CacheWrite int64
+	Cost                                 float64 // the CLI's own price
+	Turns                                int
+	ToolCalls                            int
 }
 
 // parseResult reads the run-result line that ends text.
@@ -231,6 +284,15 @@ type Verdict struct {
 	Code    *int
 	Summary string
 	Reason  string
+	// Status is the run-result line's status (StatusDone or
+	// StatusNothing) on success, StatusFailed on failure.
+	Status string
+	// Threads are a feedback run's decisions, unchecked.
+	Threads []Thread
+	// Model is the model the init event names; "" when there is none.
+	Model string
+	// Usage is what the result event says the run spent; nil without one.
+	Usage *Usage
 }
 
 // Judge reads what a run's log and exit status (nil when none was
@@ -238,18 +300,33 @@ type Verdict struct {
 // the caller to check.
 func Judge(log []byte, exit *int) (Verdict, int) {
 	var res *event
+	var v Verdict
+	tools := 0
 	for _, e := range events(log) {
-		if e.Type == "result" {
+		switch {
+		case e.Type == "result":
 			res = &e
+		case e.Type == "system" && e.Subtype == "init" && e.Model != "":
+			v.Model = e.Model
+		case e.Type == "assistant":
+			tools += toolUses(e)
 		}
 	}
-	one, zero := 1, 0
+	fail := func(summary, why string) (Verdict, int) {
+		one := 1
+		v.Code, v.Summary, v.Reason, v.Status = &one, summary, why, StatusFailed
+		return v, 0
+	}
 	if res == nil {
 		why := "the agent was stopped before it finished"
 		if exit != nil {
 			why = fmt.Sprintf("claude exited %d without a result", *exit)
 		}
-		return Verdict{Code: &one, Reason: why}, 0
+		return fail("", why)
+	}
+	v.Usage = &Usage{Cost: res.TotalCost, Turns: res.NumTurns, ToolCalls: tools}
+	if u := res.Usage; u != nil {
+		v.Usage.Input, v.Usage.Output, v.Usage.CacheRead, v.Usage.CacheWrite = u.Input, u.Output, u.CacheRead, u.CacheWrite
 	}
 	summary := strings.TrimSpace(res.Result)
 	if res.IsError || (exit != nil && *exit != 0) {
@@ -257,18 +334,37 @@ func Judge(log []byte, exit *int) (Verdict, int) {
 		if why == "" {
 			why = "claude reported an error"
 		}
-		return Verdict{Code: &one, Summary: summary, Reason: why}, 0
+		return fail(summary, why)
 	}
 	r, err := parseResult(res.Result)
 	switch {
 	case err != nil:
-		return Verdict{Code: &one, Summary: summary, Reason: err.Error()}, 0
-	case r.Status == "failed":
-		return Verdict{Code: &one, Summary: summary, Reason: "the agent couldn't finish: " + r.Why}, 0
-	case r.Status != "done" || r.PR <= 0:
-		return Verdict{Code: &one, Summary: summary, Reason: "the agent's " + resultLine + " line names no pull request"}, 0
+		return fail(summary, err.Error())
+	case r.Status == StatusFailed:
+		return fail(summary, "the agent couldn't finish: "+r.Why)
+	case r.Status != StatusDone && r.Status != StatusNothing:
+		return fail(summary, fmt.Sprintf("the agent's %s line has status %q", resultLine, r.Status))
+	case r.PR <= 0:
+		return fail(summary, "the agent's "+resultLine+" line names no pull request")
 	}
-	return Verdict{Code: &zero, Summary: summary}, r.PR
+	zero := 0
+	v.Code, v.Summary, v.Status, v.Threads = &zero, summary, r.Status, r.Threads
+	return v, r.PR
+}
+
+// toolUses counts the tool calls in an assistant event.
+func toolUses(e event) int {
+	var blocks []block
+	if json.Unmarshal(e.Message.Content, &blocks) != nil {
+		return 0
+	}
+	n := 0
+	for _, b := range blocks {
+		if b.Type == "tool_use" {
+			n++
+		}
+	}
+	return n
 }
 
 // Pull is the slice of a pull request a run's claim is checked by.

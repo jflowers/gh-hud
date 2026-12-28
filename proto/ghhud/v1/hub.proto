@@ -1062,8 +1062,29 @@ message Run {
   string ripwire = 33;
   bool legend_seen = 34;
   // usage: what the run and its subagents spent, read from their opencode
-  // sessions when it finished; unset until read, and for lean runs.
+  // sessions when it finished, or for a lean run from its log's result
+  // event; unset until read.
   RunUsage usage = 35;
+  // harness: what ran it, "opencode" or "lean"; empty for a run recorded
+  // before the field, or from an older hub.
+  string harness = 36;
+  // model: the model the run used; empty when unknown.
+  string model = 37;
+  // result: how it ended, "done", "nothing" (a lean run's task needed no
+  // change) or "failed"; empty while running or when unknown.
+  string result = 38;
+  // pr: the pull request the run opened or pushed to; 0 for none or
+  // unknown.
+  int64 pr = 39;
+  // end_head: HEAD after the run (40 hex), before any cleanup.
+  string end_head = 40;
+  // round: the feedback-triage round the hub wrote for a lean feedback
+  // run; 0 otherwise.
+  int64 round = 41;
+  // dispatch_correlation: for a feedback run, the correlation id of the
+  // review dispatch it answered, read at launch from its checkout; empty
+  // when none was there.
+  string dispatch_correlation = 42;
 }
 
 // RunUsage is what a run's opencode sessions spent, summed over the run's

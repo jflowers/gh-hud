@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,8 +25,59 @@ func TestAgents_Defaults(t *testing.T) {
 	if got := cfg.Agents["claude"].PermissionMode; got != "auto" {
 		t.Errorf("permission_mode = %q, want auto", got)
 	}
+	if got := cfg.Agents["claude"].Tasks; !slices.Equal(got, []string{"issue"}) {
+		t.Errorf("tasks = %q, want [issue]", got)
+	}
 	if len(cfg.Warnings) != 0 {
 		t.Errorf("warnings = %q, want none", cfg.Warnings)
+	}
+}
+
+func TestAgents_Tasks(t *testing.T) {
+	cfg, err := loadAgents(t, "[agents.claude]\nmodel = \"opus\"\nrepos = [\"acme/r\"]\ntasks = [\"issue\", \"feedback\", \"ci\", \"rebase\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Agents["claude"].Tasks; !slices.Equal(got, []string{"issue", "feedback", "ci", "rebase"}) {
+		t.Errorf("tasks = %q, want all four", got)
+	}
+}
+
+func TestAgentConfig_Takes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		a    AgentConfig
+		task string
+		want bool
+	}{
+		{"none listed takes issues", AgentConfig{}, "issue", true},
+		{"none listed takes no PR task", AgentConfig{}, "feedback", false},
+		{"listed", AgentConfig{Tasks: []string{"issue", "ci"}}, "ci", true},
+		{"not listed", AgentConfig{Tasks: []string{"issue", "ci"}}, "rebase", false},
+		{"a list without issue", AgentConfig{Tasks: []string{"ci"}}, "issue", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.a.Takes(tc.task); got != tc.want {
+				t.Errorf("Takes(%q) = %v, want %v", tc.task, got, tc.want)
+			}
+		})
+	}
+}
+
+// checkAgents fills defaults into its own copies: a table it was handed
+// keeps the slices it had.
+func TestCheckAgents_LeavesInputAlone(t *testing.T) {
+	machines := []string{LegacyHubMachine}
+	in := map[string]AgentConfig{AgentClaude: {Model: "opus", Repos: []string{"acme/r"}, Machines: machines}}
+	orig := in[AgentClaude]
+	if err := checkAgents(in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if machines[0] != LegacyHubMachine {
+		t.Errorf("caller's machines = %q, want it untouched", machines)
+	}
+	if orig.Tasks != nil {
+		t.Errorf("caller's tasks = %q, want nil", orig.Tasks)
 	}
 }
 
@@ -36,6 +88,8 @@ func TestAgents_Refused(t *testing.T) {
 		"[agents.claude]\nmodel = \"x\"\npermission_mode = \"no\"\n":                                                "permission_mode",
 		"[agents.claude]\nmodel = \"x\"\nmachines = [\"nope\"]\n":                                                   "not a configured machine",
 		"[agents.claude]\nmodel = \"x\"\nmachines = [\"box\"]\n[[machines]]\nname = \"box\"\nrole = \"services\"\n": "services machine",
+		"[agents.claude]\nmodel = \"x\"\ntasks = [\"review\"]\n":                                                    `[agents.claude]: tasks: "review"`,
+		"[agents.claude]\nmodel = \"x\"\ntasks = [\"issue\", \"nope\"]\n":                                           `[agents.claude]: tasks: "nope"`,
 	} {
 		if _, err := loadAgents(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Load(%q) = %v, want an error with %q", body, err, want)

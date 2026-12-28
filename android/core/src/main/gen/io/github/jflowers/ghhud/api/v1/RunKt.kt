@@ -857,7 +857,8 @@ public object RunKt {
     /**
      * ```
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * ```
      *
      * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
@@ -872,7 +873,8 @@ public object RunKt {
     /**
      * ```
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * ```
      *
      * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
@@ -883,7 +885,8 @@ public object RunKt {
     /**
      * ```
      * usage: what the run and its subagents spent, read from their opencode
-     * sessions when it finished; unset until read, and for lean runs.
+     * sessions when it finished, or for a lean run from its log's result
+     * event; unset until read.
      * ```
      *
      * `.ghhud.v1.RunUsage usage = 35 [json_name = "usage"];`
@@ -895,6 +898,193 @@ public object RunKt {
 
     public val RunKt.Dsl.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
       get() = _builder.usageOrNull
+
+    /**
+     * ```
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * ```
+     *
+     * `string harness = 36 [json_name = "harness"];`
+     */
+    public var harness: kotlin.String
+      @kotlin.jvm.JvmName("getHarness")
+        get() = _builder.harness
+      @kotlin.jvm.JvmName("setHarness")
+        set(value) {
+        _builder.harness = value
+      }
+    /**
+     * ```
+     * harness: what ran it, "opencode" or "lean"; empty for a run recorded
+     * before the field, or from an older hub.
+     * ```
+     *
+     * `string harness = 36 [json_name = "harness"];`
+     */
+    public fun clearHarness() {
+      _builder.clearHarness()
+    }
+
+    /**
+     * ```
+     * model: the model the run used; empty when unknown.
+     * ```
+     *
+     * `string model = 37 [json_name = "model"];`
+     */
+    public var model: kotlin.String
+      @kotlin.jvm.JvmName("getModel")
+        get() = _builder.model
+      @kotlin.jvm.JvmName("setModel")
+        set(value) {
+        _builder.model = value
+      }
+    /**
+     * ```
+     * model: the model the run used; empty when unknown.
+     * ```
+     *
+     * `string model = 37 [json_name = "model"];`
+     */
+    public fun clearModel() {
+      _builder.clearModel()
+    }
+
+    /**
+     * ```
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * ```
+     *
+     * `string result = 38 [json_name = "result"];`
+     */
+    public var result: kotlin.String
+      @kotlin.jvm.JvmName("getResult")
+        get() = _builder.result
+      @kotlin.jvm.JvmName("setResult")
+        set(value) {
+        _builder.result = value
+      }
+    /**
+     * ```
+     * result: how it ended, "done", "nothing" (a lean run's task needed no
+     * change) or "failed"; empty while running or when unknown.
+     * ```
+     *
+     * `string result = 38 [json_name = "result"];`
+     */
+    public fun clearResult() {
+      _builder.clearResult()
+    }
+
+    /**
+     * ```
+     * pr: the pull request the run opened or pushed to; 0 for none or
+     * unknown.
+     * ```
+     *
+     * `int64 pr = 39 [json_name = "pr"];`
+     */
+    public var pr: kotlin.Long
+      @kotlin.jvm.JvmName("getPr")
+        get() = _builder.pr
+      @kotlin.jvm.JvmName("setPr")
+        set(value) {
+        _builder.pr = value
+      }
+    /**
+     * ```
+     * pr: the pull request the run opened or pushed to; 0 for none or
+     * unknown.
+     * ```
+     *
+     * `int64 pr = 39 [json_name = "pr"];`
+     */
+    public fun clearPr() {
+      _builder.clearPr()
+    }
+
+    /**
+     * ```
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * ```
+     *
+     * `string end_head = 40 [json_name = "endHead"];`
+     */
+    public var endHead: kotlin.String
+      @kotlin.jvm.JvmName("getEndHead")
+        get() = _builder.endHead
+      @kotlin.jvm.JvmName("setEndHead")
+        set(value) {
+        _builder.endHead = value
+      }
+    /**
+     * ```
+     * end_head: HEAD after the run (40 hex), before any cleanup.
+     * ```
+     *
+     * `string end_head = 40 [json_name = "endHead"];`
+     */
+    public fun clearEndHead() {
+      _builder.clearEndHead()
+    }
+
+    /**
+     * ```
+     * round: the feedback-triage round the hub wrote for a lean feedback
+     * run; 0 otherwise.
+     * ```
+     *
+     * `int64 round = 41 [json_name = "round"];`
+     */
+    public var round: kotlin.Long
+      @kotlin.jvm.JvmName("getRound")
+        get() = _builder.round
+      @kotlin.jvm.JvmName("setRound")
+        set(value) {
+        _builder.round = value
+      }
+    /**
+     * ```
+     * round: the feedback-triage round the hub wrote for a lean feedback
+     * run; 0 otherwise.
+     * ```
+     *
+     * `int64 round = 41 [json_name = "round"];`
+     */
+    public fun clearRound() {
+      _builder.clearRound()
+    }
+
+    /**
+     * ```
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * ```
+     *
+     * `string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];`
+     */
+    public var dispatchCorrelation: kotlin.String
+      @kotlin.jvm.JvmName("getDispatchCorrelation")
+        get() = _builder.dispatchCorrelation
+      @kotlin.jvm.JvmName("setDispatchCorrelation")
+        set(value) {
+        _builder.dispatchCorrelation = value
+      }
+    /**
+     * ```
+     * dispatch_correlation: for a feedback run, the correlation id of the
+     * review dispatch it answered, read at launch from its checkout; empty
+     * when none was there.
+     * ```
+     *
+     * `string dispatch_correlation = 42 [json_name = "dispatchCorrelation"];`
+     */
+    public fun clearDispatchCorrelation() {
+      _builder.clearDispatchCorrelation()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =
