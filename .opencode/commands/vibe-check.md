@@ -1,11 +1,11 @@
 ---
-description: "Analyze architectural health metrics for a Go codebase"
+description: "Analyze architectural health metrics for a Go, Python or TypeScript codebase"
 agent: vibe-check-reporter
 ---
 <!-- scaffolded by vibe-check -->
 
-Analyze the architectural health of this Go codebase using coupling,
-cohesion, and design quality metrics. Summary and detailed reports are
+Analyze the architectural health of this codebase (Go, Python or
+TypeScript) using coupling, cohesion, and design quality metrics. Summary and detailed reports are
 rendered by `vibe-check report` from a fresh analysis snapshot — the
 same deterministic markdown the CLI emits — with the agent adding
 violation explanations and remediation advice.
