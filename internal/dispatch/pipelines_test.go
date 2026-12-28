@@ -297,11 +297,11 @@ func TestPipeline_LeanRunReview(t *testing.T) {
 	d := supervisedDispatcher(t, "propose", f)
 	d.opts.Epics = config.EpicsConfig{MaxActive: 2, MaxRuns: 3}
 	now := time.Now()
-	withEpic(d, now.Add(-time.Hour), node(2, epic.NodeReady))
+	withEpic(d, now.Add(-time.Hour), node(4, epic.NodeReady))
 	leanRun := func(started, ended time.Time) Record {
 		zero := 1
 		rec := Record{Task: TaskIssue, Agent: "claude", Harness: HarnessLean, Result: "failed", FailReason: "tests need a database",
-			Ref: "acme/app#2", Repo: "acme/app", Machine: "lap1", Workspace: "app@oak", StartedAt: started, FinishedAt: &ended, ExitCode: &zero}
+			Ref: "acme/app#4", Repo: "acme/app", Machine: "lap1", Workspace: "app@oak", StartedAt: started, FinishedAt: &ended, ExitCode: &zero}
 		d.mu.Lock()
 		d.records = append(d.records, rec)
 		d.mu.Unlock()
@@ -310,7 +310,7 @@ func TestPipeline_LeanRunReview(t *testing.T) {
 	first := leanRun(now.Add(-10*time.Minute), now.Add(-time.Minute))
 	checkedAt(d, now)
 	d.epicPass()
-	if rep := verdict(t, d, "acme/app#2"); rep.Verdict != epic.VerdictRetry {
+	if rep := verdict(t, d, "acme/app#4"); rep.Verdict != epic.VerdictRetry {
 		t.Fatalf("report = %+v", rep)
 	}
 	brief := f.calls()[0].Prompt
@@ -322,7 +322,7 @@ func TestPipeline_LeanRunReview(t *testing.T) {
 	second := leanRun(now.Add(-time.Minute/2), now.Add(-time.Second))
 	checkedAt(d, time.Now())
 	d.epicPass()
-	if rep := verdict(t, d, "acme/app#2"); rep.Verdict != epic.VerdictHuman {
+	if rep := verdict(t, d, "acme/app#4"); rep.Verdict != epic.VerdictHuman {
 		t.Fatalf("report = %+v", rep)
 	}
 	got := map[string]Record{}
