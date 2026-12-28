@@ -58,6 +58,7 @@ public  final class Item extends
     myChangesAt_ = "";
     myApprovedAt_ = "";
     baseBranch_ = "";
+    reviewReplyStamp_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -4137,6 +4138,88 @@ public  final class Item extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     baseBranch_ = value.toStringUtf8();
+
+  }
+
+  public static final int REVIEW_REPLY_STAMP_FIELD_NUMBER = 72;
+  private java.lang.String reviewReplyStamp_;
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @return The reviewReplyStamp.
+   */
+  @java.lang.Override
+  public java.lang.String getReviewReplyStamp() {
+    return reviewReplyStamp_;
+  }
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @return The bytes for reviewReplyStamp.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getReviewReplyStampBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(reviewReplyStamp_);
+  }
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @param value The reviewReplyStamp to set.
+   */
+  private void setReviewReplyStamp(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    reviewReplyStamp_ = value;
+  }
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   */
+  private void clearReviewReplyStamp() {
+
+    reviewReplyStamp_ = getDefaultInstance().getReviewReplyStamp();
+  }
+  /**
+   * <pre>
+   * The waiting component of the review-reply stamp: sorted
+   * `threadID:lastCommentID` pairs joined with `|`, empty when no
+   * waiting thread; a partial thread read prefixes `more|`. The head OID
+   * is never part of it — dispatch composes `head|component`.
+   * </pre>
+   *
+   * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+   * @param value The bytes for reviewReplyStamp to set.
+   */
+  private void setReviewReplyStampBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    reviewReplyStamp_ = value.toStringUtf8();
 
   }
 
@@ -8448,6 +8531,90 @@ public  final class Item extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * </pre>
+     *
+     * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+     * @return The reviewReplyStamp.
+     */
+    @java.lang.Override
+    public java.lang.String getReviewReplyStamp() {
+      return instance.getReviewReplyStamp();
+    }
+    /**
+     * <pre>
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * </pre>
+     *
+     * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+     * @return The bytes for reviewReplyStamp.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getReviewReplyStampBytes() {
+      return instance.getReviewReplyStampBytes();
+    }
+    /**
+     * <pre>
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * </pre>
+     *
+     * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+     * @param value The reviewReplyStamp to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReviewReplyStamp(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setReviewReplyStamp(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * </pre>
+     *
+     * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReviewReplyStamp() {
+      copyOnWrite();
+      instance.clearReviewReplyStamp();
+      return this;
+    }
+    /**
+     * <pre>
+     * The waiting component of the review-reply stamp: sorted
+     * `threadID:lastCommentID` pairs joined with `|`, empty when no
+     * waiting thread; a partial thread read prefixes `more|`. The head OID
+     * is never part of it — dispatch composes `head|component`.
+     * </pre>
+     *
+     * <code>string review_reply_stamp = 72 [json_name = "reviewReplyStamp"];</code>
+     * @param value The bytes for reviewReplyStamp to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReviewReplyStampBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setReviewReplyStampBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Item)
   }
   @java.lang.Override
@@ -8538,9 +8705,10 @@ public  final class Item extends
             "reviewAsk_",
             "myApprovedAt_",
             "baseBranch_",
+            "reviewReplyStamp_",
           };
           java.lang.String info =
-              "\u0000G\u0000\u0001\u0001GG\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
+              "\u0000H\u0000\u0001\u0001HH\u0000\u000e\u0000\u0001\f\u0002\u000b\u0003\u0208\u0004" +
               "\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0007\t\u1009\u0000\n\u1009\u0001\u000b" +
               "\f\f\f\r\u0208\u000e\u0208\u000f\u0208\u0010\u0002\u0011\u0002\u0012\u0208\u0013" +
               "\u0208\u0014\u0007\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u021a\u0019\u0208\u001a" +
@@ -8548,7 +8716,7 @@ public  final class Item extends
               "\"\u0007#\u021a$\u021a%\u021a&\u0208\'\u0002(\u021a)\u0208*\u0208+\u0208,\u0002-" +
               "\u0007.\u021a/\u02080\u00071\u02082\u00073\u00024\u02085\u00026\u00077\u00078\u0007" +
               "9\u0208:\u021a;\u001b<\u001b=\f>\u021a?\u0002@\u0208A\u0007B\u0007C\u021aD\u021a" +
-              "E\u1009\u0002F\u0208G\u0208";
+              "E\u1009\u0002F\u0208G\u0208H\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -197,6 +197,14 @@ type Item struct {
 	// ThreadsMore means the PR has more review threads than the dashboard
 	// reads, so Thread may undercount; merge gates treat it as unresolved.
 	ThreadsMore bool
+	// ReviewReplyStamp is the waiting component of the review-reply
+	// stamp: sorted `threadID:lastCommentID` pairs joined by `|`,
+	// empty when no waiting thread. It never contains the head OID —
+	// reviewStamp in internal/dispatch composes `HeadOID|component`.
+	// A `ThreadsMore` partial read prefixes the component with `more|`.
+	// ThreadOpen > 0 with an empty component reads as unknown: the
+	// prior stamp is kept and no new draft run starts.
+	ReviewReplyStamp string
 	// RebaseConflict means Merge's "⚠️" is a rebase conflict: the PR lands by
 	// rebase (MergesByRebase) and GitHub can't rebase it, though it would
 	// merge cleanly.

@@ -39,11 +39,20 @@ func inSession(out []byte, session string) []byte {
 }
 
 // fakeSupervisor answers runs in order; each run waits for gate when set.
+// A test that wants to wait for a run's filing gives it a filed channel
+// (reviewFiled below signals it).
 type fakeSupervisor struct {
 	mu      sync.Mutex
 	answers [][]byte
 	specs   []supervisorSpec
 	gate    chan struct{}
+	// filed is the completion signal a gated test waits on: the
+	// dispatcher's reviewFiled hook sends on it once the run goroutine
+	// has filed its case's proposal, with the dispatcher's lock held.
+	// Unbuffered, so the run parks on the send — still holding the lock
+	// — until the test takes it, and the test's next store read lands
+	// after the unlock; nil (the default) leaves the hook a no-op.
+	filed chan struct{}
 }
 
 func (f *fakeSupervisor) run(ctx context.Context, spec supervisorSpec) ([]byte, error) {
@@ -63,6 +72,16 @@ func (f *fakeSupervisor) run(ctx context.Context, spec supervisorSpec) ([]byte, 
 	out := f.answers[0]
 	f.answers = f.answers[1:]
 	return out, nil
+}
+
+// reviewFiled is the dispatcher's reviewFiled test hook, wired in
+// supervisedDispatcher: the run goroutine calls it once it has filed the
+// case's proposal, with the dispatcher's lock held, and it signals the
+// test's channel.
+func (f *fakeSupervisor) reviewFiled() {
+	if f.filed != nil {
+		f.filed <- struct{}{}
+	}
 }
 
 func (f *fakeSupervisor) calls() []supervisorSpec {
@@ -86,6 +105,7 @@ func supervisedDispatcher(t *testing.T, mode string, f *fakeSupervisor) *Dispatc
 	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: mode, TimeoutSecs: 30}
 	d.graphql = func(context.Context, string, map[string]any) error { return nil }
 	d.supervisorRun = f.run
+	d.reviewFiled = f.reviewFiled
 	return d
 }
 

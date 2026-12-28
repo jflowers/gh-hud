@@ -957,6 +957,11 @@ message Item {
   // The branch the PR merges into: the default branch, or another PR's
   // head when the PR is stacked on it.
   string base_branch = 71;
+  // The waiting component of the review-reply stamp: sorted
+  // `threadID:lastCommentID` pairs joined with `|`, empty when no
+  // waiting thread; a partial thread read prefixes `more|`. The head OID
+  // is never part of it — dispatch composes `head|component`.
+  string review_reply_stamp = 72;
 }
 
 // ItemReview is one reviewer's latest review of a PR.
@@ -1218,7 +1223,12 @@ message CaseFacts {
   repeated int64 prs = 1;
   bool on_base = 2;
   string base_oid = 3;
-  string stamp = 4; // review_reply: the PR's head, updated time and open threads
+  // review_reply: the PR's head plus the last-comment ids of the threads
+  // waiting on you. An opaque comparison token: only whether it changed
+  // matters — the shape (`head|` then the sorted `threadID:lastCommentID`
+  // pairs Item.review_reply_stamp carries) is the review-reply stamp's
+  // (#1031) to define and change; a client must not parse it.
+  string stamp = 4;
 }
 
 // Decision settles a case (dispatch.Decision).

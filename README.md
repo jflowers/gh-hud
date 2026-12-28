@@ -1808,11 +1808,11 @@ on you. A draft is never posted unless you approve it.
   only to a thread that is still unresolved and has no new comment since
   the draft, and tells you what it left out. The `act` mode doesn't apply:
   replies always wait for you.
-- **When it lapses.** A draft holds for the PR as it was: its head, its
-  updated time and its threads waiting on you. When any of these changes
-  (a push, a new comment or review), the draft is dropped. A new one is
-  drafted if threads still wait. A PR gets one draft per state, whether you
-  approve or reject it.
+- **When it lapses.** A draft holds for the PR's head and the last comment
+  of each thread waiting on you. A push, or a new comment in a waiting
+  thread, drops it; other PR activity — labels, CI, reactions, comments
+  on other threads — does not. A new one is drafted if threads still
+  wait. A PR gets one draft per state, whether you approve or reject it.
 
 ### Epics
 

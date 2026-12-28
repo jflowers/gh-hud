@@ -266,7 +266,10 @@ func TestPlanShowsDraftedReplies(t *testing.T) {
 		Plan: []dispatch.PlanRow{{Item: a, Task: dispatch.TaskFeedback,
 			Stage: dispatch.Stage{Kind: dispatch.StageNeedsYou, Task: dispatch.TaskFeedback, Reason: "approve 1 drafted reply?"}}},
 		Cases: []dispatch.Case{{ID: "review_reply|acme/r|#12", Kind: dispatch.CaseReviewReply, Repo: "acme/r", PR: 12,
-			CaseFacts: dispatch.CaseFacts{PRs: []int{12}, Stamp: "h|1|1"}, Proposal: prop}},
+			// The stamp the hub composes: the PR's head and its waiting
+			// threads' last comments — opaque here, but shaped like the
+			// real thing so the fixture doesn't outlive its format.
+			CaseFacts: dispatch.CaseFacts{PRs: []int{12}, Stamp: strings.Repeat("a", 40) + "|PRRT_1:IC_1"}, Proposal: prop}},
 	})
 	m := New(config.Default(), fake)
 	m.width, m.height = 160, 30

@@ -73,8 +73,8 @@ type CaseFacts struct {
 	PRs     []int  `json:"prs"`
 	OnBase  bool   `json:"on_base"`
 	BaseOID string `json:"base_oid,omitempty"`
-	// Stamp is a review_reply case's PR state: its head, updated time and
-	// threads waiting on you (replies.go).
+	// Stamp is a review_reply case's PR state: its head and the last
+	// comments of the threads waiting on you (replies.go).
 	Stamp string `json:"stamp,omitempty"`
 }
 
