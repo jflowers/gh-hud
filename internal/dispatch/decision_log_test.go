@@ -312,36 +312,63 @@ func TestDecisionLogEntry_Validate_ObservedAtRequiresAKnownOutcome(t *testing.T)
 	}
 }
 
-func TestDecisionLogEntry_Validate_HoldsTheSettledByValueSet(t *testing.T) {
-	// FR-004's settler is one of three values. The entry may carry none
-	// yet — the settlement capture stamps it, and the mint that cannot
-	// know a settler still passes the gate — but what it carries must
-	// be a value the set knows: a hand-edited fourth settler reads as
-	// corrupt, never as history.
-	for _, v := range []string{"", SettledByOwner, SettledByCouncil, SettledByRule} {
-		e := baseEntry()
-		e.SettledBy = v
-		if err := e.validate(); err != nil {
-			t.Errorf("validate() with settled_by %q = %v, want nil", v, err)
+func TestDecisionLogEntry_Validate_HoldsTheVerdictValueSets(t *testing.T) {
+	// FR-004's settler is one of three values, FR-007's settlement one
+	// of four. The entry may carry neither yet — the settlement capture
+	// stamps them, and the mint that cannot know a verdict still passes
+	// the gate — but what either carries must be a value its set knows:
+	// a hand-edited fourth settler or fifth verdict reads as corrupt,
+	// never as history. Both sets answer to one table because both
+	// fields live under the same rule.
+	sets := []struct {
+		name   string
+		set    func(*DecisionLogEntry, string)
+		accept []string
+		refuse []string
+		probe  string
+	}{
+		{
+			name:   "settled_by",
+			set:    func(e *DecisionLogEntry, v string) { e.SettledBy = v },
+			accept: []string{"", SettledByOwner, SettledByCouncil, SettledByRule},
+			refuse: []string{"committee", "Owner", "owner "},
+			probe:  "owner\n" + strings.Repeat("x", 100),
+		},
+		{
+			name:   "settlement",
+			set:    func(e *DecisionLogEntry, v string) { e.Settlement = v },
+			accept: []string{"", SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied},
+			refuse: []string{"accepted", "Approved", "approved "},
+			probe:  "approved\n" + strings.Repeat("x", 100),
+		},
+	}
+	for _, s := range sets {
+		for _, v := range s.accept {
+			e := baseEntry()
+			s.set(&e, v)
+			if err := e.validate(); err != nil {
+				t.Errorf("validate() with %s %q = %v, want nil", s.name, v, err)
+			}
 		}
-	}
-	for _, v := range []string{"committee", "Owner", "owner "} {
-		e := baseEntry()
-		e.SettledBy = v
-		if !errors.Is(e.validate(), errBadDecisionLogEntry) {
-			t.Errorf("validate() with settled_by %q = nil, want the bounds refusal", v)
+		for _, v := range s.refuse {
+			e := baseEntry()
+			s.set(&e, v)
+			if !errors.Is(e.validate(), errBadDecisionLogEntry) {
+				t.Errorf("validate() with %s %q = nil, want the bounds refusal", s.name, v)
+			}
 		}
-	}
-	// A rejected value may hold anything; the error carries the quoted,
-	// cut form AuditEcho gives, never the raw bytes.
-	e := baseEntry()
-	e.SettledBy = "owner\n" + strings.Repeat("x", 100)
-	err := e.validate()
-	if err == nil {
-		t.Fatal("validate() = nil, want the bounds refusal")
-	}
-	if strings.Contains(err.Error(), "owner\n") {
-		t.Errorf("validate() = %q, want the rejected value escaped, never raw", err)
+		// A rejected value may hold anything; the error carries the
+		// quoted, cut form AuditEcho gives, never the raw bytes — a
+		// real newline in the error means the value leaked unquoted.
+		e := baseEntry()
+		s.set(&e, s.probe)
+		err := e.validate()
+		if err == nil {
+			t.Fatalf("%s: validate() = nil, want the bounds refusal", s.name)
+		}
+		if strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: validate() = %q, want the rejected value escaped, never raw", s.name, err)
+		}
 	}
 }
 
@@ -496,6 +523,71 @@ func TestDecisionLogEntry_MarshalsSettledByAndRunIDs(t *testing.T) {
 		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, empty)
 	}
 	for _, key := range []string{"settled_by", "run_ids"} {
+		if _, ok := rawEmpty[key]; ok {
+			t.Errorf("marshalled entry %s carries %s = %v, want it absent", empty, key, rawEmpty[key])
+		}
+	}
+}
+
+func TestDecisionLogEntry_MarshalsSettlementAndApplied(t *testing.T) {
+	// The verdict and the applied decision ride the data-model's tags —
+	// settlement, applied — and stay off the line entirely while empty:
+	// a nil applied is the explicit record that nothing was (FR-005).
+	// The applied decision itself links nothing: what a run's Record
+	// carries — Epic, Pipeline, Prompt, PieceVerdict — never rides an
+	// entry, which holds run ids only (FR-006).
+	e := baseEntry()
+	e.Settlement = SettlementDifferentChoice
+	e.Applied = &Decision{
+		Case:    e.CaseID,
+		Kind:    DecideLinkFix,
+		FixPR:   42,
+		Summary: "link #42 to #40",
+		Options: []string{"link"},
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, b)
+	}
+	if raw["settlement"] != SettlementDifferentChoice {
+		t.Errorf("marshalled settlement = %v, want %q", raw["settlement"], SettlementDifferentChoice)
+	}
+	applied, ok := raw["applied"].(map[string]any)
+	if !ok {
+		t.Fatalf("marshalled applied = %v, want an object (entry: %s)", raw["applied"], b)
+	}
+	if applied["kind"] != string(DecideLinkFix) {
+		t.Errorf("marshalled applied.kind = %v, want %q", applied["kind"], DecideLinkFix)
+	}
+	if applied["fix_pr"] != float64(42) {
+		t.Errorf("marshalled applied.fix_pr = %v, want 42", applied["fix_pr"])
+	}
+	if applied["summary"] != "link #42 to #40" {
+		t.Errorf("marshalled applied.summary = %v, want %q", applied["summary"], "link #42 to #40")
+	}
+	opts, ok := applied["options"].([]any)
+	if !ok || len(opts) != 1 || opts[0] != "link" {
+		t.Errorf("marshalled applied.options = %v, want the one option", applied["options"])
+	}
+	for _, key := range []string{"Epic", "Pipeline", "Prompt", "PieceVerdict", "epic", "pipeline", "prompt", "piece_verdict"} {
+		if _, ok := applied[key]; ok {
+			t.Errorf("marshalled applied carries %s: the run's fields never ride an entry (FR-006)", key)
+		}
+	}
+	// A minted entry carries neither yet: both keys stay off the line.
+	empty, err := json.Marshal(baseEntry())
+	if err != nil {
+		t.Fatalf("Marshal() = %v, want nil", err)
+	}
+	var rawEmpty map[string]any
+	if err := json.Unmarshal(empty, &rawEmpty); err != nil {
+		t.Fatalf(".Unmarshal(marshalled entry) = %v, want nil (entry: %s)", err, empty)
+	}
+	for _, key := range []string{"settlement", "applied"} {
 		if _, ok := rawEmpty[key]; ok {
 			t.Errorf("marshalled entry %s carries %s = %v, want it absent", empty, key, rawEmpty[key])
 		}
@@ -1470,6 +1562,238 @@ func TestDecisionLogLine_SanitizesEveryUntrustedField(t *testing.T) {
 			t.Errorf("Options = %q, want the first %d: %q", got.Proposal.Options, maxProposalOptions, want)
 		}
 	})
+}
+
+// baseSettlement builds a fully-populated settlement for the capture
+// tests: every field set, so a case only breaks what its mutation
+// touches. The applied decision is the proposal's link_fix twin — what
+// an approval of baseProposal's escalate might have accepted instead.
+func baseSettlement() DecisionSettlement {
+	c := Case{
+		ID:        caseID(CaseSharedFailure, "acme/app", "ci"),
+		Kind:      CaseSharedFailure,
+		Repo:      "acme/app",
+		Check:     "ci",
+		CaseFacts: CaseFacts{PRs: []int{40, 41}, OnBase: true, BaseOID: "abc123def"},
+	}
+	prop := baseProposal()
+	return DecisionSettlement{
+		Case:       c,
+		Brief:      "two PRs fail ci on base",
+		Proposal:   &prop,
+		Opinions:   []Opinion{newOpinion("provider/model", "the rerun is safe", time.Now())},
+		SettledBy:  SettledByOwner,
+		Settlement: SettlementApproved,
+		Applied: &Decision{
+			Case:    c.ID,
+			Kind:    DecideLinkFix,
+			FixPR:   42,
+			Summary: "link #42 to #40",
+			Options: []string{"link", "escalate"},
+			By:      supervisorAgentName + ", approved",
+			Facts:   c.CaseFacts,
+		},
+		RunIDs: []string{"luna|gh-hud-1|2026-12-28T10:30:00Z"},
+	}
+}
+
+func TestRecordDecision_SettlesTheCaptureIntoTheLog(t *testing.T) {
+	// The one call a settlement makes: everything the settlement knows
+	// lands as one line, whole and valid, in the file the read path
+	// serves. RecordDecision takes the dispatcher's mutex itself — the
+	// test calls it the way a settlement site that does not hold the
+	// mutex does.
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want the one settlement: %q", len(lines), lines)
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("the settled line doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if got.CaseID != s.Case.ID {
+		t.Errorf("CaseID = %q, want %q", got.CaseID, s.Case.ID)
+	}
+	if !slices.Equal(got.Facts.PRs, []int{40, 41}) {
+		t.Errorf("Facts.PRs = %v, want the case as it stood (FR-002)", got.Facts.PRs)
+	}
+	if got.Facts.BaseOID != "abc123def" {
+		t.Errorf("Facts.BaseOID = %q, want %q", got.Facts.BaseOID, "abc123def")
+	}
+	if got.Brief != s.Brief {
+		t.Errorf("Brief = %q, want %q", got.Brief, s.Brief)
+	}
+	if got.Proposal == nil {
+		t.Fatalf("Proposal = nil, want the proposal as emitted (FR-003)")
+	}
+	if got.Proposal.Summary != s.Proposal.Decision.Summary {
+		t.Errorf("Proposal.Summary = %q, want %q", got.Proposal.Summary, s.Proposal.Decision.Summary)
+	}
+	if len(got.Opinions) != 1 || got.Opinions[0].Model != "provider/model" || got.Opinions[0].Text != "the rerun is safe" {
+		t.Errorf("Opinions = %+v, want the one opinion as emitted (FR-003)", got.Opinions)
+	}
+	if got.SettledBy != SettledByOwner {
+		t.Errorf("SettledBy = %q, want %q (FR-004)", got.SettledBy, SettledByOwner)
+	}
+	if got.Settlement != SettlementApproved {
+		t.Errorf("Settlement = %q, want %q (FR-004, FR-007)", got.Settlement, SettlementApproved)
+	}
+	if got.Applied == nil {
+		t.Fatalf("Applied = nil, want the decision the approval accepted (FR-005)")
+	}
+	if got.Applied.Kind != DecideLinkFix || got.Applied.FixPR != 42 {
+		t.Errorf("Applied = %s #%d, want the link_fix to #42", got.Applied.Kind, got.Applied.FixPR)
+	}
+	if got.Applied.Summary != "link #42 to #40" {
+		t.Errorf("Applied.Summary = %q, want %q", got.Applied.Summary, "link #42 to #40")
+	}
+	if !slices.Equal(got.RunIDs, s.RunIDs) {
+		t.Errorf("RunIDs = %q, want %q: ids only (FR-006)", got.RunIDs, s.RunIDs)
+	}
+	if got.DecidedAt.IsZero() || got.DecidedAt.Location() != time.UTC {
+		t.Errorf("DecidedAt = %v, want a stamped UTC settlement moment", got.DecidedAt)
+	}
+	// Nothing is observed at settlement: an outcome is never guessed
+	// (FR-008).
+	if got.Outcome != "" || got.ObservedAt != nil {
+		t.Errorf("Outcome = %q, ObservedAt = %v, want both unset at settlement (FR-008)", got.Outcome, got.ObservedAt)
+	}
+}
+
+func TestRecordDecision_RefusesASettlementWithoutItsVerdict(t *testing.T) {
+	// The capture fails closed: no who, no how, or a value either set
+	// doesn't know, and the settlement never reaches the file — the
+	// refusal happens before anything is minted or opened, so each
+	// case leaves a fresh state dir with no log in it.
+	tests := []struct {
+		name   string
+		mutate func(*DecisionSettlement)
+	}{
+		{"no who settled", func(s *DecisionSettlement) { s.SettledBy = "" }},
+		{"no how settled", func(s *DecisionSettlement) { s.Settlement = "" }},
+		{"a settler the set doesn't know", func(s *DecisionSettlement) { s.SettledBy = "committee" }},
+		{"a settlement the set doesn't know", func(s *DecisionSettlement) { s.Settlement = "deferred" }},
+	}
+	for _, tt := range tests {
+		d := owningDispatcher(t)
+		s := baseSettlement()
+		tt.mutate(&s)
+		if err := d.RecordDecision(s); !errors.Is(err, errBadDecisionLogEntry) {
+			t.Errorf("%s: RecordDecision = %v, want the bounds refusal", tt.name, err)
+		}
+		if _, err := os.Stat(decisionsLogPath(d.o().StateDir)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the refused settlement left a file behind (stat: %v)", tt.name, err)
+		}
+	}
+}
+
+func TestRecordDecision_FreezesWhatItRecords(t *testing.T) {
+	// Everything the entry holds is the settlement's own copy: the
+	// case, the proposal, the applied decision and the run ids keep
+	// moving after the capture, and the settled line never moves with
+	// them (FR-002's immutability).
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	s.Case.PRs[0] = 99
+	s.Proposal.Decision.Summary = "changed after"
+	s.Opinions[0].Text = "changed after"
+	s.Applied.Summary = "changed after"
+	s.Applied.Options[0] = "changed after"
+	s.RunIDs[0] = "gone-after"
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want the one settlement: %q", len(lines), lines)
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("the settled line doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if got.Facts.PRs[0] != 40 || got.Applied.Facts.PRs[0] != 40 {
+		t.Errorf("facts PRs = %v / applied %v, want both still 40: neither copy aliases the case",
+			got.Facts.PRs, got.Applied.Facts.PRs)
+	}
+	if got.Proposal.Summary != baseProposal().Decision.Summary {
+		t.Errorf("Proposal.Summary = %q, want the proposal as it was emitted", got.Proposal.Summary)
+	}
+	if got.Opinions[0].Text != "the rerun is safe" {
+		t.Errorf("Opinions[0].Text = %q, want the opinion as it was emitted", got.Opinions[0].Text)
+	}
+	if got.Applied.Summary != "link #42 to #40" || got.Applied.Options[0] != "link" {
+		t.Errorf("Applied = %q / %q, want the decision as it was accepted", got.Applied.Summary, got.Applied.Options[0])
+	}
+	if got.RunIDs[0] != "luna|gh-hud-1|2026-12-28T10:30:00Z" {
+		t.Errorf("RunIDs[0] = %q, want the id the settlement named", got.RunIDs[0])
+	}
+}
+
+func TestRecordDecision_NothingAppliedStaysOffTheLine(t *testing.T) {
+	// A rejected proposal applied nothing, and the entry says so the
+	// one way the data model fixes: applied absent, nil when read
+	// (FR-005).
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	s.Settlement = SettlementRejected
+	s.Applied = nil
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want the one settlement: %q", len(lines), lines)
+	}
+	if bytes.Contains([]byte(lines[0]), []byte(`"applied"`)) {
+		t.Errorf("the rejected line carries an applied key: %s", lines[0])
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("the settled line doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if got.Applied != nil {
+		t.Errorf("Applied = %+v, want nil: a rejected proposal applied nothing (FR-005)", got.Applied)
+	}
+	if got.Settlement != SettlementRejected {
+		t.Errorf("Settlement = %q, want %q", got.Settlement, SettlementRejected)
+	}
+}
+
+func TestRecordDecision_SanitizesTheAppliedDecision(t *testing.T) {
+	// FR-010's redactor over the applied decision's text — the fields
+	// data-model.md says applied carries: a control character becomes a
+	// space, and a token buried past the summary's bound never reaches
+	// the file's bytes.
+	token := "ghp_" + strings.Repeat("a", 36)
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	s.Applied.Summary = strings.Repeat("x", maxProposalSummary+40) + " " + token
+	s.Applied.Options = []string{"line\nbreak\x00"}
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(token)) {
+		t.Fatalf("the log's bytes hold the raw token: %q", data)
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal(bytes.Split(data, []byte("\n"))[0], &got); err != nil {
+		t.Fatalf("the settled line doesn't parse: %v (line: %s)", err, data)
+	}
+	if want := strings.Repeat("x", maxProposalSummary-1) + "…"; got.Applied.Summary != want {
+		t.Errorf("Applied.Summary = %q, want the %d-rune clip", got.Applied.Summary, maxProposalSummary)
+	}
+	if got.Applied.Options[0] != "line break " {
+		t.Errorf("Applied.Options[0] = %q, want the control characters spaced", got.Applied.Options[0])
+	}
 }
 
 func TestAppendDecisionLog_AppendsOneLinePerEntry(t *testing.T) {

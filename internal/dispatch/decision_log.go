@@ -13,7 +13,10 @@ package dispatch
 // keeps the untrusted text an entry may carry safe to keep (FR-010),
 // the storage anchor —
 // the log's name, its place in the state dir, the permission it is
-// created with — and the two paths that move entries through it: the
+// created with — the settlement capture — the hook that assembles an
+// entry from what one settlement knows, who settled and how and what
+// was applied, and lands it through the append (FR-007) — and the two
+// paths that move entries through it: the
 // write path — the append that settles an entry into the file, stamped
 // with the settlement moment and guarded so a backward clock never
 // inverts the log's order, and the atomic rewrite that compacts it —
@@ -132,6 +135,25 @@ type DecisionLogEntry struct {
 	// for what is present, so a hand-edited line carrying a settler the
 	// set doesn't know reads as corrupt, never as history.
 	SettledBy string `json:"settled_by,omitempty"`
+	// Settlement is how the case settled — approved, rejected,
+	// different_choice or applied (FR-004, FR-007) — the owner's
+	// verdict on the proposal, or the applied that settled the case
+	// without asking for one. Nothing fills it in but the settlement
+	// capture at the moment the case settles; empty is an entry that
+	// settled without a verdict recorded. validate holds the value set
+	// for what is present, so a hand-edited line carrying a settlement
+	// the set doesn't know reads as corrupt, never as history.
+	Settlement string `json:"settlement,omitempty"`
+	// Applied is the Decision that was applied, when one was (FR-005):
+	// what an approval accepted, what a different choice chose, or what
+	// a rule or the council applied outright. Nil is the explicit
+	// record that nothing was — a rejected proposal — and the copy the
+	// entry holds is its own (cloneDecision): the live decision keeps
+	// moving after the settlement, and a settled entry must not alias
+	// it. Its text — the summary and the options — is untrusted, built
+	// from GitHub text the way the brief is, so it is sanitized with
+	// the rest of the entry's text before it reaches the file (FR-010).
+	Applied *Decision `json:"applied,omitempty"`
 	// RunIDs link the runs behind the decision by id only (FR-006):
 	// everything a run's Record carries — Epic, Pipeline, Prompt,
 	// PieceVerdict — stays on the run, and a reader joins these ids
@@ -175,8 +197,8 @@ type DecisionLogEntry struct {
 // line on disk will carry). Nothing is observed at settlement, so
 // Outcome and ObservedAt start absent — an outcome is never guessed
 // (FR-008). The entry is not validated here; validate is the gate the
-// write path runs, after the settlement fields still to come have been
-// filled in.
+// write path runs, after the settlement capture has filled in the
+// verdict and everything else the settlement knows.
 func newDecisionLogEntry(c Case) DecisionLogEntry {
 	facts := c.CaseFacts
 	// The entry must not alias the live case's PRs: cases keep moving
@@ -208,10 +230,10 @@ func newDecisionLogEntry(c Case) DecisionLogEntry {
 // so a half-observed entry never reads as history. The untrusted text
 // must sit inside its bounds too: the brief within maxBriefText runes,
 // the proposal's snapshot inside its own, each opinion inside its own.
-// settled_by, where the settlement capture recorded one, must be a
-// value its set carries, and every run id must be ID-like — present
-// and free of whitespace — never existence-checked, a run's retention
-// being independent of the decision's.
+// settled_by and settlement, where the settlement capture recorded
+// them, must be values their sets carry, and every run id must be
+// ID-like — present and free of whitespace — never existence-checked,
+// a run's retention being independent of the decision's.
 // The write path sanitizes into these bounds before it validates, so a
 // refusal here is the read path's — a hand-edited line past a bound
 // reads as corrupt, never as history — and the errors carry counts,
@@ -261,6 +283,18 @@ func (e DecisionLogEntry) validate() error {
 	default:
 		return fmt.Errorf("%w: settled_by %s is not %s, %s or %s",
 			errBadDecisionLogEntry, AuditEcho(e.SettledBy), SettledByOwner, SettledByCouncil, SettledByRule)
+	}
+	// settlement, when the capture recorded one, must be a value the
+	// set carries: the same approved, rejected, different_choice and
+	// applied FR-004 and FR-007 name, so a hand-edited line can't
+	// invent a fifth way to settle. The error echoes through AuditEcho,
+	// never raw, for the same reason the settled_by refusal does.
+	switch e.Settlement {
+	case "", SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied:
+	default:
+		return fmt.Errorf("%w: settlement %s is not %s, %s, %s or %s",
+			errBadDecisionLogEntry, AuditEcho(e.Settlement),
+			SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied)
 	}
 	// run_ids are links, IDs only (FR-006): each must be ID-like —
 	// present and free of whitespace — and is never existence-checked,
@@ -482,15 +516,22 @@ func (o Opinion) validate() error {
 // (research.md Decision 7, Principle III).
 var ErrBadFilter = errors.New("invalid decision log filter")
 
-// The values a filter's settled_by and outcome may carry — the sets
-// data-model.md fixes for them. They are untyped strings so one set
-// names the value everywhere it appears: the entry fields that record
-// who settled and what came of it (FR-004, FR-008), the filters that
-// select on them, and the enum lists the hub API and MCP tool publish.
+// The values an entry's settled_by, settlement and outcome may carry —
+// the sets data-model.md fixes for them, the last two also the values
+// a filter's settled_by and outcome terms select on. They are untyped
+// strings so one set names the value everywhere it appears: the entry
+// fields that record who settled, how it settled and what came of it
+// (FR-004, FR-007, FR-008), the filters that select on them, and the
+// enum lists the hub API and MCP tool publish.
 const (
 	SettledByOwner   = "owner"
 	SettledByCouncil = "council"
 	SettledByRule    = "rule"
+
+	SettlementApproved        = "approved"
+	SettlementRejected        = "rejected"
+	SettlementDifferentChoice = "different_choice"
+	SettlementApplied         = "applied"
 
 	OutcomeUnknown     = "unknown"
 	OutcomeCheckPassed = "check_passed"
@@ -660,6 +701,125 @@ func sanitizeDecisionText(s string, n int) string {
 	return clipRunes(strings.Map(controlCharToSpace, s), n)
 }
 
+// The settlement capture: how one settlement becomes one entry. FR-007
+// fixes the moment — approved, rejected, applied by rule or council, or
+// the owner's different choice, never an intermediate supervisor retry
+// — and the capture is the one writer of entries: the wiring at each
+// settlement site hands it what that settlement knows, and what it
+// builds is the whole record, gated and Synced to disk before the call
+// returns (FR-013). A settlement must record who settled and how; the
+// capture refuses one without either before anything is minted, fail
+// closed — an entry that reached the file without its verdict could
+// never be told apart from history a hand-edit forged. Everything it
+// freezes is copied — the case's facts, the proposal, the opinions,
+// the applied decision, the run ids — because the live case, proposal
+// and decision keep moving after the settlement, and a settled entry
+// must not alias any of them (FR-002's immutability, the reason
+// newDecisionLogEntry clones the case's PRs). The untrusted text — the
+// brief, the proposal's and the applied decision's summaries and
+// options, each opinion — passes raw into the entry and is sanitized at
+// the write path's one gate (FR-010), the order every mint in this file
+// takes.
+
+// DecisionSettlement is what one settlement knows at the moment it
+// settles — the capture's one argument. Each field names where the
+// entry it freezes comes from; every one of them is optional as the
+// settlement found it, except the verdict, which the capture refuses
+// to settle without.
+type DecisionSettlement struct {
+	// Case is the case at the moment it settles: the identity and the
+	// facts the entry freezes (FR-002), so later fact changes leave
+	// the entry alone.
+	Case Case
+	// Brief is what the supervisor or council was given about the
+	// case (FR-002). It arrives raw; the write path sanitizes it into
+	// its bound (FR-010).
+	Brief string
+	// Proposal is the proposal the case settled on, as emitted
+	// (FR-003). Nil is the entry for a settlement no proposal framed.
+	Proposal *Proposal
+	// Opinions are the council's judgments on the case, each with its
+	// model identifier (FR-003). Empty is the entry that recorded
+	// none.
+	Opinions []Opinion
+	// SettledBy records who settled: owner, council or rule (FR-004).
+	SettledBy string
+	// Settlement records how: approved, rejected, different_choice or
+	// applied (FR-004, FR-007).
+	Settlement string
+	// Applied is the Decision that was applied, when one was
+	// (FR-005). Nil records that nothing was — a rejected proposal.
+	Applied *Decision
+	// RunIDs are the runs behind the settlement, by id only (FR-006):
+	// everything a run's Record carries — Epic, Pipeline, Prompt,
+	// PieceVerdict — stays on the run, and a reader joins these ids
+	// against Snapshot.runs when it wants the rest (data-model
+	// RunLink). The ids are never existence-checked at write time: a
+	// run's retention is independent of the decision's.
+	RunIDs []string
+}
+
+// RecordDecision settles one case into the durable log: the settlement
+// hook FR-007 fixes, the one call every settlement — owner, council or
+// rule — lands through. It takes the dispatcher's mutex itself, so a
+// settlement site that does not hold it records by calling this; the
+// sites that already hold it call the locked variant below. The return
+// is nil for a follower, which never writes the owner's state — and
+// whose settlement sites never run (settle refuses a follower first).
+func (d *Dispatcher) RecordDecision(s DecisionSettlement) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.recordDecisionLocked(s)
+}
+
+// recordDecisionLocked builds the entry one settlement leaves behind —
+// who settled, how, what was applied, the runs behind it, the case as
+// it stood, and the brief, proposal and opinions as emitted — and
+// settles it into the log through the append, so it is on disk, Synced,
+// before the call returns (FR-013). d.mu is held.
+func (d *Dispatcher) recordDecisionLocked(s DecisionSettlement) error {
+	if s.SettledBy == "" || s.Settlement == "" {
+		return fmt.Errorf("%w: a settlement must record who settled and how (case id: %s)",
+			errBadDecisionLogEntry, AuditEcho(s.Case.ID))
+	}
+	e := newDecisionLogEntry(s.Case)
+	e.Brief = s.Brief
+	if s.Proposal != nil {
+		snapshot := newProposalSnapshot(*s.Proposal)
+		e.Proposal = &snapshot
+	}
+	e.Opinions = slices.Clone(s.Opinions)
+	e.SettledBy = s.SettledBy
+	e.Settlement = s.Settlement
+	if s.Applied != nil {
+		applied := cloneDecision(*s.Applied)
+		e.Applied = &applied
+	}
+	e.RunIDs = slices.Clone(s.RunIDs)
+	return d.appendDecisionLogLocked(e)
+}
+
+// cloneDecision copies a decision the entry can own: every slice a
+// Decision carries — its options, its actions (each action's PR numbers
+// included), its drafted replies and its facts' PRs — is rebuilt, the
+// same discipline newProposalSnapshot gives a proposal's actions and
+// newDecisionLogEntry the case's PRs. The live decision keeps moving
+// after a settlement; the entry's copy must not move with it.
+func cloneDecision(dec Decision) Decision {
+	dec.Facts.PRs = slices.Clone(dec.Facts.PRs)
+	dec.Options = slices.Clone(dec.Options)
+	dec.Replies = slices.Clone(dec.Replies)
+	if len(dec.Actions) > 0 {
+		actions := make([]CaseAction, len(dec.Actions))
+		for i, a := range dec.Actions {
+			a.PRNumbers = slices.Clone(a.PRNumbers)
+			actions[i] = a
+		}
+		dec.Actions = actions
+	}
+	return dec
+}
+
 // The write path: how a gated entry reaches the file, and how the file is
 // rebuilt. research.md Decision 2 fixes the discipline. An append is one
 // os.OpenFile(O_CREATE|O_APPEND|O_WRONLY) write of the entry as a JSON
@@ -675,9 +835,14 @@ func sanitizeDecisionText(s string, n int) string {
 
 // sanitized returns the entry as the file may keep it: every field that
 // may carry untrusted text — the brief, the proposal's summary and
-// options, each opinion's text — goes through sanitizeDecisionText into
+// options, the applied decision's summary and options, each opinion's
+// text — goes through sanitizeDecisionText into
 // its bound, and a proposal carrying more than maxProposalOptions
-// options keeps the first of them. The identity fields are untouched:
+// options keeps the first of them. The applied decision's options are
+// clipped but never counted away: their count is the emission edge's to
+// hold (checkDecision refuses a sixth), the same edge that keeps its
+// summary inside the bound clipped to here. The identity fields are
+// untouched:
 // FR-010 names the text fields, and a bad identity is the gate's to
 // refuse, never the sanitizer's to rewrite. The receiver is not
 // mutated — the caller keeps the entry exactly as it was emitted, so
@@ -704,6 +869,7 @@ func (e DecisionLogEntry) sanitized() DecisionLogEntry {
 		}
 		e.Proposal = &p
 	}
+	e.Applied = sanitizeAppliedDecision(e.Applied)
 	if len(e.Opinions) > 0 {
 		opinions := make([]Opinion, len(e.Opinions))
 		for i, o := range e.Opinions {
@@ -713,6 +879,32 @@ func (e DecisionLogEntry) sanitized() DecisionLogEntry {
 		e.Opinions = opinions
 	}
 	return e
+}
+
+// sanitizeAppliedDecision returns the applied decision as the file may
+// keep it: its summary and options — the untrusted text data-model.md
+// says applied carries — go through sanitizeDecisionText into the
+// proposal's bounds, the same window the proposal's own summary and
+// options take (checkDecision refuses a longer summary or a wider
+// option set at the emission edge, so the clip loses nothing it
+// accepted). Nil, nothing applied, stays nil. The receiver is not
+// mutated: the caller keeps the decision exactly as it was accepted,
+// and the copy's slices are rebuilt — the same discipline sanitized
+// gives the proposal's options.
+func sanitizeAppliedDecision(a *Decision) *Decision {
+	if a == nil {
+		return nil
+	}
+	d := *a
+	d.Summary = sanitizeDecisionText(d.Summary, maxProposalSummary)
+	if len(d.Options) > 0 {
+		options := make([]string, len(d.Options))
+		for i, opt := range d.Options {
+			options[i] = sanitizeDecisionText(opt, maxProposalSummary)
+		}
+		d.Options = options
+	}
+	return &d
 }
 
 // decisionLogLine is the one way an entry becomes log bytes: it runs the
