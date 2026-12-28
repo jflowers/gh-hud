@@ -386,6 +386,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A lean run on a worker whose dispatch is cancelled while the hub waits
+  for its launcher now says so (`stopped waiting for the launcher on …:
+  context canceled`), wrapping the context's error, instead of reporting
+  that the launcher didn't start like a launch failure (#750).
+
 - A scaffolding tool's pin moved by a hand-made dotfiles PR now rolls out
   to the repos. The toolkit only proposed releases newer than the pin, so
   a pin bumped outside a rollout left every repo on the old version with

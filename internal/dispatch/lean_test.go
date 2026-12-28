@@ -527,3 +527,52 @@ func TestLeanPgid_RejectsInitGroup(t *testing.T) {
 		})
 	}
 }
+
+// A dispatch whose context ends while leanPgid waits must say so, not
+// report a launcher that failed to start: the error wraps ctx.Err(), so
+// a cancelled dispatch and a worker launch failure read differently in
+// logs and to errors.Is.
+func TestLeanPgid_ContextEndIsNotLaunchFailure(t *testing.T) {
+	m := Machine{Name: "hub", Local: true}
+	for _, tc := range []struct {
+		name string
+		ctx  func(t *testing.T) (context.Context, context.CancelFunc)
+		want error
+	}{
+		{"cancelled before the first read", func(*testing.T) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return ctx, cancel
+		}, context.Canceled},
+		{"its own deadline passed", func(*testing.T) (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.Background(), time.Unix(0, 0))
+		}, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "run.jsonl")
+			ctx, cancel := tc.ctx(t)
+			defer cancel()
+			// A wait far longer than the test: only ctx can end it.
+			got, err := leanPgid(ctx, m, log, time.Hour)
+			wantMsg := "stopped waiting for the launcher on hub (no " + lean.PgidFile(log) + "): " + tc.want.Error()
+			if got != 0 || err == nil || err.Error() != wantMsg || !errors.Is(err, tc.want) {
+				t.Fatalf("leanPgid = %d, %v; want 0, %q wrapping %v", got, err, wantMsg, tc.want)
+			}
+		})
+	}
+	t.Run("cancelled while waiting", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "run.jsonl")
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			_, err := leanPgid(ctx, m, log, time.Hour)
+			done <- err
+		}()
+		cancel()
+		err := <-done
+		wantMsg := "stopped waiting for the launcher on hub (no " + lean.PgidFile(log) + "): context canceled"
+		if err == nil || err.Error() != wantMsg || !errors.Is(err, context.Canceled) {
+			t.Fatalf("leanPgid err = %v; want %q wrapping context.Canceled", err, wantMsg)
+		}
+	})
+}
