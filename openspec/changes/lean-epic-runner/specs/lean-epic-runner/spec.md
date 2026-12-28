@@ -2,59 +2,99 @@
 
 ## Requirement Numbering
 
-- `lean-epic-runner-FR-001` … `lean-epic-runner-FR-008` are allocated
-  by this change.
-- `lean-epic-runner-FR-009` … `lean-epic-runner-FR-020` are reserved
+- `lean-epic-runner-FR-001` … `lean-epic-runner-FR-011` are allocated
+  by this change. They replace the FR-001 … FR-008 of the first
+  version (#1001), which was never implemented.
+- `lean-epic-runner-FR-012` … `lean-epic-runner-FR-025` are reserved
   for future requirements.
 - Sibling capabilities: lean-pr-tasks (its FR-008 gains the exception
-  in FR-007 here); run-record-harness (its fields are what FR-005 and
-  the comparison read).
+  in FR-007 here); run-record-harness (FR-011 adds to its fields).
 
 ## Purpose
 
-The owner can have an approved epic's pieces implemented by the lean
-agent, chosen by org, while every limit, pause and review of a piece
-works as for opencode, and the piece's PR is followed through as any
-PR is.
+The owner can configure, by org, a preferred pipeline that names a
+runner for each step of an approved epic's pieces and their PRs, mixing
+opencode (uf), fullsend and the lean agent. Every limit, pause and
+review of a piece works as for opencode, a runner that can't run fails
+loudly, and every run records what it ran under.
 
 ## ADDED Requirements
 
-### Requirement: The runner may name an agent
+### Requirement: A pipeline names a runner per step
 
 `lean-epic-runner-FR-001`
 
-`[epics] runner` MUST accept, besides `"agent"` and `"fullsend"`, the
-name of an `[agents.<name>]` entry. An org the map doesn't name MUST
-run `"agent"`. Config loading MUST warn, without failing, about a
-value that is neither a fixed runner nor a configured agent, and about
-a named agent that doesn't take `issue`.
+`[pipelines.<name>]` MUST map the steps `issue`, `review`, `feedback`,
+`ci` and `rebase` to a runner: `"agent"`, `"fullsend"` (the `issue`
+step only) or the name of an `[agents.<name>]` entry. A step left out
+MUST be `"agent"`, and `review` MUST be `"agent"`. Config loading MUST
+warn, without failing, about an unknown step or runner, `review` not
+`"agent"`, `"fullsend"` on a PR step, and an agent that doesn't take
+its step.
 
-#### Scenario: Default config
+#### Scenario: Missing steps
 
-- **GIVEN** `[epics]` with no `runner`
-- **WHEN** an approved epic's piece starts
-- **THEN** the opencode `issue` task runs it
+- **GIVEN** `[pipelines.lean-build]` with only `issue = "claude"`
+- **WHEN** its `ci` step is resolved
+- **THEN** the runner is `"agent"`
 
-#### Scenario: Org names the agent
+#### Scenario: Lean review
 
-- **GIVEN** `runner = { "acme" = "claude" }` and `[agents.claude]`
-  covering `acme/r`
-- **WHEN** a piece in `acme/r` starts
-- **THEN** `issue@claude` runs it
+- **WHEN** config sets `review = "claude"` in a pipeline
+- **THEN** loading warns naming the pipeline and `review`, and
+  succeeds
 
-#### Scenario: Unknown agent
-
-- **WHEN** config sets `runner = { "acme" = "nobody" }` and no
-  `[agents.nobody]`
-- **THEN** loading warns naming `acme` and `nobody`, and succeeds
-
-### Requirement: A lean piece gets the epic's context
+### Requirement: The preferred pipeline is chosen by org
 
 `lean-epic-runner-FR-002`
 
-A lean piece's prompt MUST carry, after the issue prompt: the epic and
-phase it belongs to, that it does only this issue, that it doesn't
-edit the epic's body to record progress, the epic's rules, the
+`[epics] pipeline` MUST pick a pipeline by org. An org named only in
+`[epics] runner` MUST get the pipeline whose `issue` step is that
+runner and whose other steps are `"agent"`. An org named in both MUST
+use `pipeline`, with a load warning. An org named in neither MUST run
+every step on `"agent"`.
+
+#### Scenario: Default config
+
+- **GIVEN** no `[epics] pipeline` and no `[epics] runner`
+- **WHEN** an approved epic's piece starts
+- **THEN** the opencode `issue` task runs it
+
+#### Scenario: Runner shorthand
+
+- **GIVEN** `runner = { "fullsend-ai" = "fullsend" }`
+- **WHEN** a piece in `fullsend-ai/x` starts
+- **THEN** fullsend runs it, as before this change
+
+### Requirement: A pipeline governs pieces and their PRs only
+
+`lean-epic-runner-FR-003`
+
+A pipeline MUST apply to the `issue` step of an approved epic's piece
+and to the PR steps of a piece's PR (an open PR that is an approved
+epic node's PR in the same repo), and to nothing else. It MUST pick
+who runs a step, never whether the step runs.
+
+#### Scenario: Plain PR in a lean org
+
+- **GIVEN** a pipeline for `acme` with `ci = "claude"` and
+  `[dispatch.ci]` auto on
+- **WHEN** a red PR in `acme/r` that is no piece's PR is planned
+- **THEN** it runs the opencode `ci` task
+
+#### Scenario: Step turned off
+
+- **GIVEN** the same pipeline and `[dispatch.ci]` auto off
+- **WHEN** a piece's PR in `acme/r` goes red
+- **THEN** no `ci` run starts automatically
+
+### Requirement: A lean piece gets the epic's context
+
+`lean-epic-runner-FR-004`
+
+A lean `issue` step's prompt MUST carry, after the issue prompt: the
+epic and phase it belongs to, that it does only this issue, that it
+doesn't edit the epic's body to record progress, the epic's rules, the
 supervisor's why and hint after a `retry` verdict, and the resume
 note for its checkout. A plan file MUST NOT be written for it. The
 context MUST pass `nameguard.Check`.
@@ -67,40 +107,75 @@ context MUST pass `nameguard.Check`.
 - **THEN** the prompt holds that hint and the epic's rules, and the
   checkout has no piece plan file
 
-### Requirement: Lean pieces run where the agent runs
+### Requirement: Lean steps run where the agent runs
 
-`lean-epic-runner-FR-003`
+`lean-epic-runner-FR-005`
 
-A lean piece MUST be placed only on a machine its agent's `machines`
+A lean step MUST be placed only on a machine its agent's `machines`
 names and where claude is installed and logged in, and MUST follow the
 item's label rules as any placement does.
 
-#### Scenario: Claude logged out on the only machine
+#### Scenario: Worker not in the agent's machines
 
-- **GIVEN** `[agents.claude] machines = ["hub"]` and claude logged out
-  on the hub
-- **WHEN** a lean piece is next
-- **THEN** it doesn't start, and the piece's note says why
+- **GIVEN** `[agents.claude] machines = ["hub"]` and a free worker
+- **WHEN** a lean step is placed
+- **THEN** it is not placed on the worker
 
-### Requirement: No fallback to opencode
+### Requirement: A runner that can't run errors with an alert
 
-`lean-epic-runner-FR-004`
+`lean-epic-runner-FR-006`
 
-A piece whose runner names an agent that can't take it (not
-configured, doesn't take `issue`, doesn't cover the repo, or no
-machine can run it) MUST NOT start on opencode. It MUST pause as a
-failed auto start does, with the reason on its row.
+When a step's runner can't run (design D5 lists the cases), the step
+MUST NOT start on another runner. The start MUST fail naming the step,
+runner and reason, the row MUST need you, and the hub MUST raise a
+`runner unavailable` alert once per item, step and reason. Busy
+machines MUST make the step wait, without an alert.
 
-#### Scenario: Agent doesn't cover the repo
+#### Scenario: Claude logged out
 
-- **GIVEN** `runner = { "acme" = "claude" }` and `[agents.claude]`
-  covering only `acme/other`
-- **WHEN** a piece in `acme/r` is next
-- **THEN** no run starts, and the row gives `[agents.claude]`'s reason
+- **GIVEN** a lean `issue` step and claude logged out on every machine
+  in `[agents.claude] machines`
+- **WHEN** the piece is next
+- **THEN** no run starts, the row needs you naming the logout, and
+  one alert is raised
+
+#### Scenario: Same reason again
+
+- **GIVEN** that alert was raised
+- **WHEN** the auto pass tries again and claude is still logged out
+- **THEN** no second alert is raised
+
+#### Scenario: Slots full
+
+- **GIVEN** a lean step whose machines are all busy
+- **WHEN** the piece is next
+- **THEN** the row waits and no alert is raised
+
+### Requirement: The auto pass never picks a lean task by itself
+
+`lean-epic-runner-FR-007`
+
+An auto plan row's task MUST NOT name an agent. The auto pass MUST
+start a lean task only for a step a configured pipeline assigns to an
+agent, on a piece or a piece's PR.
+
+#### Scenario: Plain issue in a lean org
+
+- **GIVEN** a pipeline for `acme` with `issue = "claude"` and
+  `[dispatch.issue]` auto on for `acme`
+- **WHEN** the auto pass starts a plain issue in `acme/r`
+- **THEN** it runs the opencode `issue` task
+
+#### Scenario: Piece in the same org
+
+- **GIVEN** the same config and an approved epic with a ready piece in
+  `acme/r`
+- **WHEN** the auto pass starts the piece
+- **THEN** it runs `issue@claude`, and the plan row's task is `issue`
 
 ### Requirement: Lean runs count as the piece's runs
 
-`lean-epic-runner-FR-005`
+`lean-epic-runner-FR-008`
 
 A lean run on a piece MUST count toward the piece's `max_runs`, the
 epic's `max_active` while it runs, and the epic's run budget, as an
@@ -122,7 +197,7 @@ opencode run does.
 
 ### Requirement: The supervisor reviews lean runs
 
-`lean-epic-runner-FR-006`
+`lean-epic-runner-FR-009`
 
 When a lean piece run ends without a PR and the supervisor is on, the
 supervisor MUST review it, and its brief MUST say the run was the
@@ -136,38 +211,49 @@ run on opencode.
 - **WHEN** the supervisor reviews it
 - **THEN** the brief names the lean agent and holds that why
 
-### Requirement: The auto pass never picks a lean task itself
+### Requirement: A piece's PR steps follow its pipeline
 
-`lean-epic-runner-FR-007`
+`lean-epic-runner-FR-010`
 
-An auto plan row's task MUST NOT name an agent. The auto pass MUST start a
-lean task only for an approved epic's piece whose org's runner names
-the agent.
+A piece's PR step that its pipeline assigns to an agent MUST run as
+`<task>@<name>` and be judged as any lean PR task is. A step assigned
+to `"agent"` MUST run the opencode task. `review` MUST run on
+opencode.
 
-#### Scenario: Plain issue in a lean org
+#### Scenario: Lean ci, uf review
 
-- **GIVEN** `runner = { "acme" = "claude" }` and `[dispatch.issue]`
-  auto on for `acme`
-- **WHEN** the auto pass starts a plain issue in `acme/r`
-- **THEN** it runs the opencode `issue` task
-
-#### Scenario: Piece in the same org
-
-- **GIVEN** the same config and an approved epic with a ready piece in
-  `acme/r`
-- **WHEN** the auto pass starts the piece
-- **THEN** it runs `issue@claude`, and the plan row's task is `issue`
-
-### Requirement: The piece's PR is followed through as any PR
-
-`lean-epic-runner-FR-008`
-
-A PR a lean piece run opened MUST get the same auto rows (review,
-feedback, ci, rebase, auto-merge) as a PR an opencode piece run
-opened, and they MUST run on opencode.
-
-#### Scenario: Review on a lean piece's PR
-
-- **GIVEN** a lean piece run opened PR 40 closing the piece's issue
+- **GIVEN** a pipeline with `ci = "claude"` and a piece's PR 40 that
+  is red and awaiting review
 - **WHEN** the auto pass plans PR 40
-- **THEN** its review row is the opencode `review` task
+- **THEN** its `ci` step starts `ci@claude` and its review step starts
+  the opencode `review` task
+
+### Requirement: Records say what ran
+
+`lean-epic-runner-FR-011`
+
+A run started for a piece or a piece's PR MUST record `Epic` (the
+epic's ref) and `Pipeline` (the pipeline's name). A lean run MUST
+record `Prompt`, the prompt file and a hash of the full prompt. When
+the supervisor reviews a piece run, its verdict and why MUST be
+copied to that run's Record as `PieceVerdict` and `PieceVerdictWhy`.
+Each field MUST travel to clients as a new proto field on `Run`.
+
+#### Scenario: Lean piece run
+
+- **GIVEN** a lean `issue` step on a piece of epic `acme/r#5` under
+  pipeline `lean-build`
+- **WHEN** it starts
+- **THEN** its Record's Epic is `acme/r#5`, Pipeline is `lean-build`
+  and Prompt names `issue.md` with the piece note and a hash
+
+#### Scenario: Verdict kept past the next run
+
+- **GIVEN** a piece run the supervisor judged `retry`
+- **WHEN** the piece's next run is reviewed `human`
+- **THEN** the first run's Record still has PieceVerdict `retry`
+
+#### Scenario: Round trip
+
+- **WHEN** a Record with every new field set goes to proto and back
+- **THEN** every field is equal
