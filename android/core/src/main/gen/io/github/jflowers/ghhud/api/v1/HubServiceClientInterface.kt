@@ -139,6 +139,16 @@ public interface HubServiceClientInterface {
   public suspend fun cancelPendingAction(request: CancelPendingActionRequest, headers: Headers = emptyMap()): ResponseMessage<CancelPendingActionResponse>
 
   /**
+   *  The durable decision log (#1032): every decision a case was settled
+   *  by (the owner, a council or a rule), kept after the case closes or
+   *  its facts change. Read-only, newest first, within the last 180 days
+   *  of decided time; a hub that follows another gh-hud serves it too.
+   *  Filters are conjunctive: a repo and a case id that disagree answer
+   *  nothing, not an error.
+   */
+  public suspend fun listDecisions(request: ListDecisionsRequest, headers: Headers = emptyMap()): ResponseMessage<ListDecisionsResponse>
+
+  /**
    *  Epics (Snapshot.epics), by ref (owner/repo#N).
    */
   public suspend fun enrollEpic(request: EnrollEpicRequest, headers: Headers = emptyMap()): ResponseMessage<EnrollEpicResponse>

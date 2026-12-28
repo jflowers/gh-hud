@@ -763,3 +763,14 @@ func (s *Server) CutRelease(ctx context.Context, req *connect.Request[pb.CutRele
 	}
 	return connect.NewResponse(CutResultToPB(res)), nil
 }
+
+// ListDecisions reads the durable decision log (specs/258). The proto grew
+// this RPC before the read path exists, so this placeholder keeps the
+// hub honest in the interim: it answers UNIMPLEMENTED, the same answer an
+// older hub gives a newer client (the behavior hub-api.md documents). It
+// delegates to the generated handler for exactly that answer rather than
+// restating its error. T022 replaces it; convert.go's decision-log section
+// holds the mapping it will answer through.
+func (s *Server) ListDecisions(ctx context.Context, req *connect.Request[pb.ListDecisionsRequest]) (*connect.Response[pb.ListDecisionsResponse], error) {
+	return ghhudv1connect.UnimplementedHubServiceHandler{}.ListDecisions(ctx, req)
+}

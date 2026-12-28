@@ -95,6 +95,9 @@ const (
 	// HubServiceCancelPendingActionProcedure is the fully-qualified name of the HubService's
 	// CancelPendingAction RPC.
 	HubServiceCancelPendingActionProcedure = "/ghhud.v1.HubService/CancelPendingAction"
+	// HubServiceListDecisionsProcedure is the fully-qualified name of the HubService's ListDecisions
+	// RPC.
+	HubServiceListDecisionsProcedure = "/ghhud.v1.HubService/ListDecisions"
 	// HubServiceEnrollEpicProcedure is the fully-qualified name of the HubService's EnrollEpic RPC.
 	HubServiceEnrollEpicProcedure = "/ghhud.v1.HubService/EnrollEpic"
 	// HubServiceApproveEpicProcedure is the fully-qualified name of the HubService's ApproveEpic RPC.
@@ -238,6 +241,13 @@ type HubServiceClient interface {
 	// both are owner-only (the agent token can't call them).
 	ExecuteCaseAction(context.Context, *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error)
 	CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error)
+	// The durable decision log (#1032): every decision a case was settled
+	// by (the owner, a council or a rule), kept after the case closes or
+	// its facts change. Read-only, newest first, within the last 180 days
+	// of decided time; a hub that follows another gh-hud serves it too.
+	// Filters are conjunctive: a repo and a case id that disagree answer
+	// nothing, not an error.
+	ListDecisions(context.Context, *connect.Request[v1.ListDecisionsRequest]) (*connect.Response[v1.ListDecisionsResponse], error)
 	// Epics (Snapshot.epics), by ref (owner/repo#N).
 	EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error)
 	ApproveEpic(context.Context, *connect.Request[v1.ApproveEpicRequest]) (*connect.Response[v1.ApproveEpicResponse], error)
@@ -470,6 +480,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("CancelPendingAction")),
 			connect.WithClientOptions(opts...),
 		),
+		listDecisions: connect.NewClient[v1.ListDecisionsRequest, v1.ListDecisionsResponse](
+			httpClient,
+			baseURL+HubServiceListDecisionsProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ListDecisions")),
+			connect.WithClientOptions(opts...),
+		),
 		enrollEpic: connect.NewClient[v1.EnrollEpicRequest, v1.EnrollEpicResponse](
 			httpClient,
 			baseURL+HubServiceEnrollEpicProcedure,
@@ -653,6 +669,7 @@ type hubServiceClient struct {
 	rejectProposal      *connect.Client[v1.RejectProposalRequest, v1.RejectProposalResponse]
 	executeCaseAction   *connect.Client[v1.ExecuteCaseActionRequest, v1.ExecuteCaseActionResponse]
 	cancelPendingAction *connect.Client[v1.CancelPendingActionRequest, v1.CancelPendingActionResponse]
+	listDecisions       *connect.Client[v1.ListDecisionsRequest, v1.ListDecisionsResponse]
 	enrollEpic          *connect.Client[v1.EnrollEpicRequest, v1.EnrollEpicResponse]
 	approveEpic         *connect.Client[v1.ApproveEpicRequest, v1.ApproveEpicResponse]
 	dropEpic            *connect.Client[v1.DropEpicRequest, v1.DropEpicResponse]
@@ -789,6 +806,11 @@ func (c *hubServiceClient) ExecuteCaseAction(ctx context.Context, req *connect.R
 // CancelPendingAction calls ghhud.v1.HubService.CancelPendingAction.
 func (c *hubServiceClient) CancelPendingAction(ctx context.Context, req *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error) {
 	return c.cancelPendingAction.CallUnary(ctx, req)
+}
+
+// ListDecisions calls ghhud.v1.HubService.ListDecisions.
+func (c *hubServiceClient) ListDecisions(ctx context.Context, req *connect.Request[v1.ListDecisionsRequest]) (*connect.Response[v1.ListDecisionsResponse], error) {
+	return c.listDecisions.CallUnary(ctx, req)
 }
 
 // EnrollEpic calls ghhud.v1.HubService.EnrollEpic.
@@ -1000,6 +1022,13 @@ type HubServiceHandler interface {
 	// both are owner-only (the agent token can't call them).
 	ExecuteCaseAction(context.Context, *connect.Request[v1.ExecuteCaseActionRequest]) (*connect.Response[v1.ExecuteCaseActionResponse], error)
 	CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error)
+	// The durable decision log (#1032): every decision a case was settled
+	// by (the owner, a council or a rule), kept after the case closes or
+	// its facts change. Read-only, newest first, within the last 180 days
+	// of decided time; a hub that follows another gh-hud serves it too.
+	// Filters are conjunctive: a repo and a case id that disagree answer
+	// nothing, not an error.
+	ListDecisions(context.Context, *connect.Request[v1.ListDecisionsRequest]) (*connect.Response[v1.ListDecisionsResponse], error)
 	// Epics (Snapshot.epics), by ref (owner/repo#N).
 	EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error)
 	ApproveEpic(context.Context, *connect.Request[v1.ApproveEpicRequest]) (*connect.Response[v1.ApproveEpicResponse], error)
@@ -1228,6 +1257,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("CancelPendingAction")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceListDecisionsHandler := connect.NewUnaryHandler(
+		HubServiceListDecisionsProcedure,
+		svc.ListDecisions,
+		connect.WithSchema(hubServiceMethods.ByName("ListDecisions")),
+		connect.WithHandlerOptions(opts...),
+	)
 	hubServiceEnrollEpicHandler := connect.NewUnaryHandler(
 		HubServiceEnrollEpicProcedure,
 		svc.EnrollEpic,
@@ -1430,6 +1465,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceExecuteCaseActionHandler.ServeHTTP(w, r)
 		case HubServiceCancelPendingActionProcedure:
 			hubServiceCancelPendingActionHandler.ServeHTTP(w, r)
+		case HubServiceListDecisionsProcedure:
+			hubServiceListDecisionsHandler.ServeHTTP(w, r)
 		case HubServiceEnrollEpicProcedure:
 			hubServiceEnrollEpicHandler.ServeHTTP(w, r)
 		case HubServiceApproveEpicProcedure:
@@ -1577,6 +1614,10 @@ func (UnimplementedHubServiceHandler) ExecuteCaseAction(context.Context, *connec
 
 func (UnimplementedHubServiceHandler) CancelPendingAction(context.Context, *connect.Request[v1.CancelPendingActionRequest]) (*connect.Response[v1.CancelPendingActionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.CancelPendingAction is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ListDecisions(context.Context, *connect.Request[v1.ListDecisionsRequest]) (*connect.Response[v1.ListDecisionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ListDecisions is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) EnrollEpic(context.Context, *connect.Request[v1.EnrollEpicRequest]) (*connect.Response[v1.EnrollEpicResponse], error) {

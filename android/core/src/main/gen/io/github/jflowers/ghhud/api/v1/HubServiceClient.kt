@@ -363,6 +363,26 @@ public class HubServiceClient(
 
 
   /**
+   *  The durable decision log (#1032): every decision a case was settled
+   *  by (the owner, a council or a rule), kept after the case closes or
+   *  its facts change. Read-only, newest first, within the last 180 days
+   *  of decided time; a hub that follows another gh-hud serves it too.
+   *  Filters are conjunctive: a repo and a case id that disagree answer
+   *  nothing, not an error.
+   */
+  override suspend fun listDecisions(request: ListDecisionsRequest, headers: Headers): ResponseMessage<ListDecisionsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ListDecisions",
+      io.github.jflowers.ghhud.api.v1.ListDecisionsRequest::class,
+      io.github.jflowers.ghhud.api.v1.ListDecisionsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Epics (Snapshot.epics), by ref (owner/repo#N).
    */
   override suspend fun enrollEpic(request: EnrollEpicRequest, headers: Headers): ResponseMessage<EnrollEpicResponse> = client.unary(

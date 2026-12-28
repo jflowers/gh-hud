@@ -132,6 +132,15 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `cancelPendingAction`(request: Ghhud_V1_CancelPendingActionRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_CancelPendingActionResponse>
 
+    /// The durable decision log (#1032): every decision a case was settled
+    /// by (the owner, a council or a rule), kept after the case closes or
+    /// its facts change. Read-only, newest first, within the last 180 days
+    /// of decided time; a hub that follows another gh-hud serves it too.
+    /// Filters are conjunctive: a repo and a case id that disagree answer
+    /// nothing, not an error.
+    @available(iOS 13, *)
+    func `listDecisions`(request: Ghhud_V1_ListDecisionsRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ListDecisionsResponse>
+
     /// Epics (Snapshot.epics), by ref (owner/repo#N).
     @available(iOS 13, *)
     func `enrollEpic`(request: Ghhud_V1_EnrollEpicRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_EnrollEpicResponse>
@@ -391,6 +400,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `listDecisions`(request: Ghhud_V1_ListDecisionsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ListDecisionsResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ListDecisions", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `enrollEpic`(request: Ghhud_V1_EnrollEpicRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_EnrollEpicResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/EnrollEpic", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -544,6 +558,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let rejectProposal = Connect.MethodSpec(name: "RejectProposal", service: "ghhud.v1.HubService", type: .unary)
             public static let executeCaseAction = Connect.MethodSpec(name: "ExecuteCaseAction", service: "ghhud.v1.HubService", type: .unary)
             public static let cancelPendingAction = Connect.MethodSpec(name: "CancelPendingAction", service: "ghhud.v1.HubService", type: .unary)
+            public static let listDecisions = Connect.MethodSpec(name: "ListDecisions", service: "ghhud.v1.HubService", type: .unary)
             public static let enrollEpic = Connect.MethodSpec(name: "EnrollEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let approveEpic = Connect.MethodSpec(name: "ApproveEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let dropEpic = Connect.MethodSpec(name: "DropEpic", service: "ghhud.v1.HubService", type: .unary)

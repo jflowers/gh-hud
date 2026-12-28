@@ -81,8 +81,9 @@ type fakeDisp struct {
 	settles     int      // SettleTrial calls
 	calls       []string // commands, as "Dispatch ci acme/r#1"
 	queue       []dispatch.QueueEntry
-	opts        []dispatch.Options // SetOptions calls
-	restart     []string           // what SetOptions returns
+	opts        []dispatch.Options       // SetOptions calls
+	restart     []string                 // what SetOptions returns
+	decisions   dispatch.DecisionLogPage // what ListDecisions serves (the settled history)
 }
 
 func (d *fakeDisp) SetOptions(o dispatch.Options) []string {

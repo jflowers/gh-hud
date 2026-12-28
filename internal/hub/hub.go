@@ -72,6 +72,11 @@ type Dispatcher interface {
 	// (FR-014) — and the case id's bounds (FR-006) raise the only
 	// sentinel it can.
 	CancelPendingAction(caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	// ListDecisions answers one Filter against the durable decision
+	// log (#1032): every settled case's record, newest first inside
+	// the window. The dispatcher owns the log, but reading asks for no
+	// ownership — a follower serves the owner's log as-is (FR-013).
+	ListDecisions(f dispatch.Filter) (dispatch.DecisionLogPage, error)
 
 	// The *Why variants say why nothing can start when the list is empty.
 	MenuChoicesWhy(it model.Item) ([]dispatch.MenuChoice, string)
@@ -252,6 +257,13 @@ type Backend interface {
 	// stays Hub-side, and an accepted cancellation is attributed in the
 	// execution audit log (FR-018), like an execution.
 	CancelPendingAction(ctx context.Context, caseID string, actionIndex int) (*dispatch.ExecutionResult, error)
+	// ListDecisions reads the durable decision log (#1032): every
+	// settled case's record, newest first inside the filter's window —
+	// the history that survives the case closing or its facts changing
+	// (FR-001). Reading asks for no dispatch ownership — a hub that
+	// follows serves the owner's log as-is (FR-013) — but the hub must
+	// have a dispatcher, whose state dir holds the log.
+	ListDecisions(ctx context.Context, f dispatch.Filter) (dispatch.DecisionLogPage, error)
 
 	// Epics, by ref (owner/repo#N). EnrollEpic takes a URL or a ref and
 	// returns the ref; ApproveEpic approves the plan with planID ("" for

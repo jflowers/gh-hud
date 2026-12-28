@@ -190,6 +190,10 @@ func TestRoundTrip(t *testing.T) {
 	t.Run("Snapshot", func(t *testing.T) { roundTrip(t, SnapshotToPB, SnapshotFromPB) })
 	t.Run("Event", func(t *testing.T) { roundTrip(t, EventToPB, EventFromPB) })
 	t.Run("MenuChoice", func(t *testing.T) { roundTrip(t, menuChoiceToPB, menuChoiceFromPB) })
+	t.Run("DecisionLogEntry", func(t *testing.T) { roundTrip(t, DecisionLogEntryToPB, DecisionLogEntryFromPB) })
+	t.Run("ProposalSnapshot", func(t *testing.T) { roundTrip(t, ProposalSnapshotToPB, ProposalSnapshotFromPB) })
+	t.Run("Opinion", func(t *testing.T) { roundTrip(t, OpinionToPB, OpinionFromPB) })
+	t.Run("Filter", func(t *testing.T) { roundTrip(t, FilterToPB, FilterFromPB) })
 }
 
 // TestZeroValuesStayZero checks that empty state is not invented on the
@@ -501,5 +505,60 @@ func TestToolkitDriftAcceptedRoundTrip(t *testing.T) {
 	}
 	if got := toolkitFromPB(p).Drift[0]; !reflect.DeepEqual(got.Accepted, in.Drift[0].Accepted) || !reflect.DeepEqual(got.Stale, in.Drift[0].Stale) {
 		t.Errorf("back: %+v", got)
+	}
+}
+
+// The decision log's optional pieces stay unset in both directions
+// (specs/258): an entry that settled without a proposal, opinions or an
+// observed outcome crosses as the same emptiness — a client reads nil as
+// "nothing was recorded", never as a zero moment or an invented judgment —
+// and a filter with every term open keeps its nil window edges.
+func TestDecisionLogZeroValuesStayZero(t *testing.T) {
+	if got := DecisionLogEntryToPB(dispatch.DecisionLogEntry{}); got.GetProposal() != nil ||
+		got.GetOpinions() != nil || got.GetRunIds() != nil || got.GetObservedAt() != nil || got.GetDecidedAt() != nil {
+		t.Errorf("empty entry crossed the wire as %+v", got)
+	}
+	if back := DecisionLogEntryFromPB(DecisionLogEntryToPB(dispatch.DecisionLogEntry{})); !reflect.DeepEqual(back, dispatch.DecisionLogEntry{}) {
+		t.Errorf("empty entry came back as %+v", back)
+	}
+	if f := FilterFromPB(FilterToPB(dispatch.Filter{})); f.Since != nil || f.Until != nil || f.Limit != 0 || f.Offset != 0 {
+		t.Errorf("empty filter came back as %+v", f)
+	}
+}
+
+// A page of the decision log survives the wire whole (specs/258): the
+// entries in the order the read answered — newest first — the total as it
+// stood before limit and offset carved the page, and the corrupt-line
+// warnings, through a real marshal; an empty page comes back empty, never
+// an invented one.
+func TestListDecisionsResponseRoundTrip(t *testing.T) {
+	newest := filled[dispatch.DecisionLogEntry](t)
+	oldest := dispatch.DecisionLogEntry{ID: "e-0002", CaseID: "shared_failure|acme/app|ci",
+		DecidedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	warn := "decisions-log: skipping corrupt entry line 3: invalid decision log entry"
+	p := ListDecisionsResponseToPB([]dispatch.DecisionLogEntry{newest, oldest}, 2, []string{warn})
+	b, err := proto.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2 := &pb.ListDecisionsResponse{}
+	if err := proto.Unmarshal(b, p2); err != nil {
+		t.Fatal(err)
+	}
+	entries, total, warnings := ListDecisionsResponseFromPB(p2)
+	if total != 2 {
+		t.Errorf("total = %d, want 2", total)
+	}
+	if !reflect.DeepEqual(warnings, []string{warn}) {
+		t.Errorf("warnings = %v, want [%s]", warnings, warn)
+	}
+	if len(entries) != 2 || entries[0].ID != newest.ID || entries[1].ID != oldest.ID {
+		t.Fatalf("entries lost their newest-first order: %+v", entries)
+	}
+	if d := diff(reflect.ValueOf([]dispatch.DecisionLogEntry{newest, oldest}), reflect.ValueOf(entries), "entries"); d != "" {
+		t.Errorf("entries did not survive the wire: %s", d)
+	}
+	if entries, total, warnings := ListDecisionsResponseFromPB(&pb.ListDecisionsResponse{}); entries != nil || total != 0 || warnings != nil {
+		t.Errorf("empty page came back as %v, %d, %v", entries, total, warnings)
 	}
 }

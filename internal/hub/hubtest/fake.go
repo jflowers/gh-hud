@@ -59,6 +59,8 @@ type Fake struct {
 	// cancelled.
 	Exec   *dispatch.ExecutionResult
 	Cancel *dispatch.ExecutionResult
+	// Decisions is what ListDecisions returns.
+	Decisions dispatch.DecisionLogPage
 }
 
 var _ hub.Backend = (*Fake)(nil)
@@ -231,6 +233,15 @@ func (f *Fake) CancelPendingAction(_ context.Context, caseID string, actionIndex
 		CaseID:      caseID,
 		ActionIndex: actionIndex,
 	}, nil
+}
+
+// ListDecisions records the ask — the filter's repo and case id, the
+// two terms a consumer asserts on — and answers with Decisions.
+func (f *Fake) ListDecisions(_ context.Context, filter dispatch.Filter) (dispatch.DecisionLogPage, error) {
+	if err := f.call("ListDecisions %s %s", filter.Repo, filter.CaseID); err != nil {
+		return dispatch.DecisionLogPage{}, err
+	}
+	return f.Decisions, nil
 }
 
 func (f *Fake) EnrollEpic(_ context.Context, target string) (string, error) {
