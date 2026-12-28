@@ -77,6 +77,7 @@ type fakeDisp struct {
 	diagCuts    []model.SectionCut
 	wsReads     int
 	upkeeps     int
+	settles     int      // SettleTrial calls
 	calls       []string // commands, as "Dispatch ci acme/r#1"
 	queue       []dispatch.QueueEntry
 	opts        []dispatch.Options // SetOptions calls
@@ -277,6 +278,17 @@ func TestAutoPassOncePerFetchAndNotices(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no notice event")
 	}
+}
+
+// Every auto pass offers the ripwire trial's landing pass its turn (the
+// dispatcher paces it).
+func TestAutoPassSettlesTrial(t *testing.T) {
+	f := &fakeFetcher{}
+	d := &fakeDisp{owner: true}
+	h, _ := start(t, Options{Fetch: f.fetch, Dispatcher: d})
+	waitFor(t, "first settle", func() bool { return d.get(func(d *fakeDisp) int { return d.settles }) == 1 && !h.autoBusy() })
+	_ = h.Refresh(context.Background())
+	waitFor(t, "second settle", func() bool { return d.get(func(d *fakeDisp) int { return d.settles }) == 2 })
 }
 
 func TestAutoPassSkippedWithoutUser(t *testing.T) {

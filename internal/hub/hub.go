@@ -80,6 +80,9 @@ type Dispatcher interface {
 	SkipAuto(task dispatch.Task, it model.Item, undo bool) error
 	PruneBranches(ctx context.Context, apply bool) (dispatch.BranchSweep, error)
 	AutoPruneBranches(ctx context.Context) []string
+	// SettleTrial records whether the ripwire trial's feedback and issue
+	// runs' work landed, when that pass is due (dispatch/trialcheck.go).
+	SettleTrial(ctx context.Context)
 	StartCheckoutAction(machine, dir string, a dispatch.CheckoutAction, done func(string, error)) (string, error)
 	// CheckoutHistory is what gh-hud did to the checkouts besides
 	// dispatching, newest first.
@@ -404,6 +407,7 @@ const (
 	workspacesTimeout = 60 * time.Second
 	autoTimeout       = 90 * time.Second
 	pruneTimeout      = 5 * time.Minute // a branch sweep across the fleet
+	settleTimeout     = 2 * time.Minute // the ripwire trial's landing pass
 )
 
 // Snapshot is the hub's state at one moment. Clients treat it as read-only:
@@ -816,6 +820,7 @@ func (h *Hub) autoPass(ctx context.Context, items []model.Item) {
 	defer cancel()
 	d := h.opts.Dispatcher
 	go h.autoPrune(context.WithoutCancel(ctx))
+	go h.autoSettle(context.WithoutCancel(ctx))
 	msgs := d.AutoMerge(ctx, items)
 	msgs = append(msgs, d.AutoDispatch(ctx, items)...)
 	if len(msgs) > 0 {
@@ -833,6 +838,15 @@ func (h *Hub) autoPrune(ctx context.Context) {
 	if msgs := h.opts.Dispatcher.AutoPruneBranches(ctx); len(msgs) > 0 {
 		h.emit(Event{Kind: EventNotice, Text: strings.Join(msgs, " · ")})
 	}
+}
+
+// autoSettle runs the ripwire trial's landing pass when it is due; like
+// autoPrune it keeps to itself, so its GitHub query can't hold up the auto
+// pass.
+func (h *Hub) autoSettle(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, settleTimeout)
+	defer cancel()
+	h.opts.Dispatcher.SettleTrial(ctx)
 }
 
 func (h *Hub) refreshAgents(ctx context.Context) {

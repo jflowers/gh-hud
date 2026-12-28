@@ -172,6 +172,12 @@ func (d *fakeDisp) PruneBranches(_ context.Context, apply bool) (dispatch.Branch
 
 func (d *fakeDisp) AutoPruneBranches(context.Context) []string { return nil }
 
+func (d *fakeDisp) SettleTrial(context.Context) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.settles++
+}
+
 func (d *fakeDisp) StartCheckoutAction(machine, dir string, a dispatch.CheckoutAction, done func(string, error)) (string, error) {
 	d.record("CheckoutAction %s %s %s", machine, dir, a)
 	if done != nil {

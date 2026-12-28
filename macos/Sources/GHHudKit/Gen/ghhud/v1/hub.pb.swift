@@ -3238,11 +3238,72 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._dispatchCorrelation = newValue}
   }
 
+  /// trial: the ripwire trial's check on the run's work: what a review run
+  /// posted, whether a feedback or issue run's work landed (#626); unset
+  /// outside the trial, until known, and from an older hub.
+  public var trial: Ghhud_V1_TrialCheck {
+    get {_storage._trial ?? Ghhud_V1_TrialCheck()}
+    set {_uniqueStorage()._trial = newValue}
+  }
+  /// Returns true if `trial` has been explicitly set.
+  public var hasTrial: Bool {_storage._trial != nil}
+  /// Clears the value of `trial`. Subsequent reads from it will return its default value.
+  public mutating func clearTrial() {_uniqueStorage()._trial = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// TrialCheck is the ripwire trial's check on a run's work.
+public nonisolated struct Ghhud_V1_TrialCheck: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// verdict: the review a review run posted: APPROVED, CHANGES_REQUESTED,
+  /// COMMENTED, or COMMENT for a plain PR comment.
+  public var verdict: String = String()
+
+  /// findings: that review's inline comments; unset for a plain comment.
+  public var findings: Int64 {
+    get {_findings ?? 0}
+    set {_findings = newValue}
+  }
+  /// Returns true if `findings` has been explicitly set.
+  public var hasFindings: Bool {self._findings != nil}
+  /// Clears the value of `findings`. Subsequent reads from it will return its default value.
+  public mutating func clearFindings() {self._findings = nil}
+
+  /// pr: the pull request a feedback or issue run's work is on; 0 when
+  /// none is known.
+  public var pr: Int64 = 0
+
+  /// landed: merged, closed, open (still open 14 days after the run) or
+  /// unknown; empty until settled.
+  public var landed: String = String()
+
+  /// rounds: feedback runs on pr that started after this run.
+  public var rounds: Int64 = 0
+
+  /// settled_at: when landed was decided; unset until then.
+  public var settledAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_settledAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_settledAt = newValue}
+  }
+  /// Returns true if `settledAt` has been explicitly set.
+  public var hasSettledAt: Bool {self._settledAt != nil}
+  /// Clears the value of `settledAt`. Subsequent reads from it will return its default value.
+  public mutating func clearSettledAt() {self._settledAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _findings: Int64? = nil
+  fileprivate var _settledAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// RunUsage is what a run's opencode sessions spent, summed over the run's
@@ -10534,7 +10595,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0\u{1}trial\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -10579,6 +10640,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _endHead: String = String()
     var _round: Int64 = 0
     var _dispatchCorrelation: String = String()
+    var _trial: Ghhud_V1_TrialCheck? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10631,6 +10693,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _endHead = source._endHead
       _round = source._round
       _dispatchCorrelation = source._dispatchCorrelation
+      _trial = source._trial
     }
   }
 
@@ -10691,6 +10754,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 40: try { try decoder.decodeSingularStringField(value: &_storage._endHead) }()
         case 41: try { try decoder.decodeSingularInt64Field(value: &_storage._round) }()
         case 42: try { try decoder.decodeSingularStringField(value: &_storage._dispatchCorrelation) }()
+        case 43: try { try decoder.decodeSingularMessageField(value: &_storage._trial) }()
         default: break
         }
       }
@@ -10829,6 +10893,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       if !_storage._dispatchCorrelation.isEmpty {
         try visitor.visitSingularStringField(value: _storage._dispatchCorrelation, fieldNumber: 42)
       }
+      try { if let v = _storage._trial {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 43)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10880,10 +10947,70 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._endHead != rhs_storage._endHead {return false}
         if _storage._round != rhs_storage._round {return false}
         if _storage._dispatchCorrelation != rhs_storage._dispatchCorrelation {return false}
+        if _storage._trial != rhs_storage._trial {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_TrialCheck: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TrialCheck"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}verdict\0\u{1}findings\0\u{1}pr\0\u{1}landed\0\u{1}rounds\0\u{3}settled_at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.verdict) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self._findings) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.pr) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.landed) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.rounds) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._settledAt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.verdict.isEmpty {
+      try visitor.visitSingularStringField(value: self.verdict, fieldNumber: 1)
+    }
+    try { if let v = self._findings {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 2)
+    } }()
+    if self.pr != 0 {
+      try visitor.visitSingularInt64Field(value: self.pr, fieldNumber: 3)
+    }
+    if !self.landed.isEmpty {
+      try visitor.visitSingularStringField(value: self.landed, fieldNumber: 4)
+    }
+    if self.rounds != 0 {
+      try visitor.visitSingularInt64Field(value: self.rounds, fieldNumber: 5)
+    }
+    try { if let v = self._settledAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_TrialCheck, rhs: Ghhud_V1_TrialCheck) -> Bool {
+    if lhs.verdict != rhs.verdict {return false}
+    if lhs._findings != rhs._findings {return false}
+    if lhs.pr != rhs.pr {return false}
+    if lhs.landed != rhs.landed {return false}
+    if lhs.rounds != rhs.rounds {return false}
+    if lhs._settledAt != rhs._settledAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
