@@ -1,11 +1,14 @@
-# A throwaway probe: on a branch named test/rerun-probe, its check fails on
-# the first attempt and passes when re-run, on the same commit. It checks
+# A throwaway probe: on a branch named test/rerun-probe, its check fails
+# while the PR title holds [probe-fail]. Editing the title starts a new run
+# on the same commit, so the commit's checks hold a failed run and a newer
+# passing one, as a PR whose title was fixed for Name guard does. It checks
 # that auto-merge counts only a check's newest run (#880). Everywhere else
 # the job is skipped. A follow-up PR removes this file.
 name: Rerun probe
 
 on:
   pull_request:
+    types: [opened, edited, synchronize, reopened]
 
 permissions: {}
 
@@ -16,7 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Fail on the first attempt only
+      - name: Fail while the title holds the marker
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          echo "attempt $GITHUB_RUN_ATTEMPT"
-          [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]
+          echo "title: $PR_TITLE"
+          case "$PR_TITLE" in *'[probe-fail]'*) exit 1 ;; esac
