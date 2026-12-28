@@ -563,9 +563,8 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 	it.ThreadsMore = n.Threads.PageInfo.HasPreviousPage
 	it.ThreadsRequired = threadsRequired(n)
 	// The review-reply stamp collects one pair per waiting thread in the
-	// loop below.
+	// loop below; a pair is "" when its thread's identity didn't read.
 	var stampPairs []string
-	stampKnown := true
 	for _, t := range n.Threads.Nodes {
 		if t.IsResolved {
 			continue
@@ -600,21 +599,18 @@ func BuildPRItem(n prNode, me string, bots *BotFilter) Item {
 		// for the reviewer, but there's nothing new in it for me.
 		if last := t.Last.Nodes; me == "" || len(last) == 0 || last[0].Author.Login != me {
 			it.ThreadOpen++
-			// The stamp indexes this thread by its last comment. One whose
-			// identity didn't read fails the whole component below, never
-			// just its own pair: a skipped thread would leave the stamp
-			// blind to its next comment.
-			if pair := waitingStampPair(t); pair != "" {
-				stampPairs = append(stampPairs, pair)
-			} else {
-				stampKnown = false
-			}
+			// The stamp indexes this thread by its last comment, whatever
+			// it read: an identity that didn't arrives as an empty pair,
+			// which fails the whole component below, never just its own —
+			// a skipped thread would leave the stamp blind to its next
+			// comment.
+			stampPairs = append(stampPairs, waitingStampPair(t))
 		}
 	}
 	// The waiting component of the review-reply stamp: dispatch composes
 	// the head OID in front of it (reviewStamp) and re-drafts a pending
 	// reply when it changes.
-	it.ReviewReplyStamp = reviewReplyComponent(stampPairs, stampKnown, it.ThreadsMore)
+	it.ReviewReplyStamp = reviewReplyComponent(stampPairs, it.ThreadsMore)
 
 	// Last non-bot actor across reviews, comments, and recent commits.
 	it.LastActor = LastActor(n, bots)
@@ -676,13 +672,15 @@ func waitingStampPair(t threadNode) string {
 // head OID is never part of it; reviewStamp in internal/dispatch composes
 // `HeadOID|component`. Pairs are sorted by thread id, so the GraphQL order
 // BuildPRItem walked them in can't change the stamp between refreshes.
-// known false — some waiting thread contributed no pair — leaves the
-// component empty: with ThreadOpen > 0 that reads as unknown, dispatch
-// keeps the prior stamp and starts no new draft run, the same fail-closed
-// path readThreadComments' error return takes. A partial thread read
-// (ThreadsMore) prefixes `more|` so it is recorded, never silent.
-func reviewReplyComponent(pairs []string, known, more bool) string {
-	if !known {
+// An empty pair — a waiting thread whose identity didn't read — fails the
+// whole component closed: the component is empty, which with ThreadOpen > 0
+// reads as unknown, so dispatch keeps the prior stamp and starts no new
+// draft run, the same fail-closed path readThreadComments' error return
+// takes; skipping the thread instead would leave the stamp blind to its
+// next comment. A partial thread read (ThreadsMore) prefixes `more|` so it
+// is recorded, never silent.
+func reviewReplyComponent(pairs []string, more bool) string {
+	if slices.Contains(pairs, "") {
 		return ""
 	}
 	slices.SortFunc(pairs, func(a, b string) int {
