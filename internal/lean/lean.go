@@ -131,7 +131,19 @@ func Env(env []string, dropTokens ...string) []string {
 	})
 }
 
-// Binary finds Claude Code on the hub.
+// Binary finds Claude Code on the hub: the first executable named claude
+// on the hub process's PATH, looked up again for each run.
+//
+// That PATH is a trust boundary. The binary it finds runs as the hub's
+// user in the run's checkout, with the CLI's login and the git and gh
+// credentials the hub's user has, so whoever can change the hub's
+// environment, or write to a directory on its PATH ahead of the real
+// install, chooses the program every lean run executes. gh-hud doesn't pin
+// or verify it, as it doesn't for gh, git, ssh, herdr or opencode: the
+// hub's PATH should hold only directories that its user or root alone can
+// write. A worker's run resolves claude the same way, from the PATH of the
+// ssh login there (see Launcher), and a transcript opened with
+// claude --resume uses the PATH of the shell it opens in.
 func Binary() (string, error) {
 	p, err := exec.LookPath("claude")
 	if err != nil {

@@ -2,7 +2,9 @@ package lean
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -199,4 +201,29 @@ func TestLeanTranscript(t *testing.T) {
 	if err != nil || got != want {
 		t.Errorf("transcript = %s, %v\nwant %s", got, err, want)
 	}
+}
+
+// Binary takes the first claude on PATH, and none when PATH has none:
+// the trust boundary its doc comment and the README describe.
+func TestBinary(t *testing.T) {
+	t.Run("first on PATH", func(t *testing.T) {
+		first, second := t.TempDir(), t.TempDir()
+		for _, dir := range []string{first, second} {
+			if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", first+string(os.PathListSeparator)+second)
+		got, err := Binary()
+		if want := filepath.Join(first, "claude"); err != nil || got != want {
+			t.Errorf("Binary() = %q, %v; want %q, nil", got, err, want)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		got, err := Binary()
+		if got != "" || !errors.Is(err, exec.ErrNotFound) || !strings.HasPrefix(err.Error(), "claude isn't installed on the hub: ") {
+			t.Errorf("Binary() = %q, %v; want \"\" and claude isn't installed on the hub: …%v", got, err, exec.ErrNotFound)
+		}
+	})
 }
