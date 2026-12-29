@@ -4221,3 +4221,123 @@ func TestSC004_FilteredCallsStayUnderTwoSecondsForTenThousandEntries(t *testing.
 		}
 	}
 }
+
+func TestSC005_StoredBytesNeverHoldTheRawSecret(t *testing.T) {
+	// SC-005: no stored byte holds a secret the transcript redactor
+	// would remove. That redactor is the discipline research.md
+	// Decision 3 froze — control chars stripped, bounds enforced,
+	// no new token patterns, because the spec forbids inventing
+	// them — so the fixture plants the classic token (ghp_ + 36)
+	// past the brief's and the opinion's bounds, where the redactor
+	// bites, and reads the bytes back at both write surfaces: the
+	// append that stores the settlement, then the outcome rewrite
+	// that restamps the file. The redacted form is what reads
+	// return, per US5 AC3 — the clip is the redaction.
+	d := owningDispatcher(t)
+	token := "ghp_" + strings.Repeat("a", 36)
+	s := baseSettlement()
+	s.Brief = strings.Repeat("x", maxBriefText+40) + " " + token
+	s.Opinions[0].Text = strings.Repeat("t", maxOpinionText+40) + " " + token
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	scan := func(surface string) []byte {
+		data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(token)) {
+			t.Fatalf("%s: the log's bytes hold the raw token: %q", surface, data)
+		}
+		return data
+	}
+	scan("the append")
+
+	page, err := d.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	if len(page.Entries) != 1 {
+		t.Fatalf("the page holds %d entries, want the one settlement", len(page.Entries))
+	}
+	if n := utf8.RuneCountInString(page.Entries[0].Brief); n != maxBriefText {
+		t.Errorf("the served brief is %d runes, want exactly the %d-rune bound: reads return the redacted form (SC-005)", n, maxBriefText)
+	}
+	if n := utf8.RuneCountInString(page.Entries[0].Opinions[0].Text); n != maxOpinionText {
+		t.Errorf("the served opinion is %d runes, want exactly the %d-rune bound: reads return the redacted form (SC-005)", n, maxOpinionText)
+	}
+
+	// The outcome rewrite is the second surface: the refresh sees the
+	// base move past the entry's commit with the check no longer
+	// failing, the entry is marked, and the whole file is rewritten
+	// — the redaction must survive the restamp.
+	items := []model.Item{
+		{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc", BaseFailing: []string{"lint"}},
+	}
+	msgs, err := d.ObserveDecisionOutcomes(items, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("msgs = %q, want the one entry marked — no mark, no rewrite to scan", msgs)
+	}
+	scan("the outcome rewrite")
+
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement", len(got))
+	}
+	if got[0].Outcome != OutcomeCheckPassed {
+		t.Errorf("outcome = %q, want check_passed: the rewrite marked the entry", got[0].Outcome)
+	}
+	if n := utf8.RuneCountInString(got[0].Brief); n != maxBriefText {
+		t.Errorf("the restamped brief is %d runes, want exactly the %d-rune bound: redaction survives the rewrite (SC-005)", n, maxBriefText)
+	}
+}
+
+func TestSC006_NoEntryStoresTheRunInlineOnlyItsID(t *testing.T) {
+	// SC-006: run linkage is not duplicated. The entry carries
+	// run_ids and nothing of the run's body — no Epic, Pipeline,
+	// Prompt or PieceVerdict nested anywhere in the line. The check
+	// walks every key of the stored JSON at every depth — the entry
+	// nests (facts, proposal, actions, opinions, applied), and a
+	// buried field is still a stored one — and refuses the four
+	// names in any casing, while run_ids must be present: the link
+	// exists as ids only (FR-006).
+	d := owningDispatcher(t)
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line map[string]any
+	if err := json.Unmarshal(data, &line); err != nil {
+		t.Fatalf("the stored line doesn't parse: %v (line: %s)", err, data)
+	}
+	keys := map[string]bool{}
+	var walk func(v any)
+	walk = func(v any) {
+		switch typed := v.(type) {
+		case map[string]any:
+			for key, child := range typed {
+				keys[strings.ToLower(key)] = true
+				walk(child)
+			}
+		case []any:
+			for _, child := range typed {
+				walk(child)
+			}
+		}
+	}
+	walk(line)
+	for _, forbidden := range []string{"epic", "pipeline", "prompt", "pieceverdict", "piece_verdict"} {
+		if keys[forbidden] {
+			t.Errorf("the stored line holds the key %q: the run's body is not duplicated into the log, only run_ids (SC-006)", forbidden)
+		}
+	}
+	if !keys["run_ids"] {
+		t.Error("the stored line holds no run_ids: the id link is the whole of the run the entry stores (FR-006)")
+	}
+}
