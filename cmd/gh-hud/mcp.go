@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -51,7 +52,7 @@ agent starts: each tool call dials it.
 
 const mcpInstructions = `gh-hud is Jay's GitHub attention HUD and agent dispatcher. Its hub refreshes GitHub, runs coding agents in checkouts across a fleet of machines, auto-merges, and keeps a plan and a queue of agent work.
 
-Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
+Start with hud_status (machines, live agents, plan, queue, epics) and hud_attention (the ranked list of PRs, issues and CI failures). Use hud_runs and hud_run to see how agent runs ended (failed, left-work and unknown need a look), hud_transcript and hud_pane to see what a run did or is doing, hud_cases for the questions the rules can't settle, hud_decisions for the history of the ones they did — who settled each, what was applied, what came of it — hud_workspaces for checkouts in trouble, and hud_rollout for how far a gh-hud or toolkit release has got across the fleet.
 
 The tools that act (dispatch, queue, cancel, reinspect, refresh, rollout control, case actions, epic enroll) change real work: dispatch starts an agent that may push to a PR; epic enroll enrolls an issue as an epic the hub then plans (hud_epic_enroll); rollout control pauses, resumes, retries or hurries a rollout that upgrades the fleet's machines; hud_case_action runs one of the executable actions a supervisor case carries, as hud_cases lists them, and hud_cancel_action stops it inside its undo window. Approvals stay with Jay: there are no tools to approve supervisor proposals or epic plans, clear gates, approve or reject a release's deployment review, or merge. When something needs one, say so and leave it to him.
 
@@ -72,6 +73,16 @@ type hubCaller interface {
 	Reinspect(ctx context.Context, runID string) (dispatch.Run, error)
 	ReadPane(ctx context.Context, runID, sessionID string, lines int) (string, error)
 	Transcript(ctx context.Context, runID string, last int) (hub.Transcript, error)
+	// ListDecisions reads the durable decision log (#1032, specs/258): the
+	// filter crosses as given — the hub's validate is the gate, never a
+	// clamp here, a repo and case id that disagree included, because the
+	// empty set they select is the reader's answer — and the page answers
+	// whole: the entries the filter matched, the total as it stood before
+	// limit and offset carved them, and the corrupt-line warnings the
+	// hub's read skipped (FR-015). Read-only, like Fetch: a follower
+	// serves its own log, and hud_decisions below offers nothing beyond
+	// it (FR-012).
+	ListDecisions(ctx context.Context, filter dispatch.Filter) (dispatch.DecisionLogPage, error)
 	// ExecuteCaseAction runs one of a case decision's actions (#322) and
 	// answers how it went; CancelPendingAction stops the undo window an
 	// undoable one opened. Both are the owner's move (FR-018), and the
@@ -304,6 +315,46 @@ type transcriptOut struct {
 type casesOut struct {
 	Cases []dispatch.Case `json:"cases"`
 }
+
+// decisionsArgs is what hud_decisions takes: the eight filter terms
+// contracts/mcp.md fixes, one per ListDecisions RPC field, all optional —
+// an ask crosses whole as one dispatch.Filter. decisionsInputSchema below
+// is the shape a model sees; this is the shape its arguments land in once
+// that schema has blessed them.
+type decisionsArgs struct {
+	Repo      string `json:"repo,omitempty"`
+	CaseID    string `json:"case_id,omitempty"`
+	Since     string `json:"since,omitempty"`
+	Until     string `json:"until,omitempty"`
+	SettledBy string `json:"settled_by,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+}
+
+// decisionsInputSchema is hud_decisions' input schema: contracts/mcp.md's
+// Tool Definition made concrete. The eight properties map 1:1 onto the
+// ListDecisions RPC's request fields — same names, same enums
+// (settled_by owner|council|rule, outcome unknown|check_passed, the hub's
+// own constants), same bounds (limit 1..1000 with the hub's default page
+// at 100, offset from 0) — none required, and additionalProperties: false
+// refusing an argument nobody accepts, the way every tool here does. The
+// SDK validates arguments against it before the handler runs, so a
+// malformed ask is answered as a tool error and never becomes a hub call.
+const decisionsInputSchema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "repo":       {"type": "string", "description": "only entries from this owner/name"},
+    "case_id":    {"type": "string", "description": "only this case, as hud_cases lists it (kind|owner/name|check)"},
+    "since":      {"type": "string", "description": "inclusive lower bound on decided_at: a duration back from now (7d, 24h), an RFC3339 time (2026-01-02T09:30:00Z), or a bare date (2026-01-02, UTC midnight); unset: 180d ago"},
+    "until":      {"type": "string", "description": "inclusive upper bound on decided_at, same forms as since; unset: now"},
+    "settled_by": {"type": "string", "enum": ["owner", "council", "rule"], "description": "only entries settled by the owner, the council or a rule"},
+    "outcome":    {"type": "string", "enum": ["unknown", "check_passed"], "description": "only entries with this outcome"},
+    "limit":      {"type": "integer", "minimum": 1, "maximum": 1000, "description": "how many entries one page carries; unset: 100"},
+    "offset":     {"type": "integer", "minimum": 0, "description": "how many matched entries the page skips first"}
+  }
+}`
 
 // caseActionArgs is what both case-action tools take
 // (contracts/mcp-tools.md): the case hud_cases lists, and which of its
@@ -558,6 +609,53 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 				cs = []dispatch.Case{}
 			}
 			return nil, casesOut{Cases: cs}, nil
+		})
+
+	// hud_decisions is the history hud_cases leaves behind (specs/258,
+	// FR-012): every case the supervisor settled, durable past case close
+	// and hub restart — read-only like the reads around it, and mapping
+	// 1:1 onto the hub's ListDecisions RPC: the eight filter terms
+	// decisionsInputSchema fixes cross as one Filter, the hub's validate
+	// stays the gate, and the page answers as the envelope
+	// decisionsEnvelope builds. Nothing here writes: a log entry is
+	// settled by the owner, a rule or the council — never by a tool.
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_decisions", Annotations: ro,
+		Description: "The durable decision log: every case the supervisor settled — approved or rejected by Jay, applied by a rule or the council, or overridden with a different choice — with the case's facts as they stood, the proposal as emitted, what was applied, and what came of it once observable. Newest first, kept 180 days. Filters: repo, case_id (kind|owner/name|check), since/until as inclusive bounds on decided_at (a duration back from now like 7d, an RFC3339 time, or a bare date), settled_by (owner|council|rule), outcome (unknown|check_passed), then limit (1..1000, default 100) and offset to page. Answers {entries, total, warnings}; a filter that matches nothing answers entries: [] with no error. Read-only.",
+		InputSchema: json.RawMessage(decisionsInputSchema)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in decisionsArgs) (*mcp.CallToolResult, decisionsView, error) {
+			// since and until name moments as strings, so they are
+			// parsed here — before any dial — against the one now, in
+			// the forms the CLI takes (parseDecisionBound); a malformed
+			// bound is answered as a tool error that names it.
+			now := time.Now()
+			since, err := parseDecisionBound("since", in.Since, now)
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			until, err := parseDecisionBound("until", in.Until, now)
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			filter := dispatch.Filter{
+				Repo:      strings.TrimSpace(in.Repo),
+				CaseID:    strings.TrimSpace(in.CaseID),
+				Since:     since,
+				Until:     until,
+				SettledBy: in.SettledBy,
+				Outcome:   in.Outcome,
+				Limit:     in.Limit,
+				Offset:    in.Offset,
+			}
+			var page dispatch.DecisionLogPage
+			err = call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+				var err error
+				page, err = c.ListDecisions(ctx, filter)
+				return err
+			})
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			return nil, decisionsEnvelope(page), nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_workspaces", Annotations: ro,
