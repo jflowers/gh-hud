@@ -612,51 +612,11 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	// hud_decisions is the history hud_cases leaves behind (specs/258,
-	// FR-012): every case the supervisor settled, durable past case close
-	// and hub restart — read-only like the reads around it, and mapping
-	// 1:1 onto the hub's ListDecisions RPC: the eight filter terms
-	// decisionsInputSchema fixes cross as one Filter, the hub's validate
-	// stays the gate, and the page answers as the envelope
-	// decisionsEnvelope builds. Nothing here writes: a log entry is
-	// settled by the owner, a rule or the council — never by a tool.
-	mcp.AddTool(s, &mcp.Tool{Name: "hud_decisions", Annotations: ro,
-		Description: "The durable decision log: every case the supervisor settled — approved or rejected by Jay, applied by a rule or the council, or overridden with a different choice — with the case's facts as they stood, the proposal as emitted, what was applied, and what came of it once observable. Newest first, kept 180 days. Filters: repo, case_id (kind|owner/name|check), since/until as inclusive bounds on decided_at (a duration back from now like 7d, an RFC3339 time, or a bare date), settled_by (owner|council|rule), outcome (unknown|check_passed), then limit (1..1000, default 100) and offset to page. Answers {entries, total, warnings}; a filter that matches nothing answers entries: [] with no error. Read-only.",
-		InputSchema: json.RawMessage(decisionsInputSchema)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in decisionsArgs) (*mcp.CallToolResult, decisionsView, error) {
-			// since and until name moments as strings, so they are
-			// parsed here — before any dial — against the one now, in
-			// the forms the CLI takes (parseDecisionBound); a malformed
-			// bound is answered as a tool error that names it.
-			now := time.Now()
-			since, err := parseDecisionBound("since", in.Since, now)
-			if err != nil {
-				return nil, decisionsView{}, err
-			}
-			until, err := parseDecisionBound("until", in.Until, now)
-			if err != nil {
-				return nil, decisionsView{}, err
-			}
-			filter := dispatch.Filter{
-				Repo:      strings.TrimSpace(in.Repo),
-				CaseID:    strings.TrimSpace(in.CaseID),
-				Since:     since,
-				Until:     until,
-				SettledBy: in.SettledBy,
-				Outcome:   in.Outcome,
-				Limit:     in.Limit,
-				Offset:    in.Offset,
-			}
-			var page dispatch.DecisionLogPage
-			err = call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
-				var err error
-				page, err = c.ListDecisions(ctx, filter)
-				return err
-			})
-			if err != nil {
-				return nil, decisionsView{}, err
-			}
-			return nil, decisionsEnvelope(page), nil
-		})
+	// FR-012): registered by addDecisionsTool below, read-only and
+	// mapping 1:1 onto the hub's ListDecisions RPC. Nothing it answers
+	// writes: a log entry is settled by the owner, a rule or the
+	// council — never by a tool.
+	addDecisionsTool(s, ro, call)
 
 	mcp.AddTool(s, &mcp.Tool{Name: "hud_workspaces", Annotations: ro,
 		Description: "The fleet's checkouts with a problem or leftovers (dirty files, local-only branches, stashes, unreadable, behind upstream, index health) and each one's last run; all=true for every checkout."},
@@ -779,25 +739,10 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 			return nil, doneOut{Done: "cancelled run " + id}, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "hud_reinspect_run", Annotations: acts(false),
-		Description: "Re-check a finished run's checkout, after its leftovers were committed, pushed or discarded, so the checkout takes work again."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in runArg) (*mcp.CallToolResult, runView, error) {
-			var out runView
-			err := call(ctx, 2*time.Minute, func(ctx context.Context, c hubCaller) error {
-				snap, err := c.Fetch(ctx)
-				if err != nil {
-					return err
-				}
-				r, err := findRun(snap.Runs, in.Run)
-				if err != nil {
-					return err
-				}
-				nr, err := c.Reinspect(ctx, r.ID)
-				out = runOf(nr)
-				return err
-			})
-			return nil, out, err
-		})
+	// hud_reinspect_run re-checks a finished run's checkout; registered
+	// by addReinspectRunTool below, alongside the tools that read what a
+	// run left behind.
+	addReinspectRunTool(s, acts, call)
 
 	// hud_epic_enroll is the MCP analogue of `gh-hud epic <url>` (#916):
 	// the dispatcher owns enrollment — duplicate checks, the follower
@@ -888,6 +833,85 @@ func newMCPServer(lh *lazyHub, readOnly bool) *mcp.Server {
 		})
 
 	return s
+}
+
+// hubCall runs f with the hub, forgetting the client when the hub is
+// gone — newMCPServer's call closure as a type, so a tool registration
+// lifted out of it takes the same hub access the inline handlers have.
+type hubCall func(ctx context.Context, timeout time.Duration, f func(context.Context, hubCaller) error) error
+
+// addDecisionsTool registers hud_decisions, the history hud_cases leaves
+// behind (specs/258, FR-012): every case the supervisor settled, durable
+// past case close and hub restart — read-only like the reads around it,
+// and mapping 1:1 onto the hub's ListDecisions RPC: the eight filter
+// terms decisionsInputSchema fixes cross as one Filter, the hub's
+// validate stays the gate, and the page answers as the envelope
+// decisionsEnvelope builds. Nothing here writes: a log entry is settled
+// by the owner, a rule or the council — never by a tool.
+func addDecisionsTool(s *mcp.Server, ro *mcp.ToolAnnotations, call hubCall) {
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_decisions", Annotations: ro,
+		Description: "The durable decision log: every case the supervisor settled — approved or rejected by Jay, applied by a rule or the council, or overridden with a different choice — with the case's facts as they stood, the proposal as emitted, what was applied, and what came of it once observable. Newest first, kept 180 days. Filters: repo, case_id (kind|owner/name|check), since/until as inclusive bounds on decided_at (a duration back from now like 7d, an RFC3339 time, or a bare date), settled_by (owner|council|rule), outcome (unknown|check_passed), then limit (1..1000, default 100) and offset to page. Answers {entries, total, warnings}; a filter that matches nothing answers entries: [] with no error. Read-only.",
+		InputSchema: json.RawMessage(decisionsInputSchema)},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in decisionsArgs) (*mcp.CallToolResult, decisionsView, error) {
+			// since and until name moments as strings, so they are
+			// parsed here — before any dial — against the one now, in
+			// the forms the CLI takes (parseDecisionBound); a malformed
+			// bound is answered as a tool error that names it.
+			now := time.Now()
+			since, err := parseDecisionBound("since", in.Since, now)
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			until, err := parseDecisionBound("until", in.Until, now)
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			filter := dispatch.Filter{
+				Repo:      strings.TrimSpace(in.Repo),
+				CaseID:    strings.TrimSpace(in.CaseID),
+				Since:     since,
+				Until:     until,
+				SettledBy: in.SettledBy,
+				Outcome:   in.Outcome,
+				Limit:     in.Limit,
+				Offset:    in.Offset,
+			}
+			var page dispatch.DecisionLogPage
+			err = call(ctx, 30*time.Second, func(ctx context.Context, c hubCaller) error {
+				var err error
+				page, err = c.ListDecisions(ctx, filter)
+				return err
+			})
+			if err != nil {
+				return nil, decisionsView{}, err
+			}
+			return nil, decisionsEnvelope(page), nil
+		})
+}
+
+// addReinspectRunTool registers hud_reinspect_run: a finished run's
+// checkout re-checked after its leftovers were committed, pushed or
+// discarded, so the checkout takes work again.
+func addReinspectRunTool(s *mcp.Server, acts func(destructive bool) *mcp.ToolAnnotations, call hubCall) {
+	mcp.AddTool(s, &mcp.Tool{Name: "hud_reinspect_run", Annotations: acts(false),
+		Description: "Re-check a finished run's checkout, after its leftovers were committed, pushed or discarded, so the checkout takes work again."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in runArg) (*mcp.CallToolResult, runView, error) {
+			var out runView
+			err := call(ctx, 2*time.Minute, func(ctx context.Context, c hubCaller) error {
+				snap, err := c.Fetch(ctx)
+				if err != nil {
+					return err
+				}
+				r, err := findRun(snap.Runs, in.Run)
+				if err != nil {
+					return err
+				}
+				nr, err := c.Reinspect(ctx, r.ID)
+				out = runOf(nr)
+				return err
+			})
+			return nil, out, err
+		})
 }
 
 // checkCaseActionArgs holds the input floor both case-action tools share
