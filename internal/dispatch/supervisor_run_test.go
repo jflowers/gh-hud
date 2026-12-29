@@ -356,6 +356,76 @@ func TestSettleSettlementSurvivesALogItCannotWrite(t *testing.T) {
 	}
 }
 
+// Live state drops what history keeps: main moves and the fix closes, so
+// pruneDecisions drops the lapsed decision and superviseRuns drops the
+// stale proposal, and the supervisor looks again on the new facts — while
+// the log keeps the settlement with its original facts (FR-001, spec
+// US1 AC2).
+func TestSuperviseRunsKeepsTheSettledLogWhenFactsChange(t *testing.T) {
+	link9 := answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})
+	link10 := answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 10, "summary": "#10 bumps the dependency; its OSV run passes"})
+	f := &fakeSupervisor{answers: [][]byte{link9, link10, link10}}
+	d := supervisedDispatcher(t, "propose", f)
+	fix10 := trainPR(10)
+	fix10.Title = "fix: bump the dependency again"
+	fix10.ReviewDecision = "REVIEW_REQUIRED"
+
+	// The owner approves the first proposal: the settlement records the
+	// verdict on the facts as they stood (FR-004, FR-005).
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p1 := settled(t, d)
+	if err := d.Approve(p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 || entries[0].Facts.BaseOID != "m1" {
+		t.Fatalf("entries = %+v, want the owner's approval on base m1", entries)
+	}
+
+	// #9 is gone and main has moved: the live decision lapses (its fix
+	// is no longer visible), the approved proposal drops with the changed
+	// facts, and the supervisor looks again on m2.
+	moved := []model.Item{osvPR(1, "m2"), osvPR(2, "m2"), fix10}
+	d.AutoMerge(context.Background(), moved)
+	p2 := settled(t, d)
+	if p2.Status != ProposalPending || p2.Decision.FixPR != 10 || p2.Decision.Facts.BaseOID != "m2" {
+		t.Fatalf("proposal = %+v, want a fresh one on the moved facts", p2)
+	}
+	if entries = decisionLogEntries(t, d.opts.StateDir); len(entries) != 1 {
+		t.Errorf("entries = %+v, want the lapse and the drop to leave the one settlement", entries)
+	}
+
+	// Main moves again: the pending proposal's facts no longer match the
+	// case, so superviseRuns drops it and looks again — and history keeps
+	// the earlier record with the original facts (FR-001, spec US1 AC2).
+	movedAgain := []model.Item{osvPR(1, "m3"), osvPR(2, "m3"), fix10}
+	d.AutoMerge(context.Background(), movedAgain)
+	p3 := settled(t, d)
+	if p3.ID == p2.ID || p3.Status != ProposalPending || p3.Decision.Facts.BaseOID != "m3" {
+		t.Errorf("proposal = %+v, want the stale one dropped and a fresh one pending on m3", p3)
+	}
+	d.mu.Lock()
+	var ids []string
+	for _, p := range d.proposals {
+		ids = append(ids, p.ID)
+	}
+	live := len(d.decisions)
+	d.mu.Unlock()
+	if len(ids) != 1 || ids[0] != p3.ID || live != 0 {
+		t.Errorf("proposals = %v, live decisions = %d, want only the fresh proposal and nothing live", ids, live)
+	}
+	entries = decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 || entries[0].Facts.BaseOID != "m1" ||
+		entries[0].SettledBy != SettledByOwner || entries[0].Settlement != SettlementApproved ||
+		entries[0].Applied == nil || entries[0].Applied.FixPR != 9 {
+		t.Errorf("entries = %+v, want the owner's approval kept with its original facts (FR-001, FR-002)", entries)
+	}
+	if n := len(f.calls()); n != 3 || f.answersLeft() != 0 {
+		t.Errorf("%d runs with %d answers left, want the three scripted runs", n, f.answersLeft())
+	}
+}
+
 // supervisor-answer-FR-002 (task 2.2) at the run's end of the flow: the
 // answer askSupervisor returns carries the clipped summary, so the
 // proposal the owner reads and the store acceptDecision keeps agree —

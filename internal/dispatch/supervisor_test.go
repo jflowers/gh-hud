@@ -234,6 +234,55 @@ func TestSuperviseSettlementSurvivesALogItCannotWrite(t *testing.T) {
 	}
 }
 
+// The case closes: pruneDecisions drops the live decision and cases.json
+// stops listing the case, but the log keeps the settlement with the facts
+// it was settled on (FR-001, spec US1 AC1).
+func TestPruneKeepsTheSettledLogWhenTheCaseCloses(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
+	d.graphql = func(context.Context, string, map[string]any) error { return nil }
+	fix := trainPR(9) // the fix: green, waiting on review
+	fix.ReviewDecision = "REVIEW_REQUIRED"
+	items := []model.Item{osvPR(1, "m1"), osvPR(2, "m1"), fix}
+	const case1 = "shared_failure|acme/r|OSV"
+
+	// The case opens, the fix is linked, and the settlement lands.
+	d.AutoMerge(context.Background(), items)
+	dropDecision(t, d, "ok.json", Decision{Case: case1, Kind: DecideLinkFix, FixPR: 9, By: "test"})
+	d.AutoMerge(context.Background(), items)
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement: %+v", len(entries), entries)
+	}
+	if data, err := os.ReadFile(filepath.Join(d.opts.StateDir, casesName)); err != nil || !strings.Contains(string(data), case1) {
+		t.Fatalf("cases.json = %s %v, want the case listed while it's open", data, err)
+	}
+
+	// The PRs stop sharing the failure: the case closes, pruneDecisions
+	// drops the live decision and cases.json stops listing the case —
+	// and the log keeps the record (FR-001).
+	closed := []model.Item{trainPR(1), trainPR(2)}
+	d.AutoMerge(context.Background(), closed)
+
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Errorf("cases = %+v, want none left open", cs)
+	}
+	if data, err := os.ReadFile(filepath.Join(d.opts.StateDir, casesName)); err != nil || strings.Contains(string(data), case1) {
+		t.Errorf("cases.json = %s %v, want the closed case gone from the live list", data, err)
+	}
+	d.mu.Lock()
+	live := len(d.decisions)
+	d.mu.Unlock()
+	if live != 0 {
+		t.Errorf("%d live decisions left, want the lapsed one pruned", live)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 || entries[0].CaseID != case1 || entries[0].Facts.BaseOID != "m1" ||
+		entries[0].SettledBy != SettledByRule || entries[0].Settlement != SettlementApplied {
+		t.Errorf("entries = %+v, want the settlement kept with its original facts (FR-001)", entries)
+	}
+}
+
 func TestDecisionOnlyForSharedOnly(t *testing.T) {
 	// A PR with a failure of its own still gets its ci agent.
 	d := newTestDispatcher(t, "refuse")
