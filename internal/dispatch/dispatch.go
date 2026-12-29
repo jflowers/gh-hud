@@ -463,13 +463,15 @@ type Dispatcher struct {
 	// through Options.Rediscover under localMu.
 	localMu sync.Mutex
 	local   indexEntry
-	// ocVersions are each machine's opencode version (machine key →
-	// answer; ocversion.go), guarded by cacheMu like the other caches.
-	// ocLocalBusy marks the hub's probe in flight; ocLocal runs it (a
-	// hook for tests; nil runs opencode --version).
+	// ocVersions are each principal's opencode version (machine+user
+	// key → answer; ocversion.go), guarded by cacheMu like the other
+	// caches. ocLocalBusy marks the hub's probe in flight; ocLocal runs
+	// it, and ocRemote runs a remote's point-of-use probe (hooks for
+	// tests; nil runs the real probe).
 	ocVersions  map[string]ocVersionEntry
 	ocLocalBusy bool
 	ocLocal     func(ctx context.Context) (string, error)
+	ocRemote    func(ctx context.Context, m Machine) (string, error)
 	// scanHook stands in for scanRemote (a hook for tests).
 	scanHook func(ctx context.Context, m Machine, version bool) (*ghws.Index, string, bool, error)
 
