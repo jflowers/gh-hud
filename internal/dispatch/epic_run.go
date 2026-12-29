@@ -88,6 +88,16 @@ func (d *Dispatcher) approvedEpics() []epic.Epic {
 	return out
 }
 
+// approvedEpic is the approved epic of ref, if there is one.
+func (d *Dispatcher) approvedEpic(ref string) (epic.Epic, bool) {
+	for _, e := range d.approvedEpics() {
+		if e.Ref == ref {
+			return e, true
+		}
+	}
+	return epic.Epic{}, false
+}
+
 // pieceRuns are the issue runs on a piece since its epic's approval, newest
 // first, and whether one is live. A live run counts whenever it started:
 // approving a re-read plan doesn't stop the pieces already running, so they
@@ -335,11 +345,11 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 	if e == nil {
 		return Record{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
 	}
-	name, p, ok := d.pipelineFor(e.Ref, row.Item)
+	name, p, why, ok := d.pipelineFor(e.Ref, row.Item)
 	if ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend {
 		return d.startFullsendPiece(ctx, *e, node, row.Item)
 	}
-	run, err := d.stepTask(name, p, ok, config.StepIssue, row.Item)
+	run, err := d.stepTask(name, p, why, ok, config.StepIssue, row.Item)
 	if err != nil {
 		return Record{}, err
 	}

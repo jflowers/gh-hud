@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -151,9 +152,9 @@ func TestAutoPlan_LeanOnlyThroughPipelines(t *testing.T) {
 	if !d.isPieceStep(TaskCI, piecePR) || d.isPieceStep(TaskCI, plain) || d.isPieceStep(TaskIssue, piecePR) {
 		t.Error("isPieceStep: want only the piece's PR's ci step")
 	}
-	name, p, ok := d.pipelineFor("acme/app#100", piecePR)
+	name, p, why, ok := d.pipelineFor("acme/app#100", piecePR)
 	for step, want := range map[string]Task{"ci": "ci@claude", "rebase": "rebase", "feedback": "feedback", "review": "review"} {
-		if got, err := d.stepTask(name, p, ok, step, piecePR); err != nil || got != want {
+		if got, err := d.stepTask(name, p, why, ok, step, piecePR); err != nil || got != want {
 			t.Errorf("stepTask(%s) = %q, %v, want %q", step, got, err, want)
 		}
 	}
@@ -184,11 +185,167 @@ func TestPipeline_InvalidSteps(t *testing.T) {
 		{config.Pipeline{"ci": "fullsend"}, "ci", "fullsend runs only the issue step"},
 		{config.Pipeline{"rebase": "claude"}, "rebase", "[agents.claude] doesn't take rebase"},
 	} {
-		_, err := d.stepTask("x", tc.p, true, tc.step, it)
+		_, err := d.stepTask("x", tc.p, "", true, tc.step, it)
 		var ru *runnerUnavailableError
 		if !errors.As(err, &ru) || ru.Why != tc.why || ru.Step != tc.step {
 			t.Errorf("%s: %v, want %q", tc.step, err, tc.why)
 		}
+	}
+}
+
+// FR-007 (epic-pipeline-routing): the review step always runs on agent,
+// whichever pipeline the epic's labels picked — the rule an org-picked
+// pipeline already follows. A label-picked pipeline naming no review
+// runner, or "agent", runs the plain review task; one naming another
+// runner is refused at start with the runner-unavailable error, never a
+// fallback runner.
+func TestStepTask_Review(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		p      config.Pipeline
+		refuse string
+	}{
+		{"no review entry", config.Pipeline{"issue": "agent"}, ""},
+		{"review on agent", config.Pipeline{config.StepReview: config.RunnerAgent}, ""},
+		{"review on claude", config.Pipeline{config.StepReview: "claude"}, "claude"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			// acme's org pick stays; the epic's label wins over it.
+			d.opts.Epics.Pipelines = map[string]config.Pipeline{
+				"lean-build": {"issue": "claude", "ci": "claude"},
+				"labelled":   tc.p,
+			}
+			d.opts.Epics.Labels = map[string]string{"lean": "labelled"}
+			piece := node(2, epic.NodeReady)
+			piece.PR = 40
+			withEpic(d, time.Now().Add(-time.Minute), piece)
+			d.epics[0].Labels = []string{"lean"}
+
+			it := model.Item{Kind: model.KindPR, Repo: "acme/app", Num: 40, URL: "u", Author: "me"}
+			epicRef, _ := d.piecePR(it)
+			name, p, why, ok := d.pipelineFor(epicRef, it)
+			if !ok || name != "labelled" || why != "label:lean → labelled" {
+				t.Fatalf("pipelineFor = %q, %q, %v, want the label's pipeline", name, why, ok)
+			}
+			run, err := d.stepTask(name, p, why, ok, config.StepReview, it)
+			if tc.refuse == "" {
+				if err != nil || run != Task(config.StepReview) {
+					t.Errorf("stepTask = %q, %v, want the %s task on %s", run, err, config.StepReview, config.RunnerAgent)
+				}
+				return
+			}
+			var ru *runnerUnavailableError
+			want := &runnerUnavailableError{Step: config.StepReview, Runner: tc.refuse, Why: "review always runs on agent"}
+			if !errors.As(err, &ru) || *ru != *want {
+				t.Errorf("stepTask error = %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+// An epic's labels pick the pipeline its pieces and their PRs run under,
+// ahead of the org: one mapped label wins over [epics] pipeline, two
+// labels naming one pipeline are one choice, and a label nothing maps
+// never routes. A label naming a pipeline no [pipelines.<name>] defines,
+// two naming different ones, labels no check has confirmed, or an epic
+// the dispatcher can't find pick nothing: the start fails with the
+// runner-unavailable alert text, and no fallback pipeline is tried.
+func TestPipelineFor(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		epicLabels  []string
+		labelsKnown bool
+		epicRef     string
+		org         map[string]string
+		pipeline    string
+		why         string
+		ok          bool
+		task        Task
+	}{
+		{"label only", []string{"lean"}, true, "acme/app#100", nil,
+			"lean-build", "label:lean → lean-build", true, TaskIssue + "@claude"},
+		{"org only", nil, true, "acme/app#100", map[string]string{"acme": "agent-heavy"},
+			"agent-heavy", "org:acme → agent-heavy", true, TaskIssue},
+		{"neither is the default", nil, true, "acme/app#100", nil,
+			config.DefaultPipeline, config.DefaultPipeline, true, TaskIssue},
+		{"label beats org", []string{"lean"}, true, "acme/app#100", map[string]string{"acme": "agent-heavy"},
+			"lean-build", "label:lean → lean-build", true, TaskIssue + "@claude"},
+		{"two labels one pipeline", []string{"lean", "also-lean"}, true, "acme/app#100", nil,
+			"lean-build", "label:also-lean → lean-build", true, TaskIssue + "@claude"},
+		{"two labels two pipelines", []string{"lean", "full"}, true, "acme/app#100", map[string]string{"acme": "agent-heavy"},
+			"", `labels "full"→"full-build" and "lean"→"lean-build" conflict`, false, ""},
+		{"undefined pipeline", []string{"ghost"}, true, "acme/app#100", map[string]string{"acme": "agent-heavy"},
+			"nope", `label "ghost" maps to "nope", which no [pipelines.nope] defines`, false, ""},
+		{"labels not confirmed", []string{"lean"}, false, "acme/app#100", map[string]string{"acme": "agent-heavy"},
+			"", "epic labels not confirmed", false, ""},
+		{"epic not found", []string{"lean"}, true, "acme/app#404", map[string]string{"acme": "agent-heavy"},
+			"", "epic not found", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			d.opts.Epics.Pipelines = map[string]config.Pipeline{
+				"lean-build":  {"issue": "claude", "ci": "claude"},
+				"agent-heavy": {"issue": "agent", "ci": "agent"},
+				"full-build":  {"issue": "agent", "ci": "agent"},
+			}
+			d.opts.Epics.Pipeline = tc.org
+			d.opts.Epics.Labels = map[string]string{
+				"lean": "lean-build", "also-lean": "lean-build",
+				"full": "full-build", "ghost": "nope",
+			}
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+			d.epics[0].Labels, d.epics[0].LabelsKnown = tc.epicLabels, tc.labelsKnown
+
+			it := model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: 2}
+			name, p, why, ok := d.pipelineFor(tc.epicRef, it)
+			if name != tc.pipeline || why != tc.why || ok != tc.ok {
+				t.Errorf("pipelineFor(%s) = %q, %q, %v, want %q, %q, %v", tc.epicRef, name, why, ok, tc.pipeline, tc.why, tc.ok)
+			}
+			run, err := d.stepTask(name, p, why, ok, config.StepIssue, it)
+			if !tc.ok {
+				want := fmt.Sprintf("the issue step's runner %q can't run: %s", name, tc.why)
+				var ru *runnerUnavailableError
+				if !errors.As(err, &ru) || ru.Error() != want {
+					t.Errorf("stepTask error = %v, want the runner-unavailable alert %q", err, want)
+				}
+				return
+			}
+			if err != nil || run != tc.task {
+				t.Errorf("stepTask = %q, %v, want %q", run, err, tc.task)
+			}
+		})
+	}
+}
+
+// A piece whose epic's labels no check has confirmed doesn't start on the
+// org pipeline either: no fallback runs, the runner-unavailable alert
+// says why, the row needs you, and the next pass starts nothing.
+func TestPipelineFor_UnconfirmedLabels(t *testing.T) {
+	d := pipelineDispatcher(t)
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+	d.epics[0].LabelsKnown = false // a plan from before labels were read
+
+	want := `the issue step's runner "" can't run: epic labels not confirmed`
+	msgs := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+	if !strings.Contains(msgs, "acme/app#2 didn't start") || !strings.Contains(msgs, want) {
+		t.Errorf("msgs = %s, want the reason %q", msgs, want)
+	}
+	if recs := d.snapshot(); len(recs) != 0 {
+		t.Errorf("started %d runs, want none (no fallback)", len(recs))
+	}
+	down := d.RunnersDown()
+	if len(down) != 1 || down[0].Ref != "acme/app#2" || down[0].Step != "issue" || down[0].Why != "epic labels not confirmed" {
+		t.Errorf("RunnersDown = %+v, want the issue step with the reason", down)
+	}
+	if r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]; r.Stage.Kind != StageNeedsYou || !strings.Contains(r.Stage.Reason, "epic labels not confirmed") {
+		t.Errorf("row = %+v, want needs you with the reason", r.Stage)
+	}
+	// The next pass starts nothing; the plan's stop note says the piece
+	// waits on you.
+	again := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+	if strings.Contains(again, "started") || len(d.snapshot()) != 0 || !strings.Contains(again, "auto stopped on acme/app#2") {
+		t.Errorf("second pass = %s, want only the stop note", again)
 	}
 }
 

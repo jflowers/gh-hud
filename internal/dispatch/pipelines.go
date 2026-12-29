@@ -42,20 +42,37 @@ type RunnerDown struct {
 	Ref, Step, Runner, Why string
 }
 
-// pipelineFor is the pipeline an item of epicRef runs under, and its
-// name; ok is false when [epics] pipeline names no [pipelines.<name>].
-// It is the one place that answers "which pipeline" (design D2): a later
-// supervisor may choose here, from the epic and the piece.
-func (d *Dispatcher) pipelineFor(_ string, it model.Item) (string, config.Pipeline, bool) {
-	return d.o().Epics.PipelineFor(it.Repo)
+// pipelineFor is the pipeline an item of epicRef runs under, its name,
+// and why it was chosen — "label:<label> → <pipeline>",
+// "org:<org> → <pipeline>" or "default" — or, when ok is false, why
+// the choice failed, with nothing tried instead: the epic can't be
+// found, no check has confirmed its labels (a label may have come or
+// gone unread, so [epics.labels] can't be trusted to be empty), a
+// mapped label names a pipeline no [pipelines.<name>] defines, or two
+// mapped labels name different ones. It is the one place that answers
+// "which pipeline" (design D2): a later supervisor may choose here,
+// from the epic and the piece.
+func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.Pipeline, string, bool) {
+	e, found := d.approvedEpic(epicRef)
+	if !found {
+		return "", nil, "epic not found", false
+	}
+	if !e.LabelsKnown {
+		// Routing on an unconfirmed label set would act on missing
+		// information (Constitution III): the piece waits for the
+		// epic's next status check instead.
+		return "", nil, "epic labels not confirmed", false
+	}
+	return d.o().Epics.PipelineFor(e.Labels, it.Repo)
 }
 
 // stepTask is the task that runs step on it under p: the step itself for
-// "agent", the lean task for an agent's name. An invalid step, or one
-// whose agent can't take it here, is a runnerUnavailableError.
-func (d *Dispatcher) stepTask(name string, p config.Pipeline, ok bool, step string, it model.Item) (Task, error) {
+// "agent", the lean task for an agent's name. why is why the pipeline
+// choice failed, when ok is false. An invalid step, or one whose agent
+// can't take it here, is a runnerUnavailableError too.
+func (d *Dispatcher) stepTask(name string, p config.Pipeline, why string, ok bool, step string, it model.Item) (Task, error) {
 	if !ok {
-		return "", &runnerUnavailableError{Step: step, Runner: name, Why: fmt.Sprintf("[epics] pipeline names %q, which no [pipelines.%s] defines", name, name)}
+		return "", &runnerUnavailableError{Step: step, Runner: name, Why: why}
 	}
 	r := config.PipelineRunner(p, step)
 	switch {
@@ -127,8 +144,8 @@ func (d *Dispatcher) isPieceStep(task Task, it model.Item) bool {
 // epic's pipeline names, and tags the run with the epic and pipeline.
 func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Item) (Record, error) {
 	epicRef, _ := d.piecePR(it)
-	name, p, ok := d.pipelineFor(epicRef, it)
-	run, err := d.stepTask(name, p, ok, string(task), it)
+	name, p, why, ok := d.pipelineFor(epicRef, it)
+	run, err := d.stepTask(name, p, why, ok, string(task), it)
 	if err != nil {
 		return Record{}, err
 	}
