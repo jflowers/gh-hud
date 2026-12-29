@@ -8,6 +8,20 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- Let an epic choose its pipeline, not only its org (epic-pipeline-routing):
+  `[epics.labels]` maps a label on the epic issue to a `[pipelines.<name>]`,
+  and a matching label picks the pipeline for all of that epic's pieces and
+  their PRs — before `[epics] pipeline` by org and the default, so an org
+  can default to one pipeline while labeled epics run another. Matching
+  ignores case and surrounding space; a label no entry names never affects
+  routing, a piece's own labels never pick, and two labels naming the same
+  pipeline agree. The choice itself can fail — a label mapping to a
+  pipeline no `[pipelines.<name>]` defines, two labels mapping to different
+  pipelines, or epic labels the refresh hasn't confirmed. Nothing starts
+  and nothing falls back: the row needs you, the runner-unavailable alert
+  says why, and the next epic refresh confirms the labels. The Plan tab,
+  `gh-hud epic list` and the run record name the pipeline and why it was
+  chosen — label, org or default; `review` still always runs on `agent`.
 - gh-hud can convene a council of independent reviewers over a supervisor
   proposal before anything applies (have-gh-hud-convene-the-council-itself).
   For a delegable kind — a kind the epic's delegated-kinds allowlist names;
