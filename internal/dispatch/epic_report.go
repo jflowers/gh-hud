@@ -21,6 +21,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,6 +60,9 @@ func (d *Dispatcher) epicReviewsLocked() {
 	}
 	sup := d.o().Supervisor.Enabled
 	changed := false
+	// live is each piece whose run this pass would review, and the run it
+	// would review: the sweep below keys an item wait's life on it.
+	live := map[string]string{}
 	for i := range d.epics {
 		e := &d.epics[i]
 		if e.State != epic.StateApproved || e.Plan == nil || e.Plan.Stale || e.Approved == nil || e.ApprovedPlan != e.Plan.ID {
@@ -83,6 +87,18 @@ func (d *Dispatcher) epicReviewsLocked() {
 			if r, ok := e.Report(n.Ref); ok && r.RunID == id && (r.Verdict != epic.VerdictReviewing || !sup || rec.HumanNeeded) {
 				continue // reviewed; one still "reviewing" after a restart is asked again
 			}
+			live[n.Ref] = id
+			// supervisor-claude-backend-FR-005/FR-007: a Claude failure
+			// on this run waits — the next pass re-asks it when the wait
+			// is ready, the same contract a case gets. A run that moved
+			// on ends the episode and the re-ask starts fresh.
+			if w, ok := d.supItemWaiting[supItemKey(supKindPiece, n.Ref)]; ok {
+				if w.runID != id {
+					delete(d.supItemWaiting, supItemKey(supKindPiece, n.Ref))
+				} else if !w.ready(time.Now()) {
+					continue
+				}
+			}
 			rep := epic.Report{Piece: n.Ref, RunID: id, On: runOn(rec.Machine, rec.Workspace),
 				Status: string(runStatus(rec, false, false)), Finished: end,
 				Summary: clipKeep(rec.Summary, reportSummaryMax), Reason: firstOf(rec.FinishError, rec.FailReason)}
@@ -101,6 +117,18 @@ func (d *Dispatcher) epicReviewsLocked() {
 				ce := cloneEpic(*e)
 				d.goEpic(func() { d.reviewPiece(ce, n, rec, rep) })
 			}
+		}
+	}
+	// Piece waits whose episode is over are dropped: the piece was
+	// reviewed or its run was replaced, its epic stopped being approved,
+	// or it left the plan. One still in flight keeps its wait — the
+	// retry it is running needs the rate count.
+	for k, w := range d.supItemWaiting {
+		if w.kind != supKindPiece || d.epicReviewing[w.item] {
+			continue
+		}
+		if live[w.item] != w.runID {
+			delete(d.supItemWaiting, k)
 		}
 	}
 	if changed {
@@ -202,7 +230,7 @@ func (d *Dispatcher) reviewPiece(e epic.Epic, n epic.Node, rec Record, rep epic.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var v pieceVerdict
-	log, err := d.askAgent(ctx, "gh-hud piece: "+n.Ref, pieceBrief(e, n, rec, rep), "piece-"+shortHash(rep.RunID), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindPiece, n.Ref, "gh-hud piece: "+n.Ref, pieceBrief(e, n, rec, rep), "piece-"+shortHash(rep.RunID), func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err
@@ -226,7 +254,20 @@ func (d *Dispatcher) reviewPiece(e epic.Epic, n epic.Node, rec Record, rep epic.
 		return // a newer run replaced it
 	}
 	r := &d.epics[i].Reports[j]
-	r.Log = log
+	r.Log = run.log
+	// supervisor-claude-backend-FR-005: a Claude harness failure waits —
+	// the report stays "reviewing" (the state a restart re-asks), its Why
+	// carries the wait's reason, and the next pass re-asks when the wait
+	// is ready (FR-007). No opencode review starts, and no can't-review
+	// note: the wait's note and its alert are the record.
+	var cf *claudeFail
+	if errors.As(err, &cf) {
+		w := d.waitSupervisorItemLocked(supKindPiece, n.Ref, rep.RunID, cf)
+		r.Why = w.reason
+		d.saveEpicsLocked()
+		return
+	}
+	d.clearSupervisorItemWaitLocked(supKindPiece, n.Ref)
 	if err != nil {
 		r.Verdict, r.Why = epic.VerdictNone, "the review failed: "+clip(err.Error(), 200)
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: can't review %s's run: %s", e.Ref, n.Ref, clip(err.Error(), 160)))

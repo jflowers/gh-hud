@@ -93,7 +93,7 @@ public enum AlertType
   ALERT_TYPE_RELEASE_WAITING(10),
   /**
    * <pre>
-   * a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+   * a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
    * </pre>
    *
    * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>
@@ -184,7 +184,7 @@ public enum AlertType
   public static final int ALERT_TYPE_RELEASE_WAITING_VALUE = 10;
   /**
    * <pre>
-   * a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+   * a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
    * </pre>
    *
    * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>

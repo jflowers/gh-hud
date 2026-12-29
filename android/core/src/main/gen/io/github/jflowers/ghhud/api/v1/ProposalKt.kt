@@ -187,6 +187,85 @@ public object ProposalKt {
     public fun clearLog() {
       _builder.clearLog()
     }
+
+    /**
+     * ```
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];`
+     */
+    public var usage: io.github.jflowers.ghhud.api.v1.RunUsage
+      @kotlin.jvm.JvmName("getUsage")
+        get() = _builder.usage
+      @kotlin.jvm.JvmName("setUsage")
+        set(value) {
+        _builder.usage = value
+      }
+    /**
+     * ```
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];`
+     */
+    public fun clearUsage() {
+      _builder.clearUsage()
+    }
+    /**
+     * ```
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * ```
+     *
+     * `.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];`
+     * @return Whether the usage field is set.
+     */
+    public fun hasUsage(): kotlin.Boolean {
+      return _builder.hasUsage()
+    }
+
+    public val ProposalKt.Dsl.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
+      get() = _builder.usageOrNull
+
+    /**
+     * ```
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * ```
+     *
+     * `string harness = 9 [json_name = "harness"];`
+     */
+    public var harness: kotlin.String
+      @kotlin.jvm.JvmName("getHarness")
+        get() = _builder.harness
+      @kotlin.jvm.JvmName("setHarness")
+        set(value) {
+        _builder.harness = value
+      }
+    /**
+     * ```
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * ```
+     *
+     * `string harness = 9 [json_name = "harness"];`
+     */
+    public fun clearHarness() {
+      _builder.clearHarness()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Proposal.copy(block: `io.github.jflowers.ghhud.api.v1`.ProposalKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Proposal =
@@ -197,4 +276,7 @@ public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.decisionOrNull: io.
 
 public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.createdOrNull: com.google.protobuf.Timestamp?
   get() = if (hasCreated()) getCreated() else null
+
+public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
+  get() = if (hasUsage()) getUsage() else null
 

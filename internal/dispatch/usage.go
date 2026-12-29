@@ -7,6 +7,7 @@ package dispatch
 // (ripwire.go, #626) compares arms on it.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/lean"
 )
 
 // RunUsage is what a run's sessions spent, summed over the run's own
@@ -67,6 +70,90 @@ func (d *Dispatcher) usageContext(ctx context.Context) (context.Context, context
 		budget = maxUsageBudget
 	}
 	return context.WithTimeout(ctx, budget)
+}
+
+// opencodeUsageInfo is the message shape opencode's stream and its
+// session export share: an assistant message's info, carrying what it
+// cost.
+type opencodeUsageInfo struct {
+	Role   string  `json:"role"`
+	Cost   float64 `json:"cost"`
+	Tokens *struct {
+		Input     int64 `json:"input"`
+		Output    int64 `json:"output"`
+		Reasoning int64 `json:"reasoning"`
+		Cache     struct {
+			Read  int64 `json:"read"`
+			Write int64 `json:"write"`
+		} `json:"cache"`
+	} `json:"tokens"`
+}
+
+// opencodeUsage sums what an `opencode run --format json` stream says
+// the run spent: the assistant messages it carries, wherever they sit —
+// a stream's message event or a bare message line — in the same shape a
+// session export holds, so the seam needs no extra export walk. Streams
+// that carry none, like the event-only ones the fixtures shape, yield
+// nil: opencode's tokens stay recorded where they were (FR-010; "where
+// available", design D9).
+func opencodeUsage(out []byte) *RunUsage {
+	var u RunUsage
+	saw := false
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var ev struct {
+			Message *struct {
+				Info *opencodeUsageInfo `json:"info"`
+			} `json:"message"`
+			Info *opencodeUsageInfo `json:"info"`
+		}
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		info := ev.Info
+		if info == nil && ev.Message != nil {
+			info = ev.Message.Info
+		}
+		if info == nil || info.Role != "assistant" {
+			continue
+		}
+		saw = true
+		u.Steps++
+		u.Cost += info.Cost
+		if t := info.Tokens; t != nil {
+			u.Input += t.Input
+			u.Output += t.Output
+			u.Reasoning += t.Reasoning
+			u.CacheRead += t.Cache.Read
+			u.CacheWrite += t.Cache.Write
+		}
+	}
+	if !saw {
+		return nil
+	}
+	u.Sessions = 1
+	return &u
+}
+
+// runUsageFromLean converts what a lean run's result event said it
+// spent into dispatch's record (design D9): dispatch owns the usage
+// type — shaped like the proto's RunUsage — so lean's internal shape
+// never reaches persistence. Steps is the result event's turns,
+// ToolCalls the stream's tool_use count; a supervisor run is one
+// session, with no subagent walk beneath it.
+func runUsageFromLean(u *lean.Usage) *RunUsage {
+	if u == nil {
+		return nil
+	}
+	return &RunUsage{
+		Input:      u.Input,
+		Output:     u.Output,
+		CacheRead:  u.CacheRead,
+		CacheWrite: u.CacheWrite,
+		Cost:       u.Cost,
+		Steps:      u.Turns,
+		ToolCalls:  u.ToolCalls,
+		Sessions:   1,
+	}
 }
 
 // usageSession is the slice of `opencode export` usage needs.

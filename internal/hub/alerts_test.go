@@ -450,3 +450,103 @@ func TestRunnersDownAlertsOncePerReason(t *testing.T) {
 		t.Errorf("alerts off: %q", texts(got))
 	}
 }
+
+// TestRunnerUnavailableAlertsOncePerKey pins supervisor-claude-backend-
+// FR-006: a case whose kind can't run alerts once, the key is
+// (item, kind, code) — never the raw detail — so a retried failure with
+// the same shape stays quiet within the hour while a different code is
+// news, and an hour after the last alert the still-broken runner says
+// so again.
+func TestRunnerUnavailableAlertsOncePerKey(t *testing.T) {
+	a := NewAlerter(on())
+	t0 := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	loggedOut := dispatch.Case{ID: "shared_failure|acme/r|OSV", Kind: dispatch.CaseSharedFailure,
+		Repo: "acme/r", Check: "OSV", Waiting: true, WaitCode: "logged-out", WaitKind: "case",
+		WaitReason: "claude isn't logged in: please /login"}
+
+	// The first sighting alerts: waits live in the dispatcher's memory,
+	// so a wait the first pass sees began after gh-hud started.
+	got := a.RunnerUnavailable([]dispatch.Case{loggedOut}, t0)
+	if len(got) != 1 || got[0].Type != AlertRunnerUnavailable || got[0].Ref != "acme/r OSV" {
+		t.Fatalf("alerts = %+v, want one runner-unavailable on acme/r OSV", got)
+	}
+	if want := "the supervisor can't run acme/r OSV: claude isn't logged in: please /login"; got[0].Text != want {
+		t.Errorf("text = %q, want %q", got[0].Text, want)
+	}
+
+	// FR-006's scenario: the supervisor retries while still logged out
+	// — a fresh wait, same key — and no second alert is raised.
+	loggedOut.WaitReason = "claude isn't logged in: still down, retrying"
+	if got := a.RunnerUnavailable([]dispatch.Case{loggedOut}, t0.Add(5*time.Minute)); got != nil {
+		t.Errorf("re-alerted within the hour: %q", texts(got))
+	}
+
+	// A different code is a separate key: news.
+	rateLimited := loggedOut
+	rateLimited.WaitCode, rateLimited.WaitReason = "rate-limited", "claude is rate-limited: usage limit reached"
+	got = a.RunnerUnavailable([]dispatch.Case{rateLimited}, t0.Add(6*time.Minute))
+	if len(got) != 1 || got[0].Type != AlertRunnerUnavailable {
+		t.Fatalf("alerts = %+v, want the rate-limited key to alert separately", got)
+	}
+
+	// An hour after the last alert for a key, the still-broken runner
+	// says so again.
+	if got := a.RunnerUnavailable([]dispatch.Case{loggedOut}, t0.Add(61*time.Minute)); len(got) != 1 {
+		t.Errorf("alerts after the hour = %q, want one", texts(got))
+	}
+
+	// A case that stopped waiting alerts nothing.
+	healed := loggedOut
+	healed.Waiting, healed.WaitReason = false, ""
+	if got := a.RunnerUnavailable([]dispatch.Case{healed}, t0.Add(90*time.Minute)); got != nil {
+		t.Errorf("healed case alerted: %q", texts(got))
+	}
+}
+
+// The dedup window is also each key's life: a pass after the hour
+// prunes the aged key, so a closed case's entry doesn't outlive its
+// episode — the map holds live episodes only, never every case that
+// ever waited.
+func TestRunnerUnavailablePrunesAgedKeys(t *testing.T) {
+	a := NewAlerter(on())
+	t0 := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	waiting := dispatch.Case{ID: "shared_failure|acme/r|OSV", Waiting: true, WaitCode: "oom", WaitKind: "case"}
+	if got := a.RunnerUnavailable([]dispatch.Case{waiting}, t0); len(got) != 1 {
+		t.Fatalf("alerts = %+v, want the first sighting to alert", got)
+	}
+	// The case closed; an hour passes with nothing waiting.
+	a.RunnerUnavailable(nil, t0.Add(time.Hour))
+	if len(a.runnerFails) != 0 {
+		t.Errorf("runnerFails = %v, want the aged key pruned", a.runnerFails)
+	}
+}
+
+// The seen set stays current with alerts off, so turning them on can't
+// replay the hour that already passed.
+func TestRunnerUnavailableTracksSeenWithAlertsOff(t *testing.T) {
+	a := NewAlerter(&config.Config{})
+	t0 := time.Now()
+	waiting := dispatch.Case{ID: "shared_failure|acme/r|OSV", Waiting: true, WaitCode: "oom", WaitKind: "case"}
+	if got := a.RunnerUnavailable([]dispatch.Case{waiting}, t0); got != nil {
+		t.Fatalf("notify off: %q", texts(got))
+	}
+	a.SetConfig(on())
+	if got := a.RunnerUnavailable([]dispatch.Case{waiting}, t0.Add(time.Minute)); got != nil {
+		t.Errorf("turning alerts on replayed the seen failure: %q", texts(got))
+	}
+
+	// The body clips the reason to the 200 chars FR-006 names, on one
+	// line.
+	long := dispatch.Case{ID: "shared_failure|acme/b|ci", Repo: "acme/b", Check: "ci", Waiting: true,
+		WaitCode: "generic-exec", WaitKind: "case", WaitReason: strings.Repeat("x", 500) + "\nnext line"}
+	got := a.RunnerUnavailable([]dispatch.Case{long}, t0.Add(2*time.Minute))
+	if len(got) != 1 {
+		t.Fatalf("alerts = %q", texts(got))
+	}
+	if r := []rune(got[0].Text); len(r) > 200+len("the supervisor can't run acme/b ci: ") || strings.Contains(got[0].Text, "\n") {
+		t.Errorf("text %d runes and multiline: %q", len(r), got[0].Text)
+	}
+	if !strings.HasSuffix(got[0].Text, "…") {
+		t.Errorf("text = %q, want the clip's ellipsis", got[0].Text)
+	}
+}

@@ -172,3 +172,65 @@ func TestEpicPieceReportHumanNeeded(t *testing.T) {
 		t.Errorf("report changed: %+v", again)
 	}
 }
+
+// supervisor-claude-backend-FR-005/FR-007: a Claude harness failure on a
+// piece's review waits on the piece's ref, keyed on the episode's run —
+// the report stays "reviewing" (the state a restart re-asks), its Why
+// carrying the wait's reason, and the next pass re-asks when the wait
+// lifts. A well-formed answer the piece check refuses twice ends the
+// episode the flow's own way — not the harness's — so the wait clears
+// and the refusal is the verdict.
+func TestEpicPieceReviewClaudeFailureWaits(t *testing.T) {
+	oc := &fakeSupervisor{}
+	loggedOut := claudeResult("Please /login to continue", true)
+	refused := claudeResult(`{"case":"c","kind":"link_fix","fix_pr":9}`, false)
+	f := &fakeClaudeSupervisor{answers: [][]byte{loggedOut, refused, refused}}
+	d := claudeSupervisedKind(t, supKindPiece, "propose", "m", oc, f)
+	now := time.Now()
+	withEpic(d, now.Add(-time.Hour), node(2, epic.NodeReady))
+	run := pieceRun(d, "acme/app#2", now.Add(-10*time.Minute), now.Add(-time.Minute), "Tests timed out.")
+	checkedAt(d, now)
+	d.epicPass()
+	c := itemWaiting(t, d)
+
+	reason := "claude isn't logged in: the run failed: Please /login to continue"
+	if c.ID != "acme/app#2" || c.Kind != CaseSupervisorWait || c.Repo != "acme/app" || c.PR != 2 ||
+		c.WaitKind != supKindPiece || c.WaitCode != "logged-out" || c.WaitReason != reason ||
+		!c.Waiting || !c.WaitRetryAt.IsZero() {
+		t.Errorf("wait = %+v, want acme/app#2's piece wait with %q", c, reason)
+	}
+	d.mu.Lock()
+	w := d.supItemWaiting[supItemKey(supKindPiece, "acme/app#2")]
+	d.mu.Unlock()
+	if w.runID != run.ID {
+		t.Errorf("wait's episode = %s, want the run %s it reviews", w.runID, run.ID)
+	}
+	rep, ok := d.Epics()[0].Report("acme/app#2")
+	if !ok || rep.RunID != run.ID || rep.Verdict != epic.VerdictReviewing || rep.Why != reason {
+		t.Errorf("report = %+v, want still reviewing with the wait's reason", rep)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs, want none", n)
+	}
+
+	// The wait lifts at once (only a rate limit holds), so the next pass
+	// re-asks. The answer is well-formed for claude's schema but no piece
+	// verdict: refused twice, the episode ends without a claudeFail and
+	// the wait must not outlive it.
+	d.epicPass()
+	d.epicWork.Wait()
+	rep, _ = d.Epics()[0].Report("acme/app#2")
+	if rep.Verdict != epic.VerdictNone || !strings.HasPrefix(rep.Why, "the review failed: refused: ") ||
+		!strings.Contains(rep.Why, "isn't retry, human or drop") {
+		t.Errorf("report = %+v, want the joined refusal recorded", rep)
+	}
+	if ws := d.SupervisorWaits(); len(ws) != 0 {
+		t.Errorf("waits = %+v, want none: the episode answered", ws)
+	}
+	if n := len(f.calls()); n != 3 {
+		t.Errorf("%d claude runs, want the failed review and its two refusals", n)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs after the refusal, want none", n)
+	}
+}

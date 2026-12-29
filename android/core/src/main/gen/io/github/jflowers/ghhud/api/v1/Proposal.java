@@ -23,6 +23,7 @@ public  final class Proposal extends
     status_ = "";
     note_ = "";
     log_ = "";
+    harness_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -370,6 +371,170 @@ public  final class Proposal extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     log_ = value.toStringUtf8();
+
+  }
+
+  public static final int USAGE_FIELD_NUMBER = 8;
+  private io.github.jflowers.ghhud.api.v1.RunUsage usage_;
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   */
+  @java.lang.Override
+  public boolean hasUsage() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.RunUsage getUsage() {
+    return usage_ == null ? io.github.jflowers.ghhud.api.v1.RunUsage.getDefaultInstance() : usage_;
+  }
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   */
+  private void setUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+    java.util.Objects.requireNonNull(value);
+    usage_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+    java.util.Objects.requireNonNull(value);
+    if (usage_ != null &&
+        usage_ != io.github.jflowers.ghhud.api.v1.RunUsage.getDefaultInstance()) {
+      usage_ =
+        io.github.jflowers.ghhud.api.v1.RunUsage.newBuilder(usage_).mergeFrom(value).buildPartial();
+    } else {
+      usage_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   */
+  private void clearUsage() {
+    usage_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int HARNESS_FIELD_NUMBER = 9;
+  private java.lang.String harness_;
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  @java.lang.Override
+  public java.lang.String getHarness() {
+    return harness_;
+  }
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHarnessBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(harness_);
+  }
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @param value The harness to set.
+   */
+  private void setHarness(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    harness_ = value;
+  }
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   */
+  private void clearHarness() {
+
+    harness_ = getDefaultInstance().getHarness();
+  }
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @param value The bytes for harness to set.
+   */
+  private void setHarnessBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    harness_ = value.toStringUtf8();
 
   }
 
@@ -832,6 +997,179 @@ public  final class Proposal extends
       return this;
     }
 
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    @java.lang.Override
+    public boolean hasUsage() {
+      return instance.hasUsage();
+    }
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.RunUsage getUsage() {
+      return instance.getUsage();
+    }
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    public Builder setUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+      copyOnWrite();
+      instance.setUsage(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    public Builder setUsage(
+        io.github.jflowers.ghhud.api.v1.RunUsage.Builder builderForValue) {
+      copyOnWrite();
+      instance.setUsage(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    public Builder mergeUsage(io.github.jflowers.ghhud.api.v1.RunUsage value) {
+      copyOnWrite();
+      instance.mergeUsage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * usage: what the supervisor run spent (input/output/cache/cost/turns
+     * and friends), when the harness reported it (supervisor-claude-backend
+     * FR-010); unset for runs that said nothing and proposals from before
+     * the field.
+     * </pre>
+     *
+     * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+     */
+    public Builder clearUsage() {  copyOnWrite();
+      instance.clearUsage();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * </pre>
+     *
+     * <code>string harness = 9 [json_name = "harness"];</code>
+     * @return The harness.
+     */
+    @java.lang.Override
+    public java.lang.String getHarness() {
+      return instance.getHarness();
+    }
+    /**
+     * <pre>
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * </pre>
+     *
+     * <code>string harness = 9 [json_name = "harness"];</code>
+     * @return The bytes for harness.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHarnessBytes() {
+      return instance.getHarnessBytes();
+    }
+    /**
+     * <pre>
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * </pre>
+     *
+     * <code>string harness = 9 [json_name = "harness"];</code>
+     * @param value The harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarness(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHarness(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * </pre>
+     *
+     * <code>string harness = 9 [json_name = "harness"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHarness() {
+      copyOnWrite();
+      instance.clearHarness();
+      return this;
+    }
+    /**
+     * <pre>
+     * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+     * Claude Code run (the config's agent = "claude" notwithstanding) and
+     * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+     * empty on a proposal from before the field (FR-010).
+     * </pre>
+     *
+     * <code>string harness = 9 [json_name = "harness"];</code>
+     * @param value The bytes for harness to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHarnessBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHarnessBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Proposal)
   }
   @java.lang.Override
@@ -856,10 +1194,13 @@ public  final class Proposal extends
             "noAnswer_",
             "note_",
             "log_",
+            "usage_",
+            "harness_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0001\u0001\u0007\u0007\u0000\u0000\u0000\u0001\u0208\u0002\u1009" +
-              "\u0000\u0003\u0208\u0004\u1009\u0001\u0005\u0007\u0006\u0208\u0007\u0208";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u1009\u0000\u0003" +
+              "\u0208\u0004\u1009\u0001\u0005\u0007\u0006\u0208\u0007\u0208\b\u1009\u0002\t\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -167,4 +167,66 @@ public interface CaseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getNoteBytes();
+
+  /**
+   * <pre>
+   * waiting: the case's supervisor kind can't run — the harness failed —
+   * and the case waits on you (supervisor-claude-backend FR-005).
+   * wait_reason names why, sanitized; wait_code is FR-006's canonical
+   * reason code and wait_kind the supervisor kind its runner-unavailable
+   * alert dedups on; wait_retry_at is the scheduled retry (unset when
+   * none is).
+   * </pre>
+   *
+   * <code>bool waiting = 11 [json_name = "waiting"];</code>
+   * @return The waiting.
+   */
+  boolean getWaiting();
+
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @return The waitReason.
+   */
+  java.lang.String getWaitReason();
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @return The bytes for waitReason.
+   */
+  com.google.protobuf.ByteString
+      getWaitReasonBytes();
+
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @return The waitCode.
+   */
+  java.lang.String getWaitCode();
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @return The bytes for waitCode.
+   */
+  com.google.protobuf.ByteString
+      getWaitCodeBytes();
+
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @return The waitKind.
+   */
+  java.lang.String getWaitKind();
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @return The bytes for waitKind.
+   */
+  com.google.protobuf.ByteString
+      getWaitKindBytes();
+
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   * @return Whether the waitRetryAt field is set.
+   */
+  boolean hasWaitRetryAt();
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   * @return The waitRetryAt.
+   */
+  com.google.protobuf.Timestamp getWaitRetryAt();
 }

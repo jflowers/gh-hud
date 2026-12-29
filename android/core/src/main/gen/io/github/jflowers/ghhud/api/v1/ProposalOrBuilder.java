@@ -101,4 +101,55 @@ public interface ProposalOrBuilder extends
    */
   com.google.protobuf.ByteString
       getLogBytes();
+
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   * @return Whether the usage field is set.
+   */
+  boolean hasUsage();
+  /**
+   * <pre>
+   * usage: what the supervisor run spent (input/output/cache/cost/turns
+   * and friends), when the harness reported it (supervisor-claude-backend
+   * FR-010); unset for runs that said nothing and proposals from before
+   * the field.
+   * </pre>
+   *
+   * <code>.ghhud.v1.RunUsage usage = 8 [json_name = "usage"];</code>
+   * @return The usage.
+   */
+  io.github.jflowers.ghhud.api.v1.RunUsage getUsage();
+
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @return The harness.
+   */
+  java.lang.String getHarness();
+  /**
+   * <pre>
+   * harness: what ran the run — Run.harness's vocabulary, "lean" for a
+   * Claude Code run (the config's agent = "claude" notwithstanding) and
+   * "opencode" otherwise — so Run- and Proposal-side grouping matches;
+   * empty on a proposal from before the field (FR-010).
+   * </pre>
+   *
+   * <code>string harness = 9 [json_name = "harness"];</code>
+   * @return The bytes for harness.
+   */
+  com.google.protobuf.ByteString
+      getHarnessBytes();
 }

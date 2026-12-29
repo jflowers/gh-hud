@@ -2,13 +2,18 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// AgentClaude names Claude Code in [agents.<name>] and in a task run by it
-// ("issue@claude").
+// AgentClaude names Claude Code in [agents.<name>], in a task run by it
+// ("issue@claude") and in [supervisor.kinds.<kind>] agent.
 const AgentClaude = "claude"
+
+// AgentOpencode names opencode in [supervisor.kinds.<kind>] agent — the
+// harness a kind of supervisor run uses when the key is unset.
+const AgentOpencode = "opencode"
 
 // AgentTasks are the tasks a lean agent can take: each has its own prompt
 // (internal/lean's prompts/). review is not one: a lean review would post
@@ -47,6 +52,13 @@ type AgentConfig struct {
 	// PermissionMode is the CLI's permission mode: "auto" (default) or
 	// "bypassPermissions". Nobody answers a prompt either way.
 	PermissionMode string `toml:"permission_mode"`
+	// AllowUnverified lets the Claude supervisor run against a claude
+	// binary whose distribution ships no checksum or provenance beside it
+	// (supervisor-claude-backend-FR-002). The binary gate refuses it
+	// otherwise; set, the run proceeds with the version recorded in the
+	// run log for audit — the one deliberate unverified exec the hub
+	// allows.
+	AllowUnverified bool `toml:"allow_unverified"`
 	// Machines are the dispatch machines the agent may run on: "hub" or
 	// a [[machines]] name. Empty is the hub only. Each needs the CLI
 	// installed and logged in.
@@ -82,6 +94,39 @@ func (a AgentConfig) Covers(repo string) bool {
 	return TaskConfig{Orgs: a.Orgs, Repos: a.Repos, ExcludeRepos: a.ExcludeRepos}.Covers(repo)
 }
 
+// modelSegment is the one shape a model name's "/"-separated segment may
+// have: a letter or digit, then letters, digits, dots, hyphens or
+// underscores, at most 64 characters in all.
+var modelSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// modelShapeHint is the shape the errors for [agents.<name>] and
+// [supervisor.kinds.<kind>] models both name, so the two can't drift.
+const modelShapeHint = `"provider/model" or "model": segments of letters, digits, dots, hyphens or underscores starting with a letter or digit, at most one "/", at most 128 characters in all`
+
+// validModel reports whether m is a model name a harness can take safely:
+// a single token with at most one "/", each segment matching modelSegment,
+// no empty segment, at most 128 characters in all — so no space, path,
+// shell or URL metacharacter can pass. It is the one model-shape check in
+// internal/config: both [agents.<name>] models (checkAgents) and
+// [supervisor.kinds.<kind>] models (checkSupervisorKinds) run through it;
+// no second copy may grow beside the supervisor table
+// (supervisor-claude-backend-FR-001).
+func validModel(m string) bool {
+	if len(m) == 0 || len(m) > 128 {
+		return false
+	}
+	segs := strings.Split(m, "/")
+	if len(segs) > 2 {
+		return false
+	}
+	for _, s := range segs {
+		if !modelSegment.MatchString(s) {
+			return false
+		}
+	}
+	return true
+}
+
 // checkAgents fills the defaults of the [agents.<name>] tables and refuses
 // ones that can't work, naming the entry. machines are the [[machines]]
 // entries its machines may name.
@@ -92,6 +137,9 @@ func checkAgents(agents map[string]AgentConfig, machines []Machine) error {
 		}
 		if strings.TrimSpace(a.Model) == "" {
 			return fmt.Errorf("[agents.%s]: model is empty", name)
+		}
+		if !validModel(a.Model) {
+			return fmt.Errorf("[agents.%s]: model %q: %s", name, a.Model, modelShapeHint)
 		}
 		if a.PermissionMode == "" {
 			a.PermissionMode = DefaultPermissionMode

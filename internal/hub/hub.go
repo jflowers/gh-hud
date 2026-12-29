@@ -53,6 +53,12 @@ type Dispatcher interface {
 	// RunnersDown are the pipeline steps that last failed to start because
 	// their runner can't run (dispatch/pipelines.go).
 	RunnersDown() []dispatch.RunnerDown
+	// SupervisorWaits is the epic, piece and finding items a Claude
+	// harness failure left waiting (supervisor-claude-backend-FR-005):
+	// synthesized cases for the runner-unavailable alert (FR-006) only —
+	// publish appends them to what ownedAlerts sees, never to the
+	// snapshot's Cases.
+	SupervisorWaits() []dispatch.Case
 	SnoozeRelease(repo string, d time.Duration, now time.Time) (dispatch.ReleaseSnooze, error)
 	WrapUpRelease(ctx context.Context, caseID string) (string, error)
 	Epics() []epic.Epic
@@ -1026,7 +1032,8 @@ func (h *Hub) post(alerts []Alert) {
 
 // ownedAlerts is what a publish alerts, on the hub that owns dispatch
 // only, in the order it posts: release_due answers, release runs waiting
-// on you, then toolkit drift.
+// on you, runner-unavailable waits — a pipeline step's or a case's
+// supervisor kind's — then toolkit drift.
 func (h *Hub) ownedAlerts(ts *toolkit.Snapshot, rs *releases.Snapshot, cases []dispatch.Case) []Alert {
 	if !h.ownsDispatch() {
 		return nil
@@ -1037,6 +1044,7 @@ func (h *Hub) ownedAlerts(ts *toolkit.Snapshot, rs *releases.Snapshot, cases []d
 	if h.opts.Dispatcher != nil {
 		out = append(out, h.alerter.ReleaseDue(cases)...)
 		out = append(out, h.alerter.RunnersDown(h.opts.Dispatcher.RunnersDown())...)
+		out = append(out, h.alerter.RunnerUnavailable(cases, h.opts.Now())...)
 	}
 	if rs != nil {
 		out = append(out, h.alerter.ReleasesWaiting(*rs)...)
@@ -1078,15 +1086,22 @@ func (h *Hub) publish() {
 		rs = &v
 	}
 	var (
-		stages map[string]dispatch.Stage
-		plan   []dispatch.PlanRow
-		queue  []dispatch.QueueEntry
-		cases  []dispatch.Case
-		epics  []epic.Epic
+		stages     map[string]dispatch.Stage
+		plan       []dispatch.PlanRow
+		queue      []dispatch.QueueEntry
+		cases      []dispatch.Case
+		alertCases []dispatch.Case
+		epics      []epic.Epic
 	)
 	if d := h.opts.Dispatcher; d != nil {
 		queue = d.Queue()
 		cases = d.Cases()
+		// supervisor-claude-backend-FR-006: the epic, piece and finding
+		// items a Claude failure left waiting ride with the alerts only
+		// — they aren't cases the rules raised, so the snapshot's Cases
+		// (the TUI's list, writeCases) never sees them.
+		alertCases = append(alertCases, cases...)
+		alertCases = append(alertCases, d.SupervisorWaits()...)
 		epics = d.EpicsWithRuns(cur.Runs)
 		if cur.Res != nil {
 			stages = make(map[string]dispatch.Stage, len(cur.Res.Items))
@@ -1115,7 +1130,7 @@ func (h *Hub) publish() {
 	snap := h.snap
 	h.mu.Unlock()
 
-	defer h.post(h.ownedAlerts(ts, rs, cases)) // after the snapshot that shows them
+	defer h.post(h.ownedAlerts(ts, rs, alertCases)) // after the snapshot that shows them
 
 	h.subsMu.Lock()
 	defer h.subsMu.Unlock()

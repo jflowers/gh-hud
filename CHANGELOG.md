@@ -41,6 +41,26 @@ under [Unreleased] until a release tags them.
   the hub as it starts (`dispatch: lean run with bypassPermissions, no
   permission checks: task=… ref=… machine=…`), and the README says what
   such a run can reach (#676).
+- Claude Code can be a supervisor backend
+  (add-claude-code-as-a-supervisor-backend). `[supervisor.kinds.<kind>]`
+  picks the harness and model per kind of supervisor run (`case`,
+  `release`, `epic`, `piece`, `finding`, `replies`, `summary`); a kind
+  left out runs opencode as before. A claude run is isolated (its own
+  login under `supervisor/claude/`, the answer schema, the untrusted-text
+  rule) and gated by `[agents.claude]`'s allowlist: an uncovered repo
+  runs opencode with a logged reason. Claude's own failures — not logged
+  in, not installed, rate-limited, timeout, OOM, a schema-invalid answer
+  — wait on the case — or, for the `epic`, `piece` and `finding` kinds,
+  on the item — with the reason and a `runner unavailable` alert
+  instead of falling back; the first two rate limits each schedule one
+  clamped retry (1m–1h out, with jitter), and a third waits for you.
+  Supervisor proposals record what the run spent — `usage`
+  tokens/cost/turns — and `harness` (`lean` or `opencode`), on state and
+  the hub API. `[agents.<name>]` models are validated at load: a
+  malformed `provider/model` name now refuses the config instead of
+  passing through. A tutorial for the per-kind workflow is a possible
+  follow-up; the README's config reference covers it until then.
+  - Spec: `openspec/changes/add-claude-code-as-a-supervisor-backend/specs/supervisor-claude-backend/spec.md`
 - The lean agent takes a PR's next step by hand (lean-pr-tasks):
   `[agents.claude] tasks` lists what it may take (`issue`, `feedback`,
   `ci`, `rebase`; default `["issue"]`, so nothing changes until you list

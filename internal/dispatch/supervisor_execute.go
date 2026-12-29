@@ -9,7 +9,9 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 // ExecutionStatus is how running one case action ended
@@ -1207,4 +1210,281 @@ func ghErrorResult(a CaseAction, caseID string, index int, err error) ExecutionR
 		res.Result = fmt.Sprintf("%s on %s didn't get through to GitHub — tap it again to retry", a.Kind, target)
 	}
 	return res
+}
+
+// ---------------------------------------------------------------------------
+// the gh commands a supervisor run may claim
+
+// A supervisor works GitHub through one tool: the read-only gh set
+// hud-supervisor.md's permission block spells
+// (add-claude-code-as-a-supervisor-backend, FR-003). The opencode harness
+// enforces the set at exec time with loose prefix patterns, and a shell
+// wrapper was rejected (design D4): the agent can still spell a command
+// the wrapper would refuse — a pipe onto a read-only command, gh pr
+// merge, a flag like --hostname that would send the run's token to a
+// foreign host. So each harness validates what its run CLAIMED — the
+// bash tool calls in the run log it already keeps — against the precise
+// check here, and both run the same one (askAgent and askClaudeAgent,
+// supervisor_run.go / supervisor_claude.go): the claim refusal rides the
+// answer check's path, taking the one retry every refused answer gets.
+// gh-hud never runs a claimed command; refusing the answer is the one
+// thing it controls, and a decision still only ever holds or orders
+// work (supervisor.go).
+
+// ghReadFlags is what one read-only gh command takes beyond
+// -R owner/repo: how many positional ids or branch names (gh pr list and
+// gh run list take none), and which of the two flags the supervisor's
+// own instructions use — --log-failed on gh run view, --branch main on
+// gh run list (FR-003).
+type ghReadFlags struct {
+	selectors  int
+	logFailed  bool
+	branchMain bool
+}
+
+// ghReadOnly is the read-only gh command set hud-supervisor.md's
+// permission patterns allow — the set both harnesses validate claimed
+// commands against (FR-003). The key is the subcommand after `gh`;
+// anything not in the table is refused, whatever it spells: a write,
+// delete or admin action, gh auth, any gh api call on any verb or
+// endpoint — the allowlist is exactly these seven.
+// TestGHReadOnlyMatchesAgentMD pins the keys to the md's bash patterns,
+// so the Go check and the agent md — which the opencode harness also
+// enforces at exec time — cannot drift apart.
+var ghReadOnly = map[string]ghReadFlags{
+	"pr view":    {selectors: 1},
+	"pr list":    {},
+	"pr checks":  {selectors: 1},
+	"pr diff":    {selectors: 1},
+	"run view":   {selectors: 1, logFailed: true},
+	"run list":   {branchMain: true},
+	"issue view": {selectors: 1},
+}
+
+// ghReadOnlyWhy is the refusal every out-of-set claimed command gets:
+// the set spelled out, with its -R rule. The command itself follows in
+// the message, so the retry prompt shows the agent both what it may run
+// and what it tried.
+const ghReadOnlyWhy = "only the read-only gh commands are allowed: gh pr view, gh pr list, gh pr checks, gh pr diff, gh run view, gh run list, gh issue view — each naming its repo with -R owner/repo"
+
+// ghMetaChars are the shell metacharacters a claimed command must not
+// carry anywhere (FR-003): ;, &, |, backticks, $( ) — both its
+// characters — and the redirects < and >. They are refused on the raw
+// string before any parsing, so a second command spelled after a
+// read-only one never reaches the argv checks. Quotes and backslashes
+// need no entry here: the agent md asks for plain commands, and a quoted
+// token dies on the argv checks instead — a selector starts with a
+// letter or digit, an -R value is an owner/name.
+const ghMetaChars = ";&|`$()<>"
+
+// maxGHSelector bounds the positional id or branch name a read-only gh
+// command carries: far past any real PR number, run id or branch name,
+// small enough that a payload can't flood the refusal that names it.
+const maxGHSelector = 255
+
+// ghAlnum says whether c is an ASCII letter or digit — the character a
+// repo name and a command's id or branch name must both start with
+// (FR-003): never a hyphen, which would parse as a flag, never a dot,
+// which could hide a dot-segment.
+func ghAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// validGHRepo says whether repo can ride -R on an argument vector
+// (FR-003): the same owner/name shapes every repo-scoped path through
+// gh-hud is held to — releases.ValidRepo, shared, never a second regex —
+// plus the bounds an argv position adds: the owner must not start or end
+// with a hyphen, the name must start with a letter or digit, so
+// owner/-evil and owner/.hidden — shapes the path-side check accepts —
+// are refused before the command runs. A leading hyphen would parse as
+// a flag; GitHub names never start with - or . anyway.
+func validGHRepo(repo string) bool {
+	if !releases.ValidRepo(repo) {
+		return false
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	if strings.HasPrefix(owner, "-") || strings.HasSuffix(owner, "-") {
+		return false
+	}
+	return ghAlnum(name[0])
+}
+
+// validSelector says whether s can be the positional id or number a
+// read-only gh command carries — a PR or issue number, a run id, a
+// branch name: ASCII alphanumerics plus . _ - / (so feat/x fits),
+// starting with a letter or digit so it can never parse as a flag, at
+// most maxGHSelector bytes. Everything else — a quote, a glob, an
+// escape — fails here rather than reaching gh.
+func validSelector(s string) bool {
+	if s == "" || len(s) > maxGHSelector || !ghAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !ghAlnum(c) && c != '.' && c != '_' && c != '-' && c != '/' {
+			return false
+		}
+	}
+	return true
+}
+
+// checkClaimedCommands holds every command a supervisor run claimed to
+// the read-only gh set (FR-003): one refusal per claimed command, joined,
+// or nil when every claim was in the set. askAgent's loops run it on each
+// attempt's log beside the answer check, so a refusal rides the same
+// one-retry path a refused answer takes.
+func checkClaimedCommands(cmds []string) error {
+	var refused []error
+	for _, cmd := range cmds {
+		if err := checkClaimedCommand(cmd); err != nil {
+			refused = append(refused, err)
+		}
+	}
+	return errors.Join(refused...)
+}
+
+// checkClaimedCommand refuses one claimed command when it isn't a shape
+// the read-only set allows (FR-003). The command is treated as an
+// argument vector — Fields splits it, nothing is ever shell-evaluated —
+// and the checks run in the order the requirement states them:
+// metacharacters on the raw string first, so a smuggled second command
+// can't survive to the argv checks; then the set; then the parts — -R
+// exactly once with a valid owner/repo, at most the one positional id or
+// branch name, and beyond those only the two flags the supervisor's own
+// instructions use, on the commands that use them. The refusal names the
+// rule and the command, sanitized and quoted, and takes the one retry
+// every refused answer gets.
+func checkClaimedCommand(cmd string) error {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return nil
+	}
+	refuse := func(why string) error {
+		return fmt.Errorf("claimed command refused (%s): %s", why, quoteClaimed(cmd))
+	}
+	if strings.ContainsAny(cmd, ghMetaChars) {
+		return refuse("run plain commands — no ;, &, |, backticks, $( ) or redirects")
+	}
+	argv := strings.Fields(cmd)
+	if len(argv) < 3 || argv[0] != "gh" {
+		return refuse(ghReadOnlyWhy)
+	}
+	flags, ok := ghReadOnly[argv[1]+" "+argv[2]]
+	if !ok {
+		return refuse(ghReadOnlyWhy)
+	}
+	var repo string
+	selectors := 0
+	for i := 3; i < len(argv); i++ {
+		tok := argv[i]
+		switch {
+		case tok == "-R":
+			if repo != "" {
+				return refuse("-R appears twice")
+			}
+			if i+1 >= len(argv) {
+				return refuse("-R needs an owner/repo after it")
+			}
+			i++
+			repo = argv[i]
+			if !validGHRepo(repo) {
+				return refuse("the -R value isn't a valid owner/repo")
+			}
+		case tok == "--log-failed":
+			if !flags.logFailed {
+				return refuse("--log-failed belongs to gh run view alone")
+			}
+		case tok == "--branch":
+			if !flags.branchMain {
+				return refuse("--branch belongs to gh run list alone")
+			}
+			if i+1 >= len(argv) || argv[i+1] != "main" {
+				return refuse("--branch takes only main")
+			}
+			i++
+		case strings.HasPrefix(tok, "-"):
+			return refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view) and --branch main (on gh run list) are")
+		default:
+			selectors++
+			if selectors > flags.selectors {
+				return refuse("a command takes at most one id or branch name")
+			}
+			if !validSelector(tok) {
+				return refuse("that id or branch name isn't valid")
+			}
+		}
+	}
+	if repo == "" {
+		return refuse("name the repo with -R owner/repo")
+	}
+	return nil
+}
+
+// quoteClaimed carries a claimed command into a refusal message:
+// sanitized, bounded, quoted. A claimed command is untrusted output —
+// sanitizeReason strips credential shapes and control characters, clip
+// bounds it — because a refusal lands in a retry prompt and a case's
+// note; the run log keeps the raw stream whole, as the owner's record.
+func quoteClaimed(cmd string) string {
+	return strconv.Quote(clip(sanitizeReason(cmd), 100))
+}
+
+// opencodeBashCommands is every bash command an `opencode run --format
+// json` stream claims — the state.input.command of its bash tool events,
+// the stream's record of what the run asked the shell to do. Other
+// tools, text events and unparseable lines carry no claim and are
+// skipped, as is a bash event with an empty command (FR-003).
+func opencodeBashCommands(out []byte) []string {
+	var cmds []string
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var ev struct {
+			Type  string `json:"type"`
+			Tool  string `json:"tool"`
+			State struct {
+				Input struct {
+					Command string `json:"command"`
+				} `json:"input"`
+			} `json:"state"`
+		}
+		if json.Unmarshal(line, &ev) != nil || ev.Type != "tool" || ev.Tool != "bash" {
+			continue
+		}
+		if cmd := strings.TrimSpace(ev.State.Input.Command); cmd != "" {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return cmds
+}
+
+// claudeBashCommands is every bash command a `claude -p --output-format
+// stream-json` run claims — the Bash tool_use blocks of its assistant
+// events, the stream's record of what the run asked the shell to do.
+// Same rule as opencodeBashCommands: claims only — other tools, text
+// blocks, result events and unparseable lines are skipped (FR-003).
+func claudeBashCommands(out []byte) []string {
+	var cmds []string
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var ev struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content []struct {
+					Type  string         `json:"type"`
+					Name  string         `json:"name"`
+					Input map[string]any `json:"input"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &ev) != nil || ev.Type != "assistant" {
+			continue
+		}
+		for _, block := range ev.Message.Content {
+			if block.Type != "tool_use" || block.Name != "Bash" {
+				continue
+			}
+			cmd, _ := block.Input["command"].(string)
+			if cmd = strings.TrimSpace(cmd); cmd != "" {
+				cmds = append(cmds, cmd)
+			}
+		}
+	}
+	return cmds
 }

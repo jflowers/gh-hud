@@ -123,7 +123,7 @@ func TestPathValidation_MalformedListedSHA(t *testing.T) {
 	}
 }
 
-// TestPathValidation_ValidRepoShapes pins validRepo's allowlist and bounds
+// TestPathValidation_ValidRepoShapes pins ValidRepo's allowlist and bounds
 // (release-planning FR-005): the shapes GitHub itself allows — owners with
 // alphanumerics and hyphens, names with those plus underscore and dot
 // (my_tool, my.repo are real GitHub repos) — and the length bounds owner
@@ -157,8 +157,8 @@ func TestPathValidation_ValidRepoShapes(t *testing.T) {
 		{"acme/tool/", false},        // trailing slash: a second cut segment
 	}
 	for _, c := range cases {
-		if got := validRepo(c.repo); got != c.want {
-			t.Errorf("validRepo(%q) = %v, want %v", c.repo, got, c.want)
+		if got := ValidRepo(c.repo); got != c.want {
+			t.Errorf("ValidRepo(%q) = %v, want %v", c.repo, got, c.want)
 		}
 	}
 }

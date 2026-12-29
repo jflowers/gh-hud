@@ -32,7 +32,7 @@ var ownerShape = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 // nameShape is a GitHub repo name: alphanumerics, hyphens, underscores and
 // dots — GitHub allows all four in names (my_tool, my.repo are real repos),
 // so the stricter owner shape must not be reused here. "." and ".." are
-// excluded separately in validRepo: they are the dot-segments that could
+// excluded separately in ValidRepo: they are the dot-segments that could
 // turn "repos/owner/name/..." into a traversal.
 var nameShape = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
@@ -43,11 +43,16 @@ var nameShape = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // which guards the check-run side of the walk with it too.
 func validSHA(s string) bool { return ciruns.ValidSHA(s) }
 
-// validRepo says repo is "owner/name" with GitHub-shaped segments: the
+// ValidRepo says repo is "owner/name" with GitHub-shaped segments: the
 // owner alphanumerics and hyphens, the name those plus underscore and dot
 // (GitHub allows both in names), no slashes or a second segment hiding in
 // either, each within GitHub's length bounds (owner ≤ 39, name ≤ 100).
-func validRepo(repo string) bool {
+// It is the codebase's one repo-shape check, exported so the supervisor's
+// read-only gh gate holds its -R values to the same shapes instead of
+// re-deriving a second regex (add-claude-code-as-a-supervisor-backend,
+// FR-003); a caller that puts the value on an argument vector layers its
+// own bounds on top, where that context lives.
+func ValidRepo(repo string) bool {
 	owner, name, ok := strings.Cut(repo, "/")
 	// A second slash means repo isn't owner/name: "a/b/c" and
 	// "../a/b" both fail here.

@@ -230,6 +230,14 @@ func TestZeroValuesStayZero(t *testing.T) {
 	if p := RunToPB(dispatch.Run{}); p.GetUsage() != nil {
 		t.Errorf("nil usage crossed to the wire as %+v", p.GetUsage())
 	}
+	// A proposal's usage (supervisor-claude-backend-FR-010) shares the
+	// seam: a run that said nothing stays unmeasured.
+	if pr := proposalFromPB(proposalToPB(dispatch.Proposal{})); pr.Usage != nil {
+		t.Errorf("nil proposal usage came back as %+v", pr.Usage)
+	}
+	if pb := proposalToPB(dispatch.Proposal{}); pb.GetUsage() != nil {
+		t.Errorf("nil proposal usage crossed to the wire as %+v", pb.GetUsage())
+	}
 }
 
 // TestRunUsageRoundTrip pins the usage wire contract field by field — the
@@ -560,5 +568,27 @@ func TestListDecisionsResponseRoundTrip(t *testing.T) {
 	}
 	if entries, total, warnings := ListDecisionsResponseFromPB(&pb.ListDecisionsResponse{}); entries != nil || total != 0 || warnings != nil {
 		t.Errorf("empty page came back as %v, %d, %v", entries, total, warnings)
+	}
+}
+
+// TestAlertRunnerUnavailableWire pins supervisor-claude-backend-FR-006's
+// wire contract: the runner-unavailable alert — allocated as proto value
+// 11, the next free value at implementation time, never a literal in
+// hub code — crosses the wire and comes back the same Go type, so a
+// client on the other end sees the alert this build raises. The generic
+// AlertType conversion covers every type; this pins the new one's seat.
+func TestAlertRunnerUnavailableWire(t *testing.T) {
+	e := hub.Event{Kind: hub.EventAlert,
+		Alert: &hub.Alert{Type: hub.AlertRunnerUnavailable, Ref: "acme/r OSV", Text: "the supervisor can't run acme/r OSV: claude isn't logged in"}}
+	p := EventToPB(e)
+	if got := p.GetAlert().GetType(); got != 11 {
+		t.Errorf("wire type = %d, want 11 (ALERT_TYPE_RUNNER_UNAVAILABLE)", got)
+	}
+	back := EventFromPB(p)
+	if back.Alert == nil || back.Alert.Type != hub.AlertRunnerUnavailable {
+		t.Errorf("back = %+v, want the runner-unavailable alert", back.Alert)
+	}
+	if back.Alert.Ref != e.Alert.Ref || back.Alert.Text != e.Alert.Text {
+		t.Errorf("back = %+v, want ref %q text %q", back.Alert, e.Alert.Ref, e.Alert.Text)
 	}
 }

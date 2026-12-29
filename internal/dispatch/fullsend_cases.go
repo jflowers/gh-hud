@@ -339,6 +339,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 
 	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
 	var dec Decision
+	var run agentRun
 	tp := d.trainSnapshot()
 	it, ok := caseItem(tp, c)
 	if !ok {
@@ -346,7 +347,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Summary: "the supervisor found no answer: " + p.Note}
 	} else {
 		var err error
-		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), func(out []byte) error {
+		run, err = d.askAgent(ctx, supKindCase, c.Repo, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), func(out []byte) error {
 			block, err := agentJSON(out)
 			if err != nil {
 				return err
@@ -359,11 +360,20 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 			return err
 		})
 		if err != nil {
+			// supervisor-claude-backend-FR-005: a Claude harness
+			// failure waits for the owner; it never falls back, files
+			// nothing, and no escalation pretends the run answered.
+			var cf *claudeFail
+			if errors.As(err, &cf) {
+				d.waitSupervisorFailure(c, cf)
+				return
+			}
 			p.NoAnswer, p.Note = true, err.Error()
 			dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
 				Summary: "the supervisor found no answer: " + clip(err.Error(), 200)}
 		}
 	}
+	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	p.Decision = dec
 	p.Status = ProposalPending
 	switch {
@@ -383,6 +393,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 
 	d.mu.Lock()
 	delete(d.supRunning, c.ID)
+	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
 	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
 	d.proposals = append(d.proposals, p)
 	d.supNotes = append(d.supNotes, proposalNote(p, c))
@@ -486,6 +497,8 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 			return Stage{Kind: StageNeedsYou, Reason: "approve: " + clip(st.pending.Decision.Command, 120) + "?"}, true
 		case st.running:
 			return Stage{Kind: StageWait, Reason: "supervisor looking (" + fc.Label + ")"}, true
+		case st.waiting != nil:
+			return Stage{Kind: StageWait, Reason: clip(st.waiting.reason, 120)}, true
 		}
 	}
 	d.mu.Lock()

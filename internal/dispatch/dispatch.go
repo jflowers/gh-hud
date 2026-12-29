@@ -596,11 +596,22 @@ type Dispatcher struct {
 	pendingDecisionLogs []DecisionLogEntry
 	// proposals are the supervisor agent's answers (supervisor_run.go),
 	// guarded by mu; proposalsMod is proposals.json's mtime and supRunning
-	// the cases with a run in flight.
+	// the cases with a run in flight. supWaiting holds the cases whose
+	// run couldn't run (FR-005): the harness failed, the case waits.
 	proposals    []Proposal
 	proposalsMod time.Time
 	supRunning   map[string]bool
-	supNotes     []string
+	supWaiting   map[string]supWait
+	// supItemWaiting holds the items a Claude harness failure left
+	// waiting (FR-005) — an epic's read, a piece's review, a finding's
+	// read — keyed supItemKey(kind, ref), under the same memory-only
+	// contract as supWaiting above: a restart loses them, and each
+	// flow's next attempt either re-waits or answers. Cases and items
+	// are keyed apart because an item is not a case the rules raised:
+	// its wait never enters Cases(), it surfaces through
+	// SupervisorWaits() for the hub's alert.
+	supItemWaiting map[string]supItemWait
+	supNotes       []string
 	// findingReviewing is the ci runs the supervisor is reading, by run id
 	// (findings.go).
 	findingReviewing map[string]bool
@@ -614,6 +625,16 @@ type Dispatcher struct {
 	// call is what orders a waiting test's next read after the filing;
 	// the hook must not call back into d.
 	reviewFiled func()
+	// supervisorClaudeRun runs one Claude Code supervisor run and
+	// returns its stream; a test hook (nil uses runClaudeSupervisor).
+	supervisorClaudeRun func(ctx context.Context, spec claudeSupervisorSpec) ([]byte, error)
+	// supWaited, when non-nil, receives the id of each case whose run
+	// ended waiting on the owner (FR-005): a buffered send inside
+	// waitSupervisorFailure, dropped when nobody reads, fired after the
+	// wait is recorded under mu. A hook for tests (waiting()) so they
+	// synchronize on the record instead of polling the snapshot; nil in
+	// production.
+	supWaited chan string
 	// caseGitHub runs the case actions' GitHub side effects
 	// (supervisor_execute.go): re-runs, re-checks, comments. A hook for
 	// tests (T010's fake); nil falls back to the real client.
@@ -666,7 +687,7 @@ type Dispatcher struct {
 	snoozeMu     sync.Mutex
 	snoozeIO     func(step string)
 	logf         func(format string, args ...any)
-	releaseAsk   func(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error)
+	releaseAsk   func(ctx context.Context, kind, repo, title, brief, id string, check func(out []byte) error) (agentRun, error)
 	epicsMod     time.Time
 	epicReading  map[string]bool
 	epicChecking bool

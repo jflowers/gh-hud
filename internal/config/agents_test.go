@@ -28,6 +28,24 @@ func TestAgents_Defaults(t *testing.T) {
 	if got := cfg.Agents["claude"].Tasks; !slices.Equal(got, []string{"issue"}) {
 		t.Errorf("tasks = %q, want [issue]", got)
 	}
+	if cfg.Agents["claude"].AllowUnverified {
+		t.Error("allow_unverified defaults on, want off")
+	}
+	if len(cfg.Warnings) != 0 {
+		t.Errorf("warnings = %q, want none", cfg.Warnings)
+	}
+}
+
+// [agents.claude] allow_unverified is the one deliberate unverified exec
+// the hub allows (supervisor-claude-backend-FR-002): off unless set.
+func TestAgents_AllowUnverified(t *testing.T) {
+	cfg, err := loadAgents(t, "[agents.claude]\nmodel = \"opus\"\nrepos = [\"acme/r\"]\nallow_unverified = true\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Agents["claude"].AllowUnverified {
+		t.Error("allow_unverified = false, want true")
+	}
 	if len(cfg.Warnings) != 0 {
 		t.Errorf("warnings = %q, want none", cfg.Warnings)
 	}
@@ -85,6 +103,7 @@ func TestAgents_Refused(t *testing.T) {
 	for body, want := range map[string]string{
 		"[agents.claude]\nrepos = [\"acme/r\"]\n":                                                                   "model is empty",
 		"[agents.other]\nmodel = \"x\"\n":                                                                           "unknown agent",
+		"[agents.claude]\nmodel = \"m/../../etc\"\nrepos = [\"acme/r\"]\n":                                          `[agents.claude]: model "m/../../etc"`,
 		"[agents.claude]\nmodel = \"x\"\npermission_mode = \"no\"\n":                                                "permission_mode",
 		"[agents.claude]\nmodel = \"x\"\nmachines = [\"nope\"]\n":                                                   "not a configured machine",
 		"[agents.claude]\nmodel = \"x\"\nmachines = [\"box\"]\n[[machines]]\nname = \"box\"\nrole = \"services\"\n": "services machine",
@@ -93,6 +112,49 @@ func TestAgents_Refused(t *testing.T) {
 	} {
 		if _, err := loadAgents(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Load(%q) = %v, want an error with %q", body, err, want)
+		}
+	}
+}
+
+// validModel is the one shape check every model the config names runs
+// through, [agents.<name>] and [supervisor.kinds.<kind>] alike
+// (supervisor-claude-backend-FR-001): a single token, at most one "/",
+// segments starting with a letter or digit, no empty segment, and bounds
+// of 64 characters a segment, 128 in all.
+func TestValidModel(t *testing.T) {
+	for _, ok := range []string{
+		"opus",
+		"anthropic/claude-opus-4",
+		"zai-org/glm-5.3",
+		"Model.8b_-x/y",
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 64) + "/" + strings.Repeat("b", 63), // 128 characters in all
+	} {
+		if !validModel(ok) {
+			t.Errorf("validModel(%q) = false, want true", ok)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"/",
+		"anthropic/",
+		"/opus",
+		"anthropic//opus",
+		"provider/model/extra",
+		"m/../../etc", // FR-001's traversal payload; "." can't start a segment either
+		"-hyphen/start",
+		".dot/start",
+		"_under/start",
+		"sp ace/x",
+		"semi;colon",
+		"pipe|x",
+		"$(sub)",
+		"new\nline",
+		strings.Repeat("a", 65),
+		strings.Repeat("a", 64) + "/" + strings.Repeat("b", 64), // 129 characters in all
+	} {
+		if validModel(bad) {
+			t.Errorf("validModel(%q) = true, want false", bad)
 		}
 	}
 }

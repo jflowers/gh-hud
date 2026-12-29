@@ -164,7 +164,7 @@ func NewPlan(ctx context.Context, api API, o PlanOptions) (*Plan, error) {
 	// is checked once, here at the walk's start, before the first
 	// call (release-planning FR-005): a malformed owner/name fails as
 	// an input error, not a GitHub failure.
-	if !validRepo(o.Repo) {
+	if !ValidRepo(o.Repo) {
 		return nil, fmt.Errorf("%q isn't owner/repo: %w", o.Repo, errInput)
 	}
 	// Every call the plan makes goes out through the secondary-limit

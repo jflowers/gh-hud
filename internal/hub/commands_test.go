@@ -60,6 +60,12 @@ func (d *fakeDisp) RunnersDown() []dispatch.RunnerDown {
 	return d.runnersDown
 }
 
+func (d *fakeDisp) SupervisorWaits() []dispatch.Case {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.supWaits
+}
+
 func (d *fakeDisp) CheckoutHistory() []dispatch.CheckoutEvent {
 	d.mu.Lock()
 	defer d.mu.Unlock()
