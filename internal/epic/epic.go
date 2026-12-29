@@ -108,8 +108,10 @@ const (
 	OutcomeRolledOut Outcome = "rolled-out"
 )
 
-// Defaulted is the outcome an empty one means: merged.
-func (o Outcome) Defaulted() Outcome {
+// Defaulted is the outcome an empty one means: merged. A free
+// function, like ParseRef below, not a method: Outcome is a bare
+// value with no fields of its own.
+func Defaulted(o Outcome) Outcome {
 	if o == "" {
 		return OutcomeMerged
 	}
@@ -117,8 +119,8 @@ func (o Outcome) Defaulted() Outcome {
 }
 
 // Valid reports whether o is an outcome a plan can carry.
-func (o Outcome) Valid() bool {
-	switch o.Defaulted() {
+func Valid(o Outcome) bool {
+	switch Defaulted(o) {
 	case OutcomeMerged, OutcomeReleased, OutcomeRolledOut:
 		return true
 	}
@@ -146,6 +148,23 @@ type Plan struct {
 	// SubIssues are the epic's sub-issues the plan was read with, in
 	// GitHub's order; a change to them makes the plan stale, like an edit.
 	SubIssues []string `json:"sub_issues,omitempty"`
+}
+
+// Wait is the outcome wait an epic carries once its pieces are done
+// and its outcome doesn't hold yet (issue #1036): when the pieces
+// finished — the moment a release must postdate for the released
+// outcome to hold — what the epic waits on ("a release of owner/repo",
+// "the rollout of vX.Y.Z", "" once nothing does), and since when, for
+// the stall clock. Embedded in Epic, so the state file and the
+// snapshot see the same flat keys — pieces_done, waits_on,
+// waiting_since — they always have, and the fields read as the epic's
+// own (e.WaitsOn). One unit on purpose: the episode semantics — a wait
+// that moves keeps its clock, one that clears and returns starts a new
+// one — are meaningless apart from the stamps that keep them.
+type Wait struct {
+	PiecesDone   *time.Time `json:"pieces_done,omitempty"`
+	WaitsOn      string     `json:"waits_on,omitempty"`
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
 }
 
 // Epic is an enrolled epic.
@@ -190,15 +209,8 @@ type Epic struct {
 	// offers to post as it closes the epic (FinishSummary).
 	Complete *time.Time `json:"complete,omitempty"`
 	Summary  string     `json:"summary,omitempty"`
-	// PiecesDone is when every piece was first seen finished: the moment
-	// a release must postdate for the released outcome to hold. WaitsOn
-	// is what the epic then waits on before its outcome holds ("a
-	// release of owner/repo", "the rollout of vX.Y.Z"), "" once nothing
-	// does; WaitingSince is when that wait was first seen, for the stall
-	// clock. Issue #1036.
-	PiecesDone   *time.Time `json:"pieces_done,omitempty"`
-	WaitsOn      string     `json:"waits_on,omitempty"`
-	WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	// Wait is what the epic waits on before its outcome holds (above).
+	Wait
 	// SummaryComment is the node ID of the summary once posted, so a
 	// finish retried after the close failed doesn't post it twice.
 	SummaryComment string `json:"summary_comment,omitempty"`
@@ -294,6 +306,72 @@ func FinishSummary(e Epic) string {
 	}
 	b.WriteString("\n<sub>Posted automatically as the epic closes.</sub>\n")
 	return b.String()
+}
+
+// ended marks the wait over — nothing is waited on anymore. The
+// pieces-done stamp stays: it anchors the finish that follows.
+func (w *Wait) ended() {
+	w.WaitsOn, w.WaitingSince = "", nil
+}
+
+// noteWait applies what the epic still waits on, keeping the wait's
+// episode: WaitingSince is stamped once per wait — a wait whose reason
+// changes but never clears keeps its clock, and only a wait that
+// cleared and returns starts a new one. It reports whether the wait is
+// new (first seen now).
+func (w *Wait) noteWait(waitOn string, now time.Time) (newWait bool) {
+	if w.WaitingSince == nil {
+		w.WaitingSince = &now
+		newWait = true
+	}
+	w.WaitsOn = waitOn
+	return newWait
+}
+
+// ResetFinish clears an epic's finish and its wait: an epic that
+// isn't finished — a piece reopened, a plan re-approved — has no
+// Complete, no summary, and no outcome wait left over from when it
+// was.
+func (e *Epic) ResetFinish() {
+	e.Complete, e.Summary = nil, ""
+	e.PiecesDone, e.WaitsOn, e.WaitingSince = nil, "", nil
+}
+
+// StampPiecesDone records, once, when every piece of the approved
+// plan was first seen finished: the moment a release must postdate
+// for the released and rolled-out outcomes to hold. Never moved
+// while the epic waits (issue #1036). On Epic, writing the wait's
+// field directly, so the stamp and the finish methods that judge
+// against it stay one unit.
+func (e *Epic) StampPiecesDone(now time.Time) {
+	if e.PiecesDone == nil {
+		e.PiecesDone = &now
+	}
+}
+
+// NoteOutcomeWait applies what a finished epic still waits on before
+// its outcome holds — "" once nothing does — keeping its wait
+// (WaitsOn, WaitingSince) and its finish (Complete, Summary) in
+// step. WaitingSince is stamped once per wait: a wait whose reason
+// changes but never clears — a rollout moving through its stages —
+// keeps its clock, and only a wait that clears and returns starts a
+// new one. It reports whether the wait is new (first seen now) and
+// whether the epic just finished, so the caller says each once.
+// What the wait is comes from the hub's snapshots; the epic only
+// records it. Stamp PiecesDone first: the wait is judged against it.
+func (e *Epic) NoteOutcomeWait(wait string, now time.Time) (newWait, justFinished bool) {
+	if wait == "" {
+		e.ended()
+		e.Summary = FinishSummary(*e)
+		if e.Complete == nil {
+			e.Complete = &now
+			justFinished = true
+		}
+		return false, justFinished
+	}
+	newWait = e.noteWait(wait, now)
+	e.Complete, e.Summary = nil, ""
+	return newWait, false
 }
 
 // Verdicts on a piece's run that left no PR.
@@ -439,12 +517,54 @@ type Fact struct {
 
 // Limits on a plan.
 const (
-	maxNodes    = 60
-	maxRules    = 24
-	maxRuleLen  = 500
-	maxGateLen  = 300
-	maxPhaseLen = 80
+	maxNodes      = 60
+	maxRules      = 24
+	maxRuleLen    = 500
+	maxGateLen    = 300
+	maxPhaseLen   = 80
+	maxOutcomeLen = 64
 )
+
+// parseOutcome is BuildPlan's outcome step, on its own so BuildPlan
+// stays small: the planner's stated outcome, trimmed, defaulted to
+// merged when absent, and checked against the outcomes a plan can
+// carry. A free function, like the Defaulted and Valid it calls, not
+// a method: Outcome is a bare value with no fields of its own.
+func parseOutcome(raw string) (Outcome, error) {
+	oc := Outcome(strings.TrimSpace(raw))
+	if len(oc) > maxOutcomeLen {
+		// Refuse before echoing anything: a planner's answer is data
+		// (constitution V), and an oversized outcome must not bloat
+		// the error, the plan ID or the logs.
+		return "", fmt.Errorf("the outcome is over %d characters", maxOutcomeLen)
+	}
+	oc = Defaulted(oc)
+	if !Valid(oc) {
+		// Refuse without echoing the value, like the length refusal
+		// above it: a planner's answer is data (constitution V), and the
+		// refused word must reach no error, plan ID or log.
+		return "", errors.New("the outcome isn't one of merged, released, or rolled-out")
+	}
+	return oc, nil
+}
+
+// normRef is BuildPlan's piece-ref step, on its own so BuildPlan stays
+// small: r must parse as owner/repo#N, be one the epic body mentions,
+// and not be the epic itself.
+func normRef(r, epicRef string, allowed map[string]bool) (string, error) {
+	repo, num, ok := ParseRef(r)
+	if !ok {
+		return "", fmt.Errorf("%q isn't owner/repo#N", r)
+	}
+	ref := Ref(repo, num)
+	if !allowed[ref] {
+		return "", fmt.Errorf("%s isn't mentioned in the epic", ref)
+	}
+	if ref == epicRef {
+		return "", errors.New("the epic can't be a piece of itself")
+	}
+	return ref, nil
+}
 
 // BuildPlan checks the planner's answer and turns it into a plan. mentioned
 // are the refs the body mentions (the only refs allowed) and facts what
@@ -453,20 +573,6 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 	allowed := map[string]bool{}
 	for _, r := range mentioned {
 		allowed[r] = true
-	}
-	norm := func(r string) (string, error) {
-		repo, num, ok := ParseRef(r)
-		if !ok {
-			return "", fmt.Errorf("%q isn't owner/repo#N", r)
-		}
-		ref := Ref(repo, num)
-		if !allowed[ref] {
-			return "", fmt.Errorf("%s isn't mentioned in the epic", ref)
-		}
-		if ref == epicRef {
-			return "", errors.New("the epic can't be a piece of itself")
-		}
-		return ref, nil
 	}
 	if len(ans.Nodes) == 0 {
 		return nil, errors.New("the plan has no nodes")
@@ -477,14 +583,14 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 	if len(ans.Rules) > maxRules {
 		return nil, fmt.Errorf("the plan has %d rules, more than %d", len(ans.Rules), maxRules)
 	}
-	oc := Outcome(strings.TrimSpace(ans.Outcome)).Defaulted()
-	if !oc.Valid() {
-		return nil, fmt.Errorf("the outcome %q isn't one of merged, released, or rolled-out", ans.Outcome)
+	oc, err := parseOutcome(ans.Outcome)
+	if err != nil {
+		return nil, err
 	}
 	p := &Plan{Sources: []string{SourceProse}, Outcome: oc}
 	have := map[string]bool{}
 	for _, an := range ans.Nodes {
-		ref, err := norm(an.Ref)
+		ref, err := normRef(an.Ref, epicRef, allowed)
 		if err != nil {
 			return nil, err
 		}
@@ -508,7 +614,7 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 		n := Node{Ref: ref, Title: facts[ref].Title, Phase: strings.TrimSpace(an.Phase),
 			Gate: strings.TrimSpace(an.Gate), Source: SourceProse, Area: area}
 		for _, a := range an.After {
-			ar, err := norm(a)
+			ar, err := normRef(a, epicRef, allowed)
 			if err != nil {
 				return nil, fmt.Errorf("%s after: %w", ref, err)
 			}

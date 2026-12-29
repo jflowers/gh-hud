@@ -23,6 +23,12 @@ under [Unreleased] until a release tags them.
   the Cut Release action when it waits on a release — which opens the
   release sheet and only you run. Wrap-up epics behave as they always
   did.
+  - Downgrade note: a waiting epic keeps its `pieces_done`, `waits_on`
+    and `waiting_since` in the dispatch state file; an older hub ignores
+    those keys, sees the epic's pieces as done and offers `gh-hud epic
+    finish` over a live wait — finish the waiting epics, or accept
+    closing them early, before reverting the hub.
+  - Spec: `openspec/changes/track-an-epic-to-its-outcome-not-just-it/specs/epic-outcome/spec.md`
 
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the

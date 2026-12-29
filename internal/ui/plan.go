@@ -688,7 +688,7 @@ func (m *Model) epicLines(w int) []string {
 	out := []string{dim.Render("  ── epics " + strings.Repeat("─", max(w-12, 0)))}
 	for _, e := range m.epics {
 		head := "  ◆ " + truncatePlain(e.Ref+"  "+e.Title, max(w/2, 30))
-		status, color := epicStatus(e)
+		status, color := epicStatus(e, time.Now())
 		out = append(out, fg.Render(head)+"   "+lipgloss.NewStyle().Foreground(color).Render(truncatePlain(status, max(w-width(head)-3, 10))))
 		if e.Plan == nil {
 			continue
@@ -773,7 +773,8 @@ func epicChangeLines(e epic.Epic, w int) []string {
 }
 
 // epicStatus is an epic's line: where its plan stands and its counts.
-func epicStatus(e epic.Epic) (string, lipgloss.Color) {
+// now is the moment the wait's elapsed time is measured against.
+func epicStatus(e epic.Epic, now time.Time) (string, lipgloss.Color) {
 	switch e.State {
 	case epic.StateReading:
 		return "reading the plan…", cTeal
@@ -783,6 +784,15 @@ func epicStatus(e epic.Epic) (string, lipgloss.Color) {
 	if e.Plan == nil {
 		return string(e.State), cDim
 	}
+	return planNote(e, now)
+}
+
+// planNote is the status line for an epic whose plan is loaded: what its
+// pieces are doing, or — once they are done — what the epic waits on
+// before its outcome holds. The clock is passed in, so a rendered line
+// is a function of the epic and the moment, not of when it happens to
+// run.
+func planNote(e epic.Epic, now time.Time) (string, lipgloss.Color) {
 	c := e.Counts()
 	counts := fmt.Sprintf("%d/%d done, ", c[epic.NodeDone], len(e.Plan.Nodes))
 	if c[epic.NodeRunning] > 0 {
@@ -803,14 +813,21 @@ func epicStatus(e epic.Epic) (string, lipgloss.Color) {
 	case e.State == epic.StatePlanned:
 		return "plan waits for you: E approves · " + counts, cOrange
 	case e.WaitsOn != "":
-		waited := ""
-		if e.WaitingSince != nil {
-			waited = " for " + shortDur(time.Since(*e.WaitingSince))
-		}
-		return "pieces done · waiting on " + e.WaitsOn + waited + " · " + counts, cOrange
+		return waitingLine(e, counts, now), cOrange
 	}
 	if e.RunBudget > 0 && e.State == epic.StateApproved {
 		counts += fmt.Sprintf(" · %d/%d runs", e.Runs, e.RunBudget)
 	}
 	return "approved · " + counts, cGreen
+}
+
+// waitingLine is the status an epic whose pieces are done shows while it
+// waits on what its outcome needs: what it waits on, how long it has
+// waited when the wait has a clock, and its counts.
+func waitingLine(e epic.Epic, counts string, now time.Time) string {
+	waited := ""
+	if e.WaitingSince != nil {
+		waited = " for " + shortDur(now.Sub(*e.WaitingSince))
+	}
+	return "pieces done · waiting on " + e.WaitsOn + waited + " · " + counts
 }

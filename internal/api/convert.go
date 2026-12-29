@@ -834,9 +834,17 @@ func epicPlanFromPB(pp *pb.EpicPlan) *epic.Plan {
 	if pp == nil {
 		return nil
 	}
+	oc := epic.Outcome(pp.GetOutcome())
+	if !epic.Valid(oc) {
+		// The wire is validated, not trusted: an outcome that isn't one
+		// of the three the epic package knows reads as merged — the
+		// fail-safe the absent outcome already has (issue #1036,
+		// FR-006) — never as a value a hub might act on.
+		oc = epic.OutcomeMerged
+	}
 	return &epic.Plan{ID: pp.GetId(), Sources: pp.GetSources(), Nodes: mapSlice(pp.GetNodes(), epicNodeFromPB),
 		Rules: pp.GetRules(), Skipped: pp.GetSkipped(), Created: fromTS(pp.GetCreated()), BodyHash: pp.GetBodyHash(), Stale: pp.GetStale(),
-		SubIssues: pp.GetSubIssues(), Outcome: epic.Outcome(pp.GetOutcome())}
+		SubIssues: pp.GetSubIssues(), Outcome: oc}
 }
 
 func epicToPB(e epic.Epic) *pb.Epic {
@@ -869,7 +877,7 @@ func epicFromPB(p *pb.Epic) epic.Epic {
 		Closed: fromTSPtr(p.GetClosed()), ClosedNote: p.GetClosedNote(), Held: p.GetHeld(),
 		Runs: int(p.GetRuns()), RunBudget: int(p.GetRunBudget()),
 		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds()),
-		PiecesDone: fromTSPtr(p.GetPiecesDone()), WaitsOn: p.GetWaitsOn(), WaitingSince: fromTSPtr(p.GetWaitingSince())}
+		Wait: epic.Wait{PiecesDone: fromTSPtr(p.GetPiecesDone()), WaitsOn: p.GetWaitsOn(), WaitingSince: fromTSPtr(p.GetWaitingSince())}}
 	if r := p.GetRelease(); r != nil {
 		e.Release = &epic.Release{Repo: r.GetRepo(), Tag: r.GetTag(), Piece: r.GetPiece(), Released: r.GetReleased(),
 			Commented: r.GetCommented()}

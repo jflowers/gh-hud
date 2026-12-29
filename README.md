@@ -2122,8 +2122,15 @@ tab. `released` holds once the repo's latest release postdates the
 pieces; `rolled-out` once the toolkit's rollout of that release is
 done. Both read what the hub already fetched, so a wait costs no GitHub
 budget, and what can't be checked (the repo isn't watched, the toolkit
-is off) waits, saying so. A wait past `[epics] outcome_stall` (a
-duration, default `72h`; `0` turns it off) opens an `epic_stall` case
+is off) waits, saying so. Clearing such a wait is config, not code: a
+repo the watcher isn't watching goes in the `[releases]` manifest
+(jflowers/ship's repos.yaml), and the toolkit gets its `toolkit.toml`;
+the wait clears on the next check once it can be seen. A watched
+repo's wait names its cause: none published yet ends when a release
+is cut, one the watcher hasn't read yet clears once its first read
+lands, and one whose latest release couldn't be read needs the
+watcher's fetch checked. A wait past `[epics] outcome_stall` (a duration,
+default `72h`; `0` turns it off) opens an `epic_stall` case
 answered by gh-hud itself, never the supervisor: what the wait is, how
 long it has run, and — when it waits on a release — the Cut Release
 action, which opens the release sheet. Cutting the release stays with

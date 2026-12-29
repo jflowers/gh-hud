@@ -227,8 +227,10 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var prev map[string]string
+	var prevStall map[string]epicStallCase
 	if d.train != nil {
 		prev = d.train.head
+		prevStall = d.train.epicstall
 	}
 	d.train = buildTrain(items, prev)
 	d.train.items = items
@@ -238,7 +240,7 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.train.review = d.reviewCasesLocked(items)
 	d.train.fullsend = d.fullsendCasesLocked(items)
 	d.train.release = d.releaseCasesLocked(time.Now())
-	d.train.epicstall = d.epicStallCasesLocked(time.Now())
+	d.train.epicstall = d.epicStallCasesLocked(time.Now(), prevStall)
 	d.closeReleasedPiecesLocked()
 	d.train.rearm = map[string][]string{}
 	cfg := d.o().AutoMerge

@@ -587,11 +587,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			disp.SetReleases(rw) // release_due cases (#550)
 		}
 	}
-	if disp != nil {
-		// An epic's rolled-out outcome reads the toolkit's rollouts
-		// (issue #1036); the now-func covers a toolkit that starts late.
-		disp.SetRollouts(toolkitRollouts{now: toolkitNow})
-	}
+	wireRollouts(disp, toolkitNow)
 	h = hub.New(hopts)
 	quiet = func(ctx context.Context) {
 		for fleetCoord != nil && fleetCoord.Busy() {
@@ -606,6 +602,15 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 		}
 	}
 	return h, cleanup, quiet
+}
+
+// wireRollouts connects the dispatcher to the toolkit rollout source:
+// an epic's rolled-out outcome reads the toolkit's rollouts (issue
+// #1036); the now-func covers a toolkit that starts late.
+func wireRollouts(disp *dispatch.Dispatcher, now func() *toolkit.Coordinator) {
+	if disp != nil {
+		disp.SetRollouts(toolkitRollouts{now: now})
+	}
 }
 
 // launchDrainTimeout bounds the wait for launches in progress at quit. With

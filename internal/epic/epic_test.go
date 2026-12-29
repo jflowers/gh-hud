@@ -57,6 +57,14 @@ func answer(t *testing.T, s string) Answer {
 	return a
 }
 
+// onePieceAnswer builds a one-piece planner answer whose last JSON
+// member is field, so tests that vary a single field share the
+// scaffold instead of cloning it.
+func onePieceAnswer(t *testing.T, field string) Answer {
+	t.Helper()
+	return answer(t, `{"nodes":[{"ref":"unbound-force/dewey#146"}],`+field+`}`)
+}
+
 var facts = map[string]Fact{
 	"unbound-force/dewey#146":           {Kind: "Issue", Title: "temporal", State: "CLOSED", StateReason: "COMPLETED", ClosedBy: []int{159}},
 	"unbound-force/dewey#147":           {Kind: "Issue", Title: "lint", State: "OPEN", OpenPRs: []int{160}},
@@ -210,7 +218,7 @@ func TestBuildPlanManyRules(t *testing.T) {
 // that runs over (413, unbound-force#1060) still plans.
 func TestBuildPlanLongRule(t *testing.T) {
 	rule := strings.Repeat("x", 413)
-	p, err := BuildPlan(epicRef, answer(t, `{"nodes":[{"ref":"unbound-force/dewey#146"}],"rules":["`+rule+`"]}`), mentioned(), facts)
+	p, err := BuildPlan(epicRef, onePieceAnswer(t, `"rules":["`+rule+`"]`), mentioned(), facts)
 	if err != nil || len(p.Rules) != 1 {
 		t.Fatalf("413-character rule: %v, %v", p, err)
 	}

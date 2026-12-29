@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,9 @@ const releasedPlanAnswer = `{"nodes": [
 func outcomeSetup(t *testing.T, answer string, oldRelease releases.Repo) (*Dispatcher, *fakeRelSrc, string) {
 	t.Helper()
 	d, g, _ := epicSetup(t, planJSON(answer))
-	src := &fakeRelSrc{snap: releases.Snapshot{Repos: []releases.Repo{oldRelease}}}
+	// The watcher has read: Repos only fills inside a read, which
+	// stamps CheckedAt (releases.go).
+	src := &fakeRelSrc{snap: releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), Repos: []releases.Repo{oldRelease}}}
 	d.SetReleases(src)
 	base := d.ghQuery
 	d.ghQuery = func(ctx context.Context, q string, out any) error {
@@ -80,6 +83,19 @@ func TestPlanIDOutcome(t *testing.T) {
 	merged := &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#101"}}, Outcome: epic.OutcomeMerged}
 	if planID(base) != planID(merged) {
 		t.Error("an absent and a merged outcome must name the same plan")
+	}
+	// And what it always was: the graph and rules alone, spelled out
+	// here so an outcome line can never reach a merged plan's ID —
+	// that would re-ask every plan approved before outcomes (D-02).
+	var legacy strings.Builder
+	for _, n := range merged.Nodes {
+		fmt.Fprintf(&legacy, "%s|%s|%v|%s\n", n.Ref, n.Phase, n.After, n.Gate)
+	}
+	for _, r := range merged.Rules {
+		legacy.WriteString(r + "\n")
+	}
+	if id, want := planID(merged), shortHash(legacy.String())[:8]; id != want {
+		t.Errorf("a merged plan's ID = %s, want the pre-outcome %s", id, want)
 	}
 	released := &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#101"}}, Outcome: epic.OutcomeReleased}
 	if planID(released) == planID(base) {
@@ -166,6 +182,34 @@ func TestEpicOutcomeRolledOut(t *testing.T) {
 	}
 	if err := d.FinishEpic(ref, e.Plan.ID); err != nil {
 		t.Fatalf("finish: %v", err)
+	}
+}
+
+// The unknown wait says its cause: a watched repo that published none
+// waits on the first release, a failed latest read on the watcher's
+// fetch, an unwatched repo on the manifest — one remedy per cause,
+// never another's (issue #1036 review).
+func TestEpicOutcomeWaitNamesItsCause(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		repo releases.Repo // what the watcher holds; another repo means acme/app isn't covered
+		want string
+	}{
+		{"never released", releases.Repo{Repo: "acme/app"},
+			"a release of acme/app (none published yet)"},
+		{"unreadable latest", releases.Repo{Repo: "acme/app", Err: "latest release: gh repos: HTTP 502"},
+			"a release of acme/app (its latest release couldn't be read)"},
+		{"unwatched", releases.Repo{Repo: "other/lib"},
+			"a release of acme/app (the releases watcher isn't watching it)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, ref := outcomeSetup(t, releasedPlanAnswer, tc.repo)
+			d.checkEpics()
+			e := read(t, d, ref)
+			if e.Complete != nil || e.WaitsOn != tc.want {
+				t.Errorf("epic = complete %v, waits on %q; want it waiting on %q", e.Complete != nil, e.WaitsOn, tc.want)
+			}
+		})
 	}
 }
 
@@ -259,7 +303,7 @@ func TestEpicStallProposal(t *testing.T) {
 	}
 
 	// The wait ends: the case closes and the answer goes with it.
-	src := &fakeRelSrc{snap: releases.Snapshot{Repos: []releases.Repo{{Repo: "acme/app", Latest: "v1.1.0", ReleasedAt: time.Now()}}}}
+	src := &fakeRelSrc{snap: releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), Repos: []releases.Repo{{Repo: "acme/app", Latest: "v1.1.0", ReleasedAt: time.Now()}}}}
 	src.mu.Lock()
 	d.SetReleases(src)
 	src.mu.Unlock()
@@ -271,5 +315,293 @@ func TestEpicStallProposal(t *testing.T) {
 	}
 	if ps = d.Proposals(); len(ps) != 0 {
 		t.Errorf("proposals = %v, want the answer dropped with its case", ps)
+	}
+}
+
+// The stall case's Cut Release action needs the latest read (issue
+// #1036 review): a never-released repo gets the v0.1.0 a first release
+// is, while a repo whose latest couldn't be read gets no action at
+// all — NextTagFor off the empty Latest would name v0.1.0 into a
+// collision with the real latest behind the error.
+func TestEpicStallCutReleaseNeedsTheLatest(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		repo    releases.Repo
+		want    string // the wait, as the case's facts and answer name it
+		next    string // the tag the Cut Release action carries; "" for none
+		actions int
+	}{
+		{"never released", releases.Repo{Repo: "acme/app"},
+			"a release of acme/app (none published yet)", "v0.1.0", 1},
+		{"unreadable latest", releases.Repo{Repo: "acme/app", Err: "latest release: gh repos: HTTP 502"},
+			"a release of acme/app (its latest release couldn't be read)", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, ref := outcomeSetup(t, releasedPlanAnswer, tc.repo)
+			setStall(t, d, "1h")
+			d.checkEpics()
+			backdateWait(t, d, ref, 2*time.Hour)
+			d.updateTrain(nil)
+			cases := d.Cases()
+			if len(cases) != 1 {
+				t.Fatalf("cases = %v, want the stall", cases)
+			}
+			if fields := strings.Split(cases[0].Stamp, "|"); len(fields) != 3 || fields[0] != tc.want || fields[2] != tc.next {
+				t.Errorf("stamp = %q, want the wait %q with next %q", cases[0].Stamp, tc.want, tc.next)
+			}
+			if notes := d.superviseRuns(); !strings.Contains(strings.Join(notes, "\n"), "epic acme/app#100 stalled") {
+				t.Fatalf("notes = %v, want the stall noted", notes)
+			}
+			ps := d.Proposals()
+			if len(ps) != 1 {
+				t.Fatalf("proposals = %d, want gh-hud's answer", len(ps))
+			}
+			if p := ps[0]; p.Decision.Summary != "finished pieces have waited less than a day on "+tc.want ||
+				len(p.Decision.Actions) != tc.actions {
+				t.Errorf("answer = %q, actions = %v; want %d action(s) on that wait",
+					p.Decision.Summary, p.Decision.Actions, tc.actions)
+			}
+			if tc.actions == 1 {
+				if a := ps[0].Decision.Actions[0]; a.Kind != CaseActionRelease || a.Tag != tc.next ||
+					a.Label != "Cut Release "+tc.next+"…" || a.Repo != "acme/app" {
+					t.Errorf("action = %+v", a)
+				}
+			}
+		})
+	}
+}
+
+// The stall summary renders the wait as data (FR-004): markdown-active
+// characters in it are escaped — the same escape the progress comment
+// uses — and a wait with nothing active reads verbatim.
+func TestStallSummaryEscapesTheWait(t *testing.T) {
+	since := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	sc := epicStallCase{WaitsOn: "a release of acme/*app* `v1.0.0`", Since: since}
+	if s, want := stallSummary(sc, since.Add(48*time.Hour)),
+		"finished pieces have waited 2d on a release of acme/\\*app\\* \\`v1.0.0\\`"; s != want {
+		t.Errorf("stallSummary = %q, want %q", s, want)
+	}
+	sc.WaitsOn, sc.Since = "a plain wait", since.Add(48*time.Hour)
+	if s := stallSummary(sc, since.Add(48*time.Hour)); s != "finished pieces have waited less than a day on a plain wait" {
+		t.Errorf("stallSummary = %q, want the plain wait verbatim", s)
+	}
+}
+
+// A wait left on an epic with no plan — a state file restored without
+// one — passes through the stall scan and the wait check without a
+// panic, and nothing finishes it or re-stamps it on the unknown:
+// unknown is never done (issue #1036 review).
+func TestOutcomeWaitWithoutPlan(t *testing.T) {
+	d, _, ref := outcomeSetup(t, releasedPlanAnswer, waitOut())
+	setStall(t, d, "1h")
+	since := time.Now().Add(-2 * time.Hour)
+	d.setEpic(ref, func(e *epic.Epic) {
+		e.Plan = nil
+		e.ApprovedPlan = ""
+		e.Complete = nil
+		e.Summary = ""
+		e.WaitsOn = "a release of acme/app"
+		e.WaitingSince = &since
+	})
+
+	// The wait check keeps the wait the epic already carries.
+	e := read(t, d, ref)
+	d.mu.Lock()
+	wait, kind, _, watched := d.outcomeWait(e)
+	d.mu.Unlock()
+	if wait != "a release of acme/app" || kind != "" || watched {
+		t.Errorf("outcomeWait = (%q, %q, watched %t), want the carried wait", wait, kind, watched)
+	}
+
+	// The stall scan skips a planless epic past the threshold: no case,
+	// and the epic keeps its wait, its clock and its state.
+	d.updateTrain(nil)
+	if cases := d.Cases(); len(cases) != 0 {
+		t.Fatalf("cases = %v, want none for an epic with no plan", cases)
+	}
+	e = read(t, d, ref)
+	if e.WaitsOn != "a release of acme/app" || e.WaitingSince == nil || !e.WaitingSince.Equal(since) || e.Complete != nil {
+		t.Fatalf("the scan changed the epic: waitsOn %q waitingSince %v complete %v",
+			e.WaitsOn, e.WaitingSince, e.Complete)
+	}
+}
+
+// A finish that already holds survives the startup window: the hub comes
+// back before the releases watcher's first read, and the empty snapshot
+// must not reopen the wait (issue #1036 review).
+func TestUnreadReleasesHoldAFinish(t *testing.T) {
+	d, src, ref := outcomeSetup(t, releasedPlanAnswer, waitOut())
+	d.checkEpics()
+	e := read(t, d, ref)
+	if e.Complete != nil || e.WaitsOn == "" {
+		t.Fatalf("epic = complete %v, waits on %q; want it waiting on the old release", e.Complete != nil, e.WaitsOn)
+	}
+
+	// The release lands after the pieces: the epic finishes.
+	readIn := releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC),
+		Repos: []releases.Repo{{Repo: "acme/app", Latest: "v1.1.0", ReleasedAt: time.Now()}}}
+	src.mu.Lock()
+	src.snap = readIn
+	src.mu.Unlock()
+	d.checkEpics()
+	e = read(t, d, ref)
+	if e.Complete == nil || e.WaitsOn != "" {
+		t.Fatalf("epic = complete %v, waits on %q; want it finished", e.Complete != nil, e.WaitsOn)
+	}
+
+	// Restart: the watcher's first read hasn't finished. The finish
+	// holds — nothing is reopened or filed on the empty snapshot.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{}
+	src.mu.Unlock()
+	d.checkEpics()
+	d.updateTrain(nil)
+	e = read(t, d, ref)
+	if e.Complete == nil || e.WaitsOn != "" {
+		t.Errorf("epic = complete %v, waits on %q; want the finish held through the window",
+			e.Complete != nil, e.WaitsOn)
+	}
+	if cases := d.Cases(); len(cases) != 0 {
+		t.Errorf("cases = %v, want nothing churned out of the window", cases)
+	}
+
+	// The read lands: the finish still holds.
+	src.mu.Lock()
+	src.snap = readIn
+	src.mu.Unlock()
+	d.checkEpics()
+	e = read(t, d, ref)
+	if e.Complete == nil || e.WaitsOn != "" {
+		t.Errorf("epic = complete %v, waits on %q; want the finish to survive the read",
+			e.Complete != nil, e.WaitsOn)
+	}
+}
+
+// A wait the epic already carries survives the startup window with its
+// text and its clock: the unread snapshot churns neither (issue #1036
+// review).
+func TestUnreadReleasesHoldTheWait(t *testing.T) {
+	d, src, ref := outcomeSetup(t, releasedPlanAnswer, waitOut())
+	d.checkEpics()
+	e := read(t, d, ref)
+	if e.WaitsOn == "" || e.WaitingSince == nil {
+		t.Fatalf("epic waits on %q since %v; want it waiting on the old release", e.WaitsOn, e.WaitingSince)
+	}
+	want, since := e.WaitsOn, *e.WaitingSince
+
+	// The hub restarts before the watcher's first read.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{}
+	src.mu.Unlock()
+	d.checkEpics()
+	e = read(t, d, ref)
+	if e.WaitsOn != want || e.WaitingSince == nil || !e.WaitingSince.Equal(since) {
+		t.Errorf("epic waits on %q since %v through the window; want %q since %v",
+			e.WaitsOn, e.WaitingSince, want, since)
+	}
+
+	// The carried wait is what outcomeWait says, not a fresh "isn't
+	// watching it".
+	d.mu.Lock()
+	wait, kind, _, _ := d.outcomeWait(e)
+	d.mu.Unlock()
+	if wait != want || kind != "" {
+		t.Errorf("outcomeWait = (%q, %q), want the carried wait %q with no kind", wait, kind, want)
+	}
+
+	// The read lands: the wait resolves as it would have.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), Repos: []releases.Repo{waitOut()}}
+	src.mu.Unlock()
+	d.checkEpics()
+	e = read(t, d, ref)
+	if e.WaitsOn != want || e.WaitingSince == nil || !e.WaitingSince.Equal(since) {
+		t.Errorf("epic waits on %q since %v after the read; want %q since %v",
+			e.WaitsOn, e.WaitingSince, want, since)
+	}
+}
+
+// A fresh epic — no finish, no wait yet — first checked in the startup
+// window falls through to the read: the empty snapshot can't claim the
+// watcher isn't covering the repo. Once the read lands the wait says
+// the true cause, keeping its clock (issue #1036 review).
+func TestUnreadReleasesNameTheReadForAFreshEpic(t *testing.T) {
+	d, src, ref := outcomeSetup(t, releasedPlanAnswer, waitOut())
+	// The hub restarts before the watcher's first read, with nothing
+	// yet checked: the epic carries neither a finish nor a wait.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{}
+	src.mu.Unlock()
+	d.checkEpics()
+	e := read(t, d, ref)
+	if e.Complete != nil || e.WaitsOn != "a release of acme/app (the releases watcher hasn't read it yet)" {
+		t.Fatalf("epic = complete %v, waits on %q; want the read named, not non-coverage",
+			e.Complete != nil, e.WaitsOn)
+	}
+	since := e.WaitingSince
+
+	// The read lands on a repo that published none: the wait says so,
+	// keeping the clock the window stamped.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), Repos: []releases.Repo{{Repo: "acme/app"}}}
+	src.mu.Unlock()
+	d.checkEpics()
+	e = read(t, d, ref)
+	if e.Complete != nil || e.WaitsOn != "a release of acme/app (none published yet)" ||
+		e.WaitingSince == nil || !e.WaitingSince.Equal(*since) {
+		t.Errorf("epic = complete %v, waits on %q since %v; want the never-released cause on the window's clock",
+			e.Complete != nil, e.WaitsOn, e.WaitingSince)
+	}
+}
+
+// The startup window churns no stall case: while the releases watcher
+// hasn't read, a stalled epic's case — its wait, its clock, its Cut
+// Release tag, its answer — stands as the last read built it (issue
+// #1036 review).
+func TestUnreadReleasesChurnNoStallCase(t *testing.T) {
+	d, src, ref := outcomeSetup(t, releasedPlanAnswer, waitOut())
+	setStall(t, d, "1h")
+	d.checkEpics()
+	backdateWait(t, d, ref, 2*time.Hour)
+	d.updateTrain(nil)
+	d.superviseRuns()
+
+	cases := d.Cases()
+	if len(cases) != 1 {
+		t.Fatalf("cases = %v, want the stall", cases)
+	}
+	stamp := cases[0].Stamp
+	if ps := d.Proposals(); len(ps) != 1 {
+		t.Fatalf("proposals = %d, want gh-hud's answer", len(ps))
+	}
+
+	// The hub restarts before the watcher's first read: the case and
+	// its answer stand untouched.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{}
+	src.mu.Unlock()
+	d.checkEpics()
+	d.updateTrain(nil)
+	d.superviseRuns()
+	cases = d.Cases()
+	if len(cases) != 1 || cases[0].Stamp != stamp {
+		t.Errorf("cases = %+v (stamp %q), want the case held at %q through the window", cases, cases[0].Stamp, stamp)
+	}
+	if ps := d.Proposals(); len(ps) != 1 {
+		t.Errorf("proposals = %d, want the one answer held through the window", len(ps))
+	}
+
+	// The read lands: the case resumes as it was.
+	src.mu.Lock()
+	src.snap = releases.Snapshot{CheckedAt: time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC), Repos: []releases.Repo{waitOut()}}
+	src.mu.Unlock()
+	d.checkEpics()
+	d.updateTrain(nil)
+	d.superviseRuns()
+	if cases = d.Cases(); len(cases) != 1 || cases[0].Stamp != stamp {
+		t.Errorf("cases = %+v (stamp %q), want the case back as it was (%q)", cases, cases[0].Stamp, stamp)
+	}
+	if ps := d.Proposals(); len(ps) != 1 {
+		t.Errorf("proposals = %d, want the one answer", len(ps))
 	}
 }

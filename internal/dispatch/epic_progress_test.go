@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
@@ -159,3 +160,44 @@ func TestEpicStatusComment(t *testing.T) {
 		t.Errorf("wrote with status_comment off: %v", m.calls)
 	}
 }
+
+// The wait line in the progress comment says what a finished epic
+// waits on and since when. The identifiers in the wait are data, never
+// formatting: a wait with nothing markdown-active in it renders
+// verbatim, and anything active that reaches the comment is escaped
+// rather than interpreted (issue #1036).
+func TestRenderStatusWait(t *testing.T) {
+	waiting := epic.Epic{Ref: "unbound-force/app#100", State: epic.StateApproved,
+		Plan: &epic.Plan{ID: "p1", Nodes: []epic.Node{
+			{Ref: "unbound-force/app#101", Title: "first", State: epic.NodeDone}}},
+		Wait: epic.Wait{WaitsOn: "a release of unbound-force/app (latest v1.0.0 predates the pieces)",
+			WaitingSince: ptr(time.Date(2026, 12, 28, 9, 30, 0, 0, time.Local))}}
+
+	want := "**Waiting on a release of unbound-force/app (latest v1.0.0 predates the pieces)**" +
+		" — since Dec 28, 09:30. The epic closes when its outcome holds."
+	if s := renderStatus(waiting); !strings.Contains(s, want) {
+		t.Errorf("status =\n%s\nwant the wait line\n%s", s, want)
+	}
+
+	// A crafted identifier is escaped, not interpreted.
+	waiting.WaitsOn = "the rollout of v1<_>*[x]` (its rollout is pin)"
+	if s := renderStatus(waiting); !strings.Contains(s,
+		"the rollout of v1\\<\\_\\>\\*\\[x\\]\\` (its rollout is pin)") {
+		t.Errorf("status =\n%s\nwant the crafted wait escaped", s)
+	}
+
+	// No clock before the wait was first seen.
+	waiting.WaitsOn, waiting.WaitingSince = "a release of unbound-force/app", nil
+	want = "**Waiting on a release of unbound-force/app**. The epic closes when its outcome holds."
+	if s := renderStatus(waiting); !strings.Contains(s, want) || strings.Contains(s, "— since") {
+		t.Errorf("status =\n%s\nwant the wait line without a clock\n%s", s, want)
+	}
+
+	// An epic that isn't waiting shows no wait line at all.
+	waiting.WaitsOn = ""
+	if s := renderStatus(waiting); strings.Contains(s, "Waiting on") {
+		t.Errorf("status =\n%s\nno wait to show", s)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

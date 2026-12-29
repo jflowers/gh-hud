@@ -238,92 +238,140 @@ func (d *Dispatcher) holdLabel(labels []string) string {
 // epic is finished — every piece done or dropped and its outcome
 // holding — and says so once when it first is. A finished epic whose
 // outcome doesn't hold yet waits: it stays open, showing what it waits
-// on, until the wait ends (issue #1036).
+// on, until the wait ends (issue #1036). The epic owns the state
+// (epic.Epic); the dispatcher supplies the wait from its snapshots.
 func (d *Dispatcher) noteFinishedLocked(e *epic.Epic) {
 	if !e.Finished() {
-		e.Complete, e.Summary, e.PiecesDone = nil, "", nil
-		e.WaitsOn, e.WaitingSince = "", nil
+		e.ResetFinish()
 		return
 	}
-	if e.PiecesDone == nil {
-		now := time.Now()
-		e.PiecesDone = &now
-	}
-	wait, _ := d.outcomeWait(*e)
-	if wait != "" {
+	now := time.Now()
+	e.StampPiecesDone(now)
+	wait, _, _, _ := d.outcomeWait(*e)
+	newWait, justFinished := e.NoteOutcomeWait(wait, now)
+	if newWait {
 		// The pieces are done but the outcome isn't holding yet: the
 		// epic stays open, showing its wait. Complete stays nil, so
 		// nothing finishes it and the summary isn't drafted over a wait.
-		if e.WaitingSince == nil {
-			now := time.Now()
-			e.WaitingSince = &now
-			d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: all %d pieces are finished; it now waits on %s (outcome %s)", e.Ref, len(e.Plan.Nodes), wait, e.Plan.Outcome.Defaulted()))
-		}
-		e.WaitsOn, e.Complete, e.Summary = wait, nil, ""
-		return
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: all %d pieces are finished; it now waits on %s (outcome %s)", e.Ref, len(e.Plan.Nodes), wait, epic.Defaulted(e.Plan.Outcome)))
 	}
-	e.WaitsOn, e.WaitingSince = "", nil
-	e.Summary = epic.FinishSummary(*e)
-	if e.Complete == nil {
-		now := time.Now()
-		e.Complete = &now
+	if justFinished {
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: all %d pieces are finished. Finish it to post a summary and close it (gh-hud epic finish %s)", e.Ref, len(e.Plan.Nodes), e.Ref))
 	}
 }
 
 // outcomeWait is what a finished epic still waits on before its
-// outcome holds, and the wait's kind — "release" or "rollout" — or ""
-// when the outcome holds and the epic can finish. merged always holds.
-// released holds once the repo's latest release was published after
-// the pieces were done; rolled-out once that release's rollout is done
-// too. Both come from what the hub already fetched — the releases
-// snapshot and the toolkit's — so a wait costs no GitHub budget. What
-// can't be checked (the repo isn't watched, the toolkit is off) waits,
-// saying so: gh-hud never mistakes unknown for done (issue #1036).
-// Caller holds d.mu.
-func (d *Dispatcher) outcomeWait(e epic.Epic) (wait, kind string) {
-	oc := e.Plan.Outcome.Defaulted()
+// outcome holds, the wait's kind — "release" or "rollout" — or ""
+// when the outcome holds and the epic can finish, and the repo's
+// latest release as the releases watcher holds it, with whether the
+// watcher covers the repo at all: the stall case's Cut Release action
+// reads the release without fetching it a second time. merged always
+// holds. released holds once the repo's latest release was published
+// after the pieces were done; rolled-out once that release's rollout
+// is done too. Both come from what the hub already fetched — the
+// releases snapshot and the toolkit's — so a wait costs no GitHub
+// budget. What can't be checked (the repo isn't watched, the toolkit
+// is off) waits, saying so: gh-hud never mistakes unknown for done
+// (issue #1036). Before the releases watcher's first read the epic
+// keeps the wait it already carries: a held finish holds, and neither
+// a finish nor a wait is churned by the startup window. An epic with
+// no plan has no outcome to judge: it
+// keeps the wait it already carries and is never finished on the
+// unknown. Caller holds d.mu.
+func (d *Dispatcher) outcomeWait(e epic.Epic) (wait, kind string, rel releases.Repo, watched bool) {
+	if e.Plan == nil {
+		return e.WaitsOn, "", releases.Repo{}, false
+	}
+	oc := epic.Defaulted(e.Plan.Outcome)
 	if oc == epic.OutcomeMerged || e.PiecesDone == nil {
-		return "", ""
+		return "", "", releases.Repo{}, false
 	}
 	repo, _, _ := epic.ParseRef(e.Ref)
-	rel, ok := d.latestReleaseLocked(repo)
-	if !ok || rel.ReleasedAt.IsZero() {
-		return "a release of " + repo + " (the releases watcher isn't watching it)", "release"
+	rel, watched, read := d.latestReleaseLocked(repo)
+	if !watched || rel.ReleasedAt.IsZero() {
+		wait, kind = unknownWait(e, repo, rel, watched, read)
+		return wait, kind, rel, watched
 	}
 	if !rel.ReleasedAt.After(*e.PiecesDone) {
-		return fmt.Sprintf("a release of %s (latest %s predates the pieces)", repo, rel.Latest), "release"
+		return fmt.Sprintf("a release of %s (latest %s predates the pieces)", repo, rel.Latest), "release", rel, watched
 	}
 	if oc == epic.OutcomeReleased {
-		return "", ""
+		return "", "", rel, watched
 	}
 	// rolled-out: the release is out; its rollout is the wait.
 	if d.rollSrc == nil {
-		return "the rollout of " + rel.Latest + " (the toolkit is off)", "rollout"
+		return "the rollout of " + rel.Latest + " (the toolkit is off)", "rollout", rel, watched
 	}
 	done, state := d.rollSrc.RolloutDone(repo, rel.Latest)
 	switch {
 	case done:
-		return "", ""
+		return "", "", rel, watched
 	case state != "":
-		return "the rollout of " + rel.Latest + " (" + state + ")", "rollout"
+		return "the rollout of " + rel.Latest + " (" + state + ")", "rollout", rel, watched
 	}
-	return "the rollout of " + rel.Latest, "rollout"
+	return "the rollout of " + rel.Latest, "rollout", rel, watched
+}
+
+// unknownWait is what a finished epic waits on when the releases
+// snapshot can't judge its outcome: the watcher hasn't finished its
+// first read, doesn't cover the repo, couldn't read its latest
+// release, or the repo has published none. Each cause says itself:
+// the remedy that clears one (the manifest, a first release, the
+// watcher's fetch) must not answer another, and the startup window's
+// empty snapshot leaves coverage unknown, so its fall-through names
+// the read, never a non-coverage it can't know. An epic that already
+// carries state keeps it through that window — a held finish holds,
+// a wait keeps its text and its clock — and unknown is never
+// mistaken for done (issue #1036).
+func unknownWait(e epic.Epic, repo string, rel releases.Repo, watched, read bool) (wait, kind string) {
+	if !read && (e.Complete != nil || e.WaitsOn != "") {
+		if e.Complete != nil {
+			return "", ""
+		}
+		return e.WaitsOn, ""
+	}
+	if !read {
+		return "a release of " + repo + " (the releases watcher hasn't read it yet)", "release"
+	}
+	if !watched {
+		return "a release of " + repo + " (the releases watcher isn't watching it)", "release"
+	}
+	if rel.Err != "" {
+		return "a release of " + repo + " (its latest release couldn't be read)", "release"
+	}
+	return "a release of " + repo + " (none published yet)", "release"
 }
 
 // latestReleaseLocked is the repo's latest release from the releases
-// watcher, and whether the watcher covers the repo at all. Caller holds
-// d.mu.
-func (d *Dispatcher) latestReleaseLocked(repo string) (releases.Repo, bool) {
+// watcher, whether the watcher covers the repo at all, and whether the
+// watcher has finished a read: Snapshot.CheckedAt is zero until the
+// first read lands, so an unread snapshot is the startup window where
+// nothing is known yet. With no source at all the watcher is off, not
+// starting up — that reads as read. Caller holds d.mu.
+func (d *Dispatcher) latestReleaseLocked(repo string) (rel releases.Repo, watched, read bool) {
 	if d.relSrc == nil {
-		return releases.Repo{}, false
+		return releases.Repo{}, false, true
 	}
-	for _, r := range d.relSrc.Snapshot().Repos {
+	snap := d.relSrc.Snapshot()
+	read = !snap.CheckedAt.IsZero()
+	for _, r := range snap.Repos {
 		if r.Repo == repo {
-			return r, true
+			return r, true, read
 		}
 	}
-	return releases.Repo{}, false
+	return releases.Repo{}, false, read
+}
+
+// releaseSourceReadLocked reports whether the releases watcher has
+// finished a read. Until it has — the hub just started — its snapshot
+// is empty and everything about releases is unknown; a watcher that
+// isn't configured is off, not starting up, and reads as read. Caller
+// holds d.mu.
+func (d *Dispatcher) releaseSourceReadLocked() bool {
+	if d.relSrc == nil {
+		return true
+	}
+	return !d.relSrc.Snapshot().CheckedAt.IsZero()
 }
 
 // FinishEpic posts a finished epic's summary on it, as you, and closes it
@@ -762,7 +810,7 @@ func shortHash(s string) string {
 // arrived (issue #1036).
 func planID(p *epic.Plan) string {
 	var b strings.Builder
-	if oc := p.Outcome.Defaulted(); oc != epic.OutcomeMerged {
+	if oc := epic.Defaulted(p.Outcome); oc != epic.OutcomeMerged {
 		fmt.Fprintf(&b, "outcome %s\n", oc)
 	}
 	for _, n := range p.Nodes {
@@ -882,7 +930,7 @@ func prevSection(prev *epic.Plan, mentioned []string) string {
 		ans.Nodes = append(ans.Nodes, epic.AnswerNode{Ref: n.Ref, Phase: n.Phase, After: after, Gate: n.Gate, Area: n.Area})
 	}
 	ans.Rules = prev.Rules
-	ans.Outcome = string(prev.Outcome.Defaulted())
+	ans.Outcome = string(epic.Defaulted(prev.Outcome))
 	b, _ := json.MarshalIndent(ans, "", " ")
 	return "\n## The plan you read last time\n" +
 		"The epic has been edited since. Here is your previous answer. Where the\n" +
