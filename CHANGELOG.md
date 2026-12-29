@@ -8,6 +8,19 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- The hub keeps a durable log of every supervisor decision (#1032): each
+  settlement — approved or rejected by you, applied by a rule or the
+  council, or overridden with a different choice — is appended to
+  `decisions-log.jsonl` in the state dir with the case's facts as they
+  stood, the proposal as emitted, what was applied and what came of it,
+  and survives the case closing, its facts changing and the hub
+  restarting; `pruneDecisions` and `superviseRuns` no longer erase the
+  record. `gh-hud decisions` lists it newest first, filtered by repo,
+  case, time window, settler and outcome, and the read-only
+  `hud_decisions` MCP tool answers the same filters through the new
+  `ListDecisions` RPC. Entries are kept 180 days and then compacted
+  away; a brief, proposal or opinion is redacted the way transcripts
+  redact secrets before it is written.
 - Runs in the ripwire trial record a check on their work, `trial`, on
   state, `hud_run` and the hub API (#626). A review run records the
   verdict and inline comment count of the review it posted, from the query
