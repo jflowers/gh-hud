@@ -733,6 +733,23 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	d.mu.Unlock()
 }
 
+// councilVerdictNote is the fragment a pending proposal's note carries
+// for the council's verdict (supervisor-council-FR-006): nothing when no
+// council was convened, the council's agreement, or its escalation with
+// the one-line summary the owner reads. The wording is pinned by the
+// council tests, so the three fragments stay byte-stable; it is a helper
+// of proposalNote so the verdict's branching stays out of the note's
+// case arms.
+func councilVerdictNote(v *CouncilVerdict) string {
+	if v == nil {
+		return ""
+	}
+	if v.Kind == councilVerdictEscalate {
+		return ": the council escalated: " + v.Summary
+	}
+	return ": the council agreed"
+}
+
 func proposalNote(p Proposal, c Case) string {
 	what := fmt.Sprintf("%s %s", c.Repo, c.Check)
 	if c.Kind == CaseFullsend {
@@ -771,13 +788,7 @@ func proposalNote(p Proposal, c Case) string {
 	switch p.Status {
 	case ProposalPending:
 		note := fmt.Sprintf("supervisor proposes %s for %s", p.Decision.stageReason(), what)
-		if p.CouncilVerdict != nil {
-			if p.CouncilVerdict.Kind == councilVerdictEscalate {
-				note += ": the council escalated: " + p.CouncilVerdict.Summary
-			} else {
-				note += ": the council agreed"
-			}
-		}
+		note += councilVerdictNote(p.CouncilVerdict)
 		return note + ": approve or reject in the Plan tab"
 	case ProposalRefused:
 		return fmt.Sprintf("supervisor proposal for %s refused: %s", what, p.Note)
