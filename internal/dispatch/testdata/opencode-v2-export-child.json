@@ -1,0 +1,162 @@
+{
+  "info": {
+    "id": "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd",
+    "parentID": "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "agent": "helper",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 70,
+      "output": 18,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798582602797,
+      "updated": 1798582603021,
+      "busy": 1798582602808,
+      "idle": 1798582603026
+    },
+    "title": "Child task for fixture",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3e08c2f0020DWNOMDBQ8ccG6",
+      "time": {
+        "created": 1798582602821
+      },
+      "text": "You are a subagent spawned by another session.\nCAPTURE_CHILD_QUESTION: ask whether the child fixture is ready, then finish.",
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3e08c4c001DX3CZ7MXGRM1oF",
+      "time": {
+        "created": 1798582602834,
+        "firstToken": 1798582602878,
+        "streamed": 1798582602887,
+        "completed": 1798582602924
+      },
+      "type": "assistant",
+      "agent": "helper",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_cq_1",
+          "name": "question",
+          "executed": false,
+          "state": {
+            "status": "error",
+            "input": {
+              "questions": [
+                {
+                  "question": "Is the child fixture ready to capture?",
+                  "header": "Child fixture",
+                  "options": [
+                    {
+                      "label": "Yes (Recommended)",
+                      "description": "Capture the child export"
+                    },
+                    {
+                      "label": "No",
+                      "description": "Wait for cleanup"
+                    }
+                  ]
+                }
+              ]
+            },
+            "error": {
+              "type": "tool.execution",
+              "message": "This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them."
+            }
+          },
+          "time": {
+            "created": 1798582602880,
+            "ran": 1798582602885,
+            "completed": 1798582602903
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e08cbf0017LggcPk7yGmz3s",
+      "time": {
+        "created": 1798582602951,
+        "firstToken": 1798582603002,
+        "streamed": 1798582603009,
+        "completed": 1798582603021
+      },
+      "type": "assistant",
+      "agent": "helper",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Child work complete: the question was cancelled, so the child finished on its own."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 70,
+        "output": 18,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e08d120015tzCil8ypYvOqe",
+      "time": {
+        "created": 1798582603026
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

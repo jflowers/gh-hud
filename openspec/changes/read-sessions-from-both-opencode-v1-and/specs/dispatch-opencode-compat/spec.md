@@ -191,15 +191,31 @@ usage tokens/cost, and session-level errors
 
 `dispatch-opencode-compat-FR-006`
 
-`lastQuestion` MUST work on v2 exports. When
-the last question result has `humanNeeded`
-true, the outcome MUST be failed with
-`humanNeeded` set, on both versions.
+`lastQuestion` MUST work on v2 exports.
+`humanNeeded` MUST be set when the last
+question result carries
+`autoQuestion.humanNeeded: true` (v1 today;
+v2 when the plugin supports it) OR when a
+v2 non-interactive run's question is
+cancelled (the tool.execution error shape
+the pinned v2 binary produces). The outcome
+MUST be failed with `humanNeeded` set, on
+both versions.
 
-#### Scenario: Human needed on v2
+#### Scenario: Human needed on v2 (metadata)
 
 - **GIVEN** a v2 export whose last question
   part has `autoQuestion.humanNeeded: true`
+- **WHEN** `judgeSession` runs
+- **THEN** the outcome is failed and
+  `humanNeeded` is true
+
+#### Scenario: Cancelled question on v2
+
+- **GIVEN** a v2 export whose question is
+  cancelled by the non-interactive run
+  (tool.execution error with the
+  cancellation message)
 - **WHEN** `judgeSession` runs
 - **THEN** the outcome is failed and
   `humanNeeded` is true

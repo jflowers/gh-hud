@@ -1,0 +1,90 @@
+{
+  "info": {
+    "id": "ses_d3c20de3fffeBkcDpiav7z4p1g",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 120,
+      "output": 30,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798582510019,
+      "updated": 1798582510095,
+      "busy": 1798582510041,
+      "idle": 1798582510101
+    },
+    "title": "opencode v2 fixture ok",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3df21d00013OPLxCcY0NMGo0",
+      "time": {
+        "created": 1798582510049
+      },
+      "text": "CAPTURE_OK please answer the task",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3df21e6001wkS92ROhI80C4f",
+      "time": {
+        "created": 1798582510059,
+        "firstToken": 1798582510080,
+        "streamed": 1798582510086,
+        "completed": 1798582510095
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "The mock task finished: all three checks passed and nothing was left undone."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 120,
+        "output": 30,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3df2215001h8VCwItp0HQ9DW",
+      "time": {
+        "created": 1798582510101
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

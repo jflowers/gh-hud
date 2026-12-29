@@ -1,0 +1,14 @@
+{
+  "version": "2.6.7",
+  "source": "Official opencode v2.6.7 linux-x64 release tarball (opencode-linux-x64.tar.gz, SHA256 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217, verified against the release SHA256SUMS). Fixtures are raw, unedited output of this binary, captured in an isolated HOME/XDG environment against a scripted mock OpenAI-compatible provider; no fixture is edited by hand.",
+  "checksum": "e92f7128630d206bd32ae5a8e9adfed106b1c97082ffdc591e742ae6a396d34f",
+  "fixtures": {
+    "opencode-v2-sessions.json": "7195b4335e8df147aeff004b766544fa2405212f960ddbc8fb5f99815584e8f3",
+    "opencode-v2-export-ok.json": "fbafed13f3bbff472cc173291f2f4af945c0668d8f83e75e4065404d39a27619",
+    "opencode-v2-export-error.json": "62b35852d996140d8ac5e4ed1cf45961044f733647bf72effe81e2671e3f6630",
+    "opencode-v2-export-subagent.json": "0ff92e4a72e10c1ef6431710ec79e5a595713c5a6ca54ea1e82394b8aa56ec4a",
+    "opencode-v2-export-child.json": "261cd4dc95d183c4ffd60eb976a9d88a9cf4e1220699949eb503f7f8821be764",
+    "opencode-v2-export-invalid-id.json": "d21a224334566a9a04fed780108ce24e4f4b06acffbfdf257c165469a81f40ca",
+    "opencode-v2-export-question.json": "9a968c2f6ade1bb3b4081718ee851426a750182bae76b9ba58316116238fd372"
+  }
+}
