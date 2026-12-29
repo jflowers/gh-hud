@@ -44,28 +44,85 @@ func PipelineRunner(p Pipeline, step string) string {
 	return RunnerAgent
 }
 
-// PipelineFor is the preferred pipeline for an approved epic's pieces in
-// repo (owner/name), and its name: [epics] pipeline for the repo's org,
-// else the pipeline [epics] runner implies ("runner:<value>"), else the
-// default. ok is false when [epics] pipeline names no [pipelines.<name>].
-func (c EpicsConfig) PipelineFor(repo string) (name string, p Pipeline, ok bool) {
+// PipelineFor is the pipeline an approved epic's pieces run under in
+// repo (owner/name), its name, and why it was chosen: a label on the
+// epic mapped in [epics.labels] (reason "label:<label> → <pipeline>"),
+// else [epics] pipeline for the repo's org (reason "org:<org> →
+// <pipeline>"), else the pipeline [epics] runner implies
+// ("runner:<value>"), else the default (reason "default"). ok is false
+// when the labels or the org name a pipeline no [pipelines.<name>]
+// defines, or two labels name two different pipelines; reason then says
+// why, and neither the org nor the default is tried.
+func (c EpicsConfig) PipelineFor(epicLabels []string, repo string) (name string, p Pipeline, reason string, ok bool) {
+	if name, p, reason, ok, found := c.labelPipeline(epicLabels); found {
+		return name, p, reason, ok
+	}
 	owner, _, _ := strings.Cut(repo, "/")
 	if org, found := orgKey(c.Pipeline, owner); found {
 		name = c.Pipeline[org]
 		p, ok = c.Pipelines[name]
-		return name, p, ok
+		reason = "org:" + org + " → " + name
+		if !ok {
+			reason = fmt.Sprintf("[epics] pipeline names %q, which no [pipelines.%s] defines", name, name)
+		}
+		return name, p, reason, ok
 	}
 	if org, found := orgKey(c.Runner, owner); found {
 		r := c.Runner[org]
-		return "runner:" + r, Pipeline{StepIssue: r}, true
+		name = "runner:" + r
+		return name, Pipeline{StepIssue: r}, "org:" + org + " → " + name, true
 	}
-	return DefaultPipeline, Pipeline{}, true
+	return DefaultPipeline, Pipeline{}, DefaultPipeline, true
 }
 
-// PieceRunner is who implements a piece in repo: the issue step of its
-// pipeline.
+// labelPipeline is the pipeline the epic's labels pick when one of them
+// is mapped in [epics.labels]: the one pipeline the mapped labels name.
+// Labels naming the same pipeline are one choice — the first mapped
+// label in sorted order goes in the reason — but a label naming a
+// pipeline no [pipelines.<name>] defines, or two naming different ones,
+// pick nothing: ok is false, reason says why, and neither the org nor
+// the default is tried. found reports whether any mapped label matched.
+func (c EpicsConfig) labelPipeline(epicLabels []string) (name string, p Pipeline, reason string, ok, found bool) {
+	var label, pipeline string
+	var matched bool
+	for _, l := range slices.Sorted(maps.Keys(c.Labels)) {
+		if !hasLabel(epicLabels, l) {
+			continue
+		}
+		switch n := c.Labels[l]; {
+		case !matched:
+			label, pipeline, matched = l, n, true
+		case n == pipeline:
+			// Two labels naming one pipeline are one choice.
+		default:
+			return "", nil, fmt.Sprintf("labels %q→%q and %q→%q conflict", label, pipeline, l, n), false, true
+		}
+	}
+	if !matched {
+		return "", nil, "", false, false
+	}
+	p, ok = c.Pipelines[pipeline]
+	reason = "label:" + label + " → " + pipeline
+	if !ok {
+		reason = fmt.Sprintf("label %q maps to %q, which no [pipelines.%s] defines", label, pipeline, pipeline)
+	}
+	return pipeline, p, reason, ok, true
+}
+
+// hasLabel reports whether labels carries want, in any case and ignoring
+// surrounding space — matching follows every other label rule in the repo.
+func hasLabel(labels []string, want string) bool {
+	return slices.ContainsFunc(labels, func(l string) bool {
+		return strings.EqualFold(strings.TrimSpace(l), strings.TrimSpace(want))
+	})
+}
+
+// PieceRunner is who implements a piece in repo: the issue step of the
+// pipeline its org picks, then the default. The epic's labels aren't
+// known to this query — only the piece's repo is — so [epics.labels]
+// never changes its answer.
 func (c EpicsConfig) PieceRunner(repo string) string {
-	_, p, _ := c.PipelineFor(repo)
+	_, p, _, _ := c.PipelineFor(nil, repo)
 	return PipelineRunner(p, StepIssue)
 }
 
