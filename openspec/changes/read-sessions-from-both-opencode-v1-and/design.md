@@ -133,13 +133,16 @@ then committing the raw JSON under
 The pin is content-addressed: the binary's
 version, its commit SHA (or SHA256 checksum),
 and each fixture's SHA256 are recorded in
-`finish_test.go`'s header comment — the
-canonical provenance record for this change —
-and a fixture-integrity test fails when a
-committed fixture's hash drifts, so a
-replaced binary or a hand-edited fixture is
-detected, not just discouraged. No fixture is
-edited by hand.
+`internal/dispatch/testdata/pin.json` — the
+canonical provenance record for this change,
+read by the fixture-integrity test, which
+fails when a committed fixture's hash drifts,
+so a replaced binary or a hand-edited fixture
+is detected, not just discouraged. Provenance
+is metadata about testdata, not test logic,
+so it lives beside the fixtures rather than
+in a test-file header. No fixture is edited
+by hand.
 
 ## Risks / Trade-offs
 
