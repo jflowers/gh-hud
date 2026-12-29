@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -135,6 +136,56 @@ func TestRemoteWrapperEndsTheGroupWhenStdinCloses(t *testing.T) {
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 7 {
 		t.Errorf("exit = %v, want status 7", err)
+	}
+}
+
+// The wrapper's own stderr goes quiet once its jobs have started, so a
+// remote error carries only the command's own stderr (#1085): macOS's
+// /bin/bash 3.2 prints "[1]- Exit N" job-control notices there after
+// `wait` returns, Linux bash 5 prints none, and PR CI runs on Linux.
+// BASH_ENV runs in every bash the command starts (the remote-shell
+// stand-in, the wrapper, the command's own `bash -lc`) and its EXIT
+// trap echoes a stand-in notice only where job control is on ($- holds
+// m) — the wrapper. `exec 2>/dev/null` drops that notice into
+// /dev/null; delete the line and the notice joins the captured error,
+// move it before the jobs start and "the error" disappears instead.
+func TestRemoteWrapperPassesOnlyCommandStderr(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns bash subprocesses")
+	}
+	envFile := filepath.Join(t.TempDir(), "bash-env.sh")
+	const envScript = `trap 'case $- in *m*) echo "[1]- Exit 3 noise from the wrapper" >&2 ;; esac' EXIT
+`
+	if err := os.WriteFile(envFile, []byte(envScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	cmd := exec.Command("bash", "-c", remoteCommand(`echo "the error" >&2; exit 3`))
+	cmd.Env = append(os.Environ(), "BASH_ENV="+envFile)
+	cmd.Stdin = r
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	runErr := cmd.Wait()
+
+	if got := stdout.String(); got != "" {
+		t.Errorf("stdout = %q, want empty", got)
+	}
+	if got, want := stderr.String(), "the error\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	var ee *exec.ExitError
+	if !errors.As(runErr, &ee) || ee.ExitCode() != 3 {
+		t.Errorf("exit = %v, want status 3", runErr)
 	}
 }
 
