@@ -1129,6 +1129,30 @@ func (d *Dispatcher) readDecisionLogLocked() (decisionLogRead, error) {
 	return read, nil
 }
 
+// loadDecisionLogLocked is the boot pass over the durable log: one read
+// through the same scan every reader takes, so the corruption it skips
+// is said out loud at startup — once, through the seam, with the line
+// and the reason (research.md Decision 6) — instead of waiting for the
+// first list to surface it. Nothing is held: the list and the monotonic
+// guard read the file again on every call, so a restart or a follower
+// can never serve a copy a later append missed, and the 180-day window
+// stays a property of the read path — there is no loaded copy for it to
+// drift from (FR-009, FR-013, spec US1 AC3). A read that cannot happen
+// is logged, never fatal — the log is a record, not a gate, and the
+// append path fails closed on its own when it can't see the last
+// moment. New calls it before the dispatcher is shared; d.mu need not
+// be held.
+func (d *Dispatcher) loadDecisionLogLocked() {
+	read, err := d.readDecisionLogLocked()
+	if err != nil {
+		d.logger()("dispatch: the decision log couldn't be read at startup: %v", err)
+		return
+	}
+	for _, warn := range read.warnings {
+		d.logger()("%s", warn)
+	}
+}
+
 // The list path: how a Filter is answered. FR-011's readers — the hub
 // RPC, the CLI command, the MCP tool — all reduce to one Filter, and
 // this is the one place that applies it. The scan's whole entries come
