@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/jflowers/gh-hud/internal/api/gen/ghhud/v1"
 	"github.com/jflowers/gh-hud/internal/dispatch"
@@ -400,5 +403,141 @@ func TestCancelPendingAction_KeepsItsMeaningOverTheWire(t *testing.T) {
 	if _, err := c.CancelPendingAction(t.Context(), caseID, 0); err == nil ||
 		err.Error() != "invalid case id: it's empty (id: \"\")" {
 		t.Errorf("bounds = %v, want the hub's whole message", err)
+	}
+}
+
+// decisionsBackend answers ListDecisions from a canned page while
+// capturing the filter it was asked with — every term, where the
+// hubtest.Fake records only the two a consumer asserts on — so a
+// handler test can hold the whole ask against what crossed. The
+// embedded Fake supplies the rest of the interface; nothing else is
+// called.
+type decisionsBackend struct {
+	*hubtest.Fake
+	got  dispatch.Filter
+	page dispatch.DecisionLogPage
+}
+
+// ListDecisions records the filter and answers from the canned page.
+func (b *decisionsBackend) ListDecisions(_ context.Context, f dispatch.Filter) (dispatch.DecisionLogPage, error) {
+	b.got = f
+	return b.page, nil
+}
+
+// TestListDecisions_ServesThePageAndCarriesTheFilter holds the read's
+// shape (contracts/hub-api.md): the request crosses into the one Filter
+// every reader reduces to — every term as given, a repo and a case id
+// that disagree included, because the empty set they select is the
+// reader's answer, never an error the handler raises (research.md
+// Decision 7) — and the page crosses back whole: the entries in the
+// reader's newest-first order, the total as it stood before the page was
+// carved, and the corrupt-line warnings the read skipped riding along.
+func TestListDecisions_ServesThePageAndCarriesTheFilter(t *testing.T) {
+	since := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 12, 28, 9, 30, 0, 0, time.UTC)
+	b := &decisionsBackend{Fake: &hubtest.Fake{}, page: dispatch.DecisionLogPage{
+		Entries: []dispatch.DecisionLogEntry{
+			{ID: "e-0002", CaseID: "shared_failure|acme/app|ci"},
+			{ID: "e-0001", CaseID: "shared_failure|acme/lib|lint"},
+		},
+		Total:    7,
+		Warnings: []string{"decisions-log: skipping corrupt entry line 3: not json"},
+	}}
+	s := &Server{b: b}
+	res, err := s.ListDecisions(t.Context(), connect.NewRequest(&pb.ListDecisionsRequest{
+		Repo:      "acme/app",
+		CaseId:    "shared_failure|acme/app|ci",
+		Since:     timestamppb.New(since),
+		Until:     timestamppb.New(until),
+		SettledBy: dispatch.SettledByOwner,
+		Outcome:   dispatch.OutcomeCheckPassed,
+		Limit:     2,
+		Offset:    4,
+	}))
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	// The ask crossed whole: every term the request carried reached the
+	// backend as the filter, nothing dropped, nothing clamped.
+	want := dispatch.Filter{
+		Repo:      "acme/app",
+		CaseID:    "shared_failure|acme/app|ci",
+		Since:     &since,
+		Until:     &until,
+		SettledBy: dispatch.SettledByOwner,
+		Outcome:   dispatch.OutcomeCheckPassed,
+		Limit:     2,
+		Offset:    4,
+	}
+	if d := diff(reflect.ValueOf(want), reflect.ValueOf(b.got), "filter"); d != "" {
+		t.Errorf("the ask crossed wrong at %s: got %+v, want %+v", d, b.got, want)
+	}
+	// The page crossed whole: the entries in the reader's order, the
+	// total, the warnings.
+	if len(res.Msg.GetEntries()) != 2 ||
+		res.Msg.GetEntries()[0].GetId() != "e-0002" ||
+		res.Msg.GetEntries()[0].GetCaseId() != "shared_failure|acme/app|ci" ||
+		res.Msg.GetEntries()[1].GetId() != "e-0001" {
+		t.Errorf("entries = %+v, want the page's two, newest first", res.Msg.GetEntries())
+	}
+	if res.Msg.GetTotal() != 7 {
+		t.Errorf("total = %d, want the page's 7", res.Msg.GetTotal())
+	}
+	if w := res.Msg.GetWarnings(); len(w) != 1 || w[0] != "decisions-log: skipping corrupt entry line 3: not json" {
+		t.Errorf("warnings = %q, want the read's carried back", w)
+	}
+}
+
+// TestListDecisions_ServesEveryCallerTheWaySnapshotDoes holds the read's
+// gate shape (contracts/hub-api.md): ListDecisions is a read, not a case
+// action — reading the log asks for no dispatch ownership, so a hub that
+// follows another gh-hud serves the owner's log as-is, the follower read
+// Snapshot serves (FR-013) — and no caller gate stands in the handler.
+// The listener's own boundary decides who may ask: the socket vouches
+// the owner, the agent partition carries the procedure as a read
+// (lan.go), and a caller no listener stamped reads too, where a case
+// action would refuse (FR-018). An empty log answers an empty page with
+// no error, the shape US3's fourth scenario pins at every surface.
+func TestListDecisions_ServesEveryCallerTheWaySnapshotDoes(t *testing.T) {
+	for _, who := range []string{hub.CallerOwner, hub.CallerAgent, ""} {
+		fake := &hubtest.Fake{}
+		s := &Server{b: fake}
+		res, err := s.ListDecisions(callAs(t.Context(), who),
+			connect.NewRequest(&pb.ListDecisionsRequest{Repo: "acme/app", CaseId: "shared_failure|acme/app|ci"}))
+		if err != nil {
+			t.Fatalf("caller %q: %v", who, err)
+		}
+		if fake.Called("ListDecisions acme/app shared_failure|acme/app|ci") != 1 {
+			t.Errorf("caller %q: the read never reached the hub: %v", who, fake.Calls)
+		}
+		if len(res.Msg.GetEntries()) != 0 || res.Msg.GetTotal() != 0 || len(res.Msg.GetWarnings()) != 0 {
+			t.Errorf("caller %q: the empty page came back as %+v", who, res.Msg)
+		}
+	}
+}
+
+// TestListDecisions_MapsTheBoundsRefusalToItsCode holds the refusals'
+// shape (contracts/hub-api.md): the reader's bounds verdict — ErrBadFilter,
+// wrapped the way the dispatcher answers it, "list decisions" and all —
+// takes INVALID_ARGUMENT, the code a malformed case id takes, read
+// through the wrap; a hub with no dispatcher keeps toConnect's
+// FAILED_PRECONDITION, the ErrNoDispatch a hub answers when nothing
+// holds the log; everything else keeps toConnect's judgment
+// (CodeUnknown).
+func TestListDecisions_MapsTheBoundsRefusalToItsCode(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code connect.Code
+	}{
+		{fmt.Errorf("list decisions: %w", fmt.Errorf("%w: limit 2000 is outside 1..1000 (0 means the default 100)", dispatch.ErrBadFilter)), connect.CodeInvalidArgument},
+		{hub.ErrNoDispatch, connect.CodeFailedPrecondition},
+		{errors.New("the hub's own message"), connect.CodeUnknown},
+	} {
+		fake := &hubtest.Fake{Err: tc.err}
+		s := &Server{b: fake}
+		_, err := s.ListDecisions(callAs(t.Context(), hub.CallerOwner), connect.NewRequest(&pb.ListDecisionsRequest{}))
+		if got := connect.CodeOf(err); got != tc.code {
+			t.Errorf("%v: code %v, want %v", err, got, tc.code)
+		}
 	}
 }

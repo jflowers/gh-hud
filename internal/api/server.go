@@ -67,7 +67,7 @@ func toConnect(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, hub.ErrAgentRelease):
 		return connect.NewError(connect.CodePermissionDenied, err)
-	case errors.Is(err, model.ErrBadRef):
+	case errors.Is(err, model.ErrBadRef), errors.Is(err, dispatch.ErrBadFilter):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, model.ErrNotOpen):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
@@ -764,13 +764,25 @@ func (s *Server) CutRelease(ctx context.Context, req *connect.Request[pb.CutRele
 	return connect.NewResponse(CutResultToPB(res)), nil
 }
 
-// ListDecisions reads the durable decision log (specs/258). The proto grew
-// this RPC before the read path exists, so this placeholder keeps the
-// hub honest in the interim: it answers UNIMPLEMENTED, the same answer an
-// older hub gives a newer client (the behavior hub-api.md documents). It
-// delegates to the generated handler for exactly that answer rather than
-// restating its error. T022 replaces it; convert.go's decision-log section
-// holds the mapping it will answer through.
+// ListDecisions reads the durable decision log (#1032, specs/258): every
+// settled case's record, newest first inside the request's window. Thin
+// by design (AP-002), like the reads it matches: the dispatcher owns the
+// log and the filtering semantics (T013), so the handler only translates —
+// the request into the one Filter every reader reduces to (FR-014), the
+// page back into the response — and never resolves the filter itself: the
+// terms cross as given, a repo and a case id that disagree included,
+// because the empty set they select is the reader's answer, never an
+// error here (research.md Decision 7). The bounds verdict the reader
+// raises, ErrBadFilter, takes INVALID_ARGUMENT through toConnect, the
+// code a malformed case id takes. Reading asks for no dispatch ownership
+// — a hub that follows another serves the owner's log as-is, the follower
+// read Snapshot serves (FR-013) — so no caller gate stands here: the
+// listener's own boundary decides who may ask, and the agent partition
+// carries the procedure as a read (lan.go).
 func (s *Server) ListDecisions(ctx context.Context, req *connect.Request[pb.ListDecisionsRequest]) (*connect.Response[pb.ListDecisionsResponse], error) {
-	return ghhudv1connect.UnimplementedHubServiceHandler{}.ListDecisions(ctx, req)
+	page, err := s.b.ListDecisions(ctx, FilterFromPB(req.Msg))
+	if err != nil {
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(ListDecisionsResponseToPB(page.Entries, page.Total, page.Warnings)), nil
 }
