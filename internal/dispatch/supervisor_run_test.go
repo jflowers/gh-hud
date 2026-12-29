@@ -139,6 +139,20 @@ func osvItems(base string) (a, fix model.Item, items []model.Item) {
 	return a, fix, []model.Item{a, b, fix}
 }
 
+// actOSVCase runs the supervisor in act mode once over the OSV case
+// with a scripted answer, waits for the proposal the run files, and
+// hands back PR #1 for stage checks: the opening every ungated
+// act-mode scenario shares. A run that must be held open — to move the
+// facts under it — builds its own gated fakeSupervisor instead.
+func actOSVCase(t *testing.T, ans []byte) (*Dispatcher, Proposal, model.Item) {
+	t.Helper()
+	f := &fakeSupervisor{answers: [][]byte{ans}}
+	d := supervisedDispatcher(t, "act", f)
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	return d, settled(t, d), a
+}
+
 func TestSupervisorRunProposeApprove(t *testing.T) {
 	f := &fakeSupervisor{gate: make(chan struct{}),
 		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
@@ -502,6 +516,16 @@ func TestSupervisorRunRetryThenNoAnswer(t *testing.T) {
 	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || !strings.HasPrefix(st.Reason, "supervisor: the supervisor found") {
 		t.Errorf("stage = %+v", st)
 	}
+	// T025 (FR-004, FR-007): the no-answer escalation applied at once,
+	// so a rule settled it — history keeps what the rule put in force.
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 || entries[0].SettledBy != SettledByRule || entries[0].Settlement != SettlementApplied {
+		t.Fatalf("entries = %+v, want the no-answer escalation settled by rule", entries)
+	}
+	if entries[0].Applied == nil || entries[0].Applied.Kind != DecideEscalate ||
+		!strings.Contains(entries[0].Applied.Summary, "the supervisor found no answer") {
+		t.Errorf("Applied = %+v, want the no-answer escalation in force (FR-005)", entries[0].Applied)
+	}
 }
 
 // supervisor-answer-FR-003 (#1030) at the join's worst case: a first
@@ -574,15 +598,81 @@ func TestSupervisorRunRejectAndRerunOnNewFacts(t *testing.T) {
 }
 
 func TestSupervisorRunActAppliesLinkFix(t *testing.T) {
-	f := &fakeSupervisor{answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "x"})}}
-	d := supervisedDispatcher(t, "act", f)
-	a, _, items := osvItems("m1")
-	d.AutoMerge(context.Background(), items)
-	if p := settled(t, d); p.Status != ProposalApplied {
+	d, p, a := actOSVCase(t, answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "x"}))
+	if p.Status != ProposalApplied {
 		t.Fatalf("proposal = %+v", p)
 	}
 	if st := d.Stage(a, nil); st.Kind != StageWait || st.Reason != "fix in #9" {
 		t.Errorf("stage = %+v", st)
+	}
+}
+
+// T025 (FR-002, FR-004, FR-005, FR-007, SC-003): act mode applies the
+// answer without asking, so a rule settled; the durable record says who
+// and how, with the decision it put in force, the proposal as emitted,
+// and the brief the run was given — the one settlement site that has
+// one.
+func TestRunCaseRecordsTheRulesApply(t *testing.T) {
+	d, p, _ := actOSVCase(t, answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency"}))
+	if p.Status != ProposalApplied {
+		t.Fatalf("proposal = %+v", p)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the rule's settlement: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	if got.CaseID != osvCase || got.Kind != CaseSharedFailure || got.Repo != "acme/r" || got.Check != "OSV" {
+		t.Errorf("identity = %s %s %s/%s, want %s", got.Kind, got.CaseID, got.Repo, got.Check, osvCase)
+	}
+	if got.SettledBy != SettledByRule || got.Settlement != SettlementApplied {
+		t.Errorf("settled %s/%s, want %s/%s: the rule applied it (FR-004, SC-003)",
+			got.SettledBy, got.Settlement, SettledByRule, SettlementApplied)
+	}
+	if got.Applied == nil || got.Applied.Kind != DecideLinkFix || got.Applied.FixPR != 9 ||
+		got.Applied.By != supervisorAgentName || got.Applied.Decided.IsZero() {
+		t.Errorf("Applied = %+v, want the applied link_fix stamped with its settlement moment (FR-005)", got.Applied)
+	}
+	if !slices.Equal(got.Facts.PRs, []int{1, 2}) || got.Facts.BaseOID != "m1" || !got.Facts.equal(got.Applied.Facts) {
+		t.Errorf("Facts = %+v against Applied.Facts = %+v, want the case as the run saw it (FR-002)", got.Facts, got.Applied.Facts)
+	}
+	if got.Proposal == nil || got.Proposal.ID != p.ID || got.Proposal.Kind != DecideLinkFix ||
+		got.Proposal.By != supervisorAgentName || got.Proposal.Summary != "#9 bumps the dependency" {
+		t.Errorf("Proposal = %+v, want the proposal as emitted (FR-003)", got.Proposal)
+	}
+	if !strings.Contains(got.Brief, "# Case "+osvCase) {
+		t.Errorf("Brief = %q, want the brief the run was given (FR-002)", got.Brief)
+	}
+	if len(got.Opinions) != 0 || len(got.RunIDs) != 0 {
+		t.Errorf("a rule settlement frames no opinions or runs: %+v", got)
+	}
+	if got.DecidedAt.IsZero() || got.Outcome != "" || got.ObservedAt != nil {
+		t.Errorf("DecidedAt = %v, Outcome = %q, ObservedAt = %v, want the settlement stamped and nothing observed (FR-008)",
+			got.DecidedAt, got.Outcome, got.ObservedAt)
+	}
+}
+
+// The other half of the rule settlement's discipline: an apply that no
+// longer fits the case is refused, and a refused apply settles nothing
+// — the case is still open, the intermediate state FR-007 keeps out of
+// history.
+func TestRunCaseRecordsNothingWhenTheApplyIsRefused(t *testing.T) {
+	f := &fakeSupervisor{gate: make(chan struct{}),
+		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency"})}}
+	d := supervisedDispatcher(t, "act", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	// Main moves while the run is held open: when the answer lands it no
+	// longer fits the case, so the apply is refused.
+	_, _, moved := osvItems("m2")
+	d.AutoMerge(context.Background(), moved)
+	close(f.gate)
+	p := settled(t, d)
+	if p.Status != ProposalRefused {
+		t.Fatalf("proposal = %+v, want the apply refused on the moved facts", p)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("entries = %+v, want none: a refused apply settles nothing (FR-007)", entries)
 	}
 }
 
