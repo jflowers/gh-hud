@@ -338,7 +338,7 @@ func TestDecisionLogEntry_Validate_HoldsTheVerdictValueSets(t *testing.T) {
 			// different_choice sits outside the accept list because it
 			// can't ride a bare entry: the override is a verdict against
 			// a proposal, so the value implies a shape — proposal and
-			// applied both present — and the different-choice shape test
+			// applied both present — and the settlement-shapes test
 			// holds its acceptance with that shape installed, and its
 			// refusal without it.
 			name:   "settlement",
@@ -398,7 +398,8 @@ func TestDecisionLogEntry_Validate_HoldsTheFR004Pairing(t *testing.T) {
 		// the choice — for the pairs that pass, because the shape is
 		// part of passing; for the pairs the pairing refuses, so the
 		// refusal is the crossing's alone, not a missing side's. The
-		// shape test holds the refusal when either side is absent.
+		// settlement-shapes test holds the refusal when either side is
+		// absent.
 		shape func(*DecisionLogEntry)
 	}{
 		{SettledByOwner, SettlementApproved, true, nil},
@@ -460,34 +461,44 @@ func installDifferentChoice(e *DecisionLogEntry) {
 	}
 }
 
-func TestDecisionLogEntry_Validate_HoldsTheDifferentChoiceShape(t *testing.T) {
-	// US2 AC3: a different_choice is a verdict against a proposal, so
-	// the entry must carry both sides of the choice — the proposal as
-	// emitted, the thing the owner's verdict was different from
-	// (FR-003), and the different decision that verdict put in force
-	// (FR-005). An entry missing either side is a half-recorded
-	// override: it never reaches the file on the write path, and the
-	// read path reads it as corrupt, never as history. The shape is the
-	// settlement value's, not the pairing's — it fires on the value
-	// alone — so an entry whose settler is absent still passes with the
-	// shape intact, the either-field-alone convention the pairing test
-	// above holds.
-	tests := []struct {
-		name   string
-		mutate func(*DecisionLogEntry)
-		ok     bool
-	}{
-		{"both sides of the choice", func(e *DecisionLogEntry) {}, true},
-		{"no proposal to be different from", func(e *DecisionLogEntry) { e.Proposal = nil }, false},
-		{"nothing applied", func(e *DecisionLogEntry) { e.Applied = nil }, false},
-		{"no settler recorded", func(e *DecisionLogEntry) { e.SettledBy = "" }, true},
+// installApplied gives e the decision an approval accepted, the shape
+// every applied-carrying settlement but the rejection installs: the
+// link_fix twin of baseProposal's escalate, what the owner's different
+// choice test puts in force and the forged rejection below claims.
+func installApplied(e *DecisionLogEntry) {
+	e.Applied = &Decision{
+		Case:    e.CaseID,
+		Kind:    DecideLinkFix,
+		FixPR:   42,
+		Summary: "link #42 to #40",
+		By:      "owner",
 	}
-	for _, tt := range tests {
+}
+
+// shapeRow is one case of a settlement-shape table: the shape closure
+// installs the settlement value and the shape that value implies, the
+// mutation breaks or proves it, and ok is whether validate must accept
+// the result.
+type shapeRow struct {
+	name   string
+	shape  func(*DecisionLogEntry)
+	mutate func(*DecisionLogEntry)
+	ok     bool
+}
+
+// runShapeRows holds the settlement-shape table against the gate: each
+// row starts from the owner's entry, installs the settlement's shape,
+// then applies the row's own mutation, and validate's answer is held —
+// nil where ok, the bounds refusal where not. The shapes share it
+// (US2 AC2, US2 AC3) because each proves its rows the same way: what
+// the settlement value carries, and what it must not.
+func runShapeRows(t *testing.T, rows []shapeRow) {
+	t.Helper()
+	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
 			e := baseEntry()
 			e.SettledBy = SettledByOwner
-			e.Settlement = SettlementDifferentChoice
-			installDifferentChoice(&e)
+			tt.shape(&e)
 			tt.mutate(&e)
 			err := e.validate()
 			if tt.ok && err != nil {
@@ -498,6 +509,43 @@ func TestDecisionLogEntry_Validate_HoldsTheDifferentChoiceShape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDecisionLogEntry_Validate_HoldsTheSettlementShapes(t *testing.T) {
+	// US2 AC3: a different_choice is a verdict against a proposal, so
+	// the entry must carry both sides of the choice — the proposal as
+	// emitted, the thing the owner's verdict was different from
+	// (FR-003), and the different decision that verdict put in force
+	// (FR-005). US2 AC2: a rejection is the verdict that puts no
+	// decision in force, so the entry must record that nothing was
+	// applied — Applied nil, the data model's explicit record
+	// (FR-005). An entry missing a side of its choice, or a rejection
+	// claiming an applied decision, is a half-recorded or contradictory
+	// verdict: it never reaches the file on the write path, and the
+	// read path reads it as corrupt, never as history. The shapes are
+	// the settlement values', not the pairing's — they fire on the
+	// value alone — so entries whose settler is absent still pass with
+	// the shapes intact, the either-field-alone convention the pairing
+	// test above holds, and an approval carrying the same decision is
+	// a shape neither leg touches.
+	differentChoice := func(e *DecisionLogEntry) {
+		e.Settlement = SettlementDifferentChoice
+		installDifferentChoice(e)
+	}
+	rejected := func(e *DecisionLogEntry) { e.Settlement = SettlementRejected }
+	runShapeRows(t, []shapeRow{
+		{"a different choice with both sides", differentChoice, func(e *DecisionLogEntry) {}, true},
+		{"a different choice with no proposal to be different from", differentChoice, func(e *DecisionLogEntry) { e.Proposal = nil }, false},
+		{"a different choice that applied nothing", differentChoice, func(e *DecisionLogEntry) { e.Applied = nil }, false},
+		{"a different choice with no settler recorded", differentChoice, func(e *DecisionLogEntry) { e.SettledBy = "" }, true},
+		{"a rejection with nothing applied", rejected, func(e *DecisionLogEntry) {}, true},
+		{"a rejection that claims something was applied", rejected, func(e *DecisionLogEntry) { installApplied(e) }, false},
+		{"a rejection with no settler recorded", rejected, func(e *DecisionLogEntry) { e.SettledBy = "" }, true},
+		{"an approval of the same decision", func(e *DecisionLogEntry) {
+			e.Settlement = SettlementApproved
+			installApplied(e)
+		}, func(e *DecisionLogEntry) {}, true},
+	})
 }
 
 func TestDecisionLogEntry_Validate_HoldsRunIDBounds(t *testing.T) {
@@ -1891,8 +1939,9 @@ func TestRecordDecision_RefusesASettlementPastTheBounds(t *testing.T) {
 	// doesn't know, a pair that crosses FR-004's settler-settlement
 	// pairing — an owner's verdict can't ride a rule's or council's
 	// applied, and neither a rule nor the council can claim the owner's
-	// verdict — or a different_choice missing a side of the choice it
-	// records, a half-recorded override (US2 AC3) — and the settlement
+	// verdict — a different_choice missing a side of the choice it
+	// records, a half-recorded override (US2 AC3), or a rejection
+	// claiming an applied decision (US2 AC2) — and the settlement
 	// never reaches the file. The refusal happens before any file is
 	// opened, so each case leaves a fresh state dir with no log in it.
 	tests := []struct {
@@ -1915,6 +1964,9 @@ func TestRecordDecision_RefusesASettlementPastTheBounds(t *testing.T) {
 		{"a different choice that applied nothing", func(s *DecisionSettlement) {
 			s.Settlement = SettlementDifferentChoice
 			s.Applied = nil
+		}},
+		{"a rejection that claims something was applied", func(s *DecisionSettlement) {
+			s.Settlement = SettlementRejected
 		}},
 	}
 	for _, tt := range tests {
@@ -2919,12 +2971,12 @@ func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
 	// A line can parse as JSON and still be wrong: the shared gate every
 	// writer runs is the reader's gate too, so a hand-edited line past
 	// the bounds reads as corrupt, never as history — the identity's
-	// bounds here, FR-004's pairing of who settled with how, and US2
-	// AC3's different_choice shape, each of which a hand-edit can cross
-	// or drop but a settled entry never would. The forged line is
-	// marshalled straight to the file, the way a hand-edit would,
-	// bypassing the gate the write path runs, and the entries around it
-	// survive whole.
+	// bounds here, FR-004's pairing of who settled with how, US2 AC3's
+	// different_choice shape, and US2 AC2's rejected shape, each of
+	// which a hand-edit can cross or drop but a settled entry never
+	// would. The forged line is marshalled straight to the file, the
+	// way a hand-edit would, bypassing the gate the write path runs,
+	// and the entries around it survive whole.
 	tests := []struct {
 		name  string
 		forge func(*DecisionLogEntry)
@@ -2940,6 +2992,10 @@ func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
 			installDifferentChoice(e)
 			e.Proposal = nil
 		}, `decisions-log: skipping corrupt entry line 2: invalid decision log entry: a different choice without the proposal it was different from (case id: "shared_failure|acme/app|ci")`},
+		{"a rejection that claims something was applied", func(e *DecisionLogEntry) {
+			e.SettledBy, e.Settlement = SettledByOwner, SettlementRejected
+			installApplied(e)
+		}, `decisions-log: skipping corrupt entry line 2: invalid decision log entry: a rejection that applied something (case id: "shared_failure|acme/app|ci")`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

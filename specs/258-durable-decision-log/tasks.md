@@ -82,7 +82,7 @@
 - [x] T024 [US2] Implement owner settlement capture in `internal/dispatch/decision_log.go` recording `data-model.md DecisionLogEntry.settled_by=owner|council|rule` and `data-model.md DecisionLogEntry.settlement=approved|rejected|different_choice|applied` with distinct owner identity per FR-004 (owner override path distinct, Constitution I)
 - [x] T025 [US2] Wire `ApproveProposal`/`RejectProposal` paths in `internal/hub/hub.go` to call durable log with owner verdict before applying decision in `internal/dispatch/supervisor_run.go`; ensure council settlement records settled_by=council and rule settlement settled_by=rule per FR-004 and spec.md SC-003
 - [x] T026 [US2] Handle different_choice case in `internal/dispatch/decision_log.go` storing original `data-model.md DecisionLogEntry.proposal` (including options/summary/actions) plus owner's different `data-model.md DecisionLogEntry.applied` Decision per FR-003 and spec.md US2 AC3; retain opinions with model identifiers per FR-003
-- [ ] T027 [US2] Ensure rejected entries have nil applied per `data-model.md DecisionLogEntry.applied` and FR-005 (explicitly record nothing applied) in `internal/dispatch/decision_log.go`
+- [x] T027 [US2] Ensure rejected entries have nil applied per `data-model.md DecisionLogEntry.applied` and FR-005 (explicitly record nothing applied) in `internal/dispatch/decision_log.go`
 
 **Checkpoint**: User Stories 1 AND 2 independently functional - owner verdict traceable via CLI/MCP
 
