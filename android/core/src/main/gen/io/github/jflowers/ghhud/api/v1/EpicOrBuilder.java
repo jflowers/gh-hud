@@ -541,4 +541,67 @@ public interface EpicOrBuilder extends
    * @return The waitingSince.
    */
   com.google.protobuf.Timestamp getWaitingSince();
+
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @return A list containing the labels.
+   */
+  java.util.List<java.lang.String>
+      getLabelsList();
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @return The count of labels.
+   */
+  int getLabelsCount();
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param index The index of the element to return.
+   * @return The labels at the given index.
+   */
+  java.lang.String getLabels(int index);
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param index The index of the element to return.
+   * @return The labels at the given index.
+   */
+  com.google.protobuf.ByteString
+      getLabelsBytes(int index);
+
+  /**
+   * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+   * @return The labelsKnown.
+   */
+  boolean getLabelsKnown();
 }

@@ -874,6 +874,7 @@ func epicToPB(e epic.Epic) *pb.Epic {
 		StatusComment: e.StatusComment, StatusHash: e.StatusHash,
 		Complete: tsPtr(e.Complete), Summary: e.Summary, SummaryComment: e.SummaryComment,
 		Closed: tsPtr(e.Closed), ClosedNote: e.ClosedNote, Held: e.Held,
+		Labels: strs(e.Labels), LabelsKnown: e.LabelsKnown,
 		Runs: int64(e.Runs), RunBudget: int64(e.RunBudget),
 		Replans: mapSlice(e.Replans, replanToPB), ApprovedAdds: strs(e.ApprovedAdds),
 		PiecesDone: tsPtr(e.PiecesDone), WaitsOn: e.WaitsOn, WaitingSince: tsPtr(e.WaitingSince)}
@@ -895,6 +896,7 @@ func epicFromPB(p *pb.Epic) epic.Epic {
 		StatusComment: p.GetStatusComment(), StatusHash: p.GetStatusHash(),
 		Complete: fromTSPtr(p.GetComplete()), Summary: p.GetSummary(), SummaryComment: p.GetSummaryComment(),
 		Closed: fromTSPtr(p.GetClosed()), ClosedNote: p.GetClosedNote(), Held: p.GetHeld(),
+		Labels: strs(p.GetLabels()), LabelsKnown: p.GetLabelsKnown(),
 		Runs: int(p.GetRuns()), RunBudget: int(p.GetRunBudget()),
 		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds()),
 		Wait: epic.Wait{PiecesDone: fromTSPtr(p.GetPiecesDone()), WaitsOn: p.GetWaitsOn(), WaitingSince: fromTSPtr(p.GetWaitingSince())}}
