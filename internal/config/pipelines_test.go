@@ -11,9 +11,10 @@ orgs = ["jflowers"]
 tasks = ["issue", "ci"]
 `
 
-// [epics] pipeline picks a pipeline by org, any case; runner is shorthand
-// for one whose issue step is the runner; an org in neither gets the
-// default, every step on "agent".
+// With no epic labels, [epics] pipeline picks a pipeline by org, any
+// case; runner is shorthand for one whose issue step is the runner; an
+// org in neither gets the default, every step on "agent". The reason
+// names the org as configured, or "default".
 func TestPipelineFor(t *testing.T) {
 	cfg := loadTOML(t, claudeAgent+`
 [pipelines.lean-build]
@@ -25,19 +26,19 @@ pipeline = { "jflowers" = "lean-build", "ghost" = "nope" }
 runner = { "fullsend-ai" = "fullsend", "acme" = "claude" }
 `)
 	for _, tc := range []struct {
-		repo, name string
-		issue, ci  string
-		ok         bool
+		repo, name, reason string
+		issue, ci          string
+		ok                 bool
 	}{
-		{"JFlowers/gh-hud", "lean-build", "claude", "claude", true},
-		{"fullsend-ai/x", "runner:fullsend", RunnerFullsend, RunnerAgent, true},
-		{"acme/app", "runner:claude", "claude", RunnerAgent, true},
-		{"other/app", DefaultPipeline, RunnerAgent, RunnerAgent, true},
-		{"ghost/app", "nope", RunnerAgent, RunnerAgent, false},
+		{"JFlowers/gh-hud", "lean-build", "org:jflowers → lean-build", "claude", "claude", true},
+		{"fullsend-ai/x", "runner:fullsend", "org:fullsend-ai → runner:fullsend", RunnerFullsend, RunnerAgent, true},
+		{"acme/app", "runner:claude", "org:acme → runner:claude", "claude", RunnerAgent, true},
+		{"other/app", DefaultPipeline, "default", RunnerAgent, RunnerAgent, true},
+		{"ghost/app", "nope", `[epics] pipeline names "nope", which no [pipelines.nope] defines`, RunnerAgent, RunnerAgent, false},
 	} {
-		name, p, ok := cfg.Epics.PipelineFor(tc.repo)
-		if name != tc.name || ok != tc.ok || PipelineRunner(p, StepIssue) != tc.issue || PipelineRunner(p, StepCI) != tc.ci {
-			t.Errorf("PipelineFor(%s) = %q %v issue=%q ci=%q, want %q %v %q %q", tc.repo, name, ok, PipelineRunner(p, StepIssue), PipelineRunner(p, StepCI), tc.name, tc.ok, tc.issue, tc.ci)
+		name, p, reason, ok := cfg.Epics.PipelineFor(nil, tc.repo)
+		if name != tc.name || reason != tc.reason || ok != tc.ok || PipelineRunner(p, StepIssue) != tc.issue || PipelineRunner(p, StepCI) != tc.ci {
+			t.Errorf("PipelineFor(nil, %s) = %q %v %q issue=%q ci=%q, want %q %v %q %q %q", tc.repo, name, ok, reason, PipelineRunner(p, StepIssue), PipelineRunner(p, StepCI), tc.name, tc.ok, tc.reason, tc.issue, tc.ci)
 		}
 	}
 	if got := cfg.Epics.PieceRunner("acme/app"); got != "claude" {
@@ -48,8 +49,63 @@ runner = { "fullsend-ai" = "fullsend", "acme" = "claude" }
 	}
 }
 
+// [epics.labels] picks the pipeline before [epics] pipeline does: one
+// mapped label wins over the org's pipeline, two labels naming one
+// pipeline are one choice, and a label no [epics.labels] entry names
+// never routes — the org, then the default, picks. A label naming a
+// pipeline no [pipelines.<name>] defines, or two naming different ones,
+// pick nothing: ok is false, the reason says why, and no fallback runs.
+func TestPipelineFor_LabelPrecedence(t *testing.T) {
+	cfg := loadTOML(t, claudeAgent+`
+[pipelines.lean-build]
+issue = "claude"
+ci = "claude"
+
+[pipelines.agent-build]
+issue = "agent"
+ci = "agent"
+
+[pipelines.agent-heavy]
+issue = "agent"
+ci = "agent"
+
+[epics]
+pipeline = { "jflowers" = "agent-heavy" }
+
+[epics.labels]
+lean = "lean-build"
+also-lean = "lean-build"
+full = "agent-build"
+ghost = "nope"
+`)
+	for _, tc := range []struct {
+		labels     []string
+		repo, name string
+		issue, ci  string
+		reason     string
+		ok         bool
+	}{
+		{[]string{"lean"}, "jflowers/foo", "lean-build", "claude", "claude", "label:lean → lean-build", true},
+		// Case and space don't hide a match; the reason names the config key.
+		{[]string{"Lean "}, "other/foo", "lean-build", "claude", "claude", "label:lean → lean-build", true},
+		// Two labels naming one pipeline are one choice; the first mapped
+		// label in sorted order goes in the reason.
+		{[]string{"lean", "also-lean"}, "jflowers/foo", "lean-build", "claude", "claude", "label:also-lean → lean-build", true},
+		{[]string{"epic", "unmapped"}, "jflowers/foo", "agent-heavy", RunnerAgent, RunnerAgent, "org:jflowers → agent-heavy", true},
+		{[]string{"unmapped"}, "other/foo", DefaultPipeline, RunnerAgent, RunnerAgent, "default", true},
+		{[]string{"ghost"}, "jflowers/foo", "nope", RunnerAgent, RunnerAgent, `label "ghost" maps to "nope", which no [pipelines.nope] defines`, false},
+		{[]string{"lean", "full"}, "jflowers/foo", "", RunnerAgent, RunnerAgent, `labels "full"→"agent-build" and "lean"→"lean-build" conflict`, false},
+	} {
+		name, p, reason, ok := cfg.Epics.PipelineFor(tc.labels, tc.repo)
+		if name != tc.name || reason != tc.reason || ok != tc.ok || PipelineRunner(p, StepIssue) != tc.issue || PipelineRunner(p, StepCI) != tc.ci {
+			t.Errorf("PipelineFor(%v, %s) = %q %v %q issue=%q ci=%q, want %q %v %q %q %q", tc.labels, tc.repo, name, ok, reason, PipelineRunner(p, StepIssue), PipelineRunner(p, StepCI), tc.name, tc.ok, tc.reason, tc.issue, tc.ci)
+		}
+	}
+}
+
 // Each kind of pipeline that can't work is a warning naming it, and the
-// config still loads.
+// config still loads — whether an org or an epic label picks the
+// pipeline: review always runs on agent either way.
 func TestPipelineWarnings(t *testing.T) {
 	cfg := loadTOML(t, claudeAgent+`
 [pipelines.bad]
@@ -63,9 +119,15 @@ feedback = "robots"
 issue = "fullsend"
 ci = "claude"
 
+[pipelines.labelled]
+review = "claude"
+
 [epics]
 pipeline = { "jflowers" = "bad" }
 runner = { "jflowers" = "claude" }
+
+[epics.labels]
+lean = "labelled"
 `)
 	w := strings.Join(cfg.Warnings, "\n")
 	for _, want := range []string{
@@ -76,13 +138,18 @@ runner = { "jflowers" = "claude" }
 		`[pipelines.bad] feedback = "robots": not a runner`,
 		`[pipelines.fs] ci = "claude" is ignored: a fullsend PR is fullsend's`,
 		`[epics] names "jflowers" in both runner and pipeline; pipeline wins`,
+		`[pipelines.labelled] review = "claude": review always runs on "agent"`,
 	} {
 		if !strings.Contains(w, want) {
 			t.Errorf("warnings lack %q:\n%s", want, w)
 		}
 	}
-	if name, _, _ := cfg.Epics.PipelineFor("jflowers/x"); name != "bad" {
+	if name, _, _, _ := cfg.Epics.PipelineFor(nil, "jflowers/x"); name != "bad" {
 		t.Errorf("PipelineFor = %q, want the pipeline over the runner", name)
+	}
+	// The label picks the warned pipeline over the org's.
+	if name, _, reason, ok := cfg.Epics.PipelineFor([]string{"lean"}, "jflowers/x"); name != "labelled" || reason != "label:lean → labelled" || !ok {
+		t.Errorf("PipelineFor(lean) = %q, %q, %v, want the label's pipeline", name, reason, ok)
 	}
 }
 
