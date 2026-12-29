@@ -474,6 +474,10 @@ type EpicsConfig struct {
 	// Pipeline picks, by org, the preferred [pipelines.<name>] for an
 	// approved epic's pieces and their PRs. It wins over Runner.
 	Pipeline map[string]string `toml:"pipeline"`
+	// OutcomeStall is how long a finished epic's outcome may wait — on a
+	// release or a rollout — before it opens an epic_stall case for you
+	// (issue #1036). A duration string, default "72h"; "0" turns it off.
+	OutcomeStall string `toml:"outcome_stall"`
 	// Pipelines are the [pipelines.<name>] tables, copied here by Load so
 	// PipelineFor needs nothing else.
 	Pipelines map[string]Pipeline `toml:"-"`
@@ -492,6 +496,21 @@ func (c EpicsConfig) RunBudget() int {
 
 // StatusCommentOn reports whether gh-hud keeps epics' progress comments.
 func (c EpicsConfig) StatusCommentOn() bool { return c.StatusComment == nil || *c.StatusComment }
+
+// OutcomeStallEvery is how long a finished epic's outcome may wait — on
+// a release or a rollout — before it opens an epic_stall case; 0 turns
+// the case off. An unset or unparsable stall is the default (72h), the
+// same fallback the fleet's poll uses.
+func (c EpicsConfig) OutcomeStallEvery() time.Duration {
+	if c.OutcomeStall == "" {
+		return 72 * time.Hour
+	}
+	d, err := time.ParseDuration(c.OutcomeStall)
+	if err != nil {
+		return 72 * time.Hour
+	}
+	return d
+}
 
 // BranchesConfig is the hub's branch pruning (`gh-hud branches` runs it
 // by hand either way).

@@ -36,6 +36,7 @@ public  final class Epic extends
     held_ = "";
     replans_ = emptyProtobufList();
     approvedAdds_ = emptyProtobufList();
+    waitsOn_ = "";
   }
   private int bitField0_;
   public static final int REF_FIELD_NUMBER = 1;
@@ -1856,6 +1857,187 @@ public  final class Epic extends
   private void clearRelease() {
     release_ = null;
     bitField0_ = (bitField0_ & ~0x00000080);
+  }
+
+  public static final int PIECES_DONE_FIELD_NUMBER = 28;
+  private com.google.protobuf.Timestamp piecesDone_;
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   */
+  @java.lang.Override
+  public boolean hasPiecesDone() {
+    return ((bitField0_ & 0x00000100) != 0);
+  }
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getPiecesDone() {
+    return piecesDone_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : piecesDone_;
+  }
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   */
+  private void setPiecesDone(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    piecesDone_ = value;
+    bitField0_ |= 0x00000100;
+  }
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergePiecesDone(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (piecesDone_ != null &&
+        piecesDone_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      piecesDone_ =
+        com.google.protobuf.Timestamp.newBuilder(piecesDone_).mergeFrom(value).buildPartial();
+    } else {
+      piecesDone_ = value;
+    }
+    bitField0_ |= 0x00000100;
+  }
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   */
+  private void clearPiecesDone() {
+    piecesDone_ = null;
+    bitField0_ = (bitField0_ & ~0x00000100);
+  }
+
+  public static final int WAITS_ON_FIELD_NUMBER = 29;
+  private java.lang.String waitsOn_;
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @return The waitsOn.
+   */
+  @java.lang.Override
+  public java.lang.String getWaitsOn() {
+    return waitsOn_;
+  }
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @return The bytes for waitsOn.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWaitsOnBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(waitsOn_);
+  }
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @param value The waitsOn to set.
+   */
+  private void setWaitsOn(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    waitsOn_ = value;
+  }
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   */
+  private void clearWaitsOn() {
+
+    waitsOn_ = getDefaultInstance().getWaitsOn();
+  }
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @param value The bytes for waitsOn to set.
+   */
+  private void setWaitsOnBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    waitsOn_ = value.toStringUtf8();
+
+  }
+
+  public static final int WAITING_SINCE_FIELD_NUMBER = 30;
+  private com.google.protobuf.Timestamp waitingSince_;
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   */
+  @java.lang.Override
+  public boolean hasWaitingSince() {
+    return ((bitField0_ & 0x00000200) != 0);
+  }
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getWaitingSince() {
+    return waitingSince_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : waitingSince_;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   */
+  private void setWaitingSince(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    waitingSince_ = value;
+    bitField0_ |= 0x00000200;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeWaitingSince(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (waitingSince_ != null &&
+        waitingSince_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      waitingSince_ =
+        com.google.protobuf.Timestamp.newBuilder(waitingSince_).mergeFrom(value).buildPartial();
+    } else {
+      waitingSince_ = value;
+    }
+    bitField0_ |= 0x00000200;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   */
+  private void clearWaitingSince() {
+    waitingSince_ = null;
+    bitField0_ = (bitField0_ & ~0x00000200);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Epic parseFrom(
@@ -3857,6 +4039,197 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    @java.lang.Override
+    public boolean hasPiecesDone() {
+      return instance.hasPiecesDone();
+    }
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getPiecesDone() {
+      return instance.getPiecesDone();
+    }
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    public Builder setPiecesDone(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setPiecesDone(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    public Builder setPiecesDone(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setPiecesDone(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    public Builder mergePiecesDone(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergePiecesDone(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+     */
+    public Builder clearPiecesDone() {  copyOnWrite();
+      instance.clearPiecesDone();
+      return this;
+    }
+
+    /**
+     * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+     * @return The waitsOn.
+     */
+    @java.lang.Override
+    public java.lang.String getWaitsOn() {
+      return instance.getWaitsOn();
+    }
+    /**
+     * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+     * @return The bytes for waitsOn.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWaitsOnBytes() {
+      return instance.getWaitsOnBytes();
+    }
+    /**
+     * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+     * @param value The waitsOn to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitsOn(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setWaitsOn(value);
+      return this;
+    }
+    /**
+     * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaitsOn() {
+      copyOnWrite();
+      instance.clearWaitsOn();
+      return this;
+    }
+    /**
+     * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+     * @param value The bytes for waitsOn to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitsOnBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setWaitsOnBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    @java.lang.Override
+    public boolean hasWaitingSince() {
+      return instance.hasWaitingSince();
+    }
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getWaitingSince() {
+      return instance.getWaitingSince();
+    }
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    public Builder setWaitingSince(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setWaitingSince(value);
+      return this;
+      }
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    public Builder setWaitingSince(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setWaitingSince(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    public Builder mergeWaitingSince(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeWaitingSince(value);
+      return this;
+    }
+    /**
+     * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+     */
+    public Builder clearWaitingSince() {  copyOnWrite();
+      instance.clearWaitingSince();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Epic)
   }
   @java.lang.Override
@@ -3903,14 +4276,17 @@ public  final class Epic extends
             io.github.jflowers.ghhud.api.v1.EpicReplan.class,
             "approvedAdds_",
             "release_",
+            "piecesDone_",
+            "waitsOn_",
+            "waitingSince_",
           };
           java.lang.String info =
-              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001e\u0000\u0001\u0001\u001e\u001e\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u1009\u0000\u0005\u0208\u0006\u0208\u0007\u1009\u0001\b\u1009" +
               "\u0002\t\u0208\n\u1009\u0003\u000b\u0208\f\u001b\r\u1009\u0004\u000e\u021a\u000f" +
               "\u0208\u0010\u0208\u0011\u1009\u0005\u0012\u0208\u0013\u0208\u0014\u1009\u0006\u0015" +
               "\u0208\u0016\u0208\u0017\u0002\u0018\u0002\u0019\u001b\u001a\u021a\u001b\u1009\u0007" +
-              "";
+              "\u001c\u1009\b\u001d\u0208\u001e\u1009\t";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

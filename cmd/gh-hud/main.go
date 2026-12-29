@@ -587,6 +587,11 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 			disp.SetReleases(rw) // release_due cases (#550)
 		}
 	}
+	if disp != nil {
+		// An epic's rolled-out outcome reads the toolkit's rollouts
+		// (issue #1036); the now-func covers a toolkit that starts late.
+		disp.SetRollouts(toolkitRollouts{now: toolkitNow})
+	}
 	h = hub.New(hopts)
 	quiet = func(ctx context.Context) {
 		for fleetCoord != nil && fleetCoord.Busy() {

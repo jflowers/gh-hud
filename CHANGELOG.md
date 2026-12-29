@@ -8,6 +8,22 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- An epic can state its outcome — how far gh-hud tracks it past the
+  merges (#1036): `merged` (the default, ending at the merges),
+  `released` (a release of the repo published after the pieces) or
+  `rolled-out` (that release's rollout done too). The planner reads it
+  from the epic's text and it is part of the plan you approve. A
+  finished epic whose outcome hasn't held yet stays open and shows what
+  it waits on — a **Waiting on** line in the progress comment and
+  `pieces done · waiting on …` in the Plan tab — reading the releases
+  snapshot and the toolkit's rollouts, so a wait costs no GitHub budget;
+  what can't be checked waits, saying so. A wait past `[epics]
+  outcome_stall` (default `72h`, `0` off) opens an `epic_stall` case
+  answered by gh-hud itself: what the wait is, how long it has run, and
+  the Cut Release action when it waits on a release — which opens the
+  release sheet and only you run. Wrap-up epics behave as they always
+  did.
+
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the
   council, or overridden with a different choice — is appended to

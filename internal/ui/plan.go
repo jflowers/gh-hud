@@ -802,6 +802,12 @@ func epicStatus(e epic.Epic) (string, lipgloss.Color) {
 		return fmt.Sprintf("run budget spent (%d/%d runs): E approves %d more · ", e.Runs, e.RunBudget, e.RunBudget) + counts, cOrange
 	case e.State == epic.StatePlanned:
 		return "plan waits for you: E approves · " + counts, cOrange
+	case e.WaitsOn != "":
+		waited := ""
+		if e.WaitingSince != nil {
+			waited = " for " + shortDur(time.Since(*e.WaitingSince))
+		}
+		return "pieces done · waiting on " + e.WaitsOn + waited + " · " + counts, cOrange
 	}
 	if e.RunBudget > 0 && e.State == epic.StateApproved {
 		counts += fmt.Sprintf(" · %d/%d runs", e.Runs, e.RunBudget)

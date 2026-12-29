@@ -2109,6 +2109,26 @@ summary twice. An epic closed on GitHub stops the same way, without a
 summary (`closed on GitHub`). A closed epic stays listed, starts nothing
 and isn't checked again; `gh-hud epic drop` removes it.
 
+**Outcomes.** An epic's plan states how far it tracks its work past the
+merges: `merged` (the default — the pieces' merges finish it),
+`released` (a release of the repo published after the pieces must be
+out) or `rolled-out` (that release's rollout must be done too). The
+planner reads the outcome from the epic's text, and it is part of what
+you approve: a reread that changes it asks for approval again. A
+finished epic whose outcome hasn't held yet stays open — nothing
+finishes it — and says what it waits on: a **Waiting on** line in the
+progress comment and `pieces done · waiting on … for 48h` in the Plan
+tab. `released` holds once the repo's latest release postdates the
+pieces; `rolled-out` once the toolkit's rollout of that release is
+done. Both read what the hub already fetched, so a wait costs no GitHub
+budget, and what can't be checked (the repo isn't watched, the toolkit
+is off) waits, saying so. A wait past `[epics] outcome_stall` (a
+duration, default `72h`; `0` turns it off) opens an `epic_stall` case
+answered by gh-hud itself, never the supervisor: what the wait is, how
+long it has run, and — when it waits on a release — the Cut Release
+action, which opens the release sheet. Cutting the release stays with
+the owner; the hub never cuts one. The case clears when the wait does.
+
 **Pipelines.** A pipeline names who runs each step of an approved epic's
 pieces and of each piece's PR: `issue` (the implementation), `review`,
 `feedback`, `ci` and `rebase`. A runner is `"agent"` (gh-hud's opencode

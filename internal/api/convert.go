@@ -826,7 +826,8 @@ func epicPlanToPB(p *epic.Plan) *pb.EpicPlan {
 		return nil
 	}
 	return &pb.EpicPlan{Id: p.ID, Sources: p.Sources, Nodes: mapSlice(p.Nodes, epicNodeToPB), Rules: p.Rules,
-		Skipped: p.Skipped, Created: ts(p.Created), BodyHash: p.BodyHash, Stale: p.Stale, SubIssues: p.SubIssues}
+		Skipped: p.Skipped, Created: ts(p.Created), BodyHash: p.BodyHash, Stale: p.Stale, SubIssues: p.SubIssues,
+		Outcome: string(p.Outcome)}
 }
 
 func epicPlanFromPB(pp *pb.EpicPlan) *epic.Plan {
@@ -835,7 +836,7 @@ func epicPlanFromPB(pp *pb.EpicPlan) *epic.Plan {
 	}
 	return &epic.Plan{ID: pp.GetId(), Sources: pp.GetSources(), Nodes: mapSlice(pp.GetNodes(), epicNodeFromPB),
 		Rules: pp.GetRules(), Skipped: pp.GetSkipped(), Created: fromTS(pp.GetCreated()), BodyHash: pp.GetBodyHash(), Stale: pp.GetStale(),
-		SubIssues: pp.GetSubIssues()}
+		SubIssues: pp.GetSubIssues(), Outcome: epic.Outcome(pp.GetOutcome())}
 }
 
 func epicToPB(e epic.Epic) *pb.Epic {
@@ -846,7 +847,8 @@ func epicToPB(e epic.Epic) *pb.Epic {
 		Complete: tsPtr(e.Complete), Summary: e.Summary, SummaryComment: e.SummaryComment,
 		Closed: tsPtr(e.Closed), ClosedNote: e.ClosedNote, Held: e.Held,
 		Runs: int64(e.Runs), RunBudget: int64(e.RunBudget),
-		Replans: mapSlice(e.Replans, replanToPB), ApprovedAdds: strs(e.ApprovedAdds)}
+		Replans: mapSlice(e.Replans, replanToPB), ApprovedAdds: strs(e.ApprovedAdds),
+		PiecesDone: tsPtr(e.PiecesDone), WaitsOn: e.WaitsOn, WaitingSince: tsPtr(e.WaitingSince)}
 	if r := e.Release; r != nil {
 		out.Release = &pb.EpicRelease{Repo: r.Repo, Tag: r.Tag, Piece: r.Piece, Released: r.Released, Commented: r.Commented}
 	}
@@ -866,7 +868,8 @@ func epicFromPB(p *pb.Epic) epic.Epic {
 		Complete: fromTSPtr(p.GetComplete()), Summary: p.GetSummary(), SummaryComment: p.GetSummaryComment(),
 		Closed: fromTSPtr(p.GetClosed()), ClosedNote: p.GetClosedNote(), Held: p.GetHeld(),
 		Runs: int(p.GetRuns()), RunBudget: int(p.GetRunBudget()),
-		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds())}
+		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds()),
+		PiecesDone: fromTSPtr(p.GetPiecesDone()), WaitsOn: p.GetWaitsOn(), WaitingSince: fromTSPtr(p.GetWaitingSince())}
 	if r := p.GetRelease(); r != nil {
 		e.Release = &epic.Release{Repo: r.GetRepo(), Tag: r.GetTag(), Piece: r.GetPiece(), Released: r.GetReleased(),
 			Commented: r.GetCommented()}

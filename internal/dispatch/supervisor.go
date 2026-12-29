@@ -427,6 +427,17 @@ func (tp *trainPlan) openCases() []Case {
 		}
 		out = append(out, c)
 	}
+	for id, sc := range tp.epicstall {
+		c := Case{ID: id, Kind: CaseEpicStall, Repo: sc.Repo, Check: sc.check(), CaseFacts: epicStallFacts(sc)}
+		if st, ok := tp.sup[id]; ok {
+			c.Supervising, c.Proposal = st.running, st.pending
+			if st.answer != nil {
+				dec := st.answer.Decision
+				c.Decision = &dec
+			}
+		}
+		out = append(out, c)
+	}
 	for id, f := range tp.fullsend {
 		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
 		tp.supCaseState(&c, id)

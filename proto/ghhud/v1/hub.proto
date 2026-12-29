@@ -1481,6 +1481,14 @@ message Epic {
   repeated string approved_adds = 26;
   // release: set on a wrap-up epic gh-hud opened for a due release (#558).
   EpicRelease release = 27;
+  // Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+  // stays open. pieces_done is when every piece was first seen finished
+  // (the moment a release must postdate); waits_on is what it then waits
+  // on ("" once nothing does); waiting_since is when the wait was first
+  // seen, for the stall clock. Show it as "waiting on …" while set.
+  google.protobuf.Timestamp pieces_done = 28;
+  string waits_on = 29;
+  google.protobuf.Timestamp waiting_since = 30;
 }
 
 // EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for
@@ -1540,6 +1548,10 @@ message EpicPlan {
   // The epic's GitHub sub-issues the plan was read with (owner/repo#N),
   // each a piece (gh-hud#22); a change to them makes the plan stale.
   repeated string sub_issues = 9;
+  // outcome: how far the epic tracks its work past the merges (#1036) —
+  // open set: "merged" (the default when unset), "released",
+  // "rolled-out". Part of the plan's identity when it isn't merged.
+  string outcome = 10;
 }
 
 // EpicNode is one piece of an epic.

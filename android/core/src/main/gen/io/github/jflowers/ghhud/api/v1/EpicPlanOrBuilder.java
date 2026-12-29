@@ -200,4 +200,28 @@ public interface EpicPlanOrBuilder extends
    */
   com.google.protobuf.ByteString
       getSubIssuesBytes(int index);
+
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @return The outcome.
+   */
+  java.lang.String getOutcome();
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @return The bytes for outcome.
+   */
+  com.google.protobuf.ByteString
+      getOutcomeBytes();
 }

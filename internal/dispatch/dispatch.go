@@ -682,7 +682,10 @@ type Dispatcher struct {
 	// outside mu (#563); it is taken before mu, never while holding it.
 	// snoozeIO, when set, is called before each of those file steps, so a
 	// test can check what is held during them.
-	relSrc       ReleaseSource
+	relSrc ReleaseSource
+	// rollSrc is where the rolled-out leg of an epic's outcome comes
+	// from (epic_stall.go); nil when the toolkit is off.
+	rollSrc      RolloutSource
 	snoozesBad   string
 	snoozeMu     sync.Mutex
 	snoozeIO     func(step string)

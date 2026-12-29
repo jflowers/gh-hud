@@ -117,8 +117,9 @@ type Proposal struct {
 type supState struct {
 	running bool
 	pending *Proposal
-	// answer is a release_due case's escalation, which stands on the
-	// case as its decision (release_due.go).
+	// answer is a case whose escalation gh-hud applied without you — a
+	// release_due case's (release_due.go) or an epic_stall case's
+	// (epic_stall.go): it stands on the case as its decision.
 	answer *Proposal
 	// settled is an answer that no longer waits for you: the case's Note
 	// says how it ended.
@@ -181,7 +182,8 @@ func (d *Dispatcher) supStatesLocked() map[string]supState {
 			st := out[p.Decision.Case]
 			st.pending = &p
 			out[p.Decision.Case] = st
-		case p.Status == ProposalApplied && strings.HasPrefix(p.Decision.Case, string(CaseReleaseDue)+"|"):
+		case p.Status == ProposalApplied && (strings.HasPrefix(p.Decision.Case, string(CaseReleaseDue)+"|") ||
+			strings.HasPrefix(p.Decision.Case, string(CaseEpicStall)+"|")):
 			st := out[p.Decision.Case]
 			st.answer = &p
 			out[p.Decision.Case] = st
@@ -525,6 +527,9 @@ func (d *Dispatcher) superviseRuns() []string {
 	if gn := d.fileGateProposalsLocked(cases, time.Now()); len(gn) > 0 {
 		notes, changed = append(notes, gn...), true
 	}
+	if gn := d.fileEpicStallProposalsLocked(cases, time.Now()); len(gn) > 0 {
+		notes, changed = append(notes, gn...), true
+	}
 	if d.o().Supervisor.Enabled {
 		for _, c := range cases {
 			if len(d.supRunning) >= supervisorMaxRunning {
@@ -576,6 +581,9 @@ func (d *Dispatcher) pruneSupervisorWorkLocked(cases []Case) bool {
 func (d *Dispatcher) startSupervisorCaseLocked(c Case) (string, bool) {
 	if c.Check == gateCaseCheck && c.Kind == CaseFullsend {
 		return "", false // gh-hud's own proposal, never the supervisor's
+	}
+	if c.Kind == CaseEpicStall {
+		return "", false // gh-hud's own answer, never the supervisor's
 	}
 	if c.Decision != nil || d.supRunning[c.ID] || slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
 		return "", false
