@@ -94,13 +94,50 @@ type Node struct {
 	LabelsKnown bool     `json:"labels_known,omitempty"`
 }
 
+// Outcome is how far an epic tracks its work past the merges (issue
+// #1036): merged (the default) ends it when every piece is merged;
+// released holds it until the repo publishes a release after them;
+// rolled-out until that release's rollout is done. The planner states
+// it; an absent outcome means merged, so plans read before it behave
+// as they always did.
+type Outcome string
+
+const (
+	OutcomeMerged    Outcome = "merged"
+	OutcomeReleased  Outcome = "released"
+	OutcomeRolledOut Outcome = "rolled-out"
+)
+
+// Defaulted is the outcome an empty one means: merged.
+func (o Outcome) Defaulted() Outcome {
+	if o == "" {
+		return OutcomeMerged
+	}
+	return o
+}
+
+// Valid reports whether o is an outcome a plan can carry.
+func (o Outcome) Valid() bool {
+	switch o.Defaulted() {
+	case OutcomeMerged, OutcomeReleased, OutcomeRolledOut:
+		return true
+	}
+	return false
+}
+
 // Plan is an epic read as a graph.
 type Plan struct {
-	ID      string    `json:"id"`
-	Sources []string  `json:"sources"`
-	Nodes   []Node    `json:"nodes"`
-	Rules   []string  `json:"rules,omitempty"` // constraints every child must respect
-	Skipped []string  `json:"skipped,omitempty"`
+	ID      string   `json:"id"`
+	Sources []string `json:"sources"`
+	Nodes   []Node   `json:"nodes"`
+	Rules   []string `json:"rules,omitempty"` // constraints every child must respect
+	Skipped []string `json:"skipped,omitempty"`
+	// Outcome is how far the epic tracks its work: merged (the
+	// default), released, or rolled-out (above). A plan's outcome is
+	// part of what you approve, but not of its ID when it's merged: a
+	// merged plan's ID stays what it always was, so no approval is
+	// asked again for work already tracked.
+	Outcome Outcome   `json:"outcome,omitempty"`
 	Created time.Time `json:"created"`
 	// BodyHash is the epic body the plan was read from; Stale says the
 	// body has changed since.
@@ -146,11 +183,22 @@ type Epic struct {
 	// (replan.go).
 	Replans      []Replan `json:"replans,omitempty"`
 	ApprovedAdds []string `json:"approved_adds,omitempty"`
-	// Complete is when every piece of the approved plan was first seen
-	// finished (done or dropped); nil while one isn't. Summary is then the
-	// comment gh-hud offers to post as it closes the epic (FinishSummary).
+	// Complete is when the epic was first seen finished: every piece of
+	// the approved plan done or dropped, and its outcome holding —
+	// merged, or the release or rollout it tracks (issue #1036); nil
+	// while something is left. Summary is then the comment gh-hud
+	// offers to post as it closes the epic (FinishSummary).
 	Complete *time.Time `json:"complete,omitempty"`
 	Summary  string     `json:"summary,omitempty"`
+	// PiecesDone is when every piece was first seen finished: the moment
+	// a release must postdate for the released outcome to hold. WaitsOn
+	// is what the epic then waits on before its outcome holds ("a
+	// release of owner/repo", "the rollout of vX.Y.Z"), "" once nothing
+	// does; WaitingSince is when that wait was first seen, for the stall
+	// clock. Issue #1036.
+	PiecesDone   *time.Time `json:"pieces_done,omitempty"`
+	WaitsOn      string     `json:"waits_on,omitempty"`
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
 	// SummaryComment is the node ID of the summary once posted, so a
 	// finish retried after the close failed doesn't post it twice.
 	SummaryComment string `json:"summary_comment,omitempty"`
@@ -354,8 +402,11 @@ func MentionedRefs(repo, body string) []string {
 
 // Answer is what the planner proposes.
 type Answer struct {
-	Nodes   []AnswerNode `json:"nodes"`
-	Rules   []string     `json:"rules"`
+	Nodes []AnswerNode `json:"nodes"`
+	Rules []string     `json:"rules"`
+	// Outcome is how far the epic tracks its work (Outcome, above):
+	// "merged" (the default), "released", or "rolled-out".
+	Outcome string `json:"outcome,omitempty"`
 	Skipped []struct {
 		Ref string `json:"ref"`
 		Why string `json:"why"`
@@ -426,7 +477,11 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 	if len(ans.Rules) > maxRules {
 		return nil, fmt.Errorf("the plan has %d rules, more than %d", len(ans.Rules), maxRules)
 	}
-	p := &Plan{Sources: []string{SourceProse}}
+	oc := Outcome(strings.TrimSpace(ans.Outcome)).Defaulted()
+	if !oc.Valid() {
+		return nil, fmt.Errorf("the outcome %q isn't one of merged, released, or rolled-out", ans.Outcome)
+	}
+	p := &Plan{Sources: []string{SourceProse}, Outcome: oc}
 	have := map[string]bool{}
 	for _, an := range ans.Nodes {
 		ref, err := norm(an.Ref)

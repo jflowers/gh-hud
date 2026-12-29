@@ -26,6 +26,7 @@ public  final class EpicPlan extends
     skipped_ = emptyProtobufList();
     bodyHash_ = "";
     subIssues_ = emptyProtobufList();
+    outcome_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -740,6 +741,83 @@ public  final class EpicPlan extends
     checkByteStringIsUtf8(value);
     ensureSubIssuesIsMutable();
     subIssues_.add(value.toStringUtf8());
+  }
+
+  public static final int OUTCOME_FIELD_NUMBER = 10;
+  private java.lang.String outcome_;
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @return The outcome.
+   */
+  @java.lang.Override
+  public java.lang.String getOutcome() {
+    return outcome_;
+  }
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @return The bytes for outcome.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getOutcomeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(outcome_);
+  }
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @param value The outcome to set.
+   */
+  private void setOutcome(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    outcome_ = value;
+  }
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   */
+  private void clearOutcome() {
+
+    outcome_ = getDefaultInstance().getOutcome();
+  }
+  /**
+   * <pre>
+   * outcome: how far the epic tracks its work past the merges (#1036) —
+   * open set: "merged" (the default when unset), "released",
+   * "rolled-out". Part of the plan's identity when it isn't merged.
+   * </pre>
+   *
+   * <code>string outcome = 10 [json_name = "outcome"];</code>
+   * @param value The bytes for outcome to set.
+   */
+  private void setOutcomeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    outcome_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.EpicPlan parseFrom(
@@ -1567,6 +1645,85 @@ public  final class EpicPlan extends
       return this;
     }
 
+    /**
+     * <pre>
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * </pre>
+     *
+     * <code>string outcome = 10 [json_name = "outcome"];</code>
+     * @return The outcome.
+     */
+    @java.lang.Override
+    public java.lang.String getOutcome() {
+      return instance.getOutcome();
+    }
+    /**
+     * <pre>
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * </pre>
+     *
+     * <code>string outcome = 10 [json_name = "outcome"];</code>
+     * @return The bytes for outcome.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getOutcomeBytes() {
+      return instance.getOutcomeBytes();
+    }
+    /**
+     * <pre>
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * </pre>
+     *
+     * <code>string outcome = 10 [json_name = "outcome"];</code>
+     * @param value The outcome to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOutcome(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setOutcome(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * </pre>
+     *
+     * <code>string outcome = 10 [json_name = "outcome"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOutcome() {
+      copyOnWrite();
+      instance.clearOutcome();
+      return this;
+    }
+    /**
+     * <pre>
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * </pre>
+     *
+     * <code>string outcome = 10 [json_name = "outcome"];</code>
+     * @param value The bytes for outcome to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOutcomeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setOutcomeBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.EpicPlan)
   }
   @java.lang.Override
@@ -1594,10 +1751,11 @@ public  final class EpicPlan extends
             "bodyHash_",
             "stale_",
             "subIssues_",
+            "outcome_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0005\u0000\u0001\u0208\u0002\u021a\u0003\u001b" +
-              "\u0004\u021a\u0005\u021a\u0006\u1009\u0000\u0007\u0208\b\u0007\t\u021a";
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0005\u0000\u0001\u0208\u0002\u021a\u0003\u001b" +
+              "\u0004\u021a\u0005\u021a\u0006\u1009\u0000\u0007\u0208\b\u0007\t\u021a\n\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -491,4 +491,54 @@ public interface EpicOrBuilder extends
    * @return The release.
    */
   io.github.jflowers.ghhud.api.v1.EpicRelease getRelease();
+
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   * @return Whether the piecesDone field is set.
+   */
+  boolean hasPiecesDone();
+  /**
+   * <pre>
+   * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+   * stays open. pieces_done is when every piece was first seen finished
+   * (the moment a release must postdate); waits_on is what it then waits
+   * on ("" once nothing does); waiting_since is when the wait was first
+   * seen, for the stall clock. Show it as "waiting on …" while set.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];</code>
+   * @return The piecesDone.
+   */
+  com.google.protobuf.Timestamp getPiecesDone();
+
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @return The waitsOn.
+   */
+  java.lang.String getWaitsOn();
+  /**
+   * <code>string waits_on = 29 [json_name = "waitsOn"];</code>
+   * @return The bytes for waitsOn.
+   */
+  com.google.protobuf.ByteString
+      getWaitsOnBytes();
+
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   * @return Whether the waitingSince field is set.
+   */
+  boolean hasWaitingSince();
+  /**
+   * <code>.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];</code>
+   * @return The waitingSince.
+   */
+  com.google.protobuf.Timestamp getWaitingSince();
 }

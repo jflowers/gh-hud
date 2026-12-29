@@ -45,6 +45,7 @@ import (
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/gh"
 	"github.com/jflowers/gh-hud/internal/nameguard"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 const (
@@ -232,19 +233,97 @@ func (d *Dispatcher) holdLabel(labels []string) string {
 	return ""
 }
 
-// noteFinishedLocked keeps e.Complete and e.Summary in step with whether
-// every piece is finished, and says so once when it first is.
+// noteFinishedLocked keeps e.Complete, e.Summary and the outcome wait
+// (e.PiecesDone, e.WaitsOn, e.WaitingSince) in step with whether the
+// epic is finished — every piece done or dropped and its outcome
+// holding — and says so once when it first is. A finished epic whose
+// outcome doesn't hold yet waits: it stays open, showing what it waits
+// on, until the wait ends (issue #1036).
 func (d *Dispatcher) noteFinishedLocked(e *epic.Epic) {
 	if !e.Finished() {
-		e.Complete, e.Summary = nil, ""
+		e.Complete, e.Summary, e.PiecesDone = nil, "", nil
+		e.WaitsOn, e.WaitingSince = "", nil
 		return
 	}
+	if e.PiecesDone == nil {
+		now := time.Now()
+		e.PiecesDone = &now
+	}
+	wait, _ := d.outcomeWait(*e)
+	if wait != "" {
+		// The pieces are done but the outcome isn't holding yet: the
+		// epic stays open, showing its wait. Complete stays nil, so
+		// nothing finishes it and the summary isn't drafted over a wait.
+		if e.WaitingSince == nil {
+			now := time.Now()
+			e.WaitingSince = &now
+			d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: all %d pieces are finished; it now waits on %s (outcome %s)", e.Ref, len(e.Plan.Nodes), wait, e.Plan.Outcome.Defaulted()))
+		}
+		e.WaitsOn, e.Complete, e.Summary = wait, nil, ""
+		return
+	}
+	e.WaitsOn, e.WaitingSince = "", nil
 	e.Summary = epic.FinishSummary(*e)
 	if e.Complete == nil {
 		now := time.Now()
 		e.Complete = &now
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: all %d pieces are finished. Finish it to post a summary and close it (gh-hud epic finish %s)", e.Ref, len(e.Plan.Nodes), e.Ref))
 	}
+}
+
+// outcomeWait is what a finished epic still waits on before its
+// outcome holds, and the wait's kind — "release" or "rollout" — or ""
+// when the outcome holds and the epic can finish. merged always holds.
+// released holds once the repo's latest release was published after
+// the pieces were done; rolled-out once that release's rollout is done
+// too. Both come from what the hub already fetched — the releases
+// snapshot and the toolkit's — so a wait costs no GitHub budget. What
+// can't be checked (the repo isn't watched, the toolkit is off) waits,
+// saying so: gh-hud never mistakes unknown for done (issue #1036).
+// Caller holds d.mu.
+func (d *Dispatcher) outcomeWait(e epic.Epic) (wait, kind string) {
+	oc := e.Plan.Outcome.Defaulted()
+	if oc == epic.OutcomeMerged || e.PiecesDone == nil {
+		return "", ""
+	}
+	repo, _, _ := epic.ParseRef(e.Ref)
+	rel, ok := d.latestReleaseLocked(repo)
+	if !ok || rel.ReleasedAt.IsZero() {
+		return "a release of " + repo + " (the releases watcher isn't watching it)", "release"
+	}
+	if !rel.ReleasedAt.After(*e.PiecesDone) {
+		return fmt.Sprintf("a release of %s (latest %s predates the pieces)", repo, rel.Latest), "release"
+	}
+	if oc == epic.OutcomeReleased {
+		return "", ""
+	}
+	// rolled-out: the release is out; its rollout is the wait.
+	if d.rollSrc == nil {
+		return "the rollout of " + rel.Latest + " (the toolkit is off)", "rollout"
+	}
+	done, state := d.rollSrc.RolloutDone(repo, rel.Latest)
+	switch {
+	case done:
+		return "", ""
+	case state != "":
+		return "the rollout of " + rel.Latest + " (" + state + ")", "rollout"
+	}
+	return "the rollout of " + rel.Latest, "rollout"
+}
+
+// latestReleaseLocked is the repo's latest release from the releases
+// watcher, and whether the watcher covers the repo at all. Caller holds
+// d.mu.
+func (d *Dispatcher) latestReleaseLocked(repo string) (releases.Repo, bool) {
+	if d.relSrc == nil {
+		return releases.Repo{}, false
+	}
+	for _, r := range d.relSrc.Snapshot().Repos {
+		if r.Repo == repo {
+			return r, true
+		}
+	}
+	return releases.Repo{}, false
 }
 
 // FinishEpic posts a finished epic's summary on it, as you, and closes it
@@ -677,9 +756,15 @@ func shortHash(s string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// planID names a plan by its graph and rules, not its status.
+// planID names a plan by its graph and rules, and — when it isn't
+// merged — its outcome, not its status. A merged plan's ID is what it
+// always was: no epic's approval is asked again because outcomes
+// arrived (issue #1036).
 func planID(p *epic.Plan) string {
 	var b strings.Builder
+	if oc := p.Outcome.Defaulted(); oc != epic.OutcomeMerged {
+		fmt.Fprintf(&b, "outcome %s\n", oc)
+	}
 	for _, n := range p.Nodes {
 		fmt.Fprintf(&b, "%s|%s|%v|%s\n", n.Ref, n.Phase, n.After, n.Gate)
 	}
@@ -758,6 +843,13 @@ func epicBrief(ref string, iss epicIssue, mentioned []string, facts map[string]e
   principles, things never to do (e.g. "never weaken a guard in a repo's
   committed config"). Keep each one sentence under 300 characters, and
   list at most 24, merging related ones rather than dropping any.
+- "outcome" is how far this epic tracks its work once its pieces merge:
+  "merged" (the default: the merges end it), "released" (a release of the
+  repo published after the pieces must be out), or "rolled-out" (that
+  release's rollout must be done too). Say "released" or "rolled-out"
+  only when the epic's text says the work isn't done at the merge — a
+  rollout, a ship, an announce. gh-hud keeps the epic open until the
+  outcome holds, and says what it waits on.
 - Use the refs exactly as listed above (owner/repo#N). Ignore the body's
   checkboxes: gh-hud takes status from GitHub.
 
@@ -766,6 +858,7 @@ func epicBrief(ref string, iss epicIssue, mentioned []string, facts map[string]e
 End with exactly one fenced json block:
 {"nodes": [{"ref": "owner/repo#N", "phase": "<short phase name, e.g. Phase 2, or empty>", "after": ["owner/repo#M"], "gate": "<condition or empty>", "area": ["<path>"]}],
  "rules": ["<rule>"],
+ "outcome": "merged",
  "skipped": [{"ref": "owner/repo#N", "why": "<a few words>"}]}
 `, prevSection(prev, mentioned))
 	return b.String()
@@ -789,6 +882,7 @@ func prevSection(prev *epic.Plan, mentioned []string) string {
 		ans.Nodes = append(ans.Nodes, epic.AnswerNode{Ref: n.Ref, Phase: n.Phase, After: after, Gate: n.Gate, Area: n.Area})
 	}
 	ans.Rules = prev.Rules
+	ans.Outcome = string(prev.Outcome.Defaulted())
 	b, _ := json.MarshalIndent(ans, "", " ")
 	return "\n## The plan you read last time\n" +
 		"The epic has been edited since. Here is your previous answer. Where the\n" +

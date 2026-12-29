@@ -334,6 +334,52 @@ func buildToolkit(cfg *config.Config, stateDir string, notifyFn func(title, body
 	return c
 }
 
+// toolkitRollouts adapts the toolkit coordinator to the dispatcher's
+// RolloutSource (issue #1036): a release is rolled out when the rollout
+// of it finished. It reads the coordinator through the same now-func
+// the restart path uses, so a toolkit that starts late is seen from its
+// first check; nil (the toolkit is off) leaves the rollout unknown,
+// which the dispatcher treats as still waiting.
+type toolkitRollouts struct {
+	now func() *toolkit.Coordinator
+}
+
+// RolloutDone reports whether repo's release tag was rolled out, and
+// where that rollout stands when it hasn't. The toolkit stores versions
+// without the "v" a release tag carries, so both sides are compared
+// bare.
+func (t toolkitRollouts) RolloutDone(repo, tag string) (bool, string) {
+	c := t.now()
+	if c == nil {
+		return false, "the toolkit is off"
+	}
+	ver := strings.TrimPrefix(tag, "v")
+	snap := c.Snapshot()
+	for _, ts := range snap.Tools {
+		if ts.Release != repo {
+			continue
+		}
+		for _, r := range snap.Rollouts {
+			if r.Tool != ts.Name || strings.TrimPrefix(r.Version, "v") != ver {
+				continue
+			}
+			switch r.Stage {
+			case toolkit.StageDone:
+				return true, ""
+			case toolkit.StageFailed:
+				return false, "its rollout failed"
+			case toolkit.StageCancelled:
+				return false, "its rollout was cancelled"
+			case toolkit.StageProposed:
+				return false, "its rollout waits for your go-ahead"
+			}
+			return false, "its rollout is " + string(r.Stage)
+		}
+		return false, "no rollout of it has run"
+	}
+	return false, repo + " isn't in the toolkit's manifest"
+}
+
 // expandHome expands a leading ~/.
 func expandHome(p string) string {
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {

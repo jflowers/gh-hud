@@ -59,6 +59,13 @@ func renderStatus(e epic.Epic) string {
 		}
 	}
 	fmt.Fprintf(&b, "%d pieces: %s\n\n", len(e.Plan.Nodes), strings.Join(tally, " · "))
+	if e.WaitsOn != "" {
+		fmt.Fprintf(&b, "**Waiting on %s**", e.WaitsOn)
+		if e.WaitingSince != nil {
+			fmt.Fprintf(&b, " — since %s", e.WaitingSince.Local().Format("Jan 2, 15:04"))
+		}
+		b.WriteString(". The epic closes when its outcome holds.\n\n")
+	}
 	b.WriteString("| Piece | State | |\n|---|---|---|\n")
 	for _, s := range statusOrder {
 		for _, n := range e.Plan.Nodes {

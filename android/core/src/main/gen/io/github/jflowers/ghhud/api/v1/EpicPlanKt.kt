@@ -524,7 +524,36 @@ public object EpicPlanKt {
 @kotlin.jvm.JvmName("setSubIssues")
     public fun com.google.protobuf.kotlin.DslList<kotlin.String, SubIssuesProxy>.clear() {
       _builder.clearSubIssues()
-    }}
+    }
+    /**
+     * ```
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * ```
+     *
+     * `string outcome = 10 [json_name = "outcome"];`
+     */
+    public var outcome: kotlin.String
+      @kotlin.jvm.JvmName("getOutcome")
+        get() = _builder.outcome
+      @kotlin.jvm.JvmName("setOutcome")
+        set(value) {
+        _builder.outcome = value
+      }
+    /**
+     * ```
+     * outcome: how far the epic tracks its work past the merges (#1036) —
+     * open set: "merged" (the default when unset), "released",
+     * "rolled-out". Part of the plan's identity when it isn't merged.
+     * ```
+     *
+     * `string outcome = 10 [json_name = "outcome"];`
+     */
+    public fun clearOutcome() {
+      _builder.clearOutcome()
+    }
+  }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.EpicPlan.copy(block: `io.github.jflowers.ghhud.api.v1`.EpicPlanKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.EpicPlan =
   `io.github.jflowers.ghhud.api.v1`.EpicPlanKt.Dsl._create(this.toBuilder()).apply { block() }._build()

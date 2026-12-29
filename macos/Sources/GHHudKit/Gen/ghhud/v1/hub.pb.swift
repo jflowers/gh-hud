@@ -4404,6 +4404,34 @@ public nonisolated struct Ghhud_V1_Epic: @unchecked Sendable {
   /// Clears the value of `release`. Subsequent reads from it will return its default value.
   public mutating func clearRelease() {_uniqueStorage()._release = nil}
 
+  /// Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+  /// stays open. pieces_done is when every piece was first seen finished
+  /// (the moment a release must postdate); waits_on is what it then waits
+  /// on ("" once nothing does); waiting_since is when the wait was first
+  /// seen, for the stall clock. Show it as "waiting on …" while set.
+  public var piecesDone: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._piecesDone ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._piecesDone = newValue}
+  }
+  /// Returns true if `piecesDone` has been explicitly set.
+  public var hasPiecesDone: Bool {_storage._piecesDone != nil}
+  /// Clears the value of `piecesDone`. Subsequent reads from it will return its default value.
+  public mutating func clearPiecesDone() {_uniqueStorage()._piecesDone = nil}
+
+  public var waitsOn: String {
+    get {_storage._waitsOn}
+    set {_uniqueStorage()._waitsOn = newValue}
+  }
+
+  public var waitingSince: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._waitingSince ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._waitingSince = newValue}
+  }
+  /// Returns true if `waitingSince` has been explicitly set.
+  public var hasWaitingSince: Bool {_storage._waitingSince != nil}
+  /// Clears the value of `waitingSince`. Subsequent reads from it will return its default value.
+  public mutating func clearWaitingSince() {_uniqueStorage()._waitingSince = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4565,6 +4593,11 @@ public nonisolated struct Ghhud_V1_EpicPlan: Sendable {
   /// The epic's GitHub sub-issues the plan was read with (owner/repo#N),
   /// each a piece (gh-hud#22); a change to them makes the plan stale.
   public var subIssues: [String] = []
+
+  /// outcome: how far the epic tracks its work past the merges (#1036) —
+  /// open set: "merged" (the default when unset), "released",
+  /// "rolled-out". Part of the plan's identity when it isn't merged.
+  public var outcome: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -12766,7 +12799,7 @@ nonisolated extension Ghhud_V1_Opinion: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Epic"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0\u{1}release\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0\u{1}release\0\u{3}pieces_done\0\u{3}waits_on\0\u{3}waiting_since\0")
 
   fileprivate class _StorageClass {
     var _ref: String = String()
@@ -12796,6 +12829,9 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _replans: [Ghhud_V1_EpicReplan] = []
     var _approvedAdds: [String] = []
     var _release: Ghhud_V1_EpicRelease? = nil
+    var _piecesDone: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _waitsOn: String = String()
+    var _waitingSince: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12833,6 +12869,9 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _replans = source._replans
       _approvedAdds = source._approvedAdds
       _release = source._release
+      _piecesDone = source._piecesDone
+      _waitsOn = source._waitsOn
+      _waitingSince = source._waitingSince
     }
   }
 
@@ -12878,6 +12917,9 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 25: try { try decoder.decodeRepeatedMessageField(value: &_storage._replans) }()
         case 26: try { try decoder.decodeRepeatedStringField(value: &_storage._approvedAdds) }()
         case 27: try { try decoder.decodeSingularMessageField(value: &_storage._release) }()
+        case 28: try { try decoder.decodeSingularMessageField(value: &_storage._piecesDone) }()
+        case 29: try { try decoder.decodeSingularStringField(value: &_storage._waitsOn) }()
+        case 30: try { try decoder.decodeSingularMessageField(value: &_storage._waitingSince) }()
         default: break
         }
       }
@@ -12971,6 +13013,15 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       try { if let v = _storage._release {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 27)
       } }()
+      try { if let v = _storage._piecesDone {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 28)
+      } }()
+      if !_storage._waitsOn.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._waitsOn, fieldNumber: 29)
+      }
+      try { if let v = _storage._waitingSince {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 30)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13007,6 +13058,9 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._replans != rhs_storage._replans {return false}
         if _storage._approvedAdds != rhs_storage._approvedAdds {return false}
         if _storage._release != rhs_storage._release {return false}
+        if _storage._piecesDone != rhs_storage._piecesDone {return false}
+        if _storage._waitsOn != rhs_storage._waitsOn {return false}
+        if _storage._waitingSince != rhs_storage._waitingSince {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -13231,7 +13285,7 @@ nonisolated extension Ghhud_V1_EpicReport: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_EpicPlan: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EpicPlan"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}sources\0\u{1}nodes\0\u{1}rules\0\u{1}skipped\0\u{1}created\0\u{3}body_hash\0\u{1}stale\0\u{3}sub_issues\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}sources\0\u{1}nodes\0\u{1}rules\0\u{1}skipped\0\u{1}created\0\u{3}body_hash\0\u{1}stale\0\u{3}sub_issues\0\u{1}outcome\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13248,6 +13302,7 @@ nonisolated extension Ghhud_V1_EpicPlan: SwiftProtobuf.Message, SwiftProtobuf._M
       case 7: try { try decoder.decodeSingularStringField(value: &self.bodyHash) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.stale) }()
       case 9: try { try decoder.decodeRepeatedStringField(value: &self.subIssues) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.outcome) }()
       default: break
       }
     }
@@ -13285,6 +13340,9 @@ nonisolated extension Ghhud_V1_EpicPlan: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.subIssues.isEmpty {
       try visitor.visitRepeatedStringField(value: self.subIssues, fieldNumber: 9)
     }
+    if !self.outcome.isEmpty {
+      try visitor.visitSingularStringField(value: self.outcome, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13298,6 +13356,7 @@ nonisolated extension Ghhud_V1_EpicPlan: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.bodyHash != rhs.bodyHash {return false}
     if lhs.stale != rhs.stale {return false}
     if lhs.subIssues != rhs.subIssues {return false}
+    if lhs.outcome != rhs.outcome {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -1022,6 +1022,101 @@ public object EpicKt {
 
     public val EpicKt.Dsl.releaseOrNull: io.github.jflowers.ghhud.api.v1.EpicRelease?
       get() = _builder.releaseOrNull
+
+    /**
+     * ```
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * ```
+     *
+     * `.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];`
+     */
+    public var piecesDone: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getPiecesDone")
+        get() = _builder.piecesDone
+      @kotlin.jvm.JvmName("setPiecesDone")
+        set(value) {
+        _builder.piecesDone = value
+      }
+    /**
+     * ```
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * ```
+     *
+     * `.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];`
+     */
+    public fun clearPiecesDone() {
+      _builder.clearPiecesDone()
+    }
+    /**
+     * ```
+     * Outcome wait (#1036): a finished epic whose outcome hasn't held yet
+     * stays open. pieces_done is when every piece was first seen finished
+     * (the moment a release must postdate); waits_on is what it then waits
+     * on ("" once nothing does); waiting_since is when the wait was first
+     * seen, for the stall clock. Show it as "waiting on …" while set.
+     * ```
+     *
+     * `.google.protobuf.Timestamp pieces_done = 28 [json_name = "piecesDone"];`
+     * @return Whether the piecesDone field is set.
+     */
+    public fun hasPiecesDone(): kotlin.Boolean {
+      return _builder.hasPiecesDone()
+    }
+
+    public val EpicKt.Dsl.piecesDoneOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.piecesDoneOrNull
+
+    /**
+     * `string waits_on = 29 [json_name = "waitsOn"];`
+     */
+    public var waitsOn: kotlin.String
+      @kotlin.jvm.JvmName("getWaitsOn")
+        get() = _builder.waitsOn
+      @kotlin.jvm.JvmName("setWaitsOn")
+        set(value) {
+        _builder.waitsOn = value
+      }
+    /**
+     * `string waits_on = 29 [json_name = "waitsOn"];`
+     */
+    public fun clearWaitsOn() {
+      _builder.clearWaitsOn()
+    }
+
+    /**
+     * `.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];`
+     */
+    public var waitingSince: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getWaitingSince")
+        get() = _builder.waitingSince
+      @kotlin.jvm.JvmName("setWaitingSince")
+        set(value) {
+        _builder.waitingSince = value
+      }
+    /**
+     * `.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];`
+     */
+    public fun clearWaitingSince() {
+      _builder.clearWaitingSince()
+    }
+    /**
+     * `.google.protobuf.Timestamp waiting_since = 30 [json_name = "waitingSince"];`
+     * @return Whether the waitingSince field is set.
+     */
+    public fun hasWaitingSince(): kotlin.Boolean {
+      return _builder.hasWaitingSince()
+    }
+
+    public val EpicKt.Dsl.waitingSinceOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.waitingSinceOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Epic.copy(block: `io.github.jflowers.ghhud.api.v1`.EpicKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Epic =
@@ -1050,4 +1145,10 @@ public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.closedOrNull: com.googl
 
 public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.releaseOrNull: io.github.jflowers.ghhud.api.v1.EpicRelease?
   get() = if (hasRelease()) getRelease() else null
+
+public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.piecesDoneOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasPiecesDone()) getPiecesDone() else null
+
+public val io.github.jflowers.ghhud.api.v1.EpicOrBuilder.waitingSinceOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasWaitingSince()) getWaitingSince() else null
 

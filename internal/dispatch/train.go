@@ -70,6 +70,9 @@ type trainPlan struct {
 	// release is the repos whose release is due, by case id
 	// (release_due.go).
 	release map[string]releaseCase
+	// epicstall is the finished epics whose outcome has waited past
+	// [epics] outcome_stall, by case id (epic_stall.go).
+	epicstall map[string]epicStallCase
 }
 
 // approved reports whether a PR has the approvals its base branch needs.
@@ -235,6 +238,7 @@ func (d *Dispatcher) updateTrain(items []model.Item) {
 	d.train.review = d.reviewCasesLocked(items)
 	d.train.fullsend = d.fullsendCasesLocked(items)
 	d.train.release = d.releaseCasesLocked(time.Now())
+	d.train.epicstall = d.epicStallCasesLocked(time.Now())
 	d.closeReleasedPiecesLocked()
 	d.train.rearm = map[string][]string{}
 	cfg := d.o().AutoMerge
