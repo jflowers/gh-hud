@@ -517,6 +517,16 @@ under [Unreleased] until a release tags them.
   only outside `go test -race`, whose slowdown it was measuring instead
   of the code; the goal, the result-match and the heap checks are
   unchanged.
+- An epic planned from its sub-issues or task list alone now carries the
+  rules its body writes down, so its agents are told them. They were read
+  only when the supervisor planned the epic. The rules are the list items
+  under a heading or bold line such as `**Rules for every piece**`; more
+  than 24, one over 500 characters, or a rules section with no list fails
+  the read instead of leaving a rule out.
+  - An epic you already approved keeps its approval and its plan without
+    rules until it is read again. The rules then count as a change, and the
+    plan waits for your approval: run `gh-hud epic reread owner/repo#N`,
+    then approve it.
 - Lean run logs on the hub no longer pile up or spike its memory (#671).
   The state dir's `logs/` keeps the newest 50 lean logs and their exit
   status files, never pruning a run still going, and a finished run's

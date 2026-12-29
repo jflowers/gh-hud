@@ -1957,6 +1957,15 @@ finishes an epic whose pieces are all closed.
     above, and any task-list issue it neither placed nor skipped on purpose
     is added. The boxes don't matter: a ticked box is still a piece, and
     its status comes from GitHub.
+  - **Written rules.** A plan built without the supervisor takes its rules
+    from the body: each list item under a heading or a bold line that says
+    `Rules`, or `Rules for every piece` (`each` and `all` work too). Nested
+    items and wrapped lines belong to their item. The section ends at the
+    next heading of its level or above; one under a bold line also ends at
+    the next bold line. At most 24 rules of 500 characters each. Over that,
+    or when the section has text but no list, the read fails and says why;
+    no rule is left out. When the supervisor reads the epic, it picks out
+    the rules itself.
 - **Status** comes from GitHub on every refresh, never from the body's
   checkboxes:
 
@@ -1986,6 +1995,11 @@ finishes an epic whose pieces are all closed.
 
   Rewording is told apart by text: a rule counts as reworded when it
   shares at least half its words with an old one.
+
+  An epic approved before gh-hud read written rules has none in its plan,
+  and its agents aren't told them. Its approval stands until the epic is
+  read again, after an edit or with `gh-hud epic reread`. The rules are then
+  new to the plan, so it waits for your approval.
 - **Progress.** gh-hud keeps an approved epic's progress in one comment on
   the epic, edited in place as pieces move: a tally and a row per piece.
   It isn't part of the plan, and the reader never sees comments. Progress

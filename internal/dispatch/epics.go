@@ -718,7 +718,7 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 	if !slices.ContainsFunc(others, func(r string) bool { return !slices.Contains(tasks, r) }) {
 		// Structured: its sub-issues and task list are the plan. No
 		// supervisor read.
-		plan, err := epic.FromStructure(iss.SubIssues, tasks, facts)
+		plan, err := epic.FromStructure(iss.SubIssues, tasks, iss.Body, facts)
 		if err != nil {
 			return nil, iss, "", err
 		}
