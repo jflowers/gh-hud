@@ -335,9 +335,15 @@ func TestDecisionLogEntry_Validate_HoldsTheVerdictValueSets(t *testing.T) {
 			probe:  "owner\n" + strings.Repeat("x", 100),
 		},
 		{
+			// different_choice sits outside the accept list because it
+			// can't ride a bare entry: the override is a verdict against
+			// a proposal, so the value implies a shape — proposal and
+			// applied both present — and the different-choice shape test
+			// holds its acceptance with that shape installed, and its
+			// refusal without it.
 			name:   "settlement",
 			set:    func(e *DecisionLogEntry, v string) { e.Settlement = v },
-			accept: []string{"", SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied},
+			accept: []string{"", SettlementApproved, SettlementRejected, SettlementApplied},
 			refuse: []string{"accepted", "Approved", "approved "},
 			probe:  "approved\n" + strings.Repeat("x", 100),
 		},
@@ -386,23 +392,34 @@ func TestDecisionLogEntry_Validate_HoldsTheFR004Pairing(t *testing.T) {
 		settledBy  string
 		settlement string
 		ok         bool
+		// shape installs what the settlement's value implies, for the
+		// values a bare entry can no longer carry: different_choice is a
+		// verdict against a proposal, so its rows carry both sides of
+		// the choice — for the pairs that pass, because the shape is
+		// part of passing; for the pairs the pairing refuses, so the
+		// refusal is the crossing's alone, not a missing side's. The
+		// shape test holds the refusal when either side is absent.
+		shape func(*DecisionLogEntry)
 	}{
-		{SettledByOwner, SettlementApproved, true},
-		{SettledByOwner, SettlementRejected, true},
-		{SettledByOwner, SettlementDifferentChoice, true},
-		{SettledByCouncil, SettlementApplied, true},
-		{SettledByRule, SettlementApplied, true},
-		{SettledByOwner, SettlementApplied, false},
-		{SettledByCouncil, SettlementApproved, false},
-		{SettledByCouncil, SettlementRejected, false},
-		{SettledByCouncil, SettlementDifferentChoice, false},
-		{SettledByRule, SettlementApproved, false},
-		{SettledByRule, SettlementRejected, false},
-		{SettledByRule, SettlementDifferentChoice, false},
+		{SettledByOwner, SettlementApproved, true, nil},
+		{SettledByOwner, SettlementRejected, true, nil},
+		{SettledByOwner, SettlementDifferentChoice, true, installDifferentChoice},
+		{SettledByCouncil, SettlementApplied, true, nil},
+		{SettledByRule, SettlementApplied, true, nil},
+		{SettledByOwner, SettlementApplied, false, nil},
+		{SettledByCouncil, SettlementApproved, false, nil},
+		{SettledByCouncil, SettlementRejected, false, nil},
+		{SettledByCouncil, SettlementDifferentChoice, false, installDifferentChoice},
+		{SettledByRule, SettlementApproved, false, nil},
+		{SettledByRule, SettlementRejected, false, nil},
+		{SettledByRule, SettlementDifferentChoice, false, installDifferentChoice},
 	}
 	for _, p := range pairs {
 		e := baseEntry()
 		e.SettledBy, e.Settlement = p.settledBy, p.settlement
+		if p.shape != nil {
+			p.shape(&e)
+		}
 		err := e.validate()
 		if p.ok && err != nil {
 			t.Errorf("validate() with %s/%s = %v, want nil", p.settledBy, p.settlement, err)
@@ -422,6 +439,64 @@ func TestDecisionLogEntry_Validate_HoldsTheFR004Pairing(t *testing.T) {
 	onlyHow.Settlement = SettlementApplied
 	if err := onlyHow.validate(); err != nil {
 		t.Errorf("validate() with %s alone = %v, want nil", SettlementApplied, err)
+	}
+}
+
+// installDifferentChoice gives e both sides of a different choice: the
+// proposal the owner's verdict was different from, frozen as the
+// capture freezes it, and the different decision that verdict put in
+// force. US2 AC3's override is a verdict against a proposal that
+// applied something else, so wherever the settlement carries the
+// value, the shape travels with it.
+func installDifferentChoice(e *DecisionLogEntry) {
+	snapshot := newProposalSnapshot(baseProposal())
+	e.Proposal = &snapshot
+	e.Applied = &Decision{
+		Case:    e.CaseID,
+		Kind:    DecideLinkFix,
+		FixPR:   42,
+		Summary: "link #42 to #40",
+		By:      "owner",
+	}
+}
+
+func TestDecisionLogEntry_Validate_HoldsTheDifferentChoiceShape(t *testing.T) {
+	// US2 AC3: a different_choice is a verdict against a proposal, so
+	// the entry must carry both sides of the choice — the proposal as
+	// emitted, the thing the owner's verdict was different from
+	// (FR-003), and the different decision that verdict put in force
+	// (FR-005). An entry missing either side is a half-recorded
+	// override: it never reaches the file on the write path, and the
+	// read path reads it as corrupt, never as history. The shape is the
+	// settlement value's, not the pairing's — it fires on the value
+	// alone — so an entry whose settler is absent still passes with the
+	// shape intact, the either-field-alone convention the pairing test
+	// above holds.
+	tests := []struct {
+		name   string
+		mutate func(*DecisionLogEntry)
+		ok     bool
+	}{
+		{"both sides of the choice", func(e *DecisionLogEntry) {}, true},
+		{"no proposal to be different from", func(e *DecisionLogEntry) { e.Proposal = nil }, false},
+		{"nothing applied", func(e *DecisionLogEntry) { e.Applied = nil }, false},
+		{"no settler recorded", func(e *DecisionLogEntry) { e.SettledBy = "" }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := baseEntry()
+			e.SettledBy = SettledByOwner
+			e.Settlement = SettlementDifferentChoice
+			installDifferentChoice(&e)
+			tt.mutate(&e)
+			err := e.validate()
+			if tt.ok && err != nil {
+				t.Errorf("validate() = %v, want nil", err)
+			}
+			if !tt.ok && !errors.Is(err, errBadDecisionLogEntry) {
+				t.Errorf("validate() = %v, want the bounds refusal", err)
+			}
+		})
 	}
 }
 
@@ -1750,14 +1825,76 @@ func TestRecordDecision_SettlesTheCaptureIntoTheLog(t *testing.T) {
 	}
 }
 
+func TestRecordDecision_SettlesADifferentChoice(t *testing.T) {
+	// US2 AC3's story end to end: a pending proposal offers one thing
+	// — escalate, with its summary, options and the actions an
+	// escalate carries — and the owner applies another, the link_fix
+	// to a different PR. The one line that lands holds both sides of
+	// the choice: the proposal as emitted (FR-003), the owner's
+	// different decision as applied (FR-005), and the owner's verdict
+	// against the proposal (FR-004). The opinion rides along with its
+	// model (FR-003), the judgment kept even though the owner
+	// overrode it.
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	s.Settlement = SettlementDifferentChoice
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	lines := logLines(t, d.o().StateDir)
+	if len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want the one settlement: %q", len(lines), lines)
+	}
+	var got DecisionLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &got); err != nil {
+		t.Fatalf("the settled line doesn't parse: %v (line: %s)", err, lines[0])
+	}
+	if got.SettledBy != SettledByOwner || got.Settlement != SettlementDifferentChoice {
+		t.Errorf("verdict = %s/%s, want %s/%s (FR-004)",
+			got.SettledBy, got.Settlement, SettledByOwner, SettlementDifferentChoice)
+	}
+	// The proposal the verdict was different from, as emitted.
+	if got.Proposal == nil {
+		t.Fatal("Proposal = nil, want the proposal as emitted (FR-003)")
+	}
+	if got.Proposal.Kind != DecideEscalate {
+		t.Errorf("Proposal.Kind = %q, want the supervisor's %q, not the owner's choice", got.Proposal.Kind, DecideEscalate)
+	}
+	if got.Proposal.Summary != s.Proposal.Decision.Summary {
+		t.Errorf("Proposal.Summary = %q, want %q", got.Proposal.Summary, s.Proposal.Decision.Summary)
+	}
+	if !slices.Equal(got.Proposal.Options, s.Proposal.Decision.Options) {
+		t.Errorf("Proposal.Options = %v, want %v", got.Proposal.Options, s.Proposal.Decision.Options)
+	}
+	if len(got.Proposal.Actions) != 2 {
+		t.Fatalf("Proposal.Actions = %+v, want the escalate's two (FR-003)", got.Proposal.Actions)
+	}
+	if got.Proposal.Actions[0].Kind != CaseActionRerunWorkflow || got.Proposal.Actions[0].RunID != 12345 ||
+		!slices.Equal(got.Proposal.Actions[0].PRNumbers, []int64{40, 41}) {
+		t.Errorf("Proposal.Actions[0] = %+v, want the rerun over PRs 40, 41", got.Proposal.Actions[0])
+	}
+	// The owner's different choice, as applied.
+	if got.Applied == nil {
+		t.Fatal("Applied = nil, want the owner's different decision (US2 AC3)")
+	}
+	if got.Applied.Kind != DecideLinkFix || got.Applied.FixPR != 42 {
+		t.Errorf("Applied = %s #%d, want the link_fix to #42 — not the proposal's escalate", got.Applied.Kind, got.Applied.FixPR)
+	}
+	// The opinion retained with its model (FR-003).
+	if len(got.Opinions) != 1 || got.Opinions[0].Model != "provider/model" || got.Opinions[0].Text != "the rerun is safe" {
+		t.Errorf("Opinions = %+v, want the one opinion as emitted, model and all (FR-003)", got.Opinions)
+	}
+}
+
 func TestRecordDecision_RefusesASettlementPastTheBounds(t *testing.T) {
 	// The capture fails closed: no who, no how, a value either set
-	// doesn't know, or a pair that crosses FR-004's settler-settlement
+	// doesn't know, a pair that crosses FR-004's settler-settlement
 	// pairing — an owner's verdict can't ride a rule's or council's
 	// applied, and neither a rule nor the council can claim the owner's
-	// verdict — and the settlement never reaches the file. The refusal
-	// happens before anything is minted or opened, so each case leaves
-	// a fresh state dir with no log in it.
+	// verdict — or a different_choice missing a side of the choice it
+	// records, a half-recorded override (US2 AC3) — and the settlement
+	// never reaches the file. The refusal happens before any file is
+	// opened, so each case leaves a fresh state dir with no log in it.
 	tests := []struct {
 		name   string
 		mutate func(*DecisionSettlement)
@@ -1770,6 +1907,14 @@ func TestRecordDecision_RefusesASettlementPastTheBounds(t *testing.T) {
 		{"a rule claiming the owner's approval", func(s *DecisionSettlement) { s.SettledBy = SettledByRule }},
 		{"a council claiming the owner's rejection", func(s *DecisionSettlement) {
 			s.SettledBy, s.Settlement = SettledByCouncil, SettlementRejected
+		}},
+		{"a different choice with no proposal to be different from", func(s *DecisionSettlement) {
+			s.Settlement = SettlementDifferentChoice
+			s.Proposal = nil
+		}},
+		{"a different choice that applied nothing", func(s *DecisionSettlement) {
+			s.Settlement = SettlementDifferentChoice
+			s.Applied = nil
 		}},
 	}
 	for _, tt := range tests {
@@ -2774,11 +2919,12 @@ func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
 	// A line can parse as JSON and still be wrong: the shared gate every
 	// writer runs is the reader's gate too, so a hand-edited line past
 	// the bounds reads as corrupt, never as history — the identity's
-	// bounds here, and FR-004's pairing of who settled with how, which
-	// a hand-edit can cross but a settled entry never would. The forged
-	// line is marshalled straight to the file, the way a hand-edit
-	// would, bypassing the gate the write path runs, and the entries
-	// around it survive whole.
+	// bounds here, FR-004's pairing of who settled with how, and US2
+	// AC3's different_choice shape, each of which a hand-edit can cross
+	// or drop but a settled entry never would. The forged line is
+	// marshalled straight to the file, the way a hand-edit would,
+	// bypassing the gate the write path runs, and the entries around it
+	// survive whole.
 	tests := []struct {
 		name  string
 		forge func(*DecisionLogEntry)
@@ -2789,6 +2935,11 @@ func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
 		{"a settler crossed with its settlement", func(e *DecisionLogEntry) {
 			e.SettledBy, e.Settlement = SettledByOwner, SettlementApplied
 		}, `decisions-log: skipping corrupt entry line 2: invalid decision log entry: an owner settles by approved, rejected or different_choice, never applied (case id: "shared_failure|acme/app|ci")`},
+		{"a different choice without its proposal", func(e *DecisionLogEntry) {
+			e.SettledBy, e.Settlement = SettledByOwner, SettlementDifferentChoice
+			installDifferentChoice(e)
+			e.Proposal = nil
+		}, `decisions-log: skipping corrupt entry line 2: invalid decision log entry: a different choice without the proposal it was different from (case id: "shared_failure|acme/app|ci")`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
