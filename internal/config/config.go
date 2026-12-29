@@ -839,6 +839,11 @@ type EpicsConfig struct {
 	// Pipeline picks, by org, the preferred [pipelines.<name>] for an
 	// approved epic's pieces and their PRs. It wins over Runner.
 	Pipeline map[string]string `toml:"pipeline"`
+	// Labels picks, by label on the epic issue, the preferred
+	// [pipelines.<name>] for an approved epic's pieces and their PRs. It
+	// wins over Pipeline for the org. Keys are GitHub label names;
+	// matching ignores case and surrounding space.
+	Labels map[string]string `toml:"labels"`
 	// OutcomeStall is how long a finished epic's outcome may wait — on a
 	// release or a rollout — before it opens an epic_stall case for you
 	// (issue #1036). A duration string, default "72h"; "0" turns it off.

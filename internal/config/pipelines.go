@@ -86,8 +86,8 @@ func isRunner(r string, agents map[string]AgentConfig) bool {
 	return r == RunnerAgent || r == RunnerFullsend || agent
 }
 
-// checkPipelines warns about [pipelines.*] and [epics] runner and
-// pipeline values that can't work, and copies the pipelines into
+// checkPipelines warns about [pipelines.*] and [epics] runner, pipeline
+// and label values that can't work, and copies the pipelines into
 // cfg.Epics. A runner value that isn't a runner is dropped, so the org
 // keeps the default as before; a pipeline is kept as written, and a step
 // it can't run fails when it would start. Each kind of check is its own
@@ -97,6 +97,7 @@ func checkPipelines(cfg *Config) []string {
 	out = append(out, checkEpicRunners(cfg)...)
 	out = append(out, checkPipelineSteps(cfg)...)
 	out = append(out, checkEpicPipelines(cfg)...)
+	out = append(out, checkEpicLabels(cfg)...)
 	cfg.Epics.Pipelines = cfg.Pipelines
 	return out
 }
@@ -182,6 +183,32 @@ func checkEpicPipelines(cfg *Config) []string {
 		if _, ok := orgKey(cfg.Epics.Runner, org); ok {
 			out = append(out, fmt.Sprintf("config: [epics] names %q in both runner and pipeline; pipeline wins", org))
 		}
+	}
+	return out
+}
+
+// checkEpicLabels warns about [epics.labels] values no [pipelines.<name>]
+// defines, and about labels that differ only in case: a label matches
+// ignoring case, so two such entries can't both apply.
+func checkEpicLabels(cfg *Config) []string {
+	var out []string
+	for _, label := range slices.Sorted(maps.Keys(cfg.Epics.Labels)) {
+		out = append(out, labelWarnings(cfg, label)...)
+	}
+	return out
+}
+
+// labelWarnings is what [epics.labels] says about label that can't work:
+// another label that differs from it only in case, and a pipeline name
+// no [pipelines.<name>] defines.
+func labelWarnings(cfg *Config, label string) []string {
+	name := cfg.Epics.Labels[label]
+	var out []string
+	if first, dup := orgKey(cfg.Epics.Labels, label); dup && first != label {
+		out = append(out, fmt.Sprintf("config: [epics.labels] %q and %q differ only in case; matching ignores case", first, label))
+	}
+	if _, ok := cfg.Pipelines[name]; !ok {
+		out = append(out, fmt.Sprintf("config: [epics.labels] %q maps to %q, which no [pipelines.%s] defines", label, name, name))
 	}
 	return out
 }
