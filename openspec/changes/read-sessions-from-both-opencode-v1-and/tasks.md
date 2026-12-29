@@ -7,8 +7,9 @@
       `opencode` v2 binary, record the pin per
       design D5 (binary version, commit SHA or
       SHA256 checksum, and each fixture's
-      SHA256 in `finish_test.go`'s header
-      comment), and produce
+      SHA256 in
+      `internal/dispatch/testdata/pin.json`),
+      and produce
       `internal/dispatch/testdata/opencode-v2-*.json`
       for session-list and export shapes covering
       each spec scenario, and verify `go test

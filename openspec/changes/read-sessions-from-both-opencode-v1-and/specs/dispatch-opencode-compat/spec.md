@@ -28,14 +28,14 @@ the point of use and parsing both shapes.
 The dispatcher MUST know the OpenCode major
 version for the machine and user it is
 talking to, and MUST read it at the point of
-use (when listing sessions or exporting).
-A cached `ocVersion` that is stale or missing
-MUST be refreshed before the session read.
-A v1 user and a v2 user sharing a host MUST
-be distinguished. A version probe that fails
-or cannot be parsed MUST fail closed: the
-session read is unknown, never ok, and never
-parsed with a stale version.
+use (listing sessions or exporting).
+The version cache is keyed by machine and
+user principal; an entry older than 5 minutes
+is stale. A stale or missing `ocVersion` MUST
+be refreshed before the session read. A v1
+user and a v2 user sharing a host MUST be
+distinguished. A failed or unparseable
+version probe MUST fail closed.
 
 #### Scenario: Version read at point of use
 
@@ -73,14 +73,15 @@ parsed with a stale version.
 
 `rawSession` MUST be filled from either
 OpenCode v1 or v2 `session list --format json`
-output. The change MUST ship fixtures
-captured from a real pinned v2 binary and
-MUST keep v1 fixtures and behaviour
-unchanged. A session list in a shape neither
-the v1 nor the v2 decoder handles MUST make
-the session read fail closed: the operation
-reports unknown, never an empty or partial
-list treated as fact.
+output. Fixtures MUST be captured from a
+real pinned v2 binary; v1 fixtures and
+behaviour stay unchanged. The pin and each
+fixture's SHA256 MUST be recorded in testdata
+metadata, with an integrity test that fails
+on drift. A session list in a shape neither
+decoder handles MUST fail closed: unknown,
+never an empty or partial list treated as
+fact.
 
 #### Scenario: v2 session list parses
 
@@ -88,8 +89,8 @@ list treated as fact.
   captured from the pinned binary
 - **WHEN** the dispatcher lists sessions
 - **THEN** `rawSession` fields `ID`, `Title`,
-  `Directory`, `Created`, `Updated` are
-  populated correctly
+  `Directory`, `Created`, `Updated` each equal
+  the corresponding value in the fixture
 
 #### Scenario: v1 fixtures unchanged
 
@@ -121,8 +122,10 @@ MUST be captured from a real pinned v2 binary.
 
 - **GIVEN** a v2 `export` fixture
 - **WHEN** `judgeSession` reads it
-- **THEN** no parse error occurs and the
-  session is evaluated
+- **THEN** the fixture decodes without error
+  and `judgeSession` returns an outcome whose
+  summary equals the fixture's final assistant
+  text
 
 ### Requirement: Finding the dispatched session works on v2
 
@@ -131,7 +134,10 @@ MUST be captured from a real pinned v2 binary.
 The dispatcher MUST find the dispatched
 session on both v1 and v2, using the session
 list and the dispatch record's title or
-session id.
+session id. Every session id on this path —
+the dispatch record's and the list's — MUST
+be validated per FR-007 before it reaches a
+command, path, or API URL.
 
 #### Scenario: Dispatched session found on v2
 
@@ -163,7 +169,8 @@ usage tokens/cost, and session-level errors
   `providerID`/`modelID` on an assistant
   message
 - **WHEN** `judgeSession` runs
-- **THEN** `outcome.model` is populated
+- **THEN** `outcome.model` equals the
+  fixture's `providerID/modelID`
 
 #### Scenario: Usage on v2
 
@@ -258,9 +265,10 @@ for `humanNeeded`, as it does for v1.
 
 An export in an unknown shape MUST make the
 outcome unknown, never ok. `judgeSession` MUST
-return an outcome with `code == nil` or
-`reason` indicating unknown, and the run MUST
-be `RunUnknown` rather than `RunOK`.
+return an outcome with BOTH `code == nil` AND
+a `reason` recording the unknown shape, and
+the run MUST be `RunUnknown` rather than
+`RunOK`.
 
 #### Scenario: Unknown shape
 
