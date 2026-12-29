@@ -349,6 +349,91 @@ func TestPipelineFor_UnconfirmedLabels(t *testing.T) {
 	}
 }
 
+// A label mapping that can't pick one pipeline fails the start like a
+// runner that can't run (epic-pipeline-routing FR-004/005/006): the
+// runner-unavailable alert carries the piece's ref and the reason, the
+// row needs you, and no fallback pipeline is tried — the org's
+// lean-build is there to catch one.
+func TestRunnerUnavailable_Label(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(d *Dispatcher)
+		why  string
+	}{
+		{"undefined pipeline", func(d *Dispatcher) {
+			d.opts.Epics.Labels = map[string]string{"lean": "nope"}
+			d.epics[0].Labels = []string{"lean"}
+		}, `label "lean" maps to "nope", which no [pipelines.nope] defines`},
+		{"conflicting labels", func(d *Dispatcher) {
+			d.opts.Epics.Pipelines["p1"] = config.Pipeline{"issue": "claude"}
+			d.opts.Epics.Pipelines["p2"] = config.Pipeline{"issue": "agent"}
+			d.opts.Epics.Labels = map[string]string{"a": "p1", "b": "p2"}
+			d.epics[0].Labels = []string{"a", "b"}
+		}, `labels "a"→"p1" and "b"→"p2" conflict`},
+		{"labels not confirmed", func(d *Dispatcher) {
+			d.opts.Epics.Labels = map[string]string{"lean": "lean-build"}
+			d.epics[0].Labels = []string{"lean"}
+			d.epics[0].LabelsKnown = false // a label was mapped but never read
+		}, "epic labels not confirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+			tc.set(d)
+			msgs := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+			if !strings.Contains(msgs, "acme/app#2 didn't start") || !strings.Contains(msgs, tc.why) {
+				t.Errorf("msgs = %s, want the reason %q", msgs, tc.why)
+			}
+			if recs := d.snapshot(); len(recs) != 0 {
+				t.Errorf("started %d runs, want none (no fallback)", len(recs))
+			}
+			down := d.RunnersDown()
+			if len(down) != 1 || down[0].Ref != "acme/app#2" || down[0].Step != "issue" || down[0].Why != tc.why {
+				t.Errorf("RunnersDown = %+v, want acme/app#2's issue step with %q", down, tc.why)
+			}
+			r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+			if r.Stage.Kind != StageNeedsYou || !strings.Contains(r.Stage.Reason, tc.why) {
+				t.Errorf("row = %+v, want needs you with the reason", r.Stage)
+			}
+			// The next pass starts nothing; the plan's stop note says the
+			// piece waits on you.
+			again := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
+			if strings.Contains(again, "started") || len(d.snapshot()) != 0 || !strings.Contains(again, "auto stopped on acme/app#2") {
+				t.Errorf("second pass = %s, want only the stop note", again)
+			}
+		})
+	}
+
+	// A piece whose epic no approved epic answers to — it was re-read or
+	// unapproved after the pass planned the row — fails the same way
+	// (FR-006): the alert carries the ref and "epic not found", and no
+	// fallback runs. The vanish can't be staged inside one AutoDispatch
+	// call without racing it, so the start and noteRunner run here as
+	// the pass would (dispatch.go's autoStart arm).
+	t.Run("epic not found", func(t *testing.T) {
+		d := pipelineDispatcher(t)
+		withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+		row := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+		d.mu.Lock()
+		d.epics = nil // the epic is gone by the time the start runs
+		d.mu.Unlock()
+		_, err := d.startEpicPiece(context.Background(), row)
+		var ru *runnerUnavailableError
+		want := &runnerUnavailableError{Step: config.StepIssue, Why: epicNotFoundWhy}
+		if !errors.As(err, &ru) || *ru != *want {
+			t.Fatalf("startEpicPiece = %v, want %v", err, want)
+		}
+		d.noteRunner(row.Item.Ref(), TaskIssue, err)
+		down := d.RunnersDown()
+		if len(down) != 1 || down[0].Ref != "acme/app#2" || down[0].Step != "issue" || down[0].Why != epicNotFoundWhy {
+			t.Errorf("RunnersDown = %+v, want acme/app#2's issue step with %q", down, epicNotFoundWhy)
+		}
+		if recs := d.snapshot(); len(recs) != 0 {
+			t.Errorf("started %d runs, want none (no fallback)", len(recs))
+		}
+	})
+}
+
 // Lean runs on a piece count as its runs: two without a PR use up
 // max_runs, and a live one holds the epic's active slot.
 func TestPipeline_LeanRunsCount(t *testing.T) {

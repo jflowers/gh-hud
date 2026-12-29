@@ -27,7 +27,10 @@ const pieceNoteMax = 4000
 
 // runnerUnavailableError is a step that didn't start because its runner
 // can't run: the agent isn't configured, doesn't take the step or cover
-// the repo, the step is invalid, or no machine can run the agent.
+// the repo, the step is invalid, or no machine can run the agent — or
+// the pipeline choice itself failed (a mapped label no
+// [pipelines.<name>] defines, two that conflict, epic labels no refresh
+// has confirmed, or an epic that can't be found).
 type runnerUnavailableError struct {
 	Step, Runner, Why string
 }
@@ -42,6 +45,12 @@ type RunnerDown struct {
 	Ref, Step, Runner, Why string
 }
 
+// epicNotFoundWhy is why no pipeline can be picked for a piece whose
+// epic no approved epic answers to: its labels can't be read, so the
+// start fails closed — alert, needs-you row, no fallback — rather than
+// fall back to the org or the default (epic-pipeline-routing FR-006).
+const epicNotFoundWhy = "epic not found"
+
 // pipelineFor is the pipeline an item of epicRef runs under, its name,
 // and why it was chosen — "label:<label> → <pipeline>",
 // "org:<org> → <pipeline>" or "default" — or, when ok is false, why
@@ -55,7 +64,7 @@ type RunnerDown struct {
 func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.Pipeline, string, bool) {
 	e, found := d.approvedEpic(epicRef)
 	if !found {
-		return "", nil, "epic not found", false
+		return "", nil, epicNotFoundWhy, false
 	}
 	if !e.LabelsKnown {
 		// Routing on an unconfirmed label set would act on missing
