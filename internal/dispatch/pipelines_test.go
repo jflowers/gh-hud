@@ -434,6 +434,92 @@ func TestRunnerUnavailable_Label(t *testing.T) {
 	})
 }
 
+// FR-009 (epic-pipeline-routing): a piece's own labels never pick its
+// pipeline, and neither does the supervisor — the hub is the only
+// resolver (design D2). A piece issue carrying `lean` while its epic
+// carries no mapped label runs under the org's pipeline, or the default
+// when the org names none, never the label's; and the supervisor's
+// retry verdict — the one piece answer that starts another run, and one
+// whose schema names no pipeline — restarts the piece the same way.
+func TestPipelineFor_PieceLabelsIgnored(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		org      map[string]string
+		pipeline string
+		why      string
+	}{
+		{"org wins", map[string]string{"acme": "agent-heavy"}, "agent-heavy", "org:acme → agent-heavy"},
+		{"default wins", nil, config.DefaultPipeline, config.DefaultPipeline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			// lean is mapped, and its pipeline is defined and runnable,
+			// so a piece label that (wrongly) routed would name it.
+			d.opts.Epics.Pipelines["agent-heavy"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+			d.opts.Epics.Pipelines["labelled"] = config.Pipeline{"issue": "claude", "ci": "claude"}
+			d.opts.Epics.Labels = map[string]string{"lean": "labelled"}
+			d.opts.Epics.Pipeline = tc.org
+			// The epic carries no label; withEpic counts its labels as read.
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+
+			piece := model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: 2, Labels: []string{"lean"}}
+			name, p, why, ok := d.pipelineFor("acme/app#100", piece)
+			if name != tc.pipeline || why != tc.why || !ok {
+				t.Errorf("pipelineFor = %q, %q, %v, want %q, %q, true", name, why, ok, tc.pipeline, tc.why)
+			}
+			run, err := d.stepTask(name, p, why, ok, config.StepIssue, piece)
+			if err != nil || run != TaskIssue {
+				t.Errorf("stepTask = %q, %v, want the plain %s task on agent", run, err, config.StepIssue)
+			}
+		})
+	}
+
+	// The supervisor's retry verdict restarts the piece through the same
+	// hub resolution: the piece still carries `lean`, the restart goes
+	// the org pipeline's way — opencode, which waits on the checkout —
+	// and never asks the label's lean runner. A label that (wrongly)
+	// routed would leave the piece's issue step in RunnersDown: claude's
+	// machines name no dispatch machine.
+	t.Run("supervisor retry keeps the org pipeline", func(t *testing.T) {
+		f := &fakeSupervisor{answers: [][]byte{
+			verdictJSON("retry", "The tests need a database.", "Start the test database first."),
+		}}
+		d := pipelineDispatcher(t)
+		d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose", TimeoutSecs: 30}
+		d.supervisorRun = f.run
+		d.opts.Epics.Pipeline = map[string]string{"acme": "agent-heavy"}
+		d.opts.Epics.Pipelines["agent-heavy"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+		d.opts.Epics.Pipelines["labelled"] = config.Pipeline{"issue": "claude", "ci": "claude"}
+		d.opts.Epics.Labels = map[string]string{"lean": "labelled"}
+		claude := d.opts.Agents["claude"]
+		claude.Machines = []string{"lap9"}
+		d.opts.Agents["claude"] = claude
+		now := time.Now()
+		withEpic(d, now.Add(-time.Hour), node(2, epic.NodeReady))
+		run := pieceRun(d, "acme/app#2", now.Add(-10*time.Minute), now.Add(-time.Minute), "done?")
+		checkedAt(d, now)
+		d.epicPass()
+		if rep := verdict(t, d, "acme/app#2"); rep.Verdict != epic.VerdictRetry {
+			t.Fatalf("verdict = %+v, want retry", rep)
+		}
+
+		piece := model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: 2, Labels: []string{"lean"}}
+		msgs := strings.Join(d.AutoDispatch(context.Background(), []model.Item{piece}), "\n")
+		if !strings.Contains(msgs, "no checkout of acme/app") {
+			t.Errorf("msgs = %s, want the org pipeline's opencode start (no checkout)", msgs)
+		}
+		if down := d.RunnersDown(); len(down) != 0 {
+			t.Errorf("RunnersDown = %+v, want none: the label's lean runner was never asked", down)
+		}
+		if recs := d.snapshot(); len(recs) != 1 {
+			t.Errorf("started %d runs, want only the reviewed one", len(recs))
+		}
+		if r := rowsByRef(d.Plan([]model.Item{piece}, []Run{run}))["acme/app#2"]; r.Stage.Kind != StageWait {
+			t.Errorf("row = %+v, want waiting on the checkout", r.Stage)
+		}
+	})
+}
+
 // Lean runs on a piece count as its runs: two without a PR use up
 // max_runs, and a live one holds the epic's active slot.
 func TestPipeline_LeanRunsCount(t *testing.T) {
