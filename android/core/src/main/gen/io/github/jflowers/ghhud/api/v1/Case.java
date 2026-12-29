@@ -24,6 +24,9 @@ public  final class Case extends
     repo_ = "";
     check_ = "";
     note_ = "";
+    waitReason_ = "";
+    waitCode_ = "";
+    waitKind_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -589,6 +592,247 @@ public  final class Case extends
     checkByteStringIsUtf8(value);
     note_ = value.toStringUtf8();
 
+  }
+
+  public static final int WAITING_FIELD_NUMBER = 11;
+  private boolean waiting_;
+  /**
+   * <pre>
+   * waiting: the case's supervisor kind can't run — the harness failed —
+   * and the case waits on you (supervisor-claude-backend FR-005).
+   * wait_reason names why, sanitized; wait_code is FR-006's canonical
+   * reason code and wait_kind the supervisor kind its runner-unavailable
+   * alert dedups on; wait_retry_at is the scheduled retry (unset when
+   * none is).
+   * </pre>
+   *
+   * <code>bool waiting = 11 [json_name = "waiting"];</code>
+   * @return The waiting.
+   */
+  @java.lang.Override
+  public boolean getWaiting() {
+    return waiting_;
+  }
+  /**
+   * <pre>
+   * waiting: the case's supervisor kind can't run — the harness failed —
+   * and the case waits on you (supervisor-claude-backend FR-005).
+   * wait_reason names why, sanitized; wait_code is FR-006's canonical
+   * reason code and wait_kind the supervisor kind its runner-unavailable
+   * alert dedups on; wait_retry_at is the scheduled retry (unset when
+   * none is).
+   * </pre>
+   *
+   * <code>bool waiting = 11 [json_name = "waiting"];</code>
+   * @param value The waiting to set.
+   */
+  private void setWaiting(boolean value) {
+    
+    waiting_ = value;
+  }
+  /**
+   * <pre>
+   * waiting: the case's supervisor kind can't run — the harness failed —
+   * and the case waits on you (supervisor-claude-backend FR-005).
+   * wait_reason names why, sanitized; wait_code is FR-006's canonical
+   * reason code and wait_kind the supervisor kind its runner-unavailable
+   * alert dedups on; wait_retry_at is the scheduled retry (unset when
+   * none is).
+   * </pre>
+   *
+   * <code>bool waiting = 11 [json_name = "waiting"];</code>
+   */
+  private void clearWaiting() {
+
+    waiting_ = false;
+  }
+
+  public static final int WAIT_REASON_FIELD_NUMBER = 12;
+  private java.lang.String waitReason_;
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @return The waitReason.
+   */
+  @java.lang.Override
+  public java.lang.String getWaitReason() {
+    return waitReason_;
+  }
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @return The bytes for waitReason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWaitReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(waitReason_);
+  }
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @param value The waitReason to set.
+   */
+  private void setWaitReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    waitReason_ = value;
+  }
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   */
+  private void clearWaitReason() {
+
+    waitReason_ = getDefaultInstance().getWaitReason();
+  }
+  /**
+   * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+   * @param value The bytes for waitReason to set.
+   */
+  private void setWaitReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    waitReason_ = value.toStringUtf8();
+
+  }
+
+  public static final int WAIT_CODE_FIELD_NUMBER = 13;
+  private java.lang.String waitCode_;
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @return The waitCode.
+   */
+  @java.lang.Override
+  public java.lang.String getWaitCode() {
+    return waitCode_;
+  }
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @return The bytes for waitCode.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWaitCodeBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(waitCode_);
+  }
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @param value The waitCode to set.
+   */
+  private void setWaitCode(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    waitCode_ = value;
+  }
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   */
+  private void clearWaitCode() {
+
+    waitCode_ = getDefaultInstance().getWaitCode();
+  }
+  /**
+   * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+   * @param value The bytes for waitCode to set.
+   */
+  private void setWaitCodeBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    waitCode_ = value.toStringUtf8();
+
+  }
+
+  public static final int WAIT_KIND_FIELD_NUMBER = 14;
+  private java.lang.String waitKind_;
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @return The waitKind.
+   */
+  @java.lang.Override
+  public java.lang.String getWaitKind() {
+    return waitKind_;
+  }
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @return The bytes for waitKind.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getWaitKindBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(waitKind_);
+  }
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @param value The waitKind to set.
+   */
+  private void setWaitKind(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    waitKind_ = value;
+  }
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   */
+  private void clearWaitKind() {
+
+    waitKind_ = getDefaultInstance().getWaitKind();
+  }
+  /**
+   * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+   * @param value The bytes for waitKind to set.
+   */
+  private void setWaitKindBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    waitKind_ = value.toStringUtf8();
+
+  }
+
+  public static final int WAIT_RETRY_AT_FIELD_NUMBER = 15;
+  private com.google.protobuf.Timestamp waitRetryAt_;
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   */
+  @java.lang.Override
+  public boolean hasWaitRetryAt() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getWaitRetryAt() {
+    return waitRetryAt_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : waitRetryAt_;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   */
+  private void setWaitRetryAt(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    waitRetryAt_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeWaitRetryAt(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (waitRetryAt_ != null &&
+        waitRetryAt_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      waitRetryAt_ =
+        com.google.protobuf.Timestamp.newBuilder(waitRetryAt_).mergeFrom(value).buildPartial();
+    } else {
+      waitRetryAt_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+   */
+  private void clearWaitRetryAt() {
+    waitRetryAt_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Case parseFrom(
@@ -1279,6 +1523,255 @@ public  final class Case extends
       return this;
     }
 
+    /**
+     * <pre>
+     * waiting: the case's supervisor kind can't run — the harness failed —
+     * and the case waits on you (supervisor-claude-backend FR-005).
+     * wait_reason names why, sanitized; wait_code is FR-006's canonical
+     * reason code and wait_kind the supervisor kind its runner-unavailable
+     * alert dedups on; wait_retry_at is the scheduled retry (unset when
+     * none is).
+     * </pre>
+     *
+     * <code>bool waiting = 11 [json_name = "waiting"];</code>
+     * @return The waiting.
+     */
+    @java.lang.Override
+    public boolean getWaiting() {
+      return instance.getWaiting();
+    }
+    /**
+     * <pre>
+     * waiting: the case's supervisor kind can't run — the harness failed —
+     * and the case waits on you (supervisor-claude-backend FR-005).
+     * wait_reason names why, sanitized; wait_code is FR-006's canonical
+     * reason code and wait_kind the supervisor kind its runner-unavailable
+     * alert dedups on; wait_retry_at is the scheduled retry (unset when
+     * none is).
+     * </pre>
+     *
+     * <code>bool waiting = 11 [json_name = "waiting"];</code>
+     * @param value The waiting to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaiting(boolean value) {
+      copyOnWrite();
+      instance.setWaiting(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * waiting: the case's supervisor kind can't run — the harness failed —
+     * and the case waits on you (supervisor-claude-backend FR-005).
+     * wait_reason names why, sanitized; wait_code is FR-006's canonical
+     * reason code and wait_kind the supervisor kind its runner-unavailable
+     * alert dedups on; wait_retry_at is the scheduled retry (unset when
+     * none is).
+     * </pre>
+     *
+     * <code>bool waiting = 11 [json_name = "waiting"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaiting() {
+      copyOnWrite();
+      instance.clearWaiting();
+      return this;
+    }
+
+    /**
+     * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+     * @return The waitReason.
+     */
+    @java.lang.Override
+    public java.lang.String getWaitReason() {
+      return instance.getWaitReason();
+    }
+    /**
+     * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+     * @return The bytes for waitReason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWaitReasonBytes() {
+      return instance.getWaitReasonBytes();
+    }
+    /**
+     * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+     * @param value The waitReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setWaitReason(value);
+      return this;
+    }
+    /**
+     * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaitReason() {
+      copyOnWrite();
+      instance.clearWaitReason();
+      return this;
+    }
+    /**
+     * <code>string wait_reason = 12 [json_name = "waitReason"];</code>
+     * @param value The bytes for waitReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setWaitReasonBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+     * @return The waitCode.
+     */
+    @java.lang.Override
+    public java.lang.String getWaitCode() {
+      return instance.getWaitCode();
+    }
+    /**
+     * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+     * @return The bytes for waitCode.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWaitCodeBytes() {
+      return instance.getWaitCodeBytes();
+    }
+    /**
+     * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+     * @param value The waitCode to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitCode(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setWaitCode(value);
+      return this;
+    }
+    /**
+     * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaitCode() {
+      copyOnWrite();
+      instance.clearWaitCode();
+      return this;
+    }
+    /**
+     * <code>string wait_code = 13 [json_name = "waitCode"];</code>
+     * @param value The bytes for waitCode to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitCodeBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setWaitCodeBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+     * @return The waitKind.
+     */
+    @java.lang.Override
+    public java.lang.String getWaitKind() {
+      return instance.getWaitKind();
+    }
+    /**
+     * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+     * @return The bytes for waitKind.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getWaitKindBytes() {
+      return instance.getWaitKindBytes();
+    }
+    /**
+     * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+     * @param value The waitKind to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitKind(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setWaitKind(value);
+      return this;
+    }
+    /**
+     * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaitKind() {
+      copyOnWrite();
+      instance.clearWaitKind();
+      return this;
+    }
+    /**
+     * <code>string wait_kind = 14 [json_name = "waitKind"];</code>
+     * @param value The bytes for waitKind to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaitKindBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setWaitKindBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    @java.lang.Override
+    public boolean hasWaitRetryAt() {
+      return instance.hasWaitRetryAt();
+    }
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getWaitRetryAt() {
+      return instance.getWaitRetryAt();
+    }
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    public Builder setWaitRetryAt(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setWaitRetryAt(value);
+      return this;
+      }
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    public Builder setWaitRetryAt(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setWaitRetryAt(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    public Builder mergeWaitRetryAt(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeWaitRetryAt(value);
+      return this;
+    }
+    /**
+     * <code>.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];</code>
+     */
+    public Builder clearWaitRetryAt() {  copyOnWrite();
+      instance.clearWaitRetryAt();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Case)
   }
   @java.lang.Override
@@ -1306,11 +1799,17 @@ public  final class Case extends
             "proposal_",
             "pr_",
             "note_",
+            "waiting_",
+            "waitReason_",
+            "waitCode_",
+            "waitKind_",
+            "waitRetryAt_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0007\b\u1009\u0002\t\u0002" +
-              "\n\u0208";
+              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0007\b\u1009" +
+              "\u0002\t\u0002\n\u0208\u000b\u0007\f\u0208\r\u0208\u000e\u0208\u000f\u1009\u0003" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -50,8 +50,12 @@ const (
 	// AlertReleaseWaiting: a release run waits on your review, which
 	// gh-hud didn't give (#829).
 	AlertReleaseWaiting
-	// AlertRunnerUnavailable: a pipeline step's runner can't run, so the
-	// step didn't start and gh-hud won't run it another way.
+	// AlertRunnerUnavailable: a runner can't run — a pipeline step's, so
+	// the step didn't start and gh-hud won't run it another way, or a
+	// case's supervisor kind (the Claude harness failed: logged out,
+	// rate-limited, missing, its isolated setup, or any other failure)
+	// — and the case waits on you (#1011, supervisor-claude-backend
+	// FR-006).
 	AlertRunnerUnavailable
 )
 
@@ -97,6 +101,14 @@ type Alerter struct {
 	// runnersDown: steps whose runner can't run already alerted, by ref,
 	// step and reason.
 	runnersDown map[string]bool
+	// runnerFails: runner-unavailable alerts already raised, by case,
+	// supervisor kind and canonical reason code — the time each last
+	// alerted, so the dedup window can age. Each pass prunes entries
+	// past the hour the window gives a key, so the map holds live
+	// episodes only: a case that stops waiting and fails again within
+	// the hour stays the one episode FR-006 silences, and a closed
+	// case's key doesn't outlive its window.
+	runnerFails map[string]time.Time
 }
 
 // ReleasesWaiting alerts once per release run attempt that starts
@@ -187,6 +199,61 @@ func (a *Alerter) RunnersDown(downs []dispatch.RunnerDown) []Alert {
 	}
 	a.runnersDown = seen
 	return out
+}
+
+// RunnerUnavailable raises #1011's runner-unavailable alert
+// (supervisor-claude-backend-FR-006): a case's supervisor kind can't
+// run at all — the Claude harness failed (FR-005) — and the case waits
+// on you. One alert per (item, kind, canonical reason code) an hour:
+// the key is the case, the supervisor kind and FR-006's code — never
+// the raw sanitized detail, which rides in the body clipped to 200
+// chars; a different code is a separate key. No first-call seeding:
+// waits live in the dispatcher's memory, so any wait the first pass
+// sees began after gh-hud started and is news. The seen set stays
+// current even with alerts off, so turning them on can't replay the
+// hour that already passed.
+func (a *Alerter) RunnerUnavailable(cases []dispatch.Case, now time.Time) []Alert {
+	var out []Alert
+	// The window is also each key's life: an entry past the hour can
+	// never silence a future alert again — the dedup check below would
+	// let it through — so the pass that walks the cases prunes it, and
+	// the map stays bounded by the failures of the last hour.
+	for k, last := range a.runnerFails {
+		if now.Sub(last) >= time.Hour {
+			delete(a.runnerFails, k)
+		}
+	}
+	for _, c := range cases {
+		if !c.Waiting {
+			continue
+		}
+		key := c.ID + "|" + c.WaitKind + "|" + c.WaitCode
+		if last, ok := a.runnerFails[key]; ok && now.Sub(last) < time.Hour {
+			continue
+		}
+		if a.runnerFails == nil {
+			a.runnerFails = map[string]time.Time{}
+		}
+		a.runnerFails[key] = now
+		if !a.notify {
+			continue
+		}
+		out = append(out, Alert{Type: AlertRunnerUnavailable, Ref: runnerRef(c),
+			Text: "the supervisor can't run " + runnerRef(c) + ": " + clipText(c.WaitReason, 200)})
+	}
+	return out
+}
+
+// runnerRef names a waiting case for its alert: the repo and check a
+// shared group carries, the repo#PR the case kinds that have one.
+func runnerRef(c dispatch.Case) string {
+	if c.PR > 0 {
+		return fmt.Sprintf("%s#%d", c.Repo, c.PR)
+	}
+	if c.Check != "" {
+		return c.Repo + " " + c.Check
+	}
+	return c.Repo
 }
 
 // NewAlerter builds an Alerter from the notify settings in cfg.

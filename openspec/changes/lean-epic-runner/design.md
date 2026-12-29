@@ -200,7 +200,10 @@ No change to counting. A lean run's Record has `Task = issue`, so:
 agent ran with the issue prompt and the epic's context in its note,
 and it lists `Result` and the run's why. The verdicts (`retry`,
 `human`, `drop`, `follow_up`) are unchanged. The supervisor's own
-runs stay on opencode (`askAgent`).
+runs stayed on opencode at the time this change landed;
+`add-claude-code-as-a-supervisor-backend` has since taken up exactly
+that out-of-scope — `[supervisor.kinds.<kind>]` picks the harness per
+kind, `askAgent` resolves it.
 
 ### D7: The auto pass and lean tasks
 

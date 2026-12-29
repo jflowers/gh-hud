@@ -341,3 +341,186 @@ func TestNeedsPersonFindingHoldsUntilANewPush(t *testing.T) {
 		t.Errorf("a new push should lapse the finding: %+v", st)
 	}
 }
+
+// supervisor-claude-backend-FR-005/FR-006: a Claude harness failure on a
+// finding read waits on the PR's ref, keyed on the episode's run — the
+// record stays unread, the wait's reason sitting where a failed read's
+// note would, and the wait is what the hub's alert pass sees. No
+// opencode read starts.
+func TestFindingReadClaudeFailureWaits(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{answers: [][]byte{claudeResult("Please /login to continue", true)}}
+	d := claudeSupervisedKind(t, supKindFinding, "propose", "m", oc, f)
+	pr := failingPR(1, "m1")
+	d.updateTrain([]model.Item{pr})
+	run := ciRun(d, pr, "Build fails on main as well; I didn't change anything.")
+
+	d.superviseRuns()
+	c := itemWaiting(t, d)
+
+	reason := "claude isn't logged in: the run failed: Please /login to continue"
+	if c.ID != "acme/r#1" || c.Kind != CaseSupervisorWait || c.Repo != "acme/r" || c.PR != 1 ||
+		c.WaitKind != supKindFinding || c.WaitCode != "logged-out" || c.WaitReason != reason || !c.Waiting {
+		t.Errorf("wait = %+v, want acme/r#1's finding wait with %q", c, reason)
+	}
+	d.mu.Lock()
+	w := d.supItemWaiting[supItemKey(supKindFinding, "acme/r#1")]
+	var rec Record
+	for _, r := range d.records {
+		if r.Task == TaskCI && r.Ref == "acme/r#1" {
+			rec = r
+		}
+	}
+	d.mu.Unlock()
+	if w.runID != run.ID {
+		t.Errorf("wait's episode = %s, want the run %s it reads", w.runID, run.ID)
+	}
+	if rec.FindingRead || rec.FindingNote != "the supervisor can't read the run: "+reason {
+		t.Errorf("record = %+v, want unread with the wait's reason", rec)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs, want none", n)
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d claude runs, want the one failed read", n)
+	}
+}
+
+// A finding wait never outlives its episode (FR-005): a newer run
+// replaces the one it waits on, and a PR that changed head ends it
+// outright — marked read, so nothing retries a run that no longer is the
+// one the pipeline would read.
+func TestFindingWaitEndsWithTheEpisode(t *testing.T) {
+	newWait := func(t *testing.T) (*Dispatcher, *fakeClaudeSupervisor) {
+		t.Helper()
+		oc := &fakeSupervisor{}
+		f := &fakeClaudeSupervisor{answers: [][]byte{claudeResult("Please /login to continue", true)}}
+		d := claudeSupervisedKind(t, supKindFinding, "propose", "m", oc, f)
+		pr := failingPR(1, "m1")
+		d.updateTrain([]model.Item{pr})
+		ciRun(d, pr, "Build fails on main as well; I didn't change anything.")
+		d.superviseRuns()
+		itemWaiting(t, d)
+		return d, f
+	}
+	t.Run("a newer run", func(t *testing.T) {
+		d, f := newWait(t)
+		// A newer run that already carries its finding is never read; the
+		// waited episode is history.
+		ciRun(d, failingPR(1, "m1"), `gh-hud-finding: {"kind":"blocked_by_base","check":"Build"}`)
+		d.superviseRuns()
+		if ws := d.SupervisorWaits(); len(ws) != 0 {
+			t.Errorf("waits = %+v, want none: the episode was replaced", ws)
+		}
+		if n := len(f.calls()); n != 1 {
+			t.Errorf("%d claude runs, want no re-read of history", n)
+		}
+	})
+	t.Run("the PR changed", func(t *testing.T) {
+		d, f := newWait(t)
+		moved := failingPR(1, "m1")
+		moved.HeadOID = "hnew"
+		d.updateTrain([]model.Item{moved})
+		d.superviseRuns()
+		if ws := d.SupervisorWaits(); len(ws) != 0 {
+			t.Errorf("waits = %+v, want none: the PR moved on", ws)
+		}
+		d.mu.Lock()
+		var rec Record
+		for _, r := range d.records {
+			if r.Task == TaskCI && r.Ref == "acme/r#1" {
+				rec = r
+			}
+		}
+		d.mu.Unlock()
+		if !rec.FindingRead || rec.FindingNote != "the PR changed before the supervisor read the run" {
+			t.Errorf("record = %+v, want read with why the wait ended", rec)
+		}
+		if n := len(f.calls()); n != 1 {
+			t.Errorf("%d claude runs, want none after the PR moved on", n)
+		}
+	})
+}
+
+// supervisor-claude-backend-FR-007's timed-retry chain within one finding
+// episode: a rate limit with a reset 90s out schedules exactly one retry
+// (the clamped delay plus 0–10% jitter), the gate holds until then, a
+// second rate-limit event schedules exactly one more, and a third
+// schedules nothing — the record waits for the owner, and opencode never
+// takes over. The episode's run keys the count.
+func TestFindingReadClaudeRateLimitSchedulesOneRetry(t *testing.T) {
+	oc := &fakeSupervisor{}
+	rateLimited := func() []byte {
+		reset := time.Now().Add(90 * time.Second).UTC().Format(time.RFC3339)
+		return claudeResult("usage limit reached: resets at "+reset, true)
+	}
+	f := &fakeClaudeSupervisor{answers: [][]byte{rateLimited(), rateLimited(), rateLimited()}}
+	d := claudeSupervisedKind(t, supKindFinding, "propose", "m", oc, f)
+	pr := failingPR(1, "m1")
+	d.updateTrain([]model.Item{pr})
+	ciRun(d, pr, "Build fails on main as well; I didn't change anything.")
+	key := supItemKey(supKindFinding, "acme/r#1")
+	dueNow := func() {
+		t.Helper()
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		w := d.supItemWaiting[key]
+		w.retryAt = time.Now().Add(-time.Second)
+		d.supItemWaiting[key] = w
+	}
+
+	// Event one: one retry scheduled after the reset, with jitter.
+	t0 := time.Now()
+	d.superviseRuns()
+	c := itemWaiting(t, d)
+	if c.WaitCode != "rate-limited" {
+		t.Fatalf("wait code = %q, want rate-limited", c.WaitCode)
+	}
+	if !strings.Contains(c.WaitReason, "one retry scheduled") {
+		t.Errorf("reason = %q, want it to say a retry is scheduled", c.WaitReason)
+	}
+	if !c.WaitRetryAt.After(t0.Add(89*time.Second)) || !c.WaitRetryAt.Before(t0.Add(101*time.Second)) {
+		t.Errorf("retry at %s, want 90–99s (clamped delay + 0–10%% jitter) after %s",
+			c.WaitRetryAt.Format(time.RFC3339), t0.Format(time.RFC3339))
+	}
+	// Before the reset the gate holds: no second run.
+	d.superviseRuns()
+	if n := len(f.calls()); n != 1 {
+		t.Fatalf("%d claude runs before the reset, want 1", n)
+	}
+
+	// After the reset the one retry runs; a second rate limit is a second
+	// event and schedules exactly one more clamped retry.
+	dueNow()
+	t1 := time.Now()
+	d.superviseRuns()
+	c = itemWaiting(t, d)
+	if n := len(f.calls()); n != 2 {
+		t.Fatalf("%d claude runs, want the retry", n)
+	}
+	if !strings.Contains(c.WaitReason, "one retry scheduled") {
+		t.Errorf("reason = %q, want the second event's retry", c.WaitReason)
+	}
+	if !c.WaitRetryAt.After(t1.Add(89*time.Second)) || !c.WaitRetryAt.Before(t1.Add(101*time.Second)) {
+		t.Errorf("second retry at %s, want 90–99s after %s", c.WaitRetryAt.Format(time.RFC3339), t1.Format(time.RFC3339))
+	}
+
+	// The third event schedules nothing: the record waits for the owner,
+	// and the next pass runs nothing — no third retry.
+	dueNow()
+	d.superviseRuns()
+	c = itemWaiting(t, d)
+	if n := len(f.calls()); n != 3 {
+		t.Fatalf("%d claude runs, want the third event's", n)
+	}
+	if !strings.Contains(c.WaitReason, "rate-limited twice already: waiting for you") {
+		t.Errorf("reason = %q, want the budget spent", c.WaitReason)
+	}
+	if !c.WaitRetryAt.IsZero() {
+		t.Errorf("retry at %s, want nothing scheduled", c.WaitRetryAt)
+	}
+	d.superviseRuns()
+	if n := len(f.calls()); n != 3 {
+		t.Fatalf("%d claude runs after the budget, want no fourth", n)
+	}
+}

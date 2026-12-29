@@ -284,6 +284,9 @@ func (d *Dispatcher) findingReviewsLocked() {
 	}
 	seen := map[string]bool{}
 	changed := false
+	// live is each PR whose run this pass would read, and the run it
+	// would read: the sweep below keys an item wait's life on it.
+	live := map[string]string{}
 	for i := len(d.records) - 1; i >= 0; i-- {
 		rec := &d.records[i]
 		if rec.Task != TaskCI || seen[rec.Ref] {
@@ -291,24 +294,51 @@ func (d *Dispatcher) findingReviewsLocked() {
 		}
 		seen[rec.Ref] = true
 		if rec.FindingRead || rec.Basis == nil || !finished(*rec) || rec.Unread || rec.ExitCode == nil {
+			// A newer run ends the waited episode for good: the old
+			// record is history, and the next failure starts fresh.
+			if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok && w.runID != runID(*rec) {
+				delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
+			}
 			continue
 		}
 		id := runID(*rec)
+		live[rec.Ref] = id
 		if d.findingReviewing[id] || len(d.findingReviewing) >= supervisorMaxRunning {
 			continue
 		}
 		if time.Since(recordEnd(*rec)) > findingReviewWindow || rec.HumanNeeded || len(rec.Pushed) > 0 {
+			// Terminal: no retry can ever run, so the wait ends here —
+			// and the record keeps the wait's reason, the note a failed
+			// read would have left.
+			if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
+				rec.FindingRead, rec.FindingNote = true, "the supervisor couldn't read the run: "+clip(w.reason, 200)
+				changed = true
+			}
+			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref)
 			continue
 		}
 		it, ok := items[rec.Ref]
 		if !ok {
+			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR left the train; nothing waits
 			continue
 		}
 		probe := Finding{Facts: *rec.Basis}
 		if probe.Facts.Head != it.HeadOID || probe.Facts.Base != it.BaseOID {
+			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR changed; the episode is over
 			rec.FindingRead, rec.FindingNote = true, "the PR changed before the supervisor read the run"
 			changed = true
 			continue
+		}
+		// supervisor-claude-backend-FR-005/FR-007: a Claude failure on
+		// this run waits — the next pass re-reads when the wait is
+		// ready, the same contract a case gets. A newer run ends the
+		// episode and the re-read starts fresh.
+		if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
+			if w.runID != id {
+				delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
+			} else if !w.ready(time.Now()) {
+				continue
+			}
 		}
 		if d.findingReviewing == nil {
 			d.findingReviewing = map[string]bool{}
@@ -317,6 +347,18 @@ func (d *Dispatcher) findingReviewsLocked() {
 		brief := findingBrief(*rec, it, d.train.items)
 		r := *rec
 		go d.readFinding(r, id, brief)
+	}
+	// Finding waits whose record can no longer be retried are over:
+	// superseded by a newer run, read, closed, or gone from the train.
+	// One still in flight keeps its wait — the retry it is running
+	// needs the rate count.
+	for k, w := range d.supItemWaiting {
+		if w.kind != supKindFinding || d.findingReviewing[w.runID] {
+			continue
+		}
+		if live[w.item] != w.runID {
+			delete(d.supItemWaiting, k)
+		}
 	}
 	if changed {
 		_ = d.saveStateLocked()
@@ -341,7 +383,7 @@ func (d *Dispatcher) readFinding(rec Record, id, brief string) {
 	defer cancel()
 	var f Finding
 	var none string
-	log, err := d.askAgent(ctx, "gh-hud finding: "+rec.Ref, brief, "finding-"+shortHash(id), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindFinding, rec.Ref, "gh-hud finding: "+rec.Ref, brief, "finding-"+shortHash(id), func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err
@@ -375,7 +417,20 @@ func (d *Dispatcher) readFinding(rec Record, id, brief string) {
 		return
 	}
 	r := &d.records[i]
-	r.FindingRead, r.FindingLog = true, log
+	// supervisor-claude-backend-FR-005: a Claude harness failure waits —
+	// the record stays unread and the next pass re-reads when the wait
+	// is ready (FR-007). The note carries the wait's reason where a
+	// failed read's would sit, and FindingPending stays false: the read
+	// is over, the wait is the state.
+	var cf *claudeFail
+	if errors.As(err, &cf) {
+		w := d.waitSupervisorItemLocked(supKindFinding, rec.Ref, id, cf)
+		r.FindingNote = "the supervisor can't read the run: " + clip(w.reason, 200)
+		_ = d.saveStateLocked()
+		return
+	}
+	d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref)
+	r.FindingRead, r.FindingLog = true, run.log
 	switch {
 	case err != nil:
 		r.FindingNote = "the supervisor couldn't read the run: " + clip(err.Error(), 200)
@@ -383,6 +438,9 @@ func (d *Dispatcher) readFinding(rec Record, id, brief string) {
 		r.FindingNote = "supervisor: nothing to record: " + clip(none, findingWhyMax)
 	default:
 		r.Finding = &f
+		// A retry that succeeded clears the note the failed attempt
+		// left: the finding is the record now.
+		r.FindingNote = ""
 		d.supNotes = append(d.supNotes, fmt.Sprintf("supervisor: %s's ci run found %s", rec.Ref, clip(f.Text(), 200)))
 	}
 	_ = d.saveStateLocked()

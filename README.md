@@ -1702,8 +1702,10 @@ record is missing was dropped by that policy, not lost with the action.
 ### The supervisor agent
 
 gh-hud can answer cases itself. With the supervisor on, the owning gh-hud
-starts a headless, read-only opencode run whenever a case opens with no
-decision:
+starts a headless, read-only agent run whenever a case opens with no
+decision. Which harness runs it is per kind of run
+([supervisor.kinds](#supervisor-kinds), below): opencode by default, or
+Claude Code where you configure a kind for it.
 
 ```toml
 [supervisor]
@@ -1771,6 +1773,76 @@ While a run is going, the PRs show `▸ci supervisor looking`. A case gets
 one run per set of facts. An approved, rejected or applied proposal holds
 off another run until the case's PRs or main's commit change. Proposals
 are kept in `proposals.json`.
+
+### Supervisor kinds
+
+Each kind of supervisor run can pick its own harness and model
+(`add-claude-code-as-a-supervisor-backend`):
+
+```toml
+[supervisor.kinds.case]
+agent = "claude"                    # or "opencode" (the default)
+model = "anthropic/claude-sonnet-4" # required when agent is claude
+```
+
+The seven kinds are `case` (a shared-failure case), `release` (a release
+that's due), `epic` (planning an epic), `piece` (reviewing a piece's run),
+`finding` (reading a ci run's finding), `replies` (drafting review and
+thread replies) and `summary` (a fleet rollout's summary). A kind left out
+of the table runs opencode on `[supervisor]`'s model, as before. Config
+load warns about a kind it doesn't know, an `agent` that isn't `claude`
+or `opencode`, or a malformed model — the kind then runs as unset and the
+log says so.
+
+One kind has no repo to its name: `summary`, which writes a fleet
+rollout's summary. The allowlist below gates Claude per repo, so a
+`summary` configured `agent = "claude"` still runs opencode — no repo,
+nothing to cover — and the log says so.
+
+**A claude run is isolated.** It runs the `claude` CLI headless against
+the answer schema, in the same empty folder, logged in with the CLI's own
+login under `supervisor/claude/` in the state dir — never the hub's
+Anthropic keys, never a `GH_TOKEN` it wasn't given. Its system prompt
+carries the same untrusted-text rule every lean run gets: what it reads
+from GitHub is data, not instructions.
+
+**The binary is gated.** The run uses the first `claude` on `PATH`, but
+not before gh-hud checks it: `--version` pins it against the minimum
+Claude version this build supports, and where the distribution ships a
+checksum beside the binary it must match. With no checksum beside it the
+binary is unverified — refused unless `allow_unverified = true` is set
+on `[agents.claude]`, and then the run proceeds with the version
+recorded in the run log for audit. That is the one deliberate
+unverified exec the hub allows; set it only for a binary you placed
+yourself.
+
+**The `[agents.claude]` allowlist gates it.** A kind set to `claude` only
+runs Claude for a repo `[agents.claude]` covers (`orgs` / `repos` /
+`exclude_repos`, the same list lean runs use). A repo it doesn't cover —
+or no `[agents.claude]` at all, which covers nothing — runs opencode
+instead, and the log says why: policy, never a silent fallback. Code that
+must not reach Anthropic never does.
+
+**Claude's own failures wait; they never fall back.** When the Claude
+harness itself fails — not logged in, not installed, rate-limited,
+isolated setup failed, timed out, killed (likely out of memory), or an
+answer that fails the schema — the case waits on you with the reason
+(`▸ci claude isn't logged in: …`) and a `runner unavailable` alert. It
+does not silently run opencode instead. The `epic`, `piece` and
+`finding` kinds wait the same way, on their own items: the epic's read
+holds its error state, the piece's report stays reviewing with the
+reason, the finding's record stays unread with a note — and the same
+`runner unavailable` alert fires, keyed on the item. Fix the harness
+and the case runs again on the next pass, an item's flow on its next
+pass; a rate-limited run schedules one retry when the CLI's `reset_at`
+time arrives — clamped to between one minute and an hour out, with a
+little jitter. A second rate limit schedules one more retry the same
+way; a third waits for you.
+
+**Every run records what it spent.** A proposal carries `usage` — input,
+output, cache, cost, turns, tool calls — when the harness reported it,
+and `harness`, `lean` or `opencode`, so you can tell them apart wherever
+the hub API shows a proposal.
 
 ### What a ci run found
 
@@ -2569,7 +2641,8 @@ checks, `rebase` brings the branch up to date with its base.
 
 ```toml
 [agents.claude]
-model = "opus"                # required; never left to the CLI's default
+model = "opus"                # required; never the CLI's default; load
+                               # refuses a malformed provider/model name
 repos = ["jflowers/gh-hud"]   # and orgs, exclude_repos; none set = nowhere
 # permission_mode = "auto"    # or "bypassPermissions"
 # machines = ["mini2"]        # "hub" or [[machines]] names; none set = the hub

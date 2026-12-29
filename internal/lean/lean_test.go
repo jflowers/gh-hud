@@ -335,8 +335,9 @@ func TestArgs_Boundary(t *testing.T) {
 	}
 }
 
-// writeClaude puts a fake claude binary running script on PATH.
-func writeClaude(t *testing.T, script string) {
+// writeClaude puts a fake claude binary running script on PATH, and
+// returns its path — the checksum sidecar tests write beside it.
+func writeClaude(t *testing.T, script string) string {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
@@ -344,6 +345,7 @@ func writeClaude(t *testing.T, script string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin
 }
 
 func TestReady(t *testing.T) {

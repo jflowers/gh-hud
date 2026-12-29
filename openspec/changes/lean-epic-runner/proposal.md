@@ -56,7 +56,9 @@ followed up in #1010; and Records gain an `Epic` field.
   Full slots are not this: the row waits, as now.
 - Lean piece runs count as the piece's runs: `max_runs`, `max_active`,
   the run budget, and the supervisor's review, whose brief names the
-  harness. The supervisor's own agents stay on opencode.
+  harness. The supervisor's own agents stayed on opencode while this
+  change was in scope; `add-claude-code-as-a-supervisor-backend` has
+  since picked that up.
 - The auto pass still never chooses a lean task by itself: plan rows
   keep the base task, and only a pipeline the owner configured turns a
   piece's step into a lean run.

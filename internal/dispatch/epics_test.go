@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -392,5 +393,103 @@ func TestBodyHashIgnoresCheckboxes(t *testing.T) {
 	}
 	if bodyHash(a) == bodyHash(a+"- [ ] #3 three\n") {
 		t.Error("a new piece didn't change the hash")
+	}
+}
+
+// claudeEpicSetup wires an epic-read dispatcher whose epic kind runs on
+// the claude harness: oc records any opencode run (there must be none), f
+// answers the claude runs, and GitHub serves the epic issue and its
+// pieces.
+func claudeEpicSetup(t *testing.T, oc *fakeSupervisor, f *fakeClaudeSupervisor) *Dispatcher {
+	t.Helper()
+	d := claudeSupervisedKind(t, supKindEpic, "propose", "m", oc, f)
+	g := &fakeGitHub{body: epicBody, nodes: map[string]map[string]any{
+		"acme/app#101": issueNode("first", "CLOSED"),
+		"acme/app#102": issueNode("second", "OPEN"),
+		"acme/app#103": issueNode("third", "OPEN"),
+		"acme/app#104": issueNode("related", "OPEN"),
+		"acme/lib#5":   issueNode("lib piece", "OPEN"),
+	}}
+	d.ghQuery = g.query
+	return d
+}
+
+// supervisor-claude-backend-FR-005/FR-006: a Claude harness failure on an
+// epic's read waits on the epic's ref — no opencode read starts, the epic
+// holds the reason in StateError, and the wait is what the hub's alert
+// pass sees, keyed (item, kind, code) for its hourly dedup. The wait's
+// note names the run's log so the owner can read what the CLI said.
+func TestEpicReadClaudeFailureWaits(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{answers: [][]byte{claudeResult("Please /login to continue", true)}}
+	d := claudeEpicSetup(t, oc, f)
+	ref, err := d.EnrollEpic("acme/app#100")
+	if err != nil || ref != "acme/app#100" {
+		t.Fatalf("enroll: %q %v", ref, err)
+	}
+	c := itemWaiting(t, d)
+
+	reason := "claude isn't logged in: the run failed: Please /login to continue"
+	if c.ID != "acme/app#100" || c.Kind != CaseSupervisorWait || c.Repo != "acme/app" || c.PR != 100 {
+		t.Errorf("wait = %+v, want acme/app#100's supervisor wait", c)
+	}
+	if !c.Waiting || c.WaitKind != supKindEpic || c.WaitCode != "logged-out" || c.WaitReason != reason || !c.WaitRetryAt.IsZero() {
+		t.Errorf("wait = %+v, want a waiting epic with %q", c, reason)
+	}
+	e := d.Epics()[0]
+	if e.State != epic.StateError || e.Plan != nil || e.Error != reason {
+		t.Errorf("epic = %+v, want StateError holding %q", e, reason)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs, want none", n)
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d claude runs, want the one failed read", n)
+	}
+
+	// The wait's note names the run's log.
+	logs := filepath.Join(d.o().StateDir, supervisorDir, "runs")
+	matches, err := filepath.Glob(filepath.Join(logs, "*.jsonl"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("run logs = %v (%v), want the one failed run's", matches, err)
+	}
+	d.mu.Lock()
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	want := "supervisor: acme/app#100 waits: " + reason + " (log: " + matches[0] + ")"
+	if !strings.Contains(strings.Join(notes, "\n"), want) {
+		t.Errorf("notes = %q, want %q", notes, want)
+	}
+}
+
+// A GitHub failure on the read is not a harness failure (FR-005): the
+// epic keeps its own error path — the error is the record, no wait is
+// recorded, nothing alerts, and no claude run ever started. A pass
+// retries nothing: an error with no wait keeps today's behavior.
+func TestEpicReadGitHubFailureWaitsNot(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{}
+	d := claudeSupervisedKind(t, supKindEpic, "propose", "m", oc, f)
+	// ghQuery stays the dispatcher's default: GitHub isn't reachable.
+	ref, _ := d.EnrollEpic("acme/app#100")
+	e := read(t, d, ref)
+	if e.State != epic.StateError || e.Plan != nil || e.Error != "test: GitHub isn't reachable" {
+		t.Fatalf("epic = %+v, want StateError with GitHub's error", e)
+	}
+	if ws := d.SupervisorWaits(); len(ws) != 0 {
+		t.Errorf("waits = %+v, want none: a GitHub failure isn't the harness's", ws)
+	}
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("%d claude runs, want none", n)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs, want none", n)
+	}
+	notes := d.AutoMerge(context.Background(), nil)
+	if !strings.Contains(strings.Join(notes, "\n"), "epic acme/app#100: can't read it: test: GitHub isn't reachable") {
+		t.Errorf("notes = %v, want the read's error recorded", notes)
+	}
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("%d claude runs after a pass, want none: nothing retries a wait-less error", n)
 	}
 }

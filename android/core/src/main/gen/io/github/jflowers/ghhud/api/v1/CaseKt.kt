@@ -302,6 +302,119 @@ public object CaseKt {
     public fun clearNote() {
       _builder.clearNote()
     }
+
+    /**
+     * ```
+     * waiting: the case's supervisor kind can't run — the harness failed —
+     * and the case waits on you (supervisor-claude-backend FR-005).
+     * wait_reason names why, sanitized; wait_code is FR-006's canonical
+     * reason code and wait_kind the supervisor kind its runner-unavailable
+     * alert dedups on; wait_retry_at is the scheduled retry (unset when
+     * none is).
+     * ```
+     *
+     * `bool waiting = 11 [json_name = "waiting"];`
+     */
+    public var waiting: kotlin.Boolean
+      @kotlin.jvm.JvmName("getWaiting")
+        get() = _builder.waiting
+      @kotlin.jvm.JvmName("setWaiting")
+        set(value) {
+        _builder.waiting = value
+      }
+    /**
+     * ```
+     * waiting: the case's supervisor kind can't run — the harness failed —
+     * and the case waits on you (supervisor-claude-backend FR-005).
+     * wait_reason names why, sanitized; wait_code is FR-006's canonical
+     * reason code and wait_kind the supervisor kind its runner-unavailable
+     * alert dedups on; wait_retry_at is the scheduled retry (unset when
+     * none is).
+     * ```
+     *
+     * `bool waiting = 11 [json_name = "waiting"];`
+     */
+    public fun clearWaiting() {
+      _builder.clearWaiting()
+    }
+
+    /**
+     * `string wait_reason = 12 [json_name = "waitReason"];`
+     */
+    public var waitReason: kotlin.String
+      @kotlin.jvm.JvmName("getWaitReason")
+        get() = _builder.waitReason
+      @kotlin.jvm.JvmName("setWaitReason")
+        set(value) {
+        _builder.waitReason = value
+      }
+    /**
+     * `string wait_reason = 12 [json_name = "waitReason"];`
+     */
+    public fun clearWaitReason() {
+      _builder.clearWaitReason()
+    }
+
+    /**
+     * `string wait_code = 13 [json_name = "waitCode"];`
+     */
+    public var waitCode: kotlin.String
+      @kotlin.jvm.JvmName("getWaitCode")
+        get() = _builder.waitCode
+      @kotlin.jvm.JvmName("setWaitCode")
+        set(value) {
+        _builder.waitCode = value
+      }
+    /**
+     * `string wait_code = 13 [json_name = "waitCode"];`
+     */
+    public fun clearWaitCode() {
+      _builder.clearWaitCode()
+    }
+
+    /**
+     * `string wait_kind = 14 [json_name = "waitKind"];`
+     */
+    public var waitKind: kotlin.String
+      @kotlin.jvm.JvmName("getWaitKind")
+        get() = _builder.waitKind
+      @kotlin.jvm.JvmName("setWaitKind")
+        set(value) {
+        _builder.waitKind = value
+      }
+    /**
+     * `string wait_kind = 14 [json_name = "waitKind"];`
+     */
+    public fun clearWaitKind() {
+      _builder.clearWaitKind()
+    }
+
+    /**
+     * `.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];`
+     */
+    public var waitRetryAt: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getWaitRetryAt")
+        get() = _builder.waitRetryAt
+      @kotlin.jvm.JvmName("setWaitRetryAt")
+        set(value) {
+        _builder.waitRetryAt = value
+      }
+    /**
+     * `.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];`
+     */
+    public fun clearWaitRetryAt() {
+      _builder.clearWaitRetryAt()
+    }
+    /**
+     * `.google.protobuf.Timestamp wait_retry_at = 15 [json_name = "waitRetryAt"];`
+     * @return Whether the waitRetryAt field is set.
+     */
+    public fun hasWaitRetryAt(): kotlin.Boolean {
+      return _builder.hasWaitRetryAt()
+    }
+
+    public val CaseKt.Dsl.waitRetryAtOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.waitRetryAtOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Case.copy(block: `io.github.jflowers.ghhud.api.v1`.CaseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Case =
@@ -315,4 +428,7 @@ public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.decisionOrNull: io.gith
 
 public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.proposalOrNull: io.github.jflowers.ghhud.api.v1.Proposal?
   get() = if (hasProposal()) getProposal() else null
+
+public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.waitRetryAtOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasWaitRetryAt()) getWaitRetryAt() else null
 

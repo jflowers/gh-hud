@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -128,6 +129,54 @@ func settled(t *testing.T, d *Dispatcher) Proposal {
 	return Proposal{}
 }
 
+// waiting waits for the case's run to end waiting on the owner (FR-005)
+// and returns the case as the plan shows it. The complement of settled:
+// a harness failure files no proposal, so the case itself is the record.
+// It blocks on the dispatcher's supWaited notification — the run
+// records its wait before it sends — so the snapshot below shows the
+// recorded wait, never a run mid-flight: no polling, no sleeps. The
+// deadline only bounds a failure, so a lost record fails the test
+// instead of hanging it.
+func waiting(t *testing.T, d *Dispatcher) Case {
+	t.Helper()
+	select {
+	case <-d.supWaited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the case never waited")
+	}
+	cs := d.Cases()
+	if len(cs) != 1 || !cs[0].Waiting || cs[0].Supervising {
+		t.Fatalf("cases = %+v, want the one case waiting for the owner", cs)
+	}
+	return cs[0]
+}
+
+// itemWaiting waits for one of the item flows — an epic read, a piece
+// review, a finding read — to record its wait on a Claude harness failure
+// (FR-005) and returns it as SupervisorWaits serves it: the synthesized
+// case, keyed on the item's ref, that the hub's runner-unavailable alert
+// dedups on. Like waiting(), it blocks on the dispatcher's supWaited
+// notification — the wait is recorded before it is sent — so the snapshot
+// below shows the recorded wait, never a run mid-flight. Item waits never
+// join Cases() (an item is not a case the rules raised), so the two lists
+// must not agree here.
+func itemWaiting(t *testing.T, d *Dispatcher) Case {
+	t.Helper()
+	select {
+	case <-d.supWaited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the item never waited")
+	}
+	ws := d.SupervisorWaits()
+	if len(ws) != 1 {
+		t.Fatalf("supervisor waits = %+v, want the one waiting item", ws)
+	}
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Fatalf("cases = %+v, want none: an item wait is not a case", cs)
+	}
+	return ws[0]
+}
+
 const osvCase = "shared_failure|acme/r|OSV"
 
 func osvItems(base string) (a, fix model.Item, items []model.Item) {
@@ -151,6 +200,54 @@ func actOSVCase(t *testing.T, ans []byte) (*Dispatcher, Proposal, model.Item) {
 	a, _, items := osvItems("m1")
 	d.AutoMerge(context.Background(), items)
 	return d, settled(t, d), a
+}
+
+// supervisor-claude-backend-FR-010: an opencode supervisor run's tokens
+// are still recorded. Where the stream carries the messages — in the
+// same shape a session export holds — they're summed onto the proposal
+// with Harness "opencode"; where it carries none, usage stays nil and
+// the harness is still named.
+func TestSupervisorRun_OpencodeUsageRecorded(t *testing.T) {
+	linkFix := func() map[string]any {
+		return map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"}
+	}
+	usageLine := []byte(`{"type":"message","message":{"info":{"role":"assistant","cost":0.5,` +
+		`"tokens":{"total":130,"input":100,"output":20,"reasoning":0,"cache":{"read":4,"write":6}}}}}` + "\n")
+	for _, tc := range []struct {
+		name   string
+		stream []byte
+		want   *RunUsage
+	}{
+		{
+			name:   "the stream carries its messages",
+			stream: append(usageLine, answer(linkFix())...),
+			want:   &RunUsage{Input: 100, Output: 20, CacheRead: 4, CacheWrite: 6, Cost: 0.5, Steps: 1, Sessions: 1},
+		},
+		{
+			name:   "the stream carries none",
+			stream: answer(linkFix()),
+			want:   nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeSupervisor{answers: [][]byte{tc.stream}}
+			d := supervisedDispatcher(t, "act", f)
+			_, _, items := osvItems("m1")
+			d.AutoMerge(context.Background(), items)
+			p := settled(t, d)
+
+			if p.Harness != HarnessOpencode {
+				t.Errorf("harness = %q, want %q", p.Harness, HarnessOpencode)
+			}
+			got := p.Usage
+			if (got == nil) != (tc.want == nil) {
+				t.Fatalf("usage = %+v, want %+v", got, tc.want)
+			}
+			if got != nil && *got != *tc.want {
+				t.Errorf("usage = %+v, want %+v", *got, *tc.want)
+			}
+		})
+	}
 }
 
 func TestSupervisorRunProposeApprove(t *testing.T) {
@@ -889,13 +986,15 @@ func TestParseProposal_UnmarshalsActions(t *testing.T) {
 
 	// FR-005's parse leg: an action a decode can't take — run_id that
 	// isn't a number — refuses the answer like any other parse failure,
-	// naming the field the agent got wrong so the retry can fix it.
+	// naming the field the agent got wrong so the retry can fix it. The
+	// shared schema's strict decode catches it (2.2): same refusal, and
+	// it names the field before the plain Unmarshal ever runs.
 	_, err = parseProposal(answer(map[string]any{"case": osvCase, "kind": "escalate",
 		"summary": "s", "options": []string{"re-run"},
 		"actions": []any{map[string]any{"kind": "rerun_workflow", "label": "Re-run OSV",
 			"repo": "acme/r", "run_id": "not a number"}}}))
-	if err == nil || !strings.Contains(err.Error(), "doesn't parse") || !strings.Contains(err.Error(), "run_id") {
-		t.Errorf("malformed action: err = %v, want a parse refusal naming run_id", err)
+	if err == nil || !strings.Contains(err.Error(), "doesn't match the schema") || !strings.Contains(err.Error(), "run_id") {
+		t.Errorf("malformed action: err = %v, want a schema refusal naming run_id", err)
 	}
 }
 
@@ -1014,12 +1113,13 @@ func TestSupervisorRunRefusedActionRetriedOnce(t *testing.T) {
 			wantRefusal: []string{"action 1: rerun_workflow needs the run_id of the run to re-run"},
 		},
 		{
-			// The parse leg: a run_id that isn't a number fails
-			// parseProposal, and the refusal names the field.
+			// The parse leg: a run_id that isn't a number fails the
+			// shared schema's strict decode, and the refusal names the
+			// field.
 			name:        "parse",
 			first:       escalateWithAction(rerunWithStringRunID),
 			wantCalls:   2,
-			wantRefusal: []string{"the json block doesn't parse", "run_id"},
+			wantRefusal: []string{"the answer doesn't match the schema", "run_id"},
 		},
 		{
 			name:      "valid first answer",
@@ -1151,9 +1251,11 @@ func TestSupervisorRunRefusedActionTwiceNoAnswer(t *testing.T) {
 		t.Errorf("summary = %q", p.Decision.Summary)
 	}
 	// supervisor-answer-FR-003 (#1030): both refusals reach the note —
-	// the out-of-scope repo the first answer carried and the structural
-	// kind the retry tried — joined, not just the last one.
-	wantNote := `refused: action 1: repo "other/r" isn't the case's repo; retry refused: action 1: action kind "merge_pr" isn't one gh-hud runs`
+	// the out-of-scope repo the first answer carried and the untaught
+	// kind the retry tried — joined, not just the last one. The retry's
+	// refusal comes from the shared schema now (2.2): the kind isn't one
+	// the case answer teaches, so the schema's own message names it.
+	wantNote := `refused: action 1: repo "other/r" isn't the case's repo; retry refused: the answer doesn't match the schema: action 1's kind "merge_pr" isn't one the case answer teaches`
 	if p.Note != wantNote {
 		t.Errorf("note = %q, want %q", p.Note, wantNote)
 	}
@@ -1181,7 +1283,7 @@ func TestAskAgent_SingleRefusalWhenRetryNeverRan(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // the run starts under a dead context: one attempt, no retry
 	refusal := errors.New("the answer has no fenced json block")
-	_, err := d.askAgent(ctx, "t", "brief", "x", func([]byte) error { return refusal })
+	_, err := d.askAgent(ctx, supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return refusal })
 	if err == nil || err.Error() != refusal.Error() {
 		t.Errorf("err = %v, want the single refusal %q unchanged", err, refusal)
 	}
@@ -1203,7 +1305,7 @@ func TestAskAgent_JoinedRefusalsAreBounded(t *testing.T) {
 	d := supervisedDispatcher(t, "act", f)
 	var n int
 	var first, retry error
-	_, err := d.askAgent(context.Background(), "t", "brief", "x", func([]byte) error {
+	_, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error {
 		n++
 		refusal := fmt.Errorf("%d: %s", n, strings.Repeat("a", 600))
 		if n == 1 {
@@ -1603,7 +1705,7 @@ func TestSupervisorConfigDir(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{agentText("done")}}
 	d := supervisedDispatcher(t, "propose", f)
 	d.opts.Supervisor.SecondOpinionModels = []string{"deepseek/deepseek-v4"}
-	if _, err := d.askAgent(context.Background(), "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	cfgDir := f.calls()[0].ConfigDir
@@ -1643,7 +1745,7 @@ func TestSupervisorConfigDir(t *testing.T) {
 	d.opts.Supervisor.SecondOpinion = &off
 	d.opts.Supervisor.SecondOpinionModels = nil
 	f.answers = [][]byte{agentText("done")}
-	if _, err := d.askAgent(context.Background(), "t", "brief", "y", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "y", func([]byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	aq, _ = os.ReadFile(filepath.Join(cfgDir, autoQuestionFile))
@@ -1660,5 +1762,185 @@ func TestSupervisorConfigDir(t *testing.T) {
   }
 }` {
 		t.Errorf("off: %s", body)
+	}
+}
+
+// supervisor-claude-backend-FR-001 (design D2/D11): supervisorHarness is the
+// single kind-to-harness resolver — one function turns a kind of supervisor
+// run into the harness and model it runs, with the unset-kind default
+// (opencode on [supervisor]'s model) spelled once. These rows are FR-001's
+// resolution semantics as loaded config leaves them; the wiring tests below
+// prove askAgent consults the resolver on real runs.
+func TestSupervisorHarness_ResolvesPerKind(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		kind    string
+		kinds   map[string]config.SupervisorKindConfig
+		harness string
+		model   string
+	}{
+		{"no kinds table is today's behavior", supKindCase, nil, config.AgentOpencode, "anthropic/claude-opus-4"},
+		{"a kind left unset keeps the default", supKindRelease, map[string]config.SupervisorKindConfig{}, config.AgentOpencode, "anthropic/claude-opus-4"},
+		{"a kind configured claude takes its model", supKindCase,
+			map[string]config.SupervisorKindConfig{"case": {Agent: config.AgentClaude, Model: "anthropic/claude-sonnet-4"}},
+			config.AgentClaude, "anthropic/claude-sonnet-4"},
+		{"a kind configured opencode takes its model", supKindReplies,
+			map[string]config.SupervisorKindConfig{"replies": {Agent: config.AgentOpencode, Model: "deepseek/deepseek-v4"}},
+			config.AgentOpencode, "deepseek/deepseek-v4"},
+		{"a kind with no model keeps [supervisor]'s", supKindEpic,
+			map[string]config.SupervisorKindConfig{"epic": {Agent: config.AgentClaude}},
+			config.AgentClaude, "anthropic/claude-opus-4"},
+		{"a hand-set empty agent means opencode", supKindFinding,
+			map[string]config.SupervisorKindConfig{"finding": {}},
+			config.AgentOpencode, "anthropic/claude-opus-4"},
+		{"another kind's entry never leaks in", supKindSummary,
+			map[string]config.SupervisorKindConfig{"case": {Agent: config.AgentClaude, Model: "deepseek/deepseek-v4"}},
+			config.AgentOpencode, "anthropic/claude-opus-4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A fresh dispatcher per row: each case stands alone, so
+			// one row's config can't leak into the next.
+			d := newTestDispatcher(t, "refuse")
+			d.opts.Supervisor.Model = "anthropic/claude-opus-4"
+			d.opts.Supervisor.Kinds = tc.kinds
+			harness, model := d.supervisorHarness(tc.kind)
+			if harness != tc.harness || model != tc.model {
+				t.Errorf("supervisorHarness(%q) = (%q, %q), want (%q, %q)",
+					tc.kind, harness, model, tc.harness, tc.model)
+			}
+		})
+	}
+}
+
+// The supKind constants and [supervisor.kinds] must name the same seven
+// kinds: a constant outside config.SupervisorKinds() would resolve to the
+// default forever (load warned its entry away), and a config kind no call
+// site passes never applies. This pins the code side of that contract
+// (design D11's drift guard); TestLoadSupervisorKinds pins the config side.
+func TestSupervisorKindNames_MatchConfig(t *testing.T) {
+	for _, k := range []string{supKindCase, supKindRelease, supKindEpic, supKindPiece, supKindFinding, supKindReplies, supKindSummary} {
+		if !slices.Contains(config.SupervisorKinds(), k) {
+			t.Errorf("supKind %q isn't one of config.SupervisorKinds() %v", k, config.SupervisorKinds())
+		}
+	}
+}
+
+// The resolver is live on the run path, not just in isolation: a case kind
+// configured with its own model runs on that model — not [supervisor]'s —
+// and the model reaches the opencode spec askAgent builds. Point askAgent
+// back at [supervisor]'s model and this fails.
+func TestSupervisorRun_PerKindModel(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
+	d := supervisedDispatcher(t, "propose", f)
+	d.opts.Supervisor.Model = "anthropic/claude-opus-4"
+	d.opts.Supervisor.Kinds = map[string]config.SupervisorKindConfig{
+		supKindCase: {Agent: config.AgentOpencode, Model: "deepseek/deepseek-v4"},
+	}
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	settled(t, d)
+	calls := f.calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d runs, want 1", len(calls))
+	}
+	if calls[0].Model != "deepseek/deepseek-v4" {
+		t.Errorf("spec.Model = %q, want the case kind's model", calls[0].Model)
+	}
+}
+
+// The release path threads its kind through the releaseAsk seam: with no
+// test fake standing in, runReleaseCase asks through askAgent, and the
+// release kind's model — not [supervisor]'s — reaches the spec. This pins
+// supKindRelease at that call site.
+func TestRunReleaseCase_KindModel(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{answer(map[string]any{"kind": "release", "tag": "v1.3.0", "summary": "the features are done"})}}
+	d, _ := releaseDispatcher(t, dueRepo())
+	d.supervisorRun = f.run
+	d.opts.Supervisor.Model = "anthropic/claude-opus-4"
+	d.opts.Supervisor.Kinds = map[string]config.SupervisorKindConfig{
+		supKindRelease: {Agent: config.AgentOpencode, Model: "deepseek/deepseek-v4"},
+	}
+	c := releaseCases(d)[0]
+	d.mu.Lock()
+	d.supRunning = map[string]bool{c.ID: true}
+	rc := d.train.release[c.ID]
+	d.mu.Unlock()
+	d.runReleaseCase(c, rc)
+	calls := f.calls()
+	if len(calls) != 1 {
+		t.Fatalf("%d runs, want 1", len(calls))
+	}
+	if calls[0].Model != "deepseek/deepseek-v4" {
+		t.Errorf("spec.Model = %q, want the release kind's model", calls[0].Model)
+	}
+}
+
+// agentBashCommand is an `opencode run --format json` stream whose bash
+// tool claims command c — the stream's record of what the run asked the
+// shell to do, the part opencodeBashCommands harvests (FR-003).
+func agentBashCommand(c string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "tool", "tool": "bash", "state": map[string]any{"input": map[string]any{"command": c}}})
+	return append(line, '\n')
+}
+
+// supervisor-claude-backend-FR-003: the opencode harvest takes the bash
+// claims and only those — text parts, session lines, other tools' events
+// and unparseable lines carry no claim, nor does a bash event with a
+// blank command.
+func TestOpencodeBashCommands(t *testing.T) {
+	out := bytes.Join([][]byte{
+		agentText("reading the logs"),
+		inSession(nil, "s"),
+		agentBashCommand("gh pr view 1 -R acme/r"),
+		agentBashCommand("   "),
+		[]byte(`{"type":"tool","tool":"edit","state":{"input":{"command":"gh pr merge 1 -R acme/r"}}}`),
+		[]byte("not json"),
+	}, []byte("\n"))
+	want := []string{"gh pr view 1 -R acme/r"}
+	if got := opencodeBashCommands(out); !reflect.DeepEqual(got, want) {
+		t.Errorf("opencodeBashCommands = %q, want %q", got, want)
+	}
+}
+
+// supervisor-claude-backend-FR-003: a run that claims a command outside
+// the read-only gh set refuses exactly like a refused answer does — one
+// retry, its prompt carrying the refusal and the command, so the agent
+// sees both what it may run and what it tried. The answer check passes
+// throughout, so the refusal can only come from the claim.
+func TestAskAgent_ClaimedCommandOutsideTheSetRefused(t *testing.T) {
+	refused := bytes.Join([][]byte{
+		agentBashCommand("gh pr merge 1 -R acme/r"),
+		agentText("looked at the logs"),
+	}, []byte("\n"))
+	f := &fakeSupervisor{answers: [][]byte{refused, agentText("clean")}}
+	d := supervisedDispatcher(t, "act", f)
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+		t.Fatalf("askAgent: %v", err)
+	}
+	calls := f.calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d runs, want 2: the refused claim buys exactly one retry", len(calls))
+	}
+	if !strings.Contains(calls[1].Prompt, "claimed command refused") || !strings.Contains(calls[1].Prompt, "gh pr merge 1 -R acme/r") {
+		t.Errorf("retry prompt = %q, want the claimed-command refusal and the command in it", calls[1].Prompt)
+	}
+}
+
+// supervisor-claude-backend-FR-003: a run that claims only read-only
+// commands — a pr's checks, a run's failed-step log — passes: the guard
+// bounds what a run may claim; it never vetoes looking around.
+func TestAskAgent_ClaimedReadOnlyCommandsPass(t *testing.T) {
+	out := bytes.Join([][]byte{
+		agentBashCommand("gh pr checks 12 -R acme/r"),
+		agentBashCommand("gh run view 987654321 -R acme/r --log-failed"),
+		agentText("done looking"),
+	}, []byte("\n"))
+	f := &fakeSupervisor{answers: [][]byte{out}}
+	d := supervisedDispatcher(t, "act", f)
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+		t.Fatalf("askAgent: %v", err)
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d runs, want 1: in-set claims refuse nothing", n)
 	}
 }

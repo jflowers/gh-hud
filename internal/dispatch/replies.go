@@ -183,6 +183,8 @@ func (tp *trainPlan) reviewOverlay(it model.Item, st Stage) Stage {
 		st.Reason = fmt.Sprintf("approve %s?", replyCount(len(s.pending.Decision.Replies), "drafted "))
 	case s.running:
 		st.Reason = "supervisor drafting replies"
+	case s.waiting != nil:
+		st.Reason = clip(s.waiting.reason, 120)
 	}
 	return st
 }
@@ -343,6 +345,7 @@ func (d *Dispatcher) runReviewCase(c Case) {
 
 	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
 	dec := Decision{Case: c.ID, Kind: DecideAnswer, By: supervisorAgentName, Facts: c.CaseFacts}
+	var run agentRun
 	title, url, threads, err := d.prThreads(ctx, c.Repo, c.PR)
 	switch {
 	case err != nil:
@@ -353,7 +356,7 @@ func (d *Dispatcher) runReviewCase(c Case) {
 	default:
 		var ans draftAnswer
 		var drafts []Reply
-		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud replies: %s#%d", c.Repo, c.PR), replyBrief(c, title, url, threads), "replies-"+shortHash(c.ID), func(out []byte) error {
+		run, err = d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud replies: %s#%d", c.Repo, c.PR), replyBrief(c, title, url, threads), "replies-"+shortHash(c.ID), func(out []byte) error {
 			block, err := agentJSON(out)
 			if err != nil {
 				return err
@@ -367,6 +370,14 @@ func (d *Dispatcher) runReviewCase(c Case) {
 		})
 		switch {
 		case err != nil:
+			// supervisor-claude-backend-FR-005: a Claude harness
+			// failure waits for the owner; it never falls back, files
+			// nothing, and no escalation pretends the run answered.
+			var cf *claudeFail
+			if errors.As(err, &cf) {
+				d.waitSupervisorFailure(c, cf)
+				return
+			}
 			p.NoAnswer, p.Note = true, err.Error()
 			dec.Summary = "no replies drafted: the supervisor found no answer: " + clip(err.Error(), 200)
 		case len(drafts) == 0:
@@ -375,6 +386,7 @@ func (d *Dispatcher) runReviewCase(c Case) {
 			dec.Summary, dec.Replies = oneLine(ans.Summary), drafts
 		}
 	}
+	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	p.Decision = dec
 	p.Status = ProposalApplied // nothing to approve: it only says so
 	if len(dec.Replies) > 0 {
@@ -383,6 +395,7 @@ func (d *Dispatcher) runReviewCase(c Case) {
 
 	d.mu.Lock()
 	delete(d.supRunning, c.ID)
+	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
 	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
 	d.proposals = append(d.proposals, p)
 	d.supNotes = append(d.supNotes, proposalNote(p, c))

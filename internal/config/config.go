@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -244,7 +245,9 @@ func Default() *Config {
 
 // SupervisorConfig turns on the supervisor agent: when the rules open a
 // case (a check failing on several of your PRs), gh-hud starts a headless,
-// read-only opencode run that investigates and proposes a decision.
+// read-only agent run that investigates and proposes a decision —
+// opencode by default, Claude Code for a kind [supervisor.kinds.<kind>]
+// configures for it (add-claude-code-as-a-supervisor-backend).
 type SupervisorConfig struct {
 	Enabled bool `toml:"enabled"`
 	// Mode is "propose" (default): a proposal waits for you to approve it;
@@ -264,12 +267,186 @@ type SupervisorConfig struct {
 	// llm.model when that is the supervisor's own model. Empty keeps the
 	// plugin's own settings.
 	SecondOpinionModels []string `toml:"second_opinion_models"`
+	// Kinds picks the harness and model per kind of supervisor run
+	// ([supervisor.kinds.<kind>]: case, release, epic, piece, finding,
+	// replies, summary). A kind left out of the table behaves as before:
+	// opencode, with Model above. Load decodes the table by hand
+	// (decodeSupervisorKinds), because a table that cannot be parsed must
+	// warn, not fail the load: every kind then runs as unset.
+	Kinds map[string]SupervisorKindConfig `toml:"-"`
+}
+
+// SupervisorKindConfig is one [supervisor.kinds.<kind>] table: the harness
+// and model that kind of supervisor run uses, in place of [supervisor]'s
+// opencode default.
+type SupervisorKindConfig struct {
+	// Agent is the harness the kind runs on: AgentClaude ("claude") or
+	// AgentOpencode ("opencode", also what an unset Agent means).
+	Agent string `toml:"agent"`
+	// Model is the model the kind runs, as its harness takes it; empty
+	// keeps [supervisor]'s Model, as an unset kind uses it.
+	Model string `toml:"model"`
+}
+
+// supervisorKinds is the kinds of supervisor run [supervisor.kinds.<kind>]
+// may pick a harness and model for (supervisor-claude-backend-FR-001),
+// the same list dispatch's supKind constants spell (design D11): each
+// kind lives in exactly two places — here and internal/dispatch — and
+// TestSupervisorKindNames_MatchConfig pins the pair together, so a kind
+// only one side knows fails a test, never a run. Unexported so nothing
+// outside config can rearrange it; SupervisorKinds hands out copies.
+var supervisorKinds = []string{"case", "release", "epic", "piece", "finding", "replies", "summary"}
+
+// SupervisorKinds returns the kinds of supervisor run
+// [supervisor.kinds.<kind>] may pick a harness and model for
+// (supervisor-claude-backend-FR-001): case, release, epic, piece,
+// finding, replies, summary. The caller gets a copy — mutating what it
+// hands back can't reach the list the next caller reads — and any kind
+// configured outside it draws a load warning naming it and behaves as
+// unset: no run of a real kind ever reads it.
+func SupervisorKinds() []string {
+	return slices.Clone(supervisorKinds)
 }
 
 // SecondOpinionOn reports whether the supervisor may ask for a second
 // opinion.
 func (s SupervisorConfig) SecondOpinionOn() bool {
 	return s.SecondOpinion == nil || *s.SecondOpinion
+}
+
+// checkSupervisorKinds validates the [supervisor.kinds.<kind>] tables,
+// filling the defaults of the good ones and warning the rest away, each
+// warning naming the kind and the value: a kind outside SupervisorKinds, an
+// Agent other than AgentClaude or AgentOpencode (unset means opencode), or a
+// set Model that misses validModel — the one model-shape check
+// [agents.<name>] models run through too, never a copy beside the supervisor
+// table (supervisor-claude-backend-FR-001). A warned kind behaves as unset:
+// it is dropped, so a run of it keeps today's opencode default. A kind left
+// out of the table is left alone: it keeps today's behavior, opencode with
+// [supervisor]'s model.
+func checkSupervisorKinds(s *SupervisorConfig) []string {
+	var warns []string
+	for _, kind := range slices.Sorted(maps.Keys(s.Kinds)) {
+		kc := s.Kinds[kind]
+		where := fmt.Sprintf("[supervisor.kinds.%s]", sanitizeValue(kind))
+		if !slices.Contains(supervisorKinds, kind) {
+			warns = append(warns, fmt.Sprintf("config: %s: unknown kind; want one of %s", where, strings.Join(supervisorKinds, ", ")))
+			delete(s.Kinds, kind)
+			continue
+		}
+		bad := false
+		switch kc.Agent {
+		case "":
+			kc.Agent = AgentOpencode
+		case AgentClaude, AgentOpencode:
+		default:
+			warns = append(warns, fmt.Sprintf("config: %s: agent %q: want %q or %q; kind runs as unset", where, sanitizeValue(kc.Agent), AgentClaude, AgentOpencode))
+			bad = true
+		}
+		if kc.Model != "" && !validModel(kc.Model) {
+			warns = append(warns, fmt.Sprintf("config: %s: model %q: %s; kind runs as unset", where, sanitizeValue(kc.Model), modelShapeHint))
+			bad = true
+		}
+		if bad {
+			delete(s.Kinds, kind)
+			continue
+		}
+		s.Kinds[kind] = kc
+	}
+	return warns
+}
+
+// warnValueLimit bounds the config value a load warning carries, matching
+// the wait-reason cap supervisor-claude-backend-FR-002 sets, which FR-001
+// extends to config values.
+const warnValueLimit = 500
+
+// sanitizeValue makes a config value safe for a warning line, the way the
+// supervisor sanitizes wait reasons (supervisor-claude-backend-FR-001 on
+// FR-002): control characters (0x00–0x1F, 0x7F) are stripped and the result
+// truncated to warnValueLimit runes, so an unvalidated value never reaches
+// a log raw.
+func sanitizeValue(s string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(clean); len(r) > warnValueLimit {
+		return string(r[:warnValueLimit])
+	}
+	return clean
+}
+
+// decodeSupervisorKinds reads the [supervisor.kinds] table by hand, the way
+// decodeDispatch reads [dispatch], apart from the main decode: a table that
+// cannot be parsed must warn instead of failing the load, with every kind
+// then behaving as unset — never a partial load
+// (supervisor-claude-backend-FR-001). It returns the kind-table keys nothing
+// read, for the unknown-key warning, and the load warnings.
+func decodeSupervisorKinds(data string, s *SupervisorConfig) ([]toml.Key, []string) {
+	var raw struct {
+		Supervisor struct {
+			Kinds toml.Primitive `toml:"kinds"`
+		} `toml:"supervisor"`
+	}
+	md, err := toml.Decode(data, &raw)
+	if err != nil {
+		// The main decode already accepted this data, so this is
+		// unreachable; treat it as unparsable all the same.
+		return nil, []string{fmt.Sprintf("config: [supervisor.kinds]: cannot be parsed (%s); all kinds run as unset", sanitizeValue(err.Error()))}
+	}
+	if !md.IsDefined("supervisor", "kinds") {
+		return nil, nil
+	}
+	// A kinds key that isn't a table decodes nowhere — the decoder drops it
+	// silently — so it is caught here by its type, naming the value.
+	if t := md.Type("supervisor", "kinds"); t != "" && t != "Hash" {
+		shown := strings.ToLower(t)
+		var val any
+		if err := md.PrimitiveDecode(raw.Supervisor.Kinds, &val); err == nil && val != nil {
+			if str, ok := val.(string); ok {
+				shown = fmt.Sprintf("%q", sanitizeValue(str))
+			} else {
+				shown = sanitizeValue(fmt.Sprintf("%v", val))
+			}
+		}
+		return nil, []string{fmt.Sprintf("config: [supervisor.kinds]: cannot be parsed (kinds = %s is not a table); all kinds run as unset", shown)}
+	}
+	var prims map[string]toml.Primitive
+	if err := md.PrimitiveDecode(raw.Supervisor.Kinds, &prims); err != nil {
+		return nil, []string{fmt.Sprintf("config: [supervisor.kinds]: cannot be parsed (%s); all kinds run as unset", sanitizeValue(err.Error()))}
+	}
+	kinds := make(map[string]SupervisorKindConfig, len(prims))
+	var parseWarns []string
+	for _, kind := range slices.Sorted(maps.Keys(prims)) {
+		var kc SupervisorKindConfig
+		if err := md.PrimitiveDecode(prims[kind], &kc); err != nil {
+			parseWarns = append(parseWarns, fmt.Sprintf("config: [supervisor.kinds.%s]: cannot be parsed (%s); all kinds run as unset", sanitizeValue(kind), sanitizeValue(err.Error())))
+			continue
+		}
+		kinds[kind] = kc
+	}
+	if len(parseWarns) > 0 {
+		// Never a partial load: one unparsable kind voids the whole table.
+		return nil, parseWarns
+	}
+	s.Kinds = kinds
+	var undecoded []toml.Key
+	for _, k := range md.Undecoded() {
+		if isSupervisorKindsKey(k) {
+			undecoded = append(undecoded, k)
+		}
+	}
+	return undecoded, nil
+}
+
+// isSupervisorKindsKey reports whether a TOML key names the
+// [supervisor.kinds] table or something in it: the keys decodeSupervisorKinds
+// owns, kept out of the main decode's unknown-key accounting.
+func isSupervisorKindsKey(k toml.Key) bool {
+	return len(k) >= 2 && k[0] == "supervisor" && k[1] == "kinds"
 }
 
 // EpicsConfig bounds the work gh-hud starts on an approved epic.
@@ -889,13 +1066,22 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
+	kindsUndecoded, kindsWarns := decodeSupervisorKinds(string(data), &cfg.Supervisor)
+	if len(kindsWarns) > 0 {
+		cfg.Warnings = append(cfg.Warnings, kindsWarns...)
+	}
 	var undecoded []toml.Key
 	for _, k := range md.Undecoded() {
-		if k[0] != "dispatch" {
-			undecoded = append(undecoded, k)
+		// [dispatch] and [supervisor.kinds] are decoded by hand; their
+		// leftovers join below, from each decode's own bookkeeping.
+		if k[0] == "dispatch" || isSupervisorKindsKey(k) {
+			continue
 		}
+		undecoded = append(undecoded, k)
 	}
-	if w := unknownKeys(append(undecoded, dispUndecoded...)); w != "" {
+	undecoded = append(undecoded, dispUndecoded...)
+	undecoded = append(undecoded, kindsUndecoded...)
+	if w := unknownKeys(undecoded); w != "" {
 		cfg.Warnings = append(cfg.Warnings, w)
 	}
 	for _, m := range cfg.Machines {
@@ -988,6 +1174,7 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("supervisor second_opinion_models: empty model name")
 		}
 	}
+	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)
 	if cfg.HumanGateLabel == "" {
 		cfg.HumanGateLabel = "human-gate"
 	}

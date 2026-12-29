@@ -431,7 +431,7 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	if ask == nil {
 		ask = d.askAgent
 	}
-	log, err := ask(ctx, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), func(out []byte) error {
+	run, err := ask(ctx, supKindRelease, rc.Repo, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err
@@ -443,8 +443,16 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 		dec, err = a.decision(c, rc)
 		return err
 	})
-	p.Log = log
+	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	if err != nil {
+		// supervisor-claude-backend-FR-005: a Claude harness failure
+		// waits for the owner; it never falls back, files nothing,
+		// and no escalation pretends the run answered.
+		var cf *claudeFail
+		if errors.As(err, &cf) {
+			d.waitSupervisorFailure(c, cf)
+			return
+		}
 		p.NoAnswer, p.Note = true, err.Error()
 		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
 			Summary: noAnswerSummary(err),
@@ -455,6 +463,7 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 
 	d.mu.Lock()
 	delete(d.supRunning, c.ID)
+	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
 	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
 	d.proposals = append(d.proposals, p)
 	d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: %s", rc.Repo, p.Decision.Summary))

@@ -59,6 +59,14 @@ type CaseKind string
 
 const CaseSharedFailure CaseKind = "shared_failure"
 
+// CaseSupervisorWait is the kind of the synthesized cases
+// SupervisorWaits returns: not a case any rule raised, but an item — an
+// epic, a piece, a finding — whose Claude supervisor run couldn't run
+// (FR-005). They ride with the hub's runner-unavailable alert (FR-006)
+// only; Cases() never lists them, so the train, the TUI's case list and
+// writeCases never see them.
+const CaseSupervisorWait CaseKind = "supervisor_wait"
+
 // DecisionKind is the kind of answer a supervisor gives.
 type DecisionKind string
 
@@ -91,6 +99,17 @@ type Case struct {
 	// is its answer waiting for you (supervisor_run.go).
 	Supervising bool      `json:"supervising,omitempty"`
 	Proposal    *Proposal `json:"proposal,omitempty"`
+	// Waiting says the case's supervisor run couldn't run and the case
+	// waits for the owner (FR-005): the harness failed — never a fall
+	// back to opencode — and WaitReason names why. WaitCode and WaitKind
+	// are FR-006's alert dedup key; WaitRetryAt is FR-007's scheduled
+	// retry, zero when none is. In-memory only: the hub reads them
+	// straight from the dispatcher, clients get the reason in Note.
+	Waiting     bool      `json:"waiting,omitempty"`
+	WaitReason  string    `json:"wait_reason,omitempty"`
+	WaitCode    string    `json:"wait_code,omitempty"`
+	WaitKind    string    `json:"wait_kind,omitempty"`
+	WaitRetryAt time.Time `json:"wait_retry_at,omitempty"`
 	// Note says how the supervisor's last answer ended when the case is
 	// left to you: why it drafted nothing, that you rejected it, or what
 	// approving it did.
@@ -162,6 +181,13 @@ func baseOIDs(tp *trainPlan) map[string]string {
 // longer list is refused whole and takes the single supervisor retry
 // (FR-005).
 const maxDecisionActions = 9
+
+// maxDecisionOptions is the ceiling on a decision's free-text options,
+// the suggestion strings an escalate carries for the surfaces that can't
+// render typed actions. The schema's options maxItems states the same
+// bound, so the two are asserted against each other
+// (TestSupervisorSchemaMatchesGoMirror).
+const maxDecisionOptions = 5
 
 // maxSummaryRunes is the ceiling on a summary a supervisor or a release
 // answer carries: 300 characters counted as runes — the unit the
@@ -246,7 +272,7 @@ func (tp *trainPlan) checkDecision(dec *Decision, open map[string]model.Item) er
 		// The options bound keeps its long-standing refusal text — the
 		// retry brief and the tests quote it — even though the summary
 		// half of the message now clips instead of refusing.
-		if len(dec.Options) > 5 {
+		if len(dec.Options) > maxDecisionOptions {
 			return errors.New("escalate: summary over 300 characters or more than 5 options")
 		}
 		if len(dec.Actions) > maxDecisionActions {
@@ -352,6 +378,23 @@ func (dec Decision) stageReason() string {
 	return "supervisor: " + s
 }
 
+// waitFields carries a waiting run onto the case (FR-005): the case
+// waits for the owner, the reason names why, and the code and kind are
+// FR-006's alert dedup key. An in-flight retry keeps its wait beneath
+// the run — only for FR-007's counter — and shows as running, not
+// waiting; a pending proposal always outranks the wait beneath it.
+func (c *Case) waitFields(st supState) {
+	if st.waiting == nil || st.running || st.pending != nil {
+		return
+	}
+	c.Waiting = true
+	c.WaitReason = st.waiting.reason
+	c.WaitCode = string(st.waiting.code)
+	c.WaitKind = st.waiting.kind
+	c.WaitRetryAt = st.waiting.retryAt
+	c.Note = st.waiting.reason
+}
+
 // openCases lists the plan's cases, in a stable order, with their live
 // decisions.
 func (tp *trainPlan) openCases() []Case {
@@ -369,6 +412,7 @@ func (tp *trainPlan) openCases() []Case {
 			}
 			if st, ok := tp.sup[c.ID]; ok {
 				c.Supervising, c.Proposal = st.running, st.pending
+				c.waitFields(st)
 			}
 			out = append(out, c)
 		}
@@ -377,6 +421,7 @@ func (tp *trainPlan) openCases() []Case {
 		c := Case{ID: id, Kind: CaseReviewReply, Repo: r.Repo, PR: r.Num, CaseFacts: CaseFacts{PRs: []int{r.Num}, Stamp: r.Stamp}}
 		if st, ok := tp.sup[id]; ok {
 			c.Supervising, c.Proposal = st.running, st.pending
+			c.waitFields(st)
 		}
 		out = append(out, c)
 	}
@@ -384,6 +429,7 @@ func (tp *trainPlan) openCases() []Case {
 		c := Case{ID: id, Kind: CaseReleaseDue, Repo: rc.Repo, Check: rc.Latest, CaseFacts: releaseCaseFacts(rc)}
 		if st, ok := tp.sup[id]; ok {
 			c.Supervising, c.Proposal = st.running, st.pending
+			c.waitFields(st)
 			if st.answer != nil {
 				dec := st.answer.Decision
 				c.Decision = &dec
@@ -395,11 +441,12 @@ func (tp *trainPlan) openCases() []Case {
 		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
 		if st, ok := tp.sup[id]; ok {
 			c.Supervising, c.Proposal = st.running, st.pending
+			c.waitFields(st)
 		}
 		out = append(out, c)
 	}
 	for i := range out {
-		if c := &out[i]; c.Decision == nil && c.Proposal == nil && !c.Supervising {
+		if c := &out[i]; c.Decision == nil && c.Proposal == nil && !c.Supervising && !c.Waiting {
 			if st := tp.sup[c.ID]; st.settled != nil {
 				c.Note = st.settled.outcome()
 			}

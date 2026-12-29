@@ -515,7 +515,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
   /// a release run waits on your deployment review (ref is owner/repo)
   case releaseWaiting // = 10
 
-  /// a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+  /// a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
   case runnerUnavailable // = 11
   case UNRECOGNIZED(Int)
 
@@ -3725,6 +3725,41 @@ public nonisolated struct Ghhud_V1_Case: @unchecked Sendable {
     set {_uniqueStorage()._note = newValue}
   }
 
+  /// waiting: the case's supervisor kind can't run — the harness failed —
+  /// and the case waits on you (supervisor-claude-backend FR-005).
+  /// wait_reason names why, sanitized; wait_code is FR-006's canonical
+  /// reason code and wait_kind the supervisor kind its runner-unavailable
+  /// alert dedups on; wait_retry_at is the scheduled retry (unset when
+  /// none is).
+  public var waiting: Bool {
+    get {_storage._waiting}
+    set {_uniqueStorage()._waiting = newValue}
+  }
+
+  public var waitReason: String {
+    get {_storage._waitReason}
+    set {_uniqueStorage()._waitReason = newValue}
+  }
+
+  public var waitCode: String {
+    get {_storage._waitCode}
+    set {_uniqueStorage()._waitCode = newValue}
+  }
+
+  public var waitKind: String {
+    get {_storage._waitKind}
+    set {_uniqueStorage()._waitKind = newValue}
+  }
+
+  public var waitRetryAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._waitRetryAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._waitRetryAt = newValue}
+  }
+  /// Returns true if `waitRetryAt` has been explicitly set.
+  public var hasWaitRetryAt: Bool {_storage._waitRetryAt != nil}
+  /// Clears the value of `waitRetryAt`. Subsequent reads from it will return its default value.
+  public mutating func clearWaitRetryAt() {_uniqueStorage()._waitRetryAt = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3943,6 +3978,28 @@ public nonisolated struct Ghhud_V1_Proposal: @unchecked Sendable {
   public var log: String {
     get {_storage._log}
     set {_uniqueStorage()._log = newValue}
+  }
+
+  /// usage: what the supervisor run spent (input/output/cache/cost/turns
+  /// and friends), when the harness reported it (supervisor-claude-backend
+  /// FR-010); unset for runs that said nothing and proposals from before
+  /// the field.
+  public var usage: Ghhud_V1_RunUsage {
+    get {_storage._usage ?? Ghhud_V1_RunUsage()}
+    set {_uniqueStorage()._usage = newValue}
+  }
+  /// Returns true if `usage` has been explicitly set.
+  public var hasUsage: Bool {_storage._usage != nil}
+  /// Clears the value of `usage`. Subsequent reads from it will return its default value.
+  public mutating func clearUsage() {_uniqueStorage()._usage = nil}
+
+  /// harness: what ran the run — Run.harness's vocabulary, "lean" for a
+  /// Claude Code run (the config's agent = "claude" notwithstanding) and
+  /// "opencode" otherwise — so Run- and Proposal-side grouping matches;
+  /// empty on a proposal from before the field (FR-010).
+  public var harness: String {
+    get {_storage._harness}
+    set {_uniqueStorage()._harness = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -11867,7 +11924,7 @@ nonisolated extension Ghhud_V1_QueueEntry: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Case"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0\u{1}note\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0\u{1}note\0\u{1}waiting\0\u{3}wait_reason\0\u{3}wait_code\0\u{3}wait_kind\0\u{3}wait_retry_at\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -11880,6 +11937,11 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _proposal: Ghhud_V1_Proposal? = nil
     var _pr: Int64 = 0
     var _note: String = String()
+    var _waiting: Bool = false
+    var _waitReason: String = String()
+    var _waitCode: String = String()
+    var _waitKind: String = String()
+    var _waitRetryAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11900,6 +11962,11 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _proposal = source._proposal
       _pr = source._pr
       _note = source._note
+      _waiting = source._waiting
+      _waitReason = source._waitReason
+      _waitCode = source._waitCode
+      _waitKind = source._waitKind
+      _waitRetryAt = source._waitRetryAt
     }
   }
 
@@ -11928,6 +11995,11 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._proposal) }()
         case 9: try { try decoder.decodeSingularInt64Field(value: &_storage._pr) }()
         case 10: try { try decoder.decodeSingularStringField(value: &_storage._note) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._waiting) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._waitReason) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._waitCode) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._waitKind) }()
+        case 15: try { try decoder.decodeSingularMessageField(value: &_storage._waitRetryAt) }()
         default: break
         }
       }
@@ -11970,6 +12042,21 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if !_storage._note.isEmpty {
         try visitor.visitSingularStringField(value: _storage._note, fieldNumber: 10)
       }
+      if _storage._waiting != false {
+        try visitor.visitSingularBoolField(value: _storage._waiting, fieldNumber: 11)
+      }
+      if !_storage._waitReason.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._waitReason, fieldNumber: 12)
+      }
+      if !_storage._waitCode.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._waitCode, fieldNumber: 13)
+      }
+      if !_storage._waitKind.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._waitKind, fieldNumber: 14)
+      }
+      try { if let v = _storage._waitRetryAt {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11989,6 +12076,11 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._proposal != rhs_storage._proposal {return false}
         if _storage._pr != rhs_storage._pr {return false}
         if _storage._note != rhs_storage._note {return false}
+        if _storage._waiting != rhs_storage._waiting {return false}
+        if _storage._waitReason != rhs_storage._waitReason {return false}
+        if _storage._waitCode != rhs_storage._waitCode {return false}
+        if _storage._waitKind != rhs_storage._waitKind {return false}
+        if _storage._waitRetryAt != rhs_storage._waitRetryAt {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -12274,7 +12366,7 @@ nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Proposal"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}decision\0\u{1}status\0\u{1}created\0\u{3}no_answer\0\u{1}note\0\u{1}log\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}decision\0\u{1}status\0\u{1}created\0\u{3}no_answer\0\u{1}note\0\u{1}log\0\u{1}usage\0\u{1}harness\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -12284,6 +12376,8 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
     var _noAnswer: Bool = false
     var _note: String = String()
     var _log: String = String()
+    var _usage: Ghhud_V1_RunUsage? = nil
+    var _harness: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12301,6 +12395,8 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
       _noAnswer = source._noAnswer
       _note = source._note
       _log = source._log
+      _usage = source._usage
+      _harness = source._harness
     }
   }
 
@@ -12326,6 +12422,8 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
         case 5: try { try decoder.decodeSingularBoolField(value: &_storage._noAnswer) }()
         case 6: try { try decoder.decodeSingularStringField(value: &_storage._note) }()
         case 7: try { try decoder.decodeSingularStringField(value: &_storage._log) }()
+        case 8: try { try decoder.decodeSingularMessageField(value: &_storage._usage) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._harness) }()
         default: break
         }
       }
@@ -12359,6 +12457,12 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
       if !_storage._log.isEmpty {
         try visitor.visitSingularStringField(value: _storage._log, fieldNumber: 7)
       }
+      try { if let v = _storage._usage {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      } }()
+      if !_storage._harness.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._harness, fieldNumber: 9)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12375,6 +12479,8 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._noAnswer != rhs_storage._noAnswer {return false}
         if _storage._note != rhs_storage._note {return false}
         if _storage._log != rhs_storage._log {return false}
+        if _storage._usage != rhs_storage._usage {return false}
+        if _storage._harness != rhs_storage._harness {return false}
         return true
       }
       if !storagesAreEqual {return false}

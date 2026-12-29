@@ -161,6 +161,7 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 	tp := d.trainSnapshot()
 	it, ok := caseItem(tp, c)
 	title, url, threads, err := "", "", []reviewThread(nil), error(nil)
+	var run agentRun
 	if ok {
 		title, url, threads, err = d.needsHumanThreads(ctx, c.Repo, c.PR)
 	}
@@ -173,7 +174,7 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 		dec = noAnswer("no thread fullsend left to a person is open now")
 	default:
 		brief := threadsBrief(c, it, tp.fullsend[c.ID].Epic, title, url, threads, d.fixRunWords(it.Ref(), it.HeadOID, it.Labels))
-		p.Log, err = d.askAgent(ctx, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), func(out []byte) error {
+		run, err = d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), func(out []byte) error {
 			block, err := agentJSON(out)
 			if err != nil {
 				return err
@@ -186,9 +187,18 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 			return err
 		})
 		if err != nil {
+			// supervisor-claude-backend-FR-005: a Claude harness
+			// failure waits for the owner; it never falls back, files
+			// nothing, and no escalation pretends the run answered.
+			var cf *claudeFail
+			if errors.As(err, &cf) {
+				d.waitSupervisorFailure(c, cf)
+				return
+			}
 			dec = noAnswer(err.Error())
 		}
 	}
+	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	p.Decision = dec
 	p.Status = ProposalPending // replies, resolves and /fs-fix always wait for you
 	if dec.Kind == DecideEscalate {
@@ -203,6 +213,7 @@ func (d *Dispatcher) fileProposal(c Case, p Proposal) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.supRunning, c.ID)
+	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
 	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
 	d.proposals = append(d.proposals, p)
 	d.supNotes = append(d.supNotes, proposalNote(p, c))

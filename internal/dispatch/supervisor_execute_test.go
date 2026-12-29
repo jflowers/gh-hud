@@ -91,7 +91,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -2061,5 +2065,243 @@ func TestPendingAction_ExpiryCommitsOnItsOwnTimer(t *testing.T) {
 	}
 	if got := recordedPushes(lapsedGH); len(got) != 0 {
 		t.Errorf("pushes = %+v, want none — the superseded fire suppressed the side effect whole", got)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// the gh commands a supervisor run may claim
+// (add-claude-code-as-a-supervisor-backend, FR-003; task 3.1)
+
+// TestCheckClaimedCommand pins both sides of every line the
+// claimed-command gate draws (FR-003): the seven read-only commands in
+// the shapes the supervisor's own instructions teach, accepted — and the
+// refusals task 3.1 names: a write (gh pr merge), gh auth, a gh api
+// write verb, a metacharacter payload, a malformed -R value and a
+// --hostname payload, plus the bounds around them. Delete any arm of
+// checkClaimedCommand and its row here fails.
+func TestCheckClaimedCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		command string
+		wantErr string // "" for accepted
+	}{
+		{name: "pr view", command: "gh pr view 123 -R acme/r"},
+		{name: "pr view by branch", command: "gh pr view feat/one -R acme/r"},
+		{name: "pr list", command: "gh pr list -R acme/r"},
+		{name: "pr checks", command: "gh pr checks 123 -R acme/r"},
+		{name: "pr diff", command: "gh pr diff 123 -R acme/r"},
+		{name: "run view with its flag", command: "gh run view 987654321 -R acme/r --log-failed"},
+		{name: "run list with its flag", command: "gh run list -R acme/r --branch main"},
+		{name: "issue view", command: "gh issue view 42 -R acme/r"},
+		{name: "flags in any order", command: "gh run view --log-failed 987654321 -R acme/r"},
+		{name: "whitespace runs", command: "  gh   issue view  42  -R  acme/r  "},
+		{name: "nothing claimed", command: "   "},
+		{
+			name:    "a write",
+			command: "gh pr merge 123 -R acme/r",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "gh auth",
+			command: "gh auth login",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "gh api with a write verb",
+			command: "gh api -X POST repos/acme/r/pulls/123/merge",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "gh api even on a GET",
+			command: "gh api repos/acme/r",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "another program",
+			command: "git push origin main",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "a wrapper",
+			command: "bash -c gh pr merge 1 -R acme/r",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "an env prefix",
+			command: "GH_HOST=evil.example gh pr view 1 -R acme/r",
+			wantErr: "only the read-only gh commands are allowed",
+		},
+		{
+			name:    "metacharacters: a second command",
+			command: "gh pr view 123 -R acme/r; rm -rf /",
+			wantErr: "run plain commands",
+		},
+		{
+			name:    "metacharacters: substitution",
+			command: "gh pr view $(cat ~/.token) -R acme/r",
+			wantErr: "run plain commands",
+		},
+		{
+			name:    "metacharacters: a redirect",
+			command: "gh pr view 123 -R acme/r > /tmp/out",
+			wantErr: "run plain commands",
+		},
+		{
+			name:    "no -R",
+			command: "gh pr view 123",
+			wantErr: "name the repo with -R owner/repo",
+		},
+		{
+			name:    "-R with no value",
+			command: "gh pr view 123 -R",
+			wantErr: "-R needs an owner/repo after it",
+		},
+		{
+			name:    "-R twice",
+			command: "gh pr view 123 -R acme/r -R other/r",
+			wantErr: "-R appears twice",
+		},
+		{
+			name:    "-R --help",
+			command: "gh pr view 123 -R --help",
+			wantErr: "the -R value isn't a valid owner/repo",
+		},
+		{
+			name:    "-R owner/-evil",
+			command: "gh pr view 123 -R owner/-evil",
+			wantErr: "the -R value isn't a valid owner/repo",
+		},
+		{
+			name:    "-R owner/.hidden",
+			command: "gh pr view 123 -R owner/.hidden",
+			wantErr: "the -R value isn't a valid owner/repo",
+		},
+		{
+			name:    "-R with a second slash",
+			command: "gh pr view 123 -R a/b/c",
+			wantErr: "the -R value isn't a valid owner/repo",
+		},
+		{
+			name:    "-R with a trailing hyphen",
+			command: "gh pr view 123 -R acme-/r",
+			wantErr: "the -R value isn't a valid owner/repo",
+		},
+		{
+			name:    "--hostname",
+			command: "gh pr view 123 -R acme/r --hostname evil.example.com",
+			wantErr: "that flag isn't allowed",
+		},
+		{
+			name:    "--jq",
+			command: "gh pr view 123 -R acme/r --jq .number",
+			wantErr: "that flag isn't allowed",
+		},
+		{
+			name:    "--template",
+			command: "gh pr view 123 -R acme/r --template {{.number}}",
+			wantErr: "that flag isn't allowed",
+		},
+		{
+			name:    "--field",
+			command: "gh pr view 123 -R acme/r --field x=y",
+			wantErr: "that flag isn't allowed",
+		},
+		{
+			name:    "--log-failed on the wrong command",
+			command: "gh pr view 123 -R acme/r --log-failed",
+			wantErr: "--log-failed belongs to gh run view alone",
+		},
+		{
+			name:    "--branch on the wrong command",
+			command: "gh pr view 123 -R acme/r --branch main",
+			wantErr: "--branch belongs to gh run list alone",
+		},
+		{
+			name:    "--branch with another value",
+			command: "gh run list -R acme/r --branch feat/x",
+			wantErr: "--branch takes only main",
+		},
+		{
+			name:    "two selectors",
+			command: "gh pr view 123 456 -R acme/r",
+			wantErr: "a command takes at most one id or branch name",
+		},
+		{
+			name:    "a quoted selector",
+			command: `gh pr view "123" -R acme/r`,
+			wantErr: "that id or branch name isn't valid",
+		},
+		{
+			name:    "a selector that smuggles a path",
+			command: "gh pr view ../../etc/passwd -R acme/r",
+			wantErr: "that id or branch name isn't valid",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkClaimedCommand(tc.command)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("checkClaimedCommand(%q) = %v, want it accepted", tc.command, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("checkClaimedCommand(%q) = %v, want a refusal naming %q", tc.command, err, tc.wantErr)
+			}
+			// The refusal names the command it refused, sanitized and
+			// quoted, so the retry prompt tells the agent what to fix.
+			wantCmd := strconv.Quote(clip(sanitizeReason(tc.command), 100))
+			if err == nil || !strings.HasSuffix(err.Error(), ": "+wantCmd) {
+				t.Errorf("refusal %q doesn't end with the claimed command %s", err, wantCmd)
+			}
+		})
+	}
+}
+
+// TestCheckClaimedCommands: every refused claim is named — a run that
+// claimed two out-of-set commands answers with both refusals — and a
+// run that claimed nothing, or only in-set commands, answers nil.
+func TestCheckClaimedCommands(t *testing.T) {
+	if err := checkClaimedCommands(nil); err != nil {
+		t.Errorf("checkClaimedCommands(nil) = %v, want nil", err)
+	}
+	if err := checkClaimedCommands([]string{"gh pr view 1 -R acme/r", "gh run list -R acme/r --branch main"}); err != nil {
+		t.Errorf("in-set claims refused: %v", err)
+	}
+	err := checkClaimedCommands([]string{"gh pr merge 1 -R acme/r", "gh auth status"})
+	if err == nil {
+		t.Fatal("out-of-set claims accepted")
+	}
+	for _, want := range []string{"gh pr merge 1 -R acme/r", "gh auth status"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("joined refusal %q lacks %q", err, want)
+		}
+	}
+}
+
+// TestGHReadOnlyMatchesAgentMD pins the Go table to the md the
+// requirement names as the set's one definition (FR-003):
+// hud-supervisor.md's permission patterns are what the opencode harness
+// enforces at exec time, and ghReadOnly is what both harnesses check
+// claims against — they must be the same seven, or a command could be
+// allowed here and refused there (a run that can never finish), or the
+// reverse. Edit either side alone and this fails.
+func TestGHReadOnlyMatchesAgentMD(t *testing.T) {
+	pattern := regexp.MustCompile(`"gh ([a-z]+ [a-z]+) \*": allow`)
+	var fromMD []string
+	for _, m := range pattern.FindAllStringSubmatch(string(supervisorAgentMD), -1) {
+		fromMD = append(fromMD, m[1])
+	}
+	if len(fromMD) == 0 {
+		t.Fatal("hud-supervisor.md carries no gh bash allow patterns; the drift test can't pin the set")
+	}
+	var inGo []string
+	for sub := range ghReadOnly {
+		inGo = append(inGo, sub)
+	}
+	slices.Sort(fromMD)
+	slices.Sort(inGo)
+	if !reflect.DeepEqual(fromMD, inGo) {
+		t.Errorf("ghReadOnly = %v, want exactly the md's allowed subcommands %v", inGo, fromMD)
 	}
 }

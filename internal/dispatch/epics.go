@@ -372,12 +372,37 @@ func (d *Dispatcher) epicPass() []string {
 	notes := d.epicNotes
 	d.epicNotes = nil
 	due := false
-	for _, e := range d.epics {
+	for i := range d.epics {
+		e := &d.epics[i]
 		switch {
 		case e.State == epic.StateReading && !d.epicReading[e.Ref]:
 			d.startEpicReadLocked(e.Ref) // e.g. after a restart
+		case e.State == epic.StateError && !d.epicReading[e.Ref]:
+			// supervisor-claude-backend-FR-005/FR-007: a Claude failure
+			// waits — the same contract a case gets. The next pass
+			// retries when the wait is ready: a rate limit after its
+			// clamped delay, anything else at once. An error with no
+			// wait — a GitHub failure, or a restart that lost the
+			// memory-only one — keeps today's behavior: nothing here
+			// retries it.
+			if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && w.ready(time.Now()) {
+				e.State, e.Error = epic.StateReading, ""
+				d.startEpicReadLocked(e.Ref)
+			}
 		case e.Plan != nil && e.State != epic.StateClosed && time.Since(e.CheckedAt) >= epicCheckEvery:
 			due = true
+		}
+	}
+	// Epic waits whose epic can no longer retry are over: closed,
+	// re-planned, dropped. One still in error or still reading keeps its
+	// wait — the retry it holds, or is running, needs the rate count.
+	for k, w := range d.supItemWaiting {
+		if w.kind != supKindEpic {
+			continue
+		}
+		if i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == w.item }); i < 0 ||
+			d.epics[i].State != epic.StateError && d.epics[i].State != epic.StateReading {
+			delete(d.supItemWaiting, k)
 		}
 	}
 	if due && !d.epicChecking {
@@ -455,11 +480,23 @@ func (d *Dispatcher) readEpic(ref string) {
 		e.Title, e.URL = iss.Title, iss.URL
 	}
 	if err != nil {
+		// supervisor-claude-backend-FR-005: a Claude harness failure
+		// waits — the epic holds in StateError with the reason, no
+		// opencode read starts, and FR-007's clamped retry re-reads when
+		// the wait lifts (epicPass). Any other failure ends the episode:
+		// its error is the record, and nothing retries it here.
+		var cf *claudeFail
+		if errors.As(err, &cf) {
+			d.waitSupervisorItemLocked(supKindEpic, ref, "", cf)
+		} else {
+			d.clearSupervisorItemWaitLocked(supKindEpic, ref)
+		}
 		e.State, e.Error = epic.StateError, err.Error()
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: can't read it: %v", ref, clip(err.Error(), 160)))
 		d.saveEpicsLocked()
 		return
 	}
+	d.clearSupervisorItemWaitLocked(supKindEpic, ref)
 	e.Plan, e.Error, e.CheckedAt = plan, "", time.Now()
 	e.Changes = nil
 	// Against the plan you approved: rewording alone keeps the approval
@@ -535,7 +572,7 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 	allowed := append(slices.Clone(iss.SubIssues), others...)
 	brief := epicBrief(ref, iss, allowed, facts, prev)
 	var plan *epic.Plan
-	log, err := d.askAgent(ctx, "gh-hud epic: "+ref, brief, "epic-"+shortHash(ref), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindEpic, ref, "gh-hud epic: "+ref, brief, "epic-"+shortHash(ref), func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err
@@ -548,13 +585,13 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 		return err
 	})
 	if err != nil {
-		return nil, iss, log, err
+		return nil, iss, run.log, err
 	}
 	// Every sub-issue is a piece, placed by the planner or not; so is every
 	// task-list issue the planner didn't skip on purpose.
 	epic.MergeSubIssues(plan, iss.SubIssues, facts)
 	epic.MergeTaskList(plan, tasks, facts)
-	return d.finishPlan(ctx, plan, iss, prev, facts), iss, log, nil
+	return d.finishPlan(ctx, plan, iss, prev, facts), iss, run.log, nil
 }
 
 // finishPlan adds GitHub's blocked-by links and the gates you cleared to
@@ -801,6 +838,12 @@ func (d *Dispatcher) checkEpics() {
 		}
 		d.noteFinishedLocked(e)
 		if fresh && !d.epicReading[e.Ref] {
+			// supervisor-claude-backend-FR-007: a wait not yet ready
+			// holds this read too — a rate limit waits for its clamped
+			// retry, or for you; the fresh read below is not it.
+			if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && !w.ready(time.Now()) {
+				continue
+			}
 			// Read it again now; its pieces wait until the read ends.
 			d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s changed since its plan was read: reading it again", e.Ref))
 			e.State, e.Error = epic.StateReading, ""

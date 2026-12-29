@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,12 +158,22 @@ func TestStartRetriesAndAnnouncesEachNewReason(t *testing.T) {
 func TestStartGivesUpAfterItsHour(t *testing.T) {
 	d := &refuseDisp{fakeDisp: &fakeDisp{owner: true}, errs: []error{errors.New("no idle checkout")}}
 	h, l, n := startHub(t, d)
+	// A clock the test can move without racing a pass goroutine: a try's
+	// publish runs on its own goroutine and asks Now for the alert
+	// windows, so the field itself stays put and only the value it
+	// returns moves — atomically.
+	var later atomic.Value // a time.Time, once the clock jumps
+	h.opts.Now = func() time.Time {
+		if v, ok := later.Load().(time.Time); ok {
+			return v
+		}
+		return time.Now()
+	}
 	if _, err := h.Start(t.Context(), dispatch.TaskReview, "u1"); err != nil {
 		t.Fatal(err)
 	}
 	pass(t, h)
-	later := time.Now().Add(startCap + time.Minute)
-	h.opts.Now = func() time.Time { return later }
+	later.Store(time.Now().Add(startCap + time.Minute))
 	pass(t, h)
 	if q := d.Queue(); len(q) != 0 {
 		t.Fatalf("queue = %+v, want it dropped", q)

@@ -648,7 +648,9 @@ func planRowFromPB(p *pb.PlanRow) dispatch.PlanRow {
 
 func caseToPB(c dispatch.Case) *pb.Case {
 	out := &pb.Case{Id: c.ID, Kind: string(c.Kind), Repo: c.Repo, Check: c.Check, Pr: int64(c.PR),
-		Facts: factsToPB(c.CaseFacts), Supervising: c.Supervising, Note: c.Note}
+		Facts: factsToPB(c.CaseFacts), Supervising: c.Supervising, Note: c.Note,
+		Waiting: c.Waiting, WaitReason: c.WaitReason, WaitCode: c.WaitCode, WaitKind: c.WaitKind,
+		WaitRetryAt: ts(c.WaitRetryAt)}
 	if c.Decision != nil {
 		out.Decision = decisionToPB(*c.Decision)
 	}
@@ -660,7 +662,9 @@ func caseToPB(c dispatch.Case) *pb.Case {
 
 func caseFromPB(p *pb.Case) dispatch.Case {
 	c := dispatch.Case{ID: p.GetId(), Kind: dispatch.CaseKind(p.GetKind()), Repo: p.GetRepo(), Check: p.GetCheck(), PR: int(p.GetPr()),
-		CaseFacts: factsFromPB(p.GetFacts()), Supervising: p.GetSupervising(), Note: p.GetNote()}
+		CaseFacts: factsFromPB(p.GetFacts()), Supervising: p.GetSupervising(), Note: p.GetNote(),
+		Waiting: p.GetWaiting(), WaitReason: p.GetWaitReason(), WaitCode: p.GetWaitCode(), WaitKind: p.GetWaitKind(),
+		WaitRetryAt: fromTS(p.GetWaitRetryAt())}
 	if p.GetDecision() != nil {
 		d := decisionFromPB(p.GetDecision())
 		c.Decision = &d
@@ -808,12 +812,13 @@ func decisionFromPBPtr(p *pb.Decision) *dispatch.Decision {
 
 func proposalToPB(p dispatch.Proposal) *pb.Proposal {
 	return &pb.Proposal{Id: p.ID, Decision: decisionToPB(p.Decision), Status: string(p.Status), Created: ts(p.Created),
-		NoAnswer: p.NoAnswer, Note: p.Note, Log: p.Log}
+		NoAnswer: p.NoAnswer, Note: p.Note, Log: p.Log, Usage: runUsageToPB(p.Usage), Harness: p.Harness}
 }
 
 func proposalFromPB(p *pb.Proposal) dispatch.Proposal {
 	return dispatch.Proposal{ID: p.GetId(), Decision: decisionFromPB(p.GetDecision()), Status: dispatch.ProposalStatus(p.GetStatus()),
-		Created: fromTS(p.GetCreated()), NoAnswer: p.GetNoAnswer(), Note: p.GetNote(), Log: p.GetLog()}
+		Created: fromTS(p.GetCreated()), NoAnswer: p.GetNoAnswer(), Note: p.GetNote(), Log: p.GetLog(),
+		Usage: runUsageFromPB(p.GetUsage()), Harness: p.GetHarness()}
 }
 
 func epicPlanToPB(p *epic.Plan) *pb.EpicPlan {

@@ -1260,6 +1260,17 @@ message Case {
   // you, e.g. "no replies drafted: …"; empty while it has a decision, a
   // waiting proposal or a run.
   string note = 10;
+  // waiting: the case's supervisor kind can't run — the harness failed —
+  // and the case waits on you (supervisor-claude-backend FR-005).
+  // wait_reason names why, sanitized; wait_code is FR-006's canonical
+  // reason code and wait_kind the supervisor kind its runner-unavailable
+  // alert dedups on; wait_retry_at is the scheduled retry (unset when
+  // none is).
+  bool waiting = 11;
+  string wait_reason = 12;
+  string wait_code = 13;
+  string wait_kind = 14;
+  google.protobuf.Timestamp wait_retry_at = 15;
 }
 
 // CaseFacts are what a case looked like.
@@ -1354,6 +1365,16 @@ message Proposal {
   bool no_answer = 5;
   string note = 6;
   string log = 7; // the run's output file on the hub's machine
+  // usage: what the supervisor run spent (input/output/cache/cost/turns
+  // and friends), when the harness reported it (supervisor-claude-backend
+  // FR-010); unset for runs that said nothing and proposals from before
+  // the field.
+  RunUsage usage = 8;
+  // harness: what ran the run — Run.harness's vocabulary, "lean" for a
+  // Claude Code run (the config's agent = "claude" notwithstanding) and
+  // "opencode" otherwise — so Run- and Proposal-side grouping matches;
+  // empty on a proposal from before the field (FR-010).
+  string harness = 9;
 }
 
 // DecisionLogEntry is one settled case's record in the durable decision
@@ -1814,7 +1835,7 @@ enum AlertType {
   ALERT_TYPE_RELEASE_DUE = 8; // the supervisor answered a release_due case (ref is owner/repo)
   ALERT_TYPE_TOOLKIT = 9; // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
   ALERT_TYPE_RELEASE_WAITING = 10; // a release run waits on your deployment review (ref is owner/repo)
-  ALERT_TYPE_RUNNER_UNAVAILABLE = 11; // a pipeline step's runner can't run, so the step didn't start (ref is the item's owner/repo#N)
+  ALERT_TYPE_RUNNER_UNAVAILABLE = 11; // a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
 }
 
 message Alert {

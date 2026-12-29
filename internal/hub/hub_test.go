@@ -68,6 +68,7 @@ type fakeDisp struct {
 	history     []dispatch.CheckoutEvent
 	runnersDown []dispatch.RunnerDown
 	cases       []dispatch.Case // what Cases() serves (the train's open cases)
+	supWaits    []dispatch.Case // what SupervisorWaits serves (a Claude failure's item waits)
 	snoozes     []time.Duration // the durations SnoozeRelease was handed
 	autoMerges  int
 	autoDispat  int
@@ -872,6 +873,70 @@ func TestToolkitNotifyIsAnAlert(t *testing.T) {
 		if e.Kind != EventAlert || e.Alert.Type != AlertToolkit || e.Alert.Text != text {
 			t.Errorf("event = %+v (%+v), want a toolkit alert %q", e, e.Alert, text)
 		}
+	}
+}
+
+// supervisor-claude-backend-FR-006: the epic, piece and finding items a
+// Claude failure left waiting ride with a publish's alerts only. The hub
+// owns dispatch, so ownedAlerts sees the synthesized waits and alerts
+// each (item, kind, code) key once an hour — a different code is news —
+// while the snapshot's Cases (the TUI's list) never grows them.
+func TestPublishAlertsSupervisorItemWaits(t *testing.T) {
+	now := time.Now()
+	d := &fakeDisp{owner: true, supWaits: []dispatch.Case{{
+		ID: "acme/app#100", Kind: dispatch.CaseSupervisorWait, Repo: "acme/app", PR: 100,
+		Waiting: true, WaitKind: "epic", WaitCode: "logged-out",
+		WaitReason: "claude isn't logged in: the run failed: Please /login to continue",
+	}}}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d,
+		Now: func() time.Time { return now }})
+	_, events := h.Subscribe(t.Context())
+
+	h.publish()
+	e := <-events
+	if e.Kind != EventAlert || e.Alert == nil || e.Alert.Type != AlertRunnerUnavailable {
+		t.Fatalf("event = %+v (%+v), want a runner-unavailable alert", e, e.Alert)
+	}
+	want := "the supervisor can't run acme/app#100: claude isn't logged in: the run failed: Please /login to continue"
+	if e.Alert.Ref != "acme/app#100" || e.Alert.Text != want {
+		t.Errorf("alert = %+v, want acme/app#100 with %q", e.Alert, want)
+	}
+	if cs := h.Snapshot().Cases; len(cs) != 0 {
+		t.Errorf("snapshot cases = %+v, want none: an item wait is not a case", cs)
+	}
+
+	// The same key inside the hour is silent.
+	h.publish()
+	select {
+	case e := <-events:
+		t.Fatalf("event = %+v, want none inside the dedup hour", e)
+	default:
+	}
+
+	// A different code is a different key: it alerts.
+	d.mu.Lock()
+	w := d.supWaits[0]
+	w.WaitCode, w.WaitReason = "rate-limited", "claude is rate-limited: the run failed: usage limit reached"
+	d.supWaits[0] = w
+	d.mu.Unlock()
+	h.publish()
+	e = <-events
+	if e.Alert == nil || e.Alert.Type != AlertRunnerUnavailable || e.Alert.Ref != "acme/app#100" ||
+		e.Alert.Text != "the supervisor can't run acme/app#100: claude is rate-limited: the run failed: usage limit reached" {
+		t.Errorf("alert = %+v, want the rate limit's own key to alert", e.Alert)
+	}
+
+	// An hour past the last alert, the key is news again — exactly once.
+	now = now.Add(61 * time.Minute)
+	h.publish()
+	e = <-events
+	if e.Alert == nil || e.Alert.Type != AlertRunnerUnavailable || e.Alert.Ref != "acme/app#100" {
+		t.Errorf("alert = %+v, want the aged key to alert again", e.Alert)
+	}
+	select {
+	case e := <-events:
+		t.Fatalf("event = %+v, want exactly one re-alert", e)
+	default:
 	}
 }
 

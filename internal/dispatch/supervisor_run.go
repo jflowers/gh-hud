@@ -1,8 +1,13 @@
 package dispatch
 
 // The supervisor agent (issue #16, slice 2): when the rules open a case and
-// nothing has decided it, gh-hud starts a headless, read-only opencode run
+// nothing has decided it, gh-hud starts a headless, read-only agent run
 // on the hub's machine that investigates the case and proposes a decision.
+// The harness that runs it is per-kind ([supervisor.kinds.<kind>],
+// supervisor-claude-backend-FR-001): opencode by default, Claude Code
+// where a kind is configured for it — Claude's own failures wait on the
+// case with a reason instead of falling back (FR-005), and a repo
+// [agents.claude] doesn't cover never reaches it (FR-009).
 //
 // The agent only proposes; gh-hud decides. A proposal goes through the same
 // check as a decision dropped in the inbox (checkDecision), and then:
@@ -34,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,11 +48,24 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 //go:embed opencode/agents/hud-supervisor.md
 var supervisorAgentMD []byte
+
+// supervisorSchemaJSON is the supervisor answer's shape
+// (supervisor.schema.json), shared by both harnesses (design D11): the
+// Claude harness hands its path to --json-schema so the CLI validates
+// its own reply, and validateAnswerSchema runs the same validation on
+// every answer gh-hud parses, from either harness. Keeping one file the
+// single source is the point — two harnesses each inventing an answer
+// format is the drift this change exists to prevent.
+//
+//go:embed supervisor.schema.json
+var supervisorSchemaJSON []byte
 
 const (
 	proposalsName       = "proposals.json"
@@ -81,6 +100,17 @@ type Proposal struct {
 	NoAnswer bool   `json:"no_answer,omitempty"`
 	Note     string `json:"note,omitempty"`
 	Log      string `json:"log,omitempty"` // the run's output, in the state dir
+	// Usage is what the run spent (FR-010): the claude seam converts
+	// what its stream's result event reported, the opencode seam sums
+	// the messages its JSON lines carry where they do; nil when the
+	// stream said nothing.
+	Usage *RunUsage `json:"usage,omitempty"`
+	// Harness is what ran the run — Run.harness's vocabulary: "lean"
+	// for a Claude Code run (the config's agent = "claude"
+	// notwithstanding), "opencode" otherwise — so Run- and
+	// Proposal-side grouping matches; "" on a proposal from before the
+	// field.
+	Harness string `json:"harness,omitempty"`
 }
 
 // supState is a case's supervisor state, as the stages show it.
@@ -93,6 +123,11 @@ type supState struct {
 	// settled is an answer that no longer waits for you: the case's Note
 	// says how it ended.
 	settled *Proposal
+	// waiting is a run that can't run (FR-005): the harness failed and
+	// the case waits for the owner with the reason. Set only when no run
+	// is in flight — an in-flight retry keeps the wait beneath it for
+	// FR-007's counter, and shows as running.
+	waiting *supWait
 }
 
 // outcome says how a settled proposal ended, for a case left to you.
@@ -126,6 +161,8 @@ func (tp *trainPlan) supervising(it model.Item) (Stage, bool) {
 			return Stage{Kind: StageNeedsYou, Task: TaskCI, Reason: "approve: " + st.pending.Decision.stageReason() + "?"}, true
 		case st.running:
 			return Stage{Kind: StageWait, Task: TaskCI, Reason: "supervisor looking"}, true
+		case st.waiting != nil:
+			return Stage{Kind: StageWait, Task: TaskCI, Reason: clip(st.waiting.reason, 120)}, true
 		}
 	}
 	return Stage{}, false
@@ -154,6 +191,14 @@ func (d *Dispatcher) supStatesLocked() map[string]supState {
 			out[p.Decision.Case] = st
 		}
 	}
+	for id, w := range d.supWaiting {
+		st := out[id]
+		if !st.running {
+			wCopy := w
+			st.waiting = &wCopy
+		}
+		out[id] = st
+	}
 	return out
 }
 
@@ -172,6 +217,269 @@ func factsKey(f CaseFacts) string {
 	return fmt.Sprintf("%v|%t|%s", f.PRs, f.OnBase, f.BaseOID)
 }
 
+// supWait is a case whose supervisor run couldn't run (FR-005): the
+// harness failed — the run never falls back to opencode — and the case
+// waits for the owner with the reason. It lives in memory only: a
+// restart re-runs the case, and either a failure re-waits or an answer
+// files a proposal, so there is nothing to reload. A rate limit carries
+// the one clamped retry FR-007 schedules; every other failure waits for
+// you and the next pass tries again (the retry FR-006's scenario
+// assumes). The rate count survives a retry only while the facts hold:
+// new facts start a fresh episode.
+type supWait struct {
+	reason      string         // owner-facing, sanitized where it quotes the run
+	code        claudeFailCode // FR-006's dedup key component
+	kind        string         // the supervisor kind that failed (a supKind constant)
+	retryAt     time.Time      // FR-007: when the retry may start; zero: never
+	rateRetries int            // rate-limit events under these facts so far
+	facts       CaseFacts      // the facts the run failed under; a change drops the wait
+	at          time.Time      // when the failure was recorded
+}
+
+// FR-007's retry clamps: a scheduled retry waits at least supRetryFloor
+// and at most supRetryCeiling after the failure, plus jitter.
+const (
+	supRetryFloor   = 60 * time.Second
+	supRetryCeiling = time.Hour
+
+	// rateRetryLimit is FR-007's budget: two rate-limit events each
+	// schedule exactly one clamped retry; a third waits for the owner.
+	rateRetryLimit = 2
+)
+
+// ready says whether a waiting case may run again now (FR-007): a rate
+// limit waits for its scheduled retry — a zero retryAt never retries:
+// a reset time that was missing, malformed or already past, or a rate
+// limit that already used its two — while every other failure retries
+// on the next pass, the logged-out scenario FR-006 describes.
+func (w supWait) ready(now time.Time) bool {
+	if w.code != failRateLimited {
+		return true
+	}
+	return !w.retryAt.IsZero() && !now.Before(w.retryAt)
+}
+
+// supRetryJitter spreads a retry across the tail of its clamped delay,
+// uniformly 0–10% of it (FR-007), so cases rate-limited by the same
+// reset don't all retry the same second.
+func supRetryJitter(clamped time.Duration) time.Duration {
+	return time.Duration(rand.Int64N(int64(clamped / 10))) //nolint:gosec // jitter, not a secret: predictable timing of a retry's delay is safe to know
+}
+
+// scheduleRetry is FR-007's one retry: the delay from the failure to
+// the reported reset time, clamped to [supRetryFloor,
+// supRetryCeiling], plus jitter uniformly 0–10% of the clamped delay.
+// A reset six days out never waits six days — the ceiling holds it —
+// and one 30s out still waits the floor, so a near reset can't loop
+// the retry.
+func scheduleRetry(reset, now time.Time) time.Time {
+	delay := reset.Sub(now)
+	if delay < supRetryFloor {
+		delay = supRetryFloor
+	}
+	if delay > supRetryCeiling {
+		delay = supRetryCeiling
+	}
+	return now.Add(delay + supRetryJitter(delay))
+}
+
+// supWaitReason shapes what a failed run leaves the case waiting on
+// (FR-005, FR-007): the class in the owner's words with the detail —
+// sanitized where it came from the run — and, for a rate limit, what
+// its reset time means for the case: a retry is scheduled, or none is
+// and why. The bad-value spellings name the value the run reported,
+// sanitized and held to the 200 chars FR-007 names, never the raw
+// output.
+func supWaitReason(cf *claudeFail, now time.Time, scheduled bool) string {
+	base := cf.Error()
+	if cf.code != failRateLimited {
+		return base
+	}
+	switch {
+	case scheduled:
+		return base + " (one retry scheduled)"
+	case !cf.reset.present:
+		return base + " (no reset time reported: waiting for you)"
+	case !cf.reset.valid:
+		return base + " (bad reset time: " + clip(sanitizeReason(cf.reset.value), 200) + ")"
+	case cf.reset.at.After(now):
+		return base + " (rate-limited twice already: waiting for you)"
+	default:
+		return base + " (reset time already passed: " + clip(sanitizeReason(cf.reset.value), 200) + ")"
+	}
+}
+
+// waitSupervisorFailure records a Claude harness failure (FR-005): the
+// case waits for the owner with the reason, no proposal is filed — a
+// no-answer escalation would read as an answer the run never gave —
+// and no opencode run starts. A rate limit schedules FR-007's one
+// clamped retry; the event count survives in the wait it replaces
+// while the facts hold, so a second rate limit earns exactly one more
+// retry and a third none. The note carries the failed run's log path,
+// so the owner can read what the CLI actually said; supWaited, when a
+// test set it, is told once the record is in.
+func (d *Dispatcher) waitSupervisorFailure(c Case, cf *claudeFail) {
+	now := time.Now()
+	what := fmt.Sprintf("%s %s", c.Repo, c.Check)
+	if c.Kind == CaseFullsend || c.Kind == CaseReviewReply {
+		what = fmt.Sprintf("%s#%d", c.Repo, c.PR)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	w := supWait{code: cf.code, kind: cf.kind, facts: c.CaseFacts, at: now}
+	scheduled := false
+	if cf.code == failRateLimited {
+		if prev, ok := d.supWaiting[c.ID]; ok && prev.code == failRateLimited && prev.facts.equal(c.CaseFacts) {
+			w.rateRetries = prev.rateRetries + 1
+		} else {
+			w.rateRetries = 1
+		}
+		scheduled = w.rateRetries <= rateRetryLimit && cf.reset.present && cf.reset.valid && cf.reset.at.After(now)
+		if scheduled {
+			w.retryAt = scheduleRetry(cf.reset.at, now)
+		}
+	}
+	w.reason = supWaitReason(cf, now, scheduled)
+	delete(d.supRunning, c.ID)
+	if d.supWaiting == nil {
+		d.supWaiting = map[string]supWait{}
+	}
+	d.supWaiting[c.ID] = w
+	note := "supervisor: " + what + " waits: " + clip(w.reason, 200)
+	if cf.log != "" {
+		note += " (log: " + cf.log + ")"
+	}
+	d.supNotes = append(d.supNotes, note)
+	d.resupLocked()
+	if d.supWaited != nil {
+		select {
+		case d.supWaited <- c.ID:
+		default:
+		}
+	}
+}
+
+// supItemKey keys a supItemWaiting entry: the supervisor kind and the
+// item's owner-facing ref. Neither contains | — a ref is owner/repo#N,
+// a kind a bare word — so the two can't blur; the same invariant
+// caseID's key leans on.
+func supItemKey(kind, item string) string {
+	return kind + "|" + item
+}
+
+// supItemWait is an item a Claude harness failure left waiting (FR-005):
+// an epic's read, a piece's review, a finding's read. It is supWait's
+// contract carried to items — the sanitized reason, FR-006's code,
+// FR-007's clamped rate-limit retry, the next-pass retry any other
+// failure gets — with the episode where a case has its facts: item is
+// the owner-facing ref the flow keyed on, runID the run the failure was
+// working (a piece's report run, a finding's ci run; "" for an epic,
+// whose ref is the episode). A run that moved on ends the episode — the
+// same thing changed case facts do — and memory-only is the same trade
+// supWait makes: a restart leaves each flow's own record (an epic's
+// Error, a report still reviewing, an unread finding with its note) and
+// a fresh failure re-waits.
+type supItemWait struct {
+	supWait
+	item  string // the owner-facing ref the wait is keyed on
+	runID string // the episode: the run the failure was reading; "" for an epic
+}
+
+// waitSupervisorItemLocked records a Claude harness failure on an item
+// (FR-005), mirroring waitSupervisorFailure for the flows whose record
+// isn't a case: the wait carries the reason and FR-007's clamped retry,
+// the rate count surviving within the episode exactly as it survives
+// under one set of case facts, and the note carries the failed run's log
+// path so the owner can read what the CLI actually said. Nothing is
+// filed or proposed — the item's own record keeps showing what it
+// showed — and the train is untouched, so no resupLocked: an item is
+// not a case and Cases() must not grow one. supWaited, when a test set
+// it, is told the map key once the record is in. mu held; the wait
+// recorded is returned so the caller can surface its reason on the
+// record the way a case's wait surfaces on the case.
+func (d *Dispatcher) waitSupervisorItemLocked(kind, item, runID string, cf *claudeFail) supItemWait {
+	now := time.Now()
+	key := supItemKey(kind, item)
+	w := supItemWait{supWait: supWait{code: cf.code, kind: cf.kind, at: now}, item: item, runID: runID}
+	scheduled := false
+	if cf.code == failRateLimited {
+		if prev, ok := d.supItemWaiting[key]; ok && prev.code == failRateLimited && prev.runID == runID {
+			w.rateRetries = prev.rateRetries + 1
+		} else {
+			w.rateRetries = 1
+		}
+		scheduled = w.rateRetries <= rateRetryLimit && cf.reset.present && cf.reset.valid && cf.reset.at.After(now)
+		if scheduled {
+			w.retryAt = scheduleRetry(cf.reset.at, now)
+		}
+	}
+	w.reason = supWaitReason(cf, now, scheduled)
+	if d.supItemWaiting == nil {
+		d.supItemWaiting = map[string]supItemWait{}
+	}
+	d.supItemWaiting[key] = w
+	note := "supervisor: " + item + " waits: " + clip(w.reason, 200)
+	if cf.log != "" {
+		note += " (log: " + cf.log + ")"
+	}
+	d.supNotes = append(d.supNotes, note)
+	if d.supWaited != nil {
+		select {
+		case d.supWaited <- key:
+		default:
+		}
+	}
+	return w
+}
+
+// clearSupervisorItemWaitLocked ends an item's wait: the episode
+// answered, or failed a way that isn't the harness's — a GitHub error,
+// a refused check — which keeps the flow's own error path. mu held.
+func (d *Dispatcher) clearSupervisorItemWaitLocked(kind, item string) {
+	delete(d.supItemWaiting, supItemKey(kind, item))
+}
+
+// SupervisorWaits lists the epic, piece and finding items a Claude
+// harness failure left waiting (FR-005), as synthesized cases for the
+// hub's runner-unavailable alert (FR-006): Waiting with the reason,
+// FR-006's dedup key (ID, WaitKind, WaitCode) and FR-007's scheduled
+// retry. They never enter Cases() — an item is not a case the rules
+// raised — so only the alert sees them, keyed by the item's ref, and
+// items whose flow is in flight are skipped: a retry running now is not
+// waiting, the same !running the case family's surface applies. Sorted
+// by key, so a caller's order is stable.
+func (d *Dispatcher) SupervisorWaits() []Case {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	keys := make([]string, 0, len(d.supItemWaiting))
+	for k := range d.supItemWaiting {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var out []Case
+	for _, k := range keys {
+		w := d.supItemWaiting[k]
+		switch w.kind {
+		case supKindEpic:
+			if d.epicReading[w.item] {
+				continue
+			}
+		case supKindPiece:
+			if d.epicReviewing[w.item] {
+				continue
+			}
+		case supKindFinding:
+			if d.findingReviewing[w.runID] {
+				continue
+			}
+		}
+		repo, num, _ := epic.ParseRef(w.item)
+		out = append(out, Case{ID: w.item, Kind: CaseSupervisorWait, Repo: repo, PR: num,
+			Waiting: true, WaitReason: w.reason, WaitCode: string(w.code), WaitKind: w.kind, WaitRetryAt: w.retryAt})
+	}
+	return out
+}
+
 // Proposals returns the supervisor's proposals for the open cases, newest
 // first.
 func (d *Dispatcher) Proposals() []Proposal {
@@ -183,12 +491,15 @@ func (d *Dispatcher) Proposals() []Proposal {
 	return out
 }
 
-// superviseRuns drops proposals whose case closed or changed, and starts a
-// supervisor run for each open case that has no decision, no proposal for
-// its facts and no run in flight. It first retries any settlement whose
-// decision log write failed transiently — the log is a record, not a
-// gate, and this pass is its retry seam (decision_log.go) — and it
-// returns the notes of runs that ended since the last pass. Owner only.
+// superviseRuns drops proposals whose case closed or changed, prunes
+// the waits whose case closed, got decided or changed facts (FR-005),
+// and starts a supervisor run for each open case that has no decision,
+// no proposal for its facts, no run in flight and no wait holding it
+// (FR-007: a rate limit waits for its reset). It first retries any
+// settlement whose decision log write failed transiently — the log is
+// a record, not a gate, and this pass is its retry seam
+// (decision_log.go) — and it returns the notes of runs that ended
+// since the last pass. Owner only.
 func (d *Dispatcher) superviseRuns() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -210,6 +521,16 @@ func (d *Dispatcher) superviseRuns() []string {
 		return !ok || !p.Decision.Facts.equal(c.CaseFacts)
 	})
 	changed := len(d.proposals) != n
+	// A wait whose case closed, got decided, or whose facts moved on is
+	// over: the next failure starts a fresh episode, FR-007's rate count
+	// with it.
+	for id, w := range d.supWaiting {
+		c, ok := byID[id]
+		if !ok || c.Decision != nil || !w.facts.equal(c.CaseFacts) {
+			delete(d.supWaiting, id)
+			changed = true
+		}
+	}
 	if gn := d.fileGateProposalsLocked(cases, time.Now()); len(gn) > 0 {
 		notes, changed = append(notes, gn...), true
 	}
@@ -223,6 +544,9 @@ func (d *Dispatcher) superviseRuns() []string {
 			}
 			if c.Decision != nil || d.supRunning[c.ID] || slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
 				continue
+			}
+			if w, ok := d.supWaiting[c.ID]; ok && !w.ready(time.Now()) {
+				continue // FR-007: a rate limit waits for its reset, or for you
 			}
 			if d.supRunning == nil {
 				d.supRunning = map[string]bool{}
@@ -271,9 +595,18 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	defer cancel()
 
 	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
-	dec, log, err := d.askSupervisor(ctx, c, brief, p.ID)
-	p.Log = log
+	dec, run, err := d.askSupervisor(ctx, c, brief, p.ID)
+	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	if err != nil {
+		// supervisor-claude-backend-FR-005: a Claude harness failure
+		// waits — the case holds for the owner with the reason, no
+		// opencode run starts, and no escalation pretends the run
+		// answered. Anything else keeps the no-answer path.
+		var cf *claudeFail
+		if errors.As(err, &cf) {
+			d.waitSupervisorFailure(c, cf)
+			return
+		}
 		p.NoAnswer = true
 		p.Note = err.Error()
 		dec = Decision{Case: c.ID, Kind: DecideEscalate,
@@ -303,6 +636,7 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 
 	d.mu.Lock()
 	delete(d.supRunning, c.ID)
+	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
 	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
 	d.proposals = append(d.proposals, p)
 	d.supNotes = append(d.supNotes, proposalNote(p, c))
@@ -673,6 +1007,52 @@ func short(oid string) string {
 // ---------------------------------------------------------------------------
 // running the agent
 
+// The kinds of supervisor run, as [supervisor.kinds.<kind>] names them
+// (config.SupervisorKinds()): case, release, epic, piece, finding,
+// replies, summary. Design D11 keeps each kind spelled in exactly two
+// places — this list and config's — with
+// TestSupervisorKindNames_MatchConfig pinning the pair together, so a
+// kind only one side knows fails a test, never a run. Each askAgent
+// call site passes its own — a run's kind is chosen in code where the
+// run starts, never read from config or agent output.
+const (
+	supKindCase    = "case"
+	supKindRelease = "release"
+	supKindEpic    = "epic"
+	supKindPiece   = "piece"
+	supKindFinding = "finding"
+	supKindReplies = "replies"
+	supKindSummary = "summary"
+)
+
+// supervisorHarness is the single kind-to-harness resolver (design D2/D11,
+// add-claude-code-as-a-supervisor-backend; supervisor-claude-backend-FR-001):
+// one function maps a kind of supervisor run to the harness and model that
+// kind runs, so the default — a kind [supervisor.kinds] leaves unset runs
+// opencode on [supervisor]'s model — is spelled once. askAgent resolves
+// every run through it and nothing else in dispatch reads Supervisor.Kinds
+// or picks a model on its own, which is what keeps the two harnesses from
+// drifting apart once the Claude one lands; per-caller branching, D2's
+// rejected alternative, would duplicate the defaulting. Config load has
+// already warned away unknown kinds, unknown agents and malformed models
+// (checkSupervisorKinds), so an entry the map holds here is as validated
+// as the file ever makes it, and a kind absent from it — unset, or warned
+// away — keeps the default. A hand-built Agent left empty means opencode,
+// the way load would have defaulted it.
+func (d *Dispatcher) supervisorHarness(kind string) (harness, model string) {
+	s := d.o().Supervisor
+	harness, model = config.AgentOpencode, s.Model
+	if kc, ok := s.Kinds[kind]; ok {
+		if kc.Agent != "" {
+			harness = kc.Agent
+		}
+		if kc.Model != "" {
+			model = kc.Model
+		}
+	}
+	return harness, model
+}
+
 // supervisorSpec is one supervisor run.
 type supervisorSpec struct {
 	Dir       string // working directory (empty)
@@ -681,6 +1061,35 @@ type supervisorSpec struct {
 	Title     string
 	Prompt    string
 	Session   string // continue this opencode session (a retry); "" starts one
+}
+
+// claudeAllowed is the FR-009 Anthropic allowlist gate: a Claude
+// supervisor run may only read a repo [agents.claude] Covers. The repo
+// is the part of ref before "#" — call sites pass owner/repo#N refs and
+// bare owner/name both, and a run with no repo (the fleet summary)
+// passes "", which fails the shape check and so never reaches
+// Anthropic — and must first pass the canonical repo shapes from FR-003
+// (releases.ValidRepo); a malformed value fails closed too, naming what
+// it saw. When [agents.claude] is absent or empty every repo counts as
+// uncovered (Covers is false then; the reason names the allowlist state
+// so an owner can tell a missing allowlist from an excluded repo). This
+// is policy, not a transient failure (design D8): the caller resolves
+// the run to opencode with the returned reason visible in the log; it
+// never waits — FR-005's waits are for Claude's own failures — and
+// never picks an alternate agent.
+func (d *Dispatcher) claudeAllowed(ref string) (bool, string) {
+	repo, _, _ := strings.Cut(ref, "#")
+	if !releases.ValidRepo(repo) {
+		return false, fmt.Sprintf("repo %q isn't a canonical owner/name shape", clip(ref, 120))
+	}
+	cfg, ok := d.o().Agents[config.AgentClaude]
+	if !ok || (len(cfg.Orgs) == 0 && len(cfg.Repos) == 0) {
+		return false, "no [agents.claude] allowlist is configured (absent or empty), so no repo may use Claude"
+	}
+	if !cfg.Covers(repo) {
+		return false, fmt.Sprintf("%s isn't covered by [agents.claude] (orgs/repos/exclude_repos)", repo)
+	}
+	return true, ""
 }
 
 // supervisorShell starts opencode with the model keys from agent-env and
@@ -728,9 +1137,9 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 // checkDecision's per-action Validate rejects — and on the second refusal
 // the run ends, where runCase files the no-answer escalation, which
 // carries none of the refused actions.
-func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string) (Decision, string, error) {
+func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string) (Decision, agentRun, error) {
 	var dec Decision
-	logPath, err := d.askAgent(ctx, "gh-hud supervisor: "+c.Repo+" "+c.Check, brief, id, func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindCase, c.Repo, "gh-hud supervisor: "+c.Repo+" "+c.Check, brief, id, func(out []byte) error {
 		var perr error
 		dec, perr = parseProposal(out)
 		if perr == nil && dec.Case != c.ID {
@@ -747,9 +1156,9 @@ func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string
 		return perr
 	})
 	if err != nil {
-		return Decision{}, logPath, err
+		return Decision{}, run, err
 	}
-	return dec, logPath, nil
+	return dec, run, nil
 }
 
 // refusalNoteBound is the byte budget each refusal gets in askAgent's
@@ -823,7 +1232,21 @@ func ensureSupervisorFile(path string, want []byte, failMsg string) error {
 }
 
 // askAgent runs the read-only hud-supervisor agent on a brief until check
-// accepts its output, at most twice: a refused answer gets exactly one
+// accepts its output, at most twice. kind names which sort of supervisor
+// run this is (a supKind constant); supervisorHarness resolves it to the
+// harness and model — the one place that mapping happens — so a kind
+// [supervisor.kinds] leaves unset runs opencode on [supervisor]'s model.
+// A kind configured for Claude runs on Claude (askClaudeAgent, which
+// shares this loop's shape); a kind configured for any harness this
+// build can't run refuses here rather than quietly running opencode:
+// the owner picked the harness, and a silent switch is what this change
+// exists to forbid (design D6). What the run claimed to run is checked
+// too (checkClaimedCommands over the stream's bash tool calls,
+// supervisor-claude-backend-FR-003): a command outside the read-only gh
+// set — the set hud-supervisor.md's permission patterns allow, checked
+// by the same function the Claude half runs on its own stream — refuses
+// the attempt beside the answer check, so the two harnesses hold one
+// line. A refused answer gets exactly one
 // retry (FR-005), never more — its prompt is the refused-answer heading
 // plus check's error, sent in the session the run reported so the agent
 // keeps what it found and need only fix the answer; a run that left no
@@ -836,24 +1259,56 @@ func ensureSupervisorFile(path string, want []byte, failMsg string) error {
 // retry never ran, because the context died after the first refusal,
 // that refusal is returned alone: no "retry refused" for a retry that
 // never happened. It returns the run's log path.
-func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, check func(out []byte) error) (string, error) {
+// agentRun is a finished supervisor run: where its log is, what it
+// spent, and what harness ran it (FR-010). Usage comes from the seam —
+// the claude path converts what the stream's result event reported, the
+// opencode path sums the messages its JSON lines carry — and Harness
+// uses Run.harness's vocabulary (lean or opencode; the config's
+// agent = "claude" records as lean), so Run- and Proposal-side grouping
+// matches. The zero agentRun is a run that never happened; errors carry
+// the refusal, and what a refusal's run did spend stays recorded beside
+// its log.
+type agentRun struct {
+	log     string
+	usage   *RunUsage
+	harness string
+}
+
+func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id string, check func(out []byte) error) (agentRun, error) {
+	harness, model := d.supervisorHarness(kind)
+	if harness == config.AgentClaude {
+		// supervisor-claude-backend-FR-009: the Anthropic allowlist is
+		// policy, not a transient Claude failure — a repo it doesn't
+		// cover resolves to opencode with a visible reason, never a
+		// wait (design D8).
+		ok, reason := d.claudeAllowed(repo)
+		if ok {
+			return d.askClaudeAgent(ctx, kind, model, title, brief, id, check)
+		}
+		harness = config.AgentOpencode
+		model = d.o().Supervisor.Model
+		d.logger()("supervisor: the %s run for %s stays on opencode: %s", kind, repo, reason)
+	}
+	if harness != config.AgentOpencode {
+		return agentRun{}, fmt.Errorf("the %s supervisor is set to the %s harness, which this build can't run; it refused rather than fall back to opencode", kind, harness)
+	}
 	base := filepath.Join(d.o().StateDir, supervisorDir)
 	cfgDir := filepath.Join(base, "opencode")
 	work := filepath.Join(base, "work")
 	logs := filepath.Join(base, "runs")
 	for _, dir := range []string{filepath.Join(cfgDir, "agents"), work, logs} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", err
+			return agentRun{}, err
 		}
 	}
 	agentFile := filepath.Join(cfgDir, "agents", supervisorAgentName+".md")
 	if err := ensureSupervisorFile(agentFile, supervisorAgentMD, "can't write the supervisor agent"); err != nil {
-		return "", err
+		return agentRun{}, err
 	}
 	aqFile := filepath.Join(cfgDir, autoQuestionFile)
 	aq := supervisorAutoQuestion(d.o().Supervisor)
 	if err := ensureSupervisorFile(aqFile, aq, "can't write the supervisor's auto-question config"); err != nil {
-		return "", err
+		return agentRun{}, err
 	}
 	run := d.supervisorRun
 	if run == nil {
@@ -863,13 +1318,30 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 	defer pruneLogs(logs)
 	prompt, session := brief, ""
 	var firstErr, lastErr error
+	var spent *RunUsage
 	for attempt := 1; attempt <= 2; attempt++ {
-		out, err := run(ctx, supervisorSpec{Dir: work, ConfigDir: cfgDir, Model: d.o().Supervisor.Model,
+		out, err := run(ctx, supervisorSpec{Dir: work, ConfigDir: cfgDir, Model: model,
 			Title: title, Prompt: prompt, Session: session})
 		appendLog(logPath, out)
+		// Same decision as askClaudeAgent: the stream is parsed once per
+		// concern — usage, claimed Bash, the answer agentJSON extracts
+		// inside check — not folded into one decoder, so each fail-closed
+		// rule stays separately tested. The claude half names the why.
+		// supervisor-claude-backend-FR-010: what the stream's messages
+		// said the run spent, where they carry it (D9's "where
+		// available"); the latest attempt's word.
+		spent = opencodeUsage(out)
 		perr := check(out)
+		// supervisor-claude-backend-FR-003: what the run claimed to run is
+		// checked beside the answer — a bash command outside the read-only
+		// gh set refuses this attempt exactly like the check does, on the
+		// same single retry. Join keeps a nil piece out of the refusal the
+		// retry prompt carries, and both pieces visible when both refuse.
+		if cerr := checkClaimedCommands(opencodeBashCommands(out)); cerr != nil {
+			perr = errors.Join(perr, cerr)
+		}
 		if perr == nil {
-			return logPath, nil
+			return agentRun{log: logPath, usage: spent, harness: HarnessOpencode}, nil
 		}
 		if err != nil {
 			perr = fmt.Errorf("%w (run: %w)", perr, err)
@@ -888,7 +1360,7 @@ func (d *Dispatcher) askAgent(ctx context.Context, title, brief, id string, chec
 		session = agentSession(out)
 		prompt = retryPrompt(brief, perr, session)
 	}
-	return logPath, joinRefusals(firstErr, lastErr)
+	return agentRun{log: logPath, usage: spent, harness: HarnessOpencode}, joinRefusals(firstErr, lastErr)
 }
 
 // retryPrompt is the prompt for the one retry a refused answer gets
@@ -968,22 +1440,31 @@ func pruneLogs(dir string) {
 // parseProposal finds the proposal in an `opencode run --format json`
 // stream: the last fenced json block in the agent's text, or — when
 // the text carries no fence — the whole text, which counts only when
-// it is exactly one JSON object (FR-001, #1030). The block unmarshals
-// straight into Decision, so an escalate answer's optional
-// actions array — the third answer format (#322,
-// contracts/supervisor-prompt.md) — lands in Decision.Actions through
-// CaseAction's own wire tags: no translation layer stands between what
-// the agent spells and what checkDecision's per-action Validate holds
-// to the data-model bounds (FR-005). An action a decode can't take — a
-// run_id that isn't a number — fails this parse as a refused answer;
-// the structural bounds (unknown kind, missing per-kind params) are
-// checkDecision's, checked over the actions this parse hands it. Both
-// refusals take askAgent's one retry. By, Facts and Decided belong to
-// gh-hud and the case, so the agent's values for them don't survive;
-// Actions are the answer's payload, so they ride through.
+// it is exactly one JSON object (FR-001, #1030). The block is held to
+// the shared answer schema first (validateAnswerSchema): both harnesses
+// parse against the same shape, and an opencode answer drifting from
+// it — a field the taught answer doesn't define, an action kind the
+// schema doesn't teach — refuses here exactly as the Claude CLI's own
+// schema validation would refuse it (add-claude-code-as-a-supervisor-
+// backend, D11, FR-002). What passes unmarshals straight into Decision,
+// so an escalate answer's optional actions array — the third answer
+// format (#322, contracts/supervisor-prompt.md) — lands in
+// Decision.Actions through CaseAction's own wire tags: no translation
+// layer stands between what the agent spells and what checkDecision's
+// per-action Validate holds to the data-model bounds (FR-005). An
+// action a decode can't take — a run_id that isn't a number — fails
+// this parse as a refused answer; the structural bounds (unknown kind,
+// missing per-kind params) are checkDecision's, checked over the
+// actions this parse hands it. Both refusals take askAgent's one
+// retry. By, Facts and Decided belong to gh-hud and the case, so the
+// agent's values for them don't survive; Actions are the answer's
+// payload, so they ride through.
 func parseProposal(out []byte) (Decision, error) {
 	block, err := agentJSON(out)
 	if err != nil {
+		return Decision{}, err
+	}
+	if err := validateAnswerSchema([]byte(block)); err != nil {
 		return Decision{}, err
 	}
 	var dec Decision
@@ -992,6 +1473,127 @@ func parseProposal(out []byte) (Decision, error) {
 	}
 	dec.By, dec.Facts, dec.Decided = "", CaseFacts{}, time.Time{}
 	return dec, nil
+}
+
+// schemaAnswer mirrors supervisor.schema.json's answer object: the
+// fields a supervisor answer may carry, exactly. A strict decode into
+// it — validateAnswerSchema — rejects any field this leaves out, which
+// is the schema's additionalProperties: false half: the taught answer
+// defines these fields and no others, so a drifted one refuses rather
+// than quietly dropping what it misspelled (FR-002). By, Facts and
+// Decided are here because the answer type (Decision) carries them on
+// the wire; the agent's values for them are wiped after the parse, and
+// an answer carrying them is tolerated exactly as an opencode answer
+// always was. Replies and Command are not: no case answer carries them
+// (they belong to the answer and command kinds, which this schema's
+// kind enum doesn't include), so an answer naming them is drifted, and
+// refused.
+type schemaAnswer struct {
+	Case    string         `json:"case"`
+	Kind    string         `json:"kind"`
+	FixPR   int            `json:"fix_pr"`
+	Summary string         `json:"summary"`
+	Options []string       `json:"options"`
+	Actions []schemaAction `json:"actions"`
+	By      string         `json:"by"`
+	Facts   CaseFacts      `json:"facts"`
+	Decided time.Time      `json:"decided"`
+}
+
+// schemaAction mirrors the schema's action object: CaseAction's wire
+// tags, except Tag — that field belongs to the release kinds the case
+// answer's schema doesn't teach, so an answer carrying it is refused
+// rather than silently dropped. The field types match CaseAction's so
+// a value CaseAction could never hold (a run_id that isn't a number)
+// fails the same strict decode.
+type schemaAction struct {
+	Kind      string  `json:"kind"`
+	Label     string  `json:"label"`
+	Repo      string  `json:"repo"`
+	PRNumbers []int64 `json:"pr_numbers"`
+	RunID     int64   `json:"run_id"`
+	JobName   string  `json:"job_name"`
+	Comment   string  `json:"comment"`
+	Branch    string  `json:"branch"`
+	Check     string  `json:"check"`
+}
+
+// schemaActionKinds are the action kinds the case answer's schema
+// teaches (hud-supervisor.md): the six a case can run, spelled from
+// the CaseActionKind constants so the names can't drift from
+// supervisor_action.go. The release kinds answer a different supervisor
+// kind with its own answer shape, so an answer carrying them here is
+// refused (FR-002).
+var schemaActionKinds = []string{
+	string(CaseActionRerunWorkflow),
+	string(CaseActionRerunCheck),
+	string(CaseActionReinspect),
+	string(CaseActionPostComment),
+	string(CaseActionNoopPush),
+	string(CaseActionDispatch),
+}
+
+// validateAnswerSchema holds one supervisor answer to the shared schema
+// (supervisor.schema.json, FR-002): a strict decode — unknown fields,
+// including fields Decision defines but the taught answer doesn't
+// carry, are refused — plus the enum and required checks a JSON decode
+// alone can't say. It is the one validation both harnesses run: the
+// Claude CLI checks its reply against the same file through
+// --json-schema before it ever returns, and this catches what a CLI
+// that skips or botches its own validation would let through, and what
+// an opencode answer drifts into. The count bounds the schema states
+// (maxItems) stay checkDecision's to enforce, as they always were: the
+// schema and its Go mirror exist so both harnesses agree on the
+// answer's shape, not to move the case's own checks. Every message
+// names what's wrong without quoting the answer — a malformed answer
+// is untrusted output; it goes to the run log whole, never into an
+// error that lands in a case's note.
+func validateAnswerSchema(block []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(block))
+	dec.DisallowUnknownFields()
+	var a schemaAnswer
+	if err := dec.Decode(&a); err != nil {
+		return fmt.Errorf("the answer doesn't match the schema: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return errors.New("the answer doesn't match the schema: it isn't exactly one JSON object")
+	}
+	switch a.Kind {
+	case string(DecideLinkFix), string(DecideEscalate):
+	default:
+		return fmt.Errorf("the answer doesn't match the schema: kind %q isn't link_fix or escalate", clip(a.Kind, 40))
+	}
+	if strings.TrimSpace(a.Case) == "" {
+		return errors.New("the answer doesn't match the schema: case is empty")
+	}
+	if a.Kind == string(DecideLinkFix) {
+		if a.FixPR < 1 {
+			return errors.New("the answer doesn't match the schema: link_fix needs fix_pr, a real PR number")
+		}
+		if len(a.Options) > 0 || len(a.Actions) > 0 {
+			return errors.New("the answer doesn't match the schema: link_fix takes no options or actions")
+		}
+		return nil
+	}
+	if a.FixPR != 0 {
+		return errors.New("the answer doesn't match the schema: escalate takes no fix_pr")
+	}
+	if strings.TrimSpace(a.Summary) == "" {
+		return errors.New("the answer doesn't match the schema: escalate needs a summary")
+	}
+	for i, act := range a.Actions {
+		if !slices.Contains(schemaActionKinds, act.Kind) {
+			return fmt.Errorf("the answer doesn't match the schema: action %d's kind %q isn't one the case answer teaches", i+1, clip(act.Kind, 40))
+		}
+		if act.Label == "" {
+			return fmt.Errorf("the answer doesn't match the schema: action %d needs a label", i+1)
+		}
+		if act.Repo == "" {
+			return fmt.Errorf("the answer doesn't match the schema: action %d needs a repo", i+1)
+		}
+	}
+	return nil
 }
 
 // agentJSON is the answer's json in an `opencode run --format json`
