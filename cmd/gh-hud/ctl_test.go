@@ -20,23 +20,24 @@ import (
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
-// lanHub serves f on a loopback LAN listener, as a hub on another machine
-// would, and returns the flags that reach it.
-func lanHub(t *testing.T, f *hubtest.Fake) []string {
+// lanHub serves b on a loopback LAN listener, as a hub on another machine
+// would, and returns the flags that reach it. It takes the Backend the
+// decisions tests' recording hubs also satisfy, not just the Fake.
+func lanHub(t *testing.T, b hub.Backend) []string {
 	t.Helper()
-	flags, _ := lanHubInfo(t, f)
+	flags, _ := lanHubInfo(t, b)
 	return flags
 }
 
 // lanHubInfo is lanHub with ServeLAN's options, also returning what
 // ServeLAN told.
-func lanHubInfo(t *testing.T, f *hubtest.Fake, opts ...api.LANOption) ([]string, api.LANInfo) {
+func lanHubInfo(t *testing.T, b hub.Backend, opts ...api.LANOption) ([]string, api.LANInfo) {
 	t.Helper()
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan api.LANInfo, 1)
 	done := make(chan error, 1)
-	go func() { done <- api.ServeLAN(ctx, "127.0.0.1:0", dir, f, func(i api.LANInfo) { ready <- i }, opts...) }()
+	go func() { done <- api.ServeLAN(ctx, "127.0.0.1:0", dir, b, func(i api.LANInfo) { ready <- i }, opts...) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {

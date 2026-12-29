@@ -94,10 +94,10 @@
 
 **Independent Test**: Seed entries across acme/app and acme/lib; `gh-hud decisions --repo acme/app` returns only acme/app; `--since 7d` returns last 7 days; MCP `hud_decisions` with case_id=shared_failure|acme/app|ci returns only that case reverse chronological; empty filter returns empty list no error (spec.md US3 AC1-4, quickstart.md Filters)
 
-- [ ] T028 [US3] Implement CLI command `gh-hud decisions` in `cmd/gh-hud/decisions.go` with flags `--repo`, `--case-id`, `--since` (duration or RFC3339), `--until`, `--settled-by`, `--outcome`, `--limit` (1..1000 default 100), `--offset`, `--json`, `--plain` per contracts/cli.md FR-011; parse since/until inclusive on decided_at with 180-day window default
-- [ ] T029 [US3] Implement plain output formatting in `cmd/gh-hud/decisions.go` (one line per entry newest first: `<decided_at> <case_id> <settled_by>/<settlement> <applied|no decision> [outcome]` plus repo/check/prs/brief/proposal/outcome lines) and empty result `no decisions matched` on stderr exit 0 per contracts/cli.md Output section
-- [ ] T030 [US3] Wire CLI to hub RPC via `internal/api/client.go` ListDecisions with hub follower behavior (read from local StateDir/decisions-log.jsonl when following) per contracts/cli.md Hub follower behavior
-- [ ] T031 [US3] Register CLI subcommand in `cmd/gh-hud/main.go` (add `decisions` command to root)
+- [x] T028 [US3] Implement CLI command `gh-hud decisions` in `cmd/gh-hud/decisions.go` with flags `--repo`, `--case-id`, `--since` (duration or RFC3339), `--until`, `--settled-by`, `--outcome`, `--limit` (1..1000 default 100), `--offset`, `--json`, `--plain` per contracts/cli.md FR-011; parse since/until inclusive on decided_at with 180-day window default
+- [x] T029 [US3] Implement plain output formatting in `cmd/gh-hud/decisions.go` (one line per entry newest first: `<decided_at> <case_id> <settled_by>/<settlement> <applied|no decision> [outcome]` plus repo/check/prs/brief/proposal/outcome lines) and empty result `no decisions matched` on stderr exit 0 per contracts/cli.md Output section
+- [x] T030 [US3] Wire CLI to hub RPC via `internal/api/client.go` ListDecisions with hub follower behavior (read from local StateDir/decisions-log.jsonl when following) per contracts/cli.md Hub follower behavior
+- [x] T031 [US3] Register CLI subcommand in `cmd/gh-hud/main.go` (add `decisions` command to root)
 - [ ] T032 [US3] Register read-only MCP tool `hud_decisions` in `cmd/gh-hud/mcp.go` with inputSchema repo/case_id/since/until/settled_by/outcome/limit/offset mapping 1:1 to ListDecisions RPC semantics per contracts/mcp.md FR-012; ensure no write operation offered
 - [ ] T033 [US3] Implement server handler for `ListDecisions` in `internal/api/server.go` enforcing conjunctive filters, newest-first, 180-day inclusive window, limit 1..1000 default 100 per contracts/hub-api.md Semantics; return `ListDecisionsResponse{entries, total, warnings}` with corrupt-line warnings
 
