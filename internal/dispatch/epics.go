@@ -112,6 +112,7 @@ func cloneEpic(e epic.Epic) epic.Epic {
 	e.Plan = clonePlan(e.Plan)
 	e.ApprovedSnapshot = clonePlan(e.ApprovedSnapshot)
 	e.Changes = slices.Clone(e.Changes)
+	e.Labels = slices.Clone(e.Labels)
 	if e.Approved != nil {
 		t := *e.Approved
 		e.Approved = &t
@@ -946,13 +947,14 @@ func prevSection(prev *epic.Plan, mentioned []string) string {
 // epicCheck is what a status refresh learned about one epic: the plan
 // refreshed, whether its body changed since the plan was read, whether
 // the epic issue closed on GitHub, the label holding it ("" for none),
-// and whether the issue was read at all.
+// the issue's labels, and whether the issue was read at all.
 type epicCheck struct {
 	plan   *epic.Plan
 	stale  bool
-	closed bool   // the epic issue is closed on GitHub
-	held   string // the label holding the epic; "" for none
-	read   bool   // the epic issue was read
+	closed bool     // the epic issue is closed on GitHub
+	held   string   // the label holding the epic; "" for none
+	labels []string // the epic issue's labels, when it was read
+	read   bool     // the epic issue was read
 }
 
 // checkEpics refreshes every planned epic's status and notices body changes.
@@ -1002,6 +1004,7 @@ func (d *Dispatcher) checkEpicPlans(ctx context.Context, todo []epic.Epic) map[s
 			// A raw hash is what plans read before bodyHash existed hold.
 			r.stale = !bodyMatches(iss.Body, e.Plan.BodyHash) || !slices.Equal(iss.SubIssues, e.Plan.SubIssues)
 			r.closed = iss.State == "CLOSED"
+			r.labels = iss.Labels
 			r.held, r.read = d.holdLabel(iss.Labels), true
 		}
 		results[e.Ref] = r
@@ -1021,6 +1024,11 @@ func (d *Dispatcher) applyEpicCheckLocked(e *epic.Epic, r epicCheck) {
 	if r.read && r.held != e.Held {
 		d.noteHeldLabelLocked(e, r.held)
 		e.Held = r.held
+	}
+	if r.read {
+		// Confirmed by this read; a check that couldn't read the issue
+		// keeps the last confirmed labels, as it keeps Held.
+		e.Labels, e.LabelsKnown = r.labels, true
 	}
 	if r.closed {
 		// Closed on GitHub: nothing more starts, and it's no longer
