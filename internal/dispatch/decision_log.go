@@ -147,12 +147,15 @@ type DecisionLogEntry struct {
 	// Applied is the Decision that was applied, when one was (FR-005):
 	// what an approval accepted, what a different choice chose, or what
 	// a rule or the council applied outright. Nil is the explicit
-	// record that nothing was — a rejected proposal — and the copy the
-	// entry holds is its own (cloneDecision): the live decision keeps
-	// moving after the settlement, and a settled entry must not alias
-	// it. Its text — the summary and the options — is untrusted, built
-	// from GitHub text the way the brief is, so it is sanitized with
-	// the rest of the entry's text before it reaches the file (FR-010).
+	// record that nothing was — a rejected proposal; a different_choice
+	// never carries nil, its settlement naming the different decision
+	// the owner put in force, so the gate requires it present (US2
+	// AC3). The copy the entry holds is its own (cloneDecision): the
+	// live decision keeps moving after the settlement, and a settled
+	// entry must not alias it. Its text — the summary and the options —
+	// is untrusted, built from GitHub text the way the brief is, so it
+	// is sanitized with the rest of the entry's text before it reaches
+	// the file (FR-010).
 	Applied *Decision `json:"applied,omitempty"`
 	// RunIDs link the runs behind the decision by id only (FR-006):
 	// everything a run's Record carries — Epic, Pipeline, Prompt,
@@ -233,7 +236,10 @@ func newDecisionLogEntry(c Case) DecisionLogEntry {
 // settled_by and settlement, where the settlement capture recorded
 // them, must be values their sets carry, and the two must pair as
 // FR-004 fixes — an owner settles by a verdict against the proposal,
-// a rule or the council by applying — and every run id must be
+// a rule or the council by applying — while the owner's override
+// carries a shape of its own: a different_choice holds both sides of
+// its choice, the proposal it was different from (FR-003) and the
+// different decision applied (FR-005, US2 AC3). Every run id must be
 // ID-like — present and free of whitespace — never existence-checked,
 // a run's retention being independent of the decision's.
 // The write path sanitizes into these bounds before it validates, so a
@@ -321,11 +327,15 @@ func (e DecisionLogEntry) validate() error {
 
 // validateVerdict is validate's verdict leg: the value sets settled_by
 // and settlement must carry a value from, where the settlement capture
-// recorded them, and FR-004's pairing across the two — the owner
-// settles by a verdict against the proposal, a rule or the council by
-// applying. The write path sanitizes into these bounds before it
-// validates, so a refusal here is the read path's too: a hand-edited
-// line past any of them reads as corrupt, never as history.
+// recorded them; FR-004's pairing across the two — the owner settles by
+// a verdict against the proposal, a rule or the council by applying —
+// and US2 AC3's shape for the owner's override: a different_choice
+// must carry both sides of the choice it records, the proposal the
+// verdict was different from (FR-003) and the different decision it
+// put in force (FR-005). The write path sanitizes into these bounds
+// before it validates, so a refusal here is the read path's too: a
+// hand-edited line past any of them reads as corrupt, never as
+// history.
 func (e DecisionLogEntry) validateVerdict() error {
 	// settled_by, when the capture recorded one, must be a value the
 	// set carries: the same owner|council|rule the filters select on,
@@ -382,6 +392,34 @@ func (e DecisionLogEntry) validateVerdict() error {
 					AuditEcho(e.CaseID))
 			}
 		}
+	}
+	return e.validateDifferentChoice()
+}
+
+// validateDifferentChoice is validateVerdict's override-shape leg: US2
+// AC3 fixes what the owner's override must carry. A different_choice is
+// a verdict against a proposal, so the entry must hold both sides of
+// the choice — the proposal as emitted, the thing the owner's verdict
+// was different from (FR-003), and the different decision that verdict
+// put in force (FR-005). An entry missing either side is a
+// half-recorded override, and the gate refuses it the way it refuses a
+// crossed pairing: on the write path it never reaches the file, and on
+// the read path it reads as corrupt, never as history. The shape fires
+// on the settlement value alone — it is what the override means, not
+// who settled it — so an entry whose settler is absent still passes
+// with the shape intact, the either-field-alone convention the pairing
+// holds.
+func (e DecisionLogEntry) validateDifferentChoice() error {
+	if e.Settlement != SettlementDifferentChoice {
+		return nil
+	}
+	if e.Proposal == nil {
+		return fmt.Errorf("%w: a different choice without the proposal it was different from (case id: %s)",
+			errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	if e.Applied == nil {
+		return fmt.Errorf("%w: a different choice that applied nothing (case id: %s)",
+			errBadDecisionLogEntry, AuditEcho(e.CaseID))
 	}
 	return nil
 }
@@ -761,9 +799,12 @@ func sanitizeDecisionText(s string, n int) string {
 // closed — an entry that reached the file without its verdict could
 // never be told apart from history a hand-edit forged. The two must
 // also pair as FR-004 fixes — the owner settles by a verdict against
-// the proposal, a rule or the council by applying — and the shared gate
-// holds that pairing the same way, so a crossed settlement never
-// reaches the file either. Everything it
+// the proposal, a rule or the council by applying — and the owner's
+// override carries a shape of its own: a different_choice records the
+// proposal it was different from and the different decision the owner
+// applied (FR-003, FR-005, US2 AC3). The shared gate holds pairing
+// and shape the same way, so a crossed settlement or a half-recorded
+// override never reaches the file either. Everything it
 // freezes is copied — the case's facts, the proposal, the opinions,
 // the applied decision, the run ids — because the live case, proposal
 // and decision keep moving after the settlement, and a settled entry
