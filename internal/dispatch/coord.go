@@ -426,6 +426,50 @@ func mergeBlocker(it model.Item) string {
 	return "blocked by the branch rules"
 }
 
+// waitingOnYouLabel is the label a repo's own review bot puts on a PR it may
+// never approve (jflowers/dotfiles' reviewer, on changes to CI or secrets).
+// I can't approve my own PR either, so only a merge by hand lands it.
+const waitingOnYouLabel = "waiting on you"
+
+// mergeByHand says why my PR needs me to act on it, or "" when it doesn't:
+// it carries waitingOnYouLabel, isn't on hold, and a required approval is all
+// that blocks it (MyMaintainerReady). A PR without the label may still get
+// that approval, so it waits (mergeBlocker).
+func mergeByHand(it model.Item, am config.AutoMergeConfig) string {
+	if !hasLabel(it, waitingOnYouLabel) || holdLabelled(it, am) ||
+		it.ReviewDecision != "REVIEW_REQUIRED" || !it.MyMaintainerReady() {
+		return ""
+	}
+	if it.CI == model.CIFail {
+		// A check the rules don't require failed. It may be the reviewer
+		// itself, which wants a re-run, not a merge; the PR says which.
+		return "waiting on you: see the PR's comment"
+	}
+	return "merge by hand: the reviewer can't approve this"
+}
+
+// restingStage is the stage of an item no pipeline step is due for.
+func restingStage(it model.Item, am config.AutoMergeConfig, tp *trainPlan) Stage {
+	owned := it.Kind == model.KindPR && mergeOwned(it) && am.Covers(it.Repo)
+	if owned && it.MergeQueue && it.QueueLeft != "" {
+		// Left the queue on this commit, and no ci or rebase step is due
+		// to move it on: a person decides.
+		return Stage{Kind: StageNeedsYou, Reason: "left the merge queue: " + it.QueueLeftReason()}
+	}
+	if why := mergeByHand(it, am); why != "" {
+		return Stage{Kind: StageNeedsYou, Reason: why}
+	}
+	if owned && it.AutoMergeOn {
+		// Armed but blocked on something no step fixes: it waits on
+		// that, not on GitHub to merge it.
+		if why := mergeBlocker(it); why != "" {
+			return Stage{Kind: StageWait, Reason: why}
+		}
+		return Stage{Kind: StageMerge, Reason: tp.mergeReason(it)}
+	}
+	return Stage{}
+}
+
 // stageOf works out a PR's stage from its signals and its runs (newest
 // first, any refs). Pure: no I/O, so the UI can call it while rendering.
 func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am config.AutoMergeConfig, tp *trainPlan, now time.Time) Stage {
@@ -455,21 +499,7 @@ func stageOf(it model.Item, runs []Run, tasks map[string]config.TaskConfig, am c
 	}
 	steps := pipelineTasks(it, tasks)
 	if len(steps) == 0 {
-		owned := it.Kind == model.KindPR && mergeOwned(it) && am.Covers(it.Repo)
-		if owned && it.MergeQueue && it.QueueLeft != "" {
-			// Left the queue on this commit, and no ci or rebase step is due
-			// to move it on: a person decides.
-			return Stage{Kind: StageNeedsYou, Reason: "left the merge queue: " + it.QueueLeftReason()}
-		}
-		if owned && it.AutoMergeOn {
-			// Armed but blocked on something no step fixes: it waits on
-			// that, not on GitHub to merge it.
-			if why := mergeBlocker(it); why != "" {
-				return Stage{Kind: StageWait, Reason: why}
-			}
-			return Stage{Kind: StageMerge, Reason: tp.mergeReason(it)}
-		}
-		return Stage{}
+		return restingStage(it, am, tp)
 	}
 	task := steps[0]
 	if task == TaskCI {

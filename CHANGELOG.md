@@ -397,6 +397,12 @@ under [Unreleased] until a release tags them.
 
 ### Changed
 
+- Your PR that only a merge by hand can land shows as needing you, not as
+  waiting. A review bot that may never approve a change labels the PR
+  `waiting on you`; once its checks are done and a required approval is all
+  that blocks it, the plan says `merge by hand: the reviewer can't approve
+  this`. A PR without the label still waits with `needs approval`.
+
 - A drafted review reply now holds for the PR's head and the last comment
   of each review thread waiting on you, not the PR's updated time
   (re-draft-review-replies-only-when-a-wait, #1031). Labels, CI, reactions
