@@ -201,6 +201,161 @@ func TestSupervisorRunProposeApprove(t *testing.T) {
 	}
 }
 
+func TestSettleRecordsTheOwnersApproval(t *testing.T) {
+	f := &fakeSupervisor{gate: make(chan struct{}),
+		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
+	d := supervisedDispatcher(t, "propose", f)
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	close(f.gate)
+	p := settled(t, d)
+	if p.Status != ProposalPending {
+		t.Fatalf("proposal = %+v, want pending", p)
+	}
+
+	// A pending proposal settles nothing: every state before the verdict
+	// stays out of history (FR-007).
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none while the proposal waits (FR-007)", entries)
+	}
+
+	if err := d.Approve(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	if got.CaseID != osvCase || got.Kind != CaseSharedFailure || got.Repo != "acme/r" || got.Check != "OSV" {
+		t.Errorf("identity = %s %s %s/%s, want %s", got.Kind, got.CaseID, got.Repo, got.Check, osvCase)
+	}
+	if got.SettledBy != SettledByOwner || got.Settlement != SettlementApproved {
+		t.Errorf("settled %s/%s, want %s/%s: the owner's verdict (FR-004, SC-002)",
+			got.SettledBy, got.Settlement, SettledByOwner, SettlementApproved)
+	}
+	if got.Applied == nil || got.Applied.Kind != DecideLinkFix || got.Applied.FixPR != 9 ||
+		got.Applied.By != supervisorAgentName+", approved" || got.Applied.Decided.IsZero() {
+		t.Errorf("Applied = %+v, want the approved decision (FR-005)", got.Applied)
+	}
+	if !slices.Equal(got.Facts.PRs, []int{1, 2}) || !got.Facts.equal(got.Applied.Facts) {
+		t.Errorf("Facts = %+v against Applied.Facts = %+v, want the case as the run saw it (FR-002)", got.Facts, got.Applied.Facts)
+	}
+	if got.Proposal == nil || got.Proposal.ID != p.ID || got.Proposal.Kind != DecideLinkFix ||
+		got.Proposal.By != supervisorAgentName || got.Proposal.Summary != "#9 bumps the dependency; its OSV run passes" {
+		t.Errorf("Proposal = %+v, want the proposal as emitted (FR-003)", got.Proposal)
+	}
+	if got.Brief != "" || len(got.Opinions) != 0 || len(got.RunIDs) != 0 {
+		t.Errorf("settle records no brief, opinions or runs: %+v", got)
+	}
+	if got.DecidedAt.IsZero() || got.Outcome != "" || got.ObservedAt != nil {
+		t.Errorf("DecidedAt = %v, Outcome = %q, ObservedAt = %v, want the settlement stamped and nothing observed (FR-008)",
+			got.DecidedAt, got.Outcome, got.ObservedAt)
+	}
+
+	// Approving again is not a settlement: the proposal is no longer
+	// pending, and history gains nothing.
+	if err := d.Approve(p.ID); err == nil {
+		t.Error("approved twice")
+	}
+	if entries = decisionLogEntries(t, d.opts.StateDir); len(entries) != 1 {
+		t.Errorf("the log holds %d entries after a second approve, want still one", len(entries))
+	}
+	// And the decision is in force.
+	if st := d.Stage(a, nil); st.Kind != StageWait || st.Reason != "fix in #9" {
+		t.Errorf("stage = %+v", st)
+	}
+}
+
+func TestSettleRecordsTheOwnersRejection(t *testing.T) {
+	f := &fakeSupervisor{gate: make(chan struct{}),
+		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
+	d := supervisedDispatcher(t, "propose", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	close(f.gate)
+	p := settled(t, d)
+
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none while the proposal waits (FR-007)", entries)
+	}
+	if err := d.Reject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	if got.CaseID != osvCase || got.SettledBy != SettledByOwner || got.Settlement != SettlementRejected {
+		t.Errorf("settled %s/%s on %s, want %s/%s (FR-004)",
+			got.SettledBy, got.Settlement, got.CaseID, SettledByOwner, SettlementRejected)
+	}
+	if got.Applied != nil {
+		t.Errorf("Applied = %+v, want nil: the rejection applied nothing (FR-005)", got.Applied)
+	}
+	if got.Proposal == nil || got.Proposal.Kind != DecideLinkFix ||
+		got.Proposal.Summary != "#9 bumps the dependency; its OSV run passes" {
+		t.Errorf("Proposal = %+v, want the proposal as emitted (FR-003)", got.Proposal)
+	}
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Note != "you rejected the supervisor's answer" {
+		t.Errorf("cases = %+v, want the rejection said on the case", cs)
+	}
+}
+
+func TestSettleRecordsNothingWhenTheApprovalIsRefused(t *testing.T) {
+	f := &fakeSupervisor{gate: make(chan struct{}),
+		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
+	d := supervisedDispatcher(t, "propose", f)
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	close(f.gate)
+	p := settled(t, d)
+
+	// The fix PR closes while the proposal waits: the case stays open —
+	// #1 and #2 still fail OSV — so the proposal stays pending, but the
+	// approval can no longer apply it.
+	d.AutoMerge(context.Background(), items[:2])
+	if err := d.Approve(p.ID); err == nil {
+		t.Error("an approval that no longer fits the case applied")
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("entries = %+v, want none: a refused approval settles nothing (FR-007)", entries)
+	}
+	ps := d.Proposals()
+	if len(ps) != 1 || ps[0].Status != ProposalRefused || !strings.Contains(ps[0].Note, "isn't an open PR") {
+		t.Errorf("proposals = %+v, want the one refused for the closed fix", ps)
+	}
+}
+
+func TestSettleSettlementSurvivesALogItCannotWrite(t *testing.T) {
+	f := &fakeSupervisor{gate: make(chan struct{}),
+		answers: [][]byte{answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})}}
+	d := supervisedDispatcher(t, "propose", f)
+	_, _, items := osvItems("m1")
+	var logs []string
+	d.logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	d.AutoMerge(context.Background(), items)
+	close(f.gate)
+	p := settled(t, d)
+
+	// A directory where the log would land: the append fails.
+	if err := os.Mkdir(decisionsLogPath(d.opts.StateDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The settlement stands even when its record can't land: the log is a
+	// record, not a gate, and the failure is said out loud.
+	if err := d.Approve(p.ID); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if ps := d.Proposals(); len(ps) != 1 || ps[0].Status != ProposalApproved {
+		t.Errorf("proposals = %+v, want the one approved", ps)
+	}
+	if !slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "didn't reach the decision log") }) {
+		t.Errorf("logs = %q, want the append failure said out loud", logs)
+	}
+}
+
 // supervisor-answer-FR-002 (task 2.2) at the run's end of the flow: the
 // answer askSupervisor returns carries the clipped summary, so the
 // proposal the owner reads and the store acceptDecision keeps agree —

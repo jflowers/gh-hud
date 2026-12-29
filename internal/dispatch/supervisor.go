@@ -461,6 +461,26 @@ func (d *Dispatcher) supervise(items []model.Item) ([]string, bool) {
 		d.decisions = slices.DeleteFunc(d.decisions, func(o Decision) bool { return o.Case == dec.Case })
 		d.decisions = append(d.decisions, dec)
 		d.saveDecisionsLocked()
+		// The settlement's durable record (FR-007): an accepted inbox
+		// decision is gh-hud applying what its rule — checkDecision —
+		// vetted, with no owner verdict framing it, so the entry
+		// settles by rule and records the decision as applied (FR-004);
+		// the author the file names rides in Applied.By. checkDecision
+		// admits only shared_failure cases, so the kind is fixed. The
+		// capture runs only on acceptance — a refused file settles
+		// nothing above, and nothing before this moment does either, so
+		// a supervisor retrying its answer can't mint history. The mutex
+		// is held as saveDecisionsLocked holds it, so the locked capture
+		// is the one to call; a failed append is a message, not an undo:
+		// the decision is in force whether or not its record landed.
+		if rerr := d.recordDecisionLocked(DecisionSettlement{
+			Case:       Case{ID: dec.Case, Kind: CaseSharedFailure, Repo: repo, Check: check, CaseFacts: dec.Facts},
+			SettledBy:  SettledByRule,
+			Settlement: SettlementApplied,
+			Applied:    &dec,
+		}); rerr != nil {
+			msgs = append(msgs, fmt.Sprintf("supervisor: the %s decision for %s/%s didn't reach the decision log: %v", dec.Kind, repo, check, rerr))
+		}
 		d.mu.Unlock()
 		_ = os.Remove(path)
 		accepted = true
