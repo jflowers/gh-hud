@@ -4536,7 +4536,13 @@ func TestSC004_FilteredCallsStayUnderTwoSecondsForTenThousandEntries(t *testing.
 	if err != nil {
 		t.Fatalf("ListDecisions: %v", err)
 	}
-	if whole > 2*time.Second {
+	// The 2s prices the scan, not the race detector's slowdown of it:
+	// under -race the same load-and-filter runs well past the goal on
+	// shared runners (2.40s and 2.84s on macos-latest) with the code
+	// unchanged, so the clock asserts only without the detector
+	// (race_test.go). The matching and the heap bound above hold in
+	// every configuration; the goal itself is unchanged.
+	if whole > 2*time.Second && !raceEnabled {
 		t.Errorf("the unfiltered list took %v, want it under 2s (SC-004)", whole)
 	}
 	if page.Total != 10000 || len(page.Entries) != defaultListLimit {
@@ -4552,7 +4558,7 @@ func TestSC004_FilteredCallsStayUnderTwoSecondsForTenThousandEntries(t *testing.
 	if err != nil {
 		t.Fatalf("ListDecisions, the owner filter: %v", err)
 	}
-	if matched > 2*time.Second {
+	if matched > 2*time.Second && !raceEnabled {
 		t.Errorf("the filtered list took %v, want it under 2s (SC-004)", matched)
 	}
 	if filtered.Total != 7500 {

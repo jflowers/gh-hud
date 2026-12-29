@@ -473,6 +473,17 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A failed remote command's error no longer ends with a bash job-control
+  notice such as `[1]- Exit 1 bash -lc "$1" < /dev/null` (#1085). The
+  ssh wrapper that gives each remote script its own process group let
+  bash report a background job's exit on the wrapper's own stderr, which
+  ssh carried into the error. The wrapper now silences its own stderr
+  once the script and its stdin-watcher have started — both keep the
+  real stderr — so an error holds only the command's own output, while
+  cancelling still ends the whole group. SC-004's 2s gate now asserts
+  only outside `go test -race`, whose slowdown it was measuring instead
+  of the code; the goal, the result-match and the heap checks are
+  unchanged.
 - Lean run logs on the hub no longer pile up or spike its memory (#671).
   The state dir's `logs/` keeps the newest 50 lean logs and their exit
   status files, never pruning a run still going, and a finished run's
