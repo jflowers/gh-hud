@@ -17,9 +17,10 @@ under [Unreleased] until a release tags them.
   routing, a piece's own labels never pick, and two labels naming the same
   pipeline agree. The choice itself can fail — a label mapping to a
   pipeline no `[pipelines.<name>]` defines, two labels mapping to different
-  pipelines, or epic labels the refresh hasn't confirmed. Nothing starts
-  and nothing falls back: the row needs you, the runner-unavailable alert
-  says why, and the next epic refresh confirms the labels. The Plan tab,
+  pipelines, epic labels the refresh hasn't confirmed, or an epic the
+  dispatcher can't find. Nothing starts and nothing falls back: the row
+  needs you, the runner-unavailable alert says why, and the next epic
+  refresh confirms the labels. The Plan tab,
   `gh-hud epic list` and the run record name the pipeline and why it was
   chosen — label, org or default; `review` still always runs on `agent`.
 - gh-hud can convene a council of independent reviewers over a supervisor

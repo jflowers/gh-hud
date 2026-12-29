@@ -326,24 +326,35 @@ func (d *Dispatcher) noteBudgetSpent(e epic.Epic, budget int) {
 	d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: its run budget is spent (%d runs since approval), so no piece starts: approve it again for %d more (E in the Plan tab, or gh-hud epic approve %s)", e.Ref, budget, budget, e.Ref))
 }
 
-// startEpicPiece starts a piece's row with the runner its epic's pipeline
-// names for the issue step: fullsend, the lean agent, or opencode.
-func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, error) {
-	var e *epic.Epic
-	var node epic.Node
+// pieceEpic is the approved epic a plan row's piece belongs to, and the
+// row's node in its plan: the epic the pass planned the row under. An
+// epic that no longer answers to the row's ref — re-read or unapproved
+// since the plan — fails closed the way pipelineFor does, with the
+// runner-unavailable alert and no fallback (epic-pipeline-routing
+// FR-006); an epic that no longer lists the row's node is the older
+// refusal.
+func (d *Dispatcher) pieceEpic(row PlanRow) (*epic.Epic, epic.Node, error) {
 	for _, a := range d.approvedEpics() {
 		if a.Ref != row.Epic {
 			continue
 		}
 		for _, n := range a.Plan.Nodes {
 			if n.Ref == row.Item.Ref() {
-				a := a
-				e, node = &a, n
+				e := a
+				return &e, n, nil
 			}
 		}
+		return nil, epic.Node{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
 	}
-	if e == nil {
-		return Record{}, fmt.Errorf("%s isn't a piece of an approved epic", row.Item.Ref())
+	return nil, epic.Node{}, &runnerUnavailableError{Step: config.StepIssue, Why: epicNotFoundWhy}
+}
+
+// startEpicPiece starts a piece's row with the runner its epic's pipeline
+// names for the issue step: fullsend, the lean agent, or opencode.
+func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, error) {
+	e, node, err := d.pieceEpic(row)
+	if err != nil {
+		return Record{}, err
 	}
 	name, p, why, ok := d.pipelineFor(e.Ref, row.Item)
 	if ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend {
