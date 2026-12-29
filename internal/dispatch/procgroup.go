@@ -36,11 +36,21 @@ const groupKillGrace = 5 * time.Second
 // (set -m: its own process group), and passes its output and exit status
 // through. A second job reads stdin to EOF, which only comes when ssh's
 // connection drops, and then signals the script's group.
+//
+// Job control also makes the wrapper shell report a background job's exit
+// on its own stderr (macOS's /bin/bash 3.2 prints `[1]- Exit 1 bash -lc
+// "$1" < /dev/null`), and ssh carries that notice into errors only the
+// command's own stderr belongs in (#1085). Both jobs inherit the real
+// stderr when they start; the exec afterwards points the wrapper's stderr
+// at /dev/null, so every notice it prints later — a job started, exited
+// or killed — is dropped. The group itself is untouched: cancelling
+// still ends the whole group.
 const remoteWrapper = `set -m
 bash -lc "$1" </dev/null &
 c=$!
 { while IFS= read -r _; do :; done; kill -TERM -- -"$c" 2>/dev/null; sleep 5; kill -KILL -- -"$c" 2>/dev/null; } &
 w=$!
+exec 2>/dev/null
 wait "$c"; rc=$?
 kill -- -"$w" 2>/dev/null
 exit "$rc"`
