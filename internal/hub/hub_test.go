@@ -76,6 +76,11 @@ type fakeDisp struct {
 	diagRecs    int                  // RecordRefreshDiagnostics calls
 	diagErrs    []model.SectionError // what the last call carried
 	diagCuts    []model.SectionCut
+	obsCalls    int          // ObserveDecisionOutcomes calls
+	obsItems    []model.Item // what the last call carried
+	obsAt       []time.Time  // the clock each call was handed
+	obsMsgs     []string     // what the calls answer
+	obsErr      error        // what the calls answer instead, as a failure
 	wsReads     int
 	upkeeps     int
 	settles     int      // SettleTrial calls
@@ -145,6 +150,15 @@ func (d *fakeDisp) RecordRefreshDiagnostics(errs []model.SectionError, cutShort 
 	d.diagCuts = cutShort
 }
 
+func (d *fakeDisp) ObserveDecisionOutcomes(items []model.Item, now time.Time) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.obsCalls++
+	d.obsItems = items
+	d.obsAt = append(d.obsAt, now)
+	return d.obsMsgs, d.obsErr
+}
+
 func (d *fakeDisp) AutoDispatch(context.Context, []model.Item) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -166,6 +180,14 @@ func (d *fakeDisp) get(f func(d *fakeDisp) int) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return f(d)
+}
+
+// observed reports what ObserveDecisionOutcomes was handed, under the
+// lock the recording takes.
+func (d *fakeDisp) observed() (calls int, items []model.Item, at []time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.obsCalls, d.obsItems, d.obsAt
 }
 
 type fakeFleet struct {

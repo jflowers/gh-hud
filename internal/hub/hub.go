@@ -34,6 +34,15 @@ type Dispatcher interface {
 	// records every completed fetch before publishing; a clean fetch
 	// clears both, so no cause is invented from a stale one.
 	RecordRefreshDiagnostics(errs []model.SectionError, cutShort []model.SectionCut)
+	// ObserveDecisionOutcomes updates the durable decision log's
+	// outcomes from what the last refresh already fetched (FR-008,
+	// specs/258): an entry whose check was failing on the base branch
+	// it was decided under is marked check_passed once the base branch
+	// has moved past that commit and the check no longer fails on its
+	// latest one. It renders from the refresh's items — no new GitHub
+	// calls — and answers one line per entry observed, for the log;
+	// what it cannot observe stays unknown, never guessed.
+	ObserveDecisionOutcomes(items []model.Item, now time.Time) ([]string, error)
 	AutoDispatch(ctx context.Context, items []model.Item) []string
 	Stage(it model.Item, runs []dispatch.Run) dispatch.Stage
 	Plan(items []model.Item, runs []dispatch.Run) []dispatch.PlanRow
@@ -809,8 +818,33 @@ func (h *Hub) fetch(ctx context.Context) {
 	h.post(alerts)
 
 	if h.opts.Dispatcher != nil && res.User != "" {
+		// FR-008's outcome observation (specs/258): the refresh just
+		// brought back the base state an entry's outcome is measured
+		// against, so the entries it gives the evidence for are marked
+		// now — within one refresh cycle (SC-007) — before the auto
+		// pass runs. The call renders from what the fetch already
+		// returned; it cannot add a GitHub call.
+		h.observeDecisionOutcomes(res.Items)
 		go h.autoPass(ctx, res.Items)
 		poke(h.agentsReq)
+	}
+}
+
+// observeDecisionOutcomes is fetch's half of the outcome observation
+// hook (FR-008, specs/258): every fetch that resolves the user hands
+// the dispatcher its items and the hub's clock, and the lines the
+// observation answers are logged the way the refresh's own report is —
+// each as an argument, never the format, best-effort: an observation
+// that fails logs the failure and moves on, leaving the outcome to the
+// next refresh.
+func (h *Hub) observeDecisionOutcomes(items []model.Item) {
+	msgs, err := h.opts.Dispatcher.ObserveDecisionOutcomes(items, h.opts.Now())
+	if err != nil {
+		h.opts.Logf("%v", err)
+		return
+	}
+	for _, line := range msgs {
+		h.opts.Logf("%s", line)
 	}
 }
 
