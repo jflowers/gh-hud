@@ -144,18 +144,13 @@ func (a threadsAnswer) decision(c Case, threads []reviewThread) (Decision, error
 // supervisor, and files its answer: an escalation applies at once, the
 // rest waits for you.
 func (d *Dispatcher) runThreadsCase(c Case) {
-	timeout := time.Duration(d.o().Supervisor.TimeoutSecs) * time.Second
-	if timeout <= 0 {
-		timeout = 10 * time.Minute
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := d.caseContext()
 	defer cancel()
 
 	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
 	noAnswer := func(why string) Decision {
 		p.NoAnswer, p.Note = true, why
-		return Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
-			Summary: "the supervisor found no answer: " + clip(why, 200)}
+		return noAnswerDecision(c, clip(why, 200))
 	}
 	var dec Decision
 	tp := d.trainSnapshot()
@@ -173,29 +168,18 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 	case len(threads) == 0:
 		dec = noAnswer("no thread fullsend left to a person is open now")
 	default:
-		brief := threadsBrief(c, it, tp.fullsend[c.ID].Epic, title, url, threads, d.fixRunWords(it.Ref(), it.HeadOID, it.Labels))
-		run, err = d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), func(out []byte) error {
-			block, err := agentJSON(out)
-			if err != nil {
-				return err
-			}
-			var a threadsAnswer
-			if err := json.Unmarshal([]byte(block), &a); err != nil {
-				return fmt.Errorf("the json block doesn't parse: %w", err)
-			}
-			dec, err = a.decision(c, threads)
-			return err
-		})
-		if err != nil {
+		var aerr error
+		dec, run, aerr = d.askThreadsAgent(ctx, c, it, tp, title, url, threads)
+		if aerr != nil {
 			// supervisor-claude-backend-FR-005: a Claude harness
 			// failure waits for the owner; it never falls back, files
 			// nothing, and no escalation pretends the run answered.
 			var cf *claudeFail
-			if errors.As(err, &cf) {
+			if errors.As(aerr, &cf) {
 				d.waitSupervisorFailure(c, cf)
 				return
 			}
-			dec = noAnswer(err.Error())
+			dec = noAnswer(aerr.Error())
 		}
 	}
 	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
@@ -205,6 +189,33 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 		p.Status = ProposalApplied // it only says so
 	}
 	d.fileProposal(c, p)
+}
+
+// askThreadsAgent asks the supervisor how to settle the threads
+// fullsend left, and parses its fenced json answer.
+func (d *Dispatcher) askThreadsAgent(ctx context.Context, c Case, it model.Item, tp *trainPlan, title, url string, threads []reviewThread) (Decision, agentRun, error) {
+	brief := threadsBrief(c, it, tp.fullsend[c.ID].Epic, title, url, threads, d.fixRunWords(it.Ref(), it.HeadOID, it.Labels))
+	var dec Decision
+	run, err := d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), func(out []byte) error {
+		var err error
+		dec, err = parseThreadsAnswer(out, c, threads)
+		return err
+	})
+	return dec, run, err
+}
+
+// parseThreadsAnswer reads the supervisor's fenced json answer for a
+// threads case into a decision.
+func parseThreadsAnswer(out []byte, c Case, threads []reviewThread) (Decision, error) {
+	block, err := agentJSON(out)
+	if err != nil {
+		return Decision{}, err
+	}
+	var a threadsAnswer
+	if err := json.Unmarshal([]byte(block), &a); err != nil {
+		return Decision{}, fmt.Errorf("the json block doesn't parse: %w", err)
+	}
+	return a.decision(c, threads)
 }
 
 // fileProposal keeps a case's new proposal in place of its old ones and

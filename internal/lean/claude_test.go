@@ -84,12 +84,17 @@ func TestSupervisorEnv_ScrubbedAndIsolated(t *testing.T) {
 		"PATH=/usr/bin",
 		"CLAUDE_CONFIG_DIR=/state/supervisor/claude",
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("SupervisorEnv = %q, want %q", got, want)
+	if len(got) != len(want) {
+		t.Fatalf("SupervisorEnv = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("SupervisorEnv[%d] = %q, want %q", i, got[i], want[i])
+		}
 	}
 	t.Run("no config dir", func(t *testing.T) {
 		got := SupervisorEnv([]string{"HOME=/home/u"}, "")
-		if !slices.Equal(got, []string{"HOME=/home/u"}) {
+		if len(got) != 1 || got[0] != "HOME=/home/u" {
 			t.Errorf("SupervisorEnv with no config dir = %q, want the env unchanged", got)
 		}
 	})
