@@ -2268,8 +2268,10 @@ pieces and of each piece's PR: `issue` (the implementation), `review`,
 `feedback`, `ci` and `rebase`. A runner is `"agent"` (gh-hud's opencode
 task, the uf command `[dispatch.<task>]` configures), `"fullsend"` (the
 `issue` step only, below), or an `[agents.<name>]` name, the lean agent
-([Lean agents](#lean-agents)). `[epics] pipeline` picks the preferred
-pipeline by org:
+([Lean agents](#lean-agents)). Each piece of an approved epic, and its
+PRs, runs one pipeline, picked in this order: a label on the epic issue
+mapped in `[epics.labels]`, then `[epics] pipeline` by the piece repo's
+org, then the default (every step `"agent"`):
 
 ```toml
 [pipelines.lean-build]
@@ -2280,6 +2282,9 @@ rebase = "claude"
 
 [epics]
 pipeline = { "jflowers" = "lean-build" }
+
+[epics.labels]
+lean = "lean-build"   # an epic labeled lean runs lean-build
 ```
 
 - **Scope.** A pipeline covers an approved epic's pieces and their PRs (an
@@ -2292,6 +2297,13 @@ pipeline = { "jflowers" = "lean-build" }
   implements an org's pieces with the lean agent and leaves the PR steps
   on uf. An org in both takes `pipeline`, with a warning; an org in
   neither runs every step on `"agent"`, as before.
+- **By label.** `[epics.labels]` maps a label on the epic issue to a
+  pipeline for all of that epic's pieces and their PRs, so an org can
+  default to one pipeline while labeled epics run another. Matching
+  ignores case and surrounding space; a label no entry names never
+  affects routing, and a piece's own labels never pick. Two labels
+  naming the same pipeline agree; two naming different ones fail, with
+  no fallback (below).
 - **A lean piece** gets the issue prompt, then a note with the epic's
   context: the epic and phase, "do only this issue", the rule about the
   epic's body, the epic's rules, the supervisor's hint after a retry, and
@@ -2301,20 +2313,26 @@ pipeline = { "jflowers" = "lean-build" }
 - **No fallback.** A step whose runner can't run (the agent isn't
   configured, doesn't take the step or cover the repo, no machine in its
   `machines` has claude installed and logged in, or the step is invalid,
-  e.g. `review = "claude"`) doesn't start on anything else. Its row needs
-  you with the reason, an alert says so once per item, step and reason,
-  and the auto pass tries it again after its pause. Busy machines aren't
-  this: the step waits for a slot.
-- **Records.** A run started for a piece or its PR records `epic` and
-  `pipeline`; a lean run records `prompt` (its prompt file and a hash of
-  the text); a piece run the supervisor reviewed keeps `piece_verdict` and
-  `piece_verdict_why`. `gh-hud runs -json` and the hub API carry them, so
-  runs can be compared by pipeline and harness.
+  e.g. `review = "claude"`), or whose pipeline choice fails (an epic
+  label maps to no `[pipelines.<name>]`, two labels map to different
+  pipelines, the epic's labels aren't confirmed yet, or the epic can't
+  be found), doesn't start on anything else. Its row needs you with the
+  reason, an alert says so once per item, step and reason, and the auto
+  pass tries it again after its pause. Busy machines aren't this: the
+  step waits for a slot.
+- **Records.** A run started for a piece or its PR records `epic`,
+  `pipeline` and `pipeline_reason` (why that pipeline was chosen:
+  `label:lean → lean-build`, `org:jflowers → lean-build` or `default`);
+  a lean run records `prompt` (its prompt file and a hash of the text);
+  a piece run the supervisor reviewed keeps `piece_verdict` and
+  `piece_verdict_why`. `gh-hud runs -json` and the hub API carry them,
+  so runs can be compared by pipeline and harness.
 
 Config warns, and still loads, about an unknown step or runner,
 `review` not on `"agent"`, `"fullsend"` on a PR step, an agent that
-doesn't take its step, and a `pipeline` value no `[pipelines.<name>]`
-defines.
+doesn't take its step, a `pipeline` value no `[pipelines.<name>]`
+defines, a `labels` value no `[pipelines.<name>]` defines, and two
+`labels` keys differing only in case.
 
 **Through fullsend.** In an org that runs fullsend's agents, gh-hud can
 hand an epic's pieces to fullsend instead of starting its own agents:
@@ -2463,6 +2481,9 @@ max_total_runs = 20  # runs for all of an epic's pieces; then approve again (neg
 status_comment = true  # keep an approved epic's progress in a comment on it
 runner = { "fullsend-ai" = "fullsend" }  # by org: "agent" (default), "fullsend" or an [agents.<name>] name
 pipeline = { "jflowers" = "lean-build" } # by org: a [pipelines.<name>]; wins over runner
+
+[epics.labels]
+lean = "lean-build"  # by label on the epic issue: a [pipelines.<name>]; wins over pipeline
 ```
 
 Epics are kept in `epics.json` in the state dir. fullsend's runs on their
