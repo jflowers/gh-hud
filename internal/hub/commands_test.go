@@ -2,8 +2,11 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -525,6 +528,130 @@ func TestProposalCommands(t *testing.T) {
 	if calls := d.Calls(); !slices.Contains(calls, "Approve p1") || !slices.Contains(calls, "Reject p2") {
 		t.Errorf("calls = %v", calls)
 	}
+}
+
+// T025 (specs/258-durable-decision-log): the hub's proposal commands are
+// the owner's verdict, and the dispatcher settles that verdict into the
+// durable log — approved with the decision it put in force, rejected with
+// nothing — where the hub's own ListDecisions reads it back. The proposals
+// are seeded into the dispatcher's state dir the way a supervisor run
+// files them, because the supervisor's own hook stays inside dispatch.
+func TestProposalCommandsRecordTheOwnersVerdict(t *testing.T) {
+	seedProposal := func(t *testing.T, state string, p dispatch.Proposal) {
+		t.Helper()
+		data, err := json.MarshalIndent([]dispatch.Proposal{p}, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(state, "proposals.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// osvPR is one of two PRs failing the required OSV check, which main
+	// fails too — the shape that opens the shared_failure case. With no
+	// base it is the fix PR, green and waiting on review.
+	osvPR := func(num int, base string) model.Item {
+		it := model.Item{Kind: model.KindPR, Cats: model.CatMy, Repo: "acme/r", Num: num, Merge: " ",
+			CI: model.CIOK, ReviewDecision: "APPROVED", RequiredReviews: 1,
+			NodeID: "N" + strings.Repeat("x", num), HeadOID: "h" + strings.Repeat("x", num),
+			CreatedAt: time.Date(2026, 11, 1, 0, 0, num, 0, time.UTC)}
+		if base == "" {
+			return it
+		}
+		it.CI = model.CIFail
+		it.FailingChecks = []string{"OSV"}
+		it.ChecksRequired = true
+		it.RequiredFails = []string{"OSV"}
+		it.BaseFailing = []string{"OSV"}
+		it.BaseOID = base
+		return it
+	}
+	const caseID = "shared_failure|acme/r|OSV"
+	newDispatcher := func(t *testing.T, state string, automerge bool) *dispatch.Dispatcher {
+		opts := dispatch.Options{Root: t.TempDir(), StateDir: state,
+			Tasks: map[string]config.TaskConfig{"review": {Command: "/v {num}"}}}
+		if automerge {
+			opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
+		}
+		d, err := dispatch.New(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		return d
+	}
+
+	t.Run("approve", func(t *testing.T) {
+		state := t.TempDir()
+		seedProposal(t, state, dispatch.Proposal{ID: "p1", Status: dispatch.ProposalPending, Created: time.Now(),
+			Decision: dispatch.Decision{Case: caseID, Kind: dispatch.DecideLinkFix, FixPR: 9,
+				By: "opencode-supervisor", Summary: "#9 bumps the dependency",
+				Facts: dispatch.CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}}})
+		d := newDispatcher(t, state, true)
+		fix := osvPR(9, "")
+		fix.ReviewDecision = "REVIEW_REQUIRED"
+		items := []model.Item{osvPR(1, "m1"), osvPR(2, "m1"), fix}
+		h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d})
+		h.update(func(s *Snapshot) { s.Res = &model.FetchResult{User: "me", Items: items} })
+		// The refresh builds the train and opens the case the proposal
+		// was filed against; the proposal survives it, its facts match.
+		d.AutoMerge(t.Context(), items)
+		if err := h.ApproveProposal(t.Context(), "p1"); err != nil {
+			t.Fatal(err)
+		}
+		page, err := h.ListDecisions(t.Context(), dispatch.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 1 || len(page.Entries) != 1 {
+			t.Fatalf("decisions page = %+v, want the one settlement", page)
+		}
+		got := page.Entries[0]
+		if got.SettledBy != dispatch.SettledByOwner || got.Settlement != dispatch.SettlementApproved {
+			t.Errorf("settled %s/%s, want %s/%s: the owner's verdict (FR-004, SC-002)",
+				got.SettledBy, got.Settlement, dispatch.SettledByOwner, dispatch.SettlementApproved)
+		}
+		if got.CaseID != caseID || got.Facts.BaseOID != "m1" {
+			t.Errorf("case = %s on %s, want the proposal's case and facts", got.CaseID, got.Facts.BaseOID)
+		}
+		if got.Applied == nil || got.Applied.FixPR != 9 {
+			t.Errorf("Applied = %+v, want the link_fix #9 the approval put in force (FR-005)", got.Applied)
+		}
+		if got.Proposal == nil || got.Proposal.ID != "p1" || got.Proposal.Kind != dispatch.DecideLinkFix {
+			t.Errorf("Proposal = %+v, want the proposal as emitted (FR-003)", got.Proposal)
+		}
+	})
+
+	t.Run("reject", func(t *testing.T) {
+		state := t.TempDir()
+		seedProposal(t, state, dispatch.Proposal{ID: "p2", Status: dispatch.ProposalPending, Created: time.Now(),
+			Decision: dispatch.Decision{Case: caseID, Kind: dispatch.DecideLinkFix, FixPR: 9,
+				By: "opencode-supervisor", Summary: "#9 bumps the dependency",
+				Facts: dispatch.CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}}})
+		d := newDispatcher(t, state, false)
+		h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch, Dispatcher: d})
+		if err := h.RejectProposal(t.Context(), "p2"); err != nil {
+			t.Fatal(err)
+		}
+		page, err := h.ListDecisions(t.Context(), dispatch.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 1 || len(page.Entries) != 1 {
+			t.Fatalf("decisions page = %+v, want the one settlement", page)
+		}
+		got := page.Entries[0]
+		if got.SettledBy != dispatch.SettledByOwner || got.Settlement != dispatch.SettlementRejected {
+			t.Errorf("settled %s/%s, want %s/%s: the owner's verdict (FR-004, SC-002)",
+				got.SettledBy, got.Settlement, dispatch.SettledByOwner, dispatch.SettlementRejected)
+		}
+		if got.Applied != nil {
+			t.Errorf("Applied = %+v, want nil: the rejection applied nothing (FR-005)", got.Applied)
+		}
+		if got.Proposal == nil || got.Proposal.ID != "p2" {
+			t.Errorf("Proposal = %+v, want the proposal as emitted (FR-003)", got.Proposal)
+		}
+	})
 }
 
 func TestListDecisions(t *testing.T) {

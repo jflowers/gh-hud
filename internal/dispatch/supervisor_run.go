@@ -282,10 +282,17 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	p.Decision = dec
 
 	apply := dec.Kind == DecideEscalate || d.o().Supervisor.Mode == "act"
+	var applied *Decision
 	if apply {
 		p.Status = ProposalApplied
 		if aerr := d.acceptDecision(dec); aerr != nil {
 			p.Status, p.Note = ProposalRefused, aerr.Error()
+		} else {
+			// acceptDecision stamps its own copy when it stores the
+			// decision; this copy is what the settlement's record
+			// freezes, so it carries the same moment.
+			dec.Decided = time.Now()
+			applied = &dec
 		}
 	} else {
 		p.Status = ProposalPending
@@ -298,6 +305,10 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	d.supNotes = append(d.supNotes, proposalNote(p, c))
 	d.saveProposalsLocked()
 	d.resupLocked()
+	// The status flip above is the settlement moment FR-007 fixes, so
+	// the durable record is taken here, as settle takes its own; the
+	// mutex is held, so the locked capture is the one to call.
+	d.recordRuleSettlementLocked(p, c, brief, applied)
 	d.mu.Unlock()
 }
 
@@ -491,6 +502,38 @@ func (d *Dispatcher) recordSettlementLocked(p Proposal, approve bool, status Pro
 		Applied:    applied,
 	}); rerr != nil {
 		d.logger()("dispatch: the settlement of %s didn't reach the decision log: %v", p.Decision.Case, rerr)
+	}
+}
+
+// recordRuleSettlementLocked settles an apply runCase made without the
+// owner into the durable log: the durable half of the flip runCase just
+// made. Escalate answers apply at once and act mode applies them all, so
+// a rule settled, never the owner — the distinction SC-003 asks history
+// to keep — and the settlement is applied, the pairing FR-004 fixes. The
+// brief is the one the run was given (FR-002), the one settlement site
+// that has one; the proposal freezes as emitted (FR-003), and Applied
+// carries the decision the rule put in force (FR-005). A refused apply,
+// or a proposal still pending in propose mode, records nothing — a nil
+// applied is both — because nothing was settled and the case is still
+// open, the intermediate state FR-007 keeps out of history. A council's
+// settlements land through the same capture with SettledByCouncil — the
+// pairing FR-004 holds there too — but the council itself is this
+// feature's out-of-scope assumption, so no site sets it yet. A failed
+// append is logged, never returned — the settlement stands, and an
+// error here would report an applied proposal as failed. d.mu is held.
+func (d *Dispatcher) recordRuleSettlementLocked(p Proposal, c Case, brief string, applied *Decision) {
+	if applied == nil {
+		return
+	}
+	if rerr := d.recordDecisionLocked(DecisionSettlement{
+		Case:       c,
+		Brief:      brief,
+		Proposal:   &p,
+		SettledBy:  SettledByRule,
+		Settlement: SettlementApplied,
+		Applied:    applied,
+	}); rerr != nil {
+		d.logger()("dispatch: the settlement of %s didn't reach the decision log: %v", c.ID, rerr)
 	}
 }
 
