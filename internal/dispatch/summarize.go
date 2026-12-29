@@ -27,7 +27,7 @@ func (d *Dispatcher) Summarize(ctx context.Context, title, brief string) (string
 	// The summary brief is fleet-wide: it has no one repo to gate on, so
 	// the FR-009 allowlist check sees "" and a claude-configured summary
 	// kind fails closed to opencode — no repo, no Anthropic.
-	_, err := d.askAgent(ctx, supKindSummary, "", title, brief, "summary-"+shortHash(title+"|"+brief), func(out []byte) error {
+	_, err := d.askAgent(ctx, supKindSummary, "", title, brief, "summary-"+shortHash(title+"|"+brief), false, func(out []byte) error {
 		var perr error
 		summary, perr = parseSummary(out)
 		return perr

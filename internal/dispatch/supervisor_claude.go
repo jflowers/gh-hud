@@ -92,8 +92,9 @@ func joinClaudeAttemptErr(aerr, claims, err error) error {
 // at the gated claude exec through the supervisorClaudeRun seam, with
 // prepareClaudeSupervisor laying out the config dir, the schema and the
 // gate before any attempt runs. A malformed answer — no
-// result event, a failed run, a reply that isn't one JSON object or
-// doesn't match the schema — ends the run with no retry (FR-002), and
+// result event, a failed run, a reply that isn't one JSON object, or —
+// where useSchema carried the Decision schema — one that doesn't match
+// it — ends the run with no retry (FR-002), and
 // every fail-closed exit is a claudeFail (FR-005): the case waits for
 // the owner with the reason and no opencode run starts — the one
 // fallback this change exists to forbid. The run's claimed Bash tool
@@ -105,7 +106,7 @@ func joinClaudeAttemptErr(aerr, claims, err error) error {
 // that reported no session — or an id that fails validation — starts
 // a fresh one, and only a prompt carrying the whole brief, refusal
 // ahead, reaches the agent.
-func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, brief, id string, check func(out []byte) error) (agentRun, error) {
+func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, brief, id string, useSchema bool, check func(out []byte) error) (agentRun, error) {
 	if model == "" {
 		return agentRun{}, &claudeFail{code: failGenericExec, kind: kind,
 			detail: fmt.Sprintf("the %s supervisor is set to the claude harness but has no model: set [supervisor.kinds.%s] model or [supervisor] model", kind, kind)}
@@ -126,9 +127,15 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 			Model:           model,
 			Title:           title,
 			Prompt:          prompt,
-			Schema:          filepath.Join(cfgDir, "schema.json"),
 			Session:         session,
 			AllowUnverified: d.o().Agents[config.AgentClaude].AllowUnverified,
+		}
+		// Only the case kind's Decision answer is a schema answer
+		// (FR-002): the other kinds' answers have their own shapes and
+		// their own checks, so their runs carry no --json-schema and
+		// skip the schema validation — parity with the opencode half.
+		if useSchema {
+			spec.Schema = filepath.Join(cfgDir, "schema.json")
 		}
 		out, err := run(ctx, spec)
 		appendLog(logPath, out)
@@ -153,11 +160,13 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 		// answer it rides that error named, and the no-retry rule
 		// (FR-002) stands unchanged.
 		claims := checkClaimedCommands(claudeBashCommands(out))
-		answer, aerr := claudeAnswer(out)
+		answer, aerr := claudeAnswer(out, useSchema)
 		if aerr != nil {
-			// FR-002: a malformed answer fails closed. The CLI had the
-			// schema and still answered wrong, so a retry would spend a
-			// run on the same broken shape. FR-005: this fail-closed exit
+			// FR-002: a malformed answer fails closed. A schema'd run
+			// had the schema and still answered wrong, so a retry would
+			// spend a run on the same broken shape; a schema-less one
+			// didn't parse as its own answer's shape. FR-005: this
+			// fail-closed exit
 			// is a harness failure — the error classifies into one of
 			// FR-006's canonical codes and the case waits on it; opencode
 			// never takes over. A run error rides along wrapped, exactly
@@ -201,16 +210,17 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 
 // claudeSupervisorSpec is one Claude supervisor run: supervisorSpec's
 // shape plus what the claude harness adds. Schema is the answer
-// schema's path in ConfigDir — materialized before the run — and
-// AllowUnverified carries [agents.claude] allow_unverified to the
-// binary gate (FR-002).
+// schema's path in ConfigDir — materialized before the run, and empty
+// for the kinds whose answers have their own shapes (only the case
+// kind's Decision uses it) — and AllowUnverified carries
+// [agents.claude] allow_unverified to the binary gate (FR-002).
 type claudeSupervisorSpec struct {
 	Dir             string // working directory (empty)
 	ConfigDir       string // CLAUDE_CONFIG_DIR, holding schema.json and the CLI's login
 	Model           string // --model; required, never the CLI's default
 	Title           string
 	Prompt          string // -p's prompt, last
-	Schema          string // --json-schema's path, in ConfigDir
+	Schema          string // --json-schema's path in ConfigDir; "" omits the flag (FR-002)
 	Session         string // --session-id; fresh for the first run, the reported id for a retry (FR-004)
 	AllowUnverified bool
 }
@@ -253,7 +263,8 @@ func runClaudeSupervisor(ctx context.Context, spec claudeSupervisorSpec) ([]byte
 // claudeSupervisorShell, the gated binary already resolved. The argv is
 // lean's supervisor seam (SupervisorArgs): -p, stream-json, the model,
 // the permission mode, --strict-mcp-config, the session, the Boundary
-// system prompt, then --json-schema and the prompt. The env is lean's
+// system prompt, --json-schema when the answer has one, then the
+// prompt. The env is lean's
 // supervisor scrubbing (SupervisorEnv): the CLI's config isolated in
 // ConfigDir, no hub credential riding along implicitly, the token handed
 // over only by the wrapper's own export line.
@@ -283,14 +294,17 @@ func execClaudeSupervisor(ctx context.Context, spec claudeSupervisorSpec, bin st
 // validated against the schema before it printed. The last one wins —
 // a stream that somehow carries two result events answers with its
 // latest word, the same rule agentJSON holds fenced blocks to. What
-// comes back is validated against the same schema here
+// comes back must be one JSON object; when useSchema says the answer is
+// a Decision, it is also validated against the same schema here
 // (validateAnswerSchema): a CLI that skips or botches its own
 // --json-schema validation must not land an answer opencode's parser
-// would refuse (FR-002, D11). The error paths never quote the reply
+// would refuse (FR-002, D11). A schema-less run stops at the object —
+// its own check is the validator, exactly like the opencode half. The
+// error paths never quote the reply
 // raw — it is untrusted output; sanitizeReason makes what must be
 // named safe to put in a case's wait reason, and the stream itself
 // went to the run log whole, which is the owner's record.
-func claudeAnswer(out []byte) ([]byte, error) {
+func claudeAnswer(out []byte, useSchema bool) ([]byte, error) {
 	var (
 		result    string
 		failed    bool
@@ -327,8 +341,10 @@ func claudeAnswer(out []byte) ([]byte, error) {
 	if !isSingleJSONObject(trimmed) {
 		return nil, fmt.Errorf("the answer isn't a JSON object: %s", clip(sanitizeReason(trimmed), 80))
 	}
-	if err := validateAnswerSchema([]byte(trimmed)); err != nil {
-		return nil, err
+	if useSchema {
+		if err := validateAnswerSchema([]byte(trimmed)); err != nil {
+			return nil, err
+		}
 	}
 	return []byte(trimmed), nil
 }

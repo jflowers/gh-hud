@@ -276,7 +276,7 @@ func (d *Dispatcher) reviewPiece(e epic.Epic, n epic.Node, rec Record, rep epic.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var v pieceVerdict
-	run, err := d.askAgent(ctx, supKindPiece, n.Ref, "gh-hud piece: "+n.Ref, pieceBrief(e, n, rec, rep), "piece-"+shortHash(rep.RunID), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindPiece, n.Ref, "gh-hud piece: "+n.Ref, pieceBrief(e, n, rec, rep), "piece-"+shortHash(rep.RunID), false, func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err

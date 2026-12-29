@@ -602,7 +602,7 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 	allowed := append(slices.Clone(iss.SubIssues), others...)
 	brief := epicBrief(ref, iss, allowed, facts, prev)
 	var plan *epic.Plan
-	run, err := d.askAgent(ctx, supKindEpic, ref, "gh-hud epic: "+ref, brief, "epic-"+shortHash(ref), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindEpic, ref, "gh-hud epic: "+ref, brief, "epic-"+shortHash(ref), false, func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err

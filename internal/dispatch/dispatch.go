@@ -687,7 +687,7 @@ type Dispatcher struct {
 	snoozeMu     sync.Mutex
 	snoozeIO     func(step string)
 	logf         func(format string, args ...any)
-	releaseAsk   func(ctx context.Context, kind, repo, title, brief, id string, check func(out []byte) error) (agentRun, error)
+	releaseAsk   func(ctx context.Context, kind, repo, title, brief, id string, useSchema bool, check func(out []byte) error) (agentRun, error)
 	epicsMod     time.Time
 	epicReading  map[string]bool
 	epicChecking bool

@@ -386,6 +386,33 @@ func TestFindingReadClaudeFailureWaits(t *testing.T) {
 	}
 }
 
+// supervisor-claude-backend-FR-002: a finding read on Claude carries no
+// schema — its supFinding answer is no Decision, so the run's own check
+// is the only validator, exactly like the opencode half. The answer
+// lands; no opencode run starts.
+func TestFindingReadClaudeAnswersWithoutSchema(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{answers: [][]byte{
+		claudeResult(`{"kind":"none","check":"Build","pr":1,"why":"the failure is upstream of this PR"}`, false),
+	}}
+	d := claudeSupervisedKind(t, supKindFinding, "propose", "m", oc, f)
+	pr := failingPR(1, "m1")
+	d.updateTrain([]model.Item{pr})
+	ciRun(d, pr, "Build fails on main as well; I didn't change anything.")
+
+	d.superviseRuns()
+	rec := findingRead(t, d, pr.Ref())
+	if rec.Finding != nil || rec.FindingNote != "supervisor: nothing to record: the failure is upstream of this PR" {
+		t.Fatalf("record = %+v, want the read recorded with the none note", rec)
+	}
+	if calls := f.calls(); len(calls) != 1 || calls[0].Schema != "" {
+		t.Fatalf("claude calls = %+v, want one schema-less run", calls)
+	}
+	if n := len(oc.calls()); n != 0 {
+		t.Errorf("%d opencode runs, want none", n)
+	}
+}
+
 // A finding wait never outlives its episode (FR-005): a newer run
 // replaces the one it waits on, and a PR that changed head ends it
 // outright — marked read, so nothing retries a run that no longer is the

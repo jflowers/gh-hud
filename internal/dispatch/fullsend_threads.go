@@ -196,7 +196,7 @@ func (d *Dispatcher) runThreadsCase(c Case) {
 func (d *Dispatcher) askThreadsAgent(ctx context.Context, c Case, it model.Item, tp *trainPlan, title, url string, threads []reviewThread) (Decision, agentRun, error) {
 	brief := threadsBrief(c, it, tp.fullsend[c.ID].Epic, title, url, threads, d.fixRunWords(it.Ref(), it.HeadOID, it.Labels))
 	var dec Decision
-	run, err := d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud fullsend threads: %s#%d", c.Repo, c.PR), brief, "fullsend-threads-"+shortHash(c.ID), false, func(out []byte) error {
 		var err error
 		dec, err = parseThreadsAnswer(out, c, threads)
 		return err

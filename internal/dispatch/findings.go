@@ -436,7 +436,7 @@ func (d *Dispatcher) readFinding(rec Record, id, brief string) {
 	defer cancel()
 	var f Finding
 	var none string
-	run, err := d.askAgent(ctx, supKindFinding, rec.Ref, "gh-hud finding: "+rec.Ref, brief, "finding-"+shortHash(id), func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindFinding, rec.Ref, "gh-hud finding: "+rec.Ref, brief, "finding-"+shortHash(id), false, func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err

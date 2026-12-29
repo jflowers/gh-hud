@@ -429,8 +429,8 @@ func TestCaseAction_ReleaseValidates(t *testing.T) {
 func TestRunReleaseCase(t *testing.T) {
 	d, _ := releaseDispatcher(t, dueRepo())
 	var brief string
-	answer := func(block string) func(context.Context, string, string, string, string, string, func([]byte) error) (agentRun, error) {
-		return func(_ context.Context, _, _, _, b, _ string, check func([]byte) error) (agentRun, error) {
+	answer := func(block string) func(context.Context, string, string, string, string, string, bool, func([]byte) error) (agentRun, error) {
+		return func(_ context.Context, _, _, _, b, _ string, _ bool, check func([]byte) error) (agentRun, error) {
 			brief = b
 			ev, _ := json.Marshal(map[string]any{"type": "text", "part": map[string]string{"text": "```json\n" + block + "\n```"}})
 			return agentRun{log: "log"}, check(ev)
@@ -463,7 +463,7 @@ func TestRunReleaseCase(t *testing.T) {
 	// No answer: an escalation that still offers the cut, its refusal as it
 	// stood in both the summary and the proposal's note — the single-refusal
 	// shape, with no "retry refused" fragment for a retry that never ran.
-	d.releaseAsk = func(context.Context, string, string, string, string, string, func([]byte) error) (agentRun, error) {
+	d.releaseAsk = func(context.Context, string, string, string, string, string, bool, func([]byte) error) (agentRun, error) {
 		return agentRun{}, errors.New("timed out")
 	}
 	d.runReleaseCase(c, rc)

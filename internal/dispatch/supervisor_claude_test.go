@@ -312,6 +312,9 @@ func TestSupervisorRun_ClaudeGateCoveredRepoRunsOnClaude(t *testing.T) {
 	if n := len(f.calls()); n != 1 {
 		t.Fatalf("%d claude runs, want 1", n)
 	}
+	if s := f.calls()[0].Schema; s == "" {
+		t.Error("the case kind's claude run lost the answer schema")
+	}
 }
 
 // The gate by itself: refs cut at "#", the shape check names the
@@ -570,6 +573,7 @@ func TestClaudeAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		stream     []byte
+		useSchema  bool
 		wantErr    string
 		wantAnswer string
 	}{
@@ -598,17 +602,20 @@ func TestClaudeAnswer(t *testing.T) {
 			// lets one through must not lose the answer to it.
 			name:       "fenced json",
 			stream:     claudeResult("```json\n"+valid+"\n```", false),
+			useSchema:  true,
 			wantAnswer: valid,
 		},
 		{
-			name:    "schema-invalid kind",
-			stream:  claudeResult(`{"case":"`+osvCase+`","kind":"command","summary":"s"}`, false),
-			wantErr: "doesn't match the schema",
+			name:      "schema-invalid kind",
+			stream:    claudeResult(`{"case":"`+osvCase+`","kind":"command","summary":"s"}`, false),
+			useSchema: true,
+			wantErr:   "doesn't match the schema",
 		},
 		{
-			name:    "unknown field",
-			stream:  claudeResult(`{"case":"`+osvCase+`","kind":"link_fix","fix_pr":9,"task":"x"}`, false),
-			wantErr: "doesn't match the schema",
+			name:      "unknown field",
+			stream:    claudeResult(`{"case":"`+osvCase+`","kind":"link_fix","fix_pr":9,"task":"x"}`, false),
+			useSchema: true,
+			wantErr:   "doesn't match the schema",
 		},
 		{
 			// A stream that somehow carries two result events answers
@@ -616,16 +623,33 @@ func TestClaudeAnswer(t *testing.T) {
 			// blocks to.
 			name:       "last result wins",
 			stream:     bytes.Join([][]byte{claudeResult(`{"case":"c","kind":"escalate","summary":"first"}`, false), claudeResult(valid, false)}, []byte("\n")),
+			useSchema:  true,
 			wantAnswer: valid,
 		},
 		{
 			name:       "valid",
 			stream:     claudeResult(valid, false),
+			useSchema:  true,
 			wantAnswer: valid,
+		},
+		{
+			// The other kinds' answers have their own shapes: a
+			// schema-less run hands them to the check untouched.
+			name:       "another kind's shape carries no schema",
+			stream:     claudeResult(`{"kind":"none","check":"Build","pr":1,"why":"upstream of this PR"}`, false),
+			wantAnswer: `{"kind":"none","check":"Build","pr":1,"why":"upstream of this PR"}`,
+		},
+		{
+			// The same shape under the Decision schema is refused:
+			// only askSupervisor's case answers carry the schema.
+			name:      "another kind's shape under the schema",
+			stream:    claudeResult(`{"kind":"none","check":"Build","pr":1,"why":"upstream of this PR"}`, false),
+			useSchema: true,
+			wantErr:   "doesn't match the schema",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			answer, err := claudeAnswer(tc.stream)
+			answer, err := claudeAnswer(tc.stream, tc.useSchema)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("claudeAnswer error = %v, want one naming %q", err, tc.wantErr)
@@ -648,7 +672,7 @@ func TestClaudeAnswer(t *testing.T) {
 	// token shape is redacted, never carried into an error a case's
 	// wait note holds.
 	token := "ghp_" + strings.Repeat("a", 30)
-	_, err := claudeAnswer(claudeResult("died holding "+token, true))
+	_, err := claudeAnswer(claudeResult("died holding "+token, true), false)
 	if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "[redacted]") {
 		t.Errorf("failed-run reason = %v, want the token redacted", err)
 	}
