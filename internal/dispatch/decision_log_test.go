@@ -2267,8 +2267,9 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		}
 	})
 	t.Run("buried in every untrusted field", func(t *testing.T) {
-		// The brief, the summary, an option and an opinion each carry
-		// the token past their own bound: every field is bounded
+		// The brief, the proposal's summary, an option, an opinion and
+		// the applied decision's summary and option each carry the
+		// token past their own bound: every field is bounded
 		// independently, the record survives with none of the secret,
 		// and no byte of the file holds the whole token.
 		d := owningDispatcher(t)
@@ -2283,6 +2284,12 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		op := newOpinion("provider/model", "opinion", opinionWhen)
 		op.Text = strings.Repeat("t", maxOpinionText+40) + " " + token
 		e.Opinions = []Opinion{op}
+		// The applied decision carries the same untrusted text (FR-010):
+		// its summary and option carry the token past the proposal's
+		// bound, the window sanitizeAppliedDecision takes.
+		installApplied(&e)
+		e.Applied.Summary = strings.Repeat("a", maxProposalSummary+40) + " " + token
+		e.Applied.Options = []string{strings.Repeat("p", maxProposalSummary+40) + " " + token}
 		d.mu.Lock()
 		err := d.appendDecisionLogLocked(e)
 		d.mu.Unlock()
@@ -2315,6 +2322,15 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		if len(got.Opinions) != 1 || utf8.RuneCountInString(got.Opinions[0].Text) != maxOpinionText {
 			t.Errorf("the stored opinion text is %d runes, want exactly %d",
 				utf8.RuneCountInString(got.Opinions[0].Text), maxOpinionText)
+		}
+		if got.Applied == nil {
+			t.Fatal("Applied = nil, want the bounded applied decision")
+		}
+		if n := utf8.RuneCountInString(got.Applied.Summary); n != maxProposalSummary {
+			t.Errorf("the stored applied summary is %d runes, want exactly %d", n, maxProposalSummary)
+		}
+		if len(got.Applied.Options) != 1 || utf8.RuneCountInString(got.Applied.Options[0]) != maxProposalSummary {
+			t.Errorf("the stored applied options = %q, want the one option clipped into the summary's bound", got.Applied.Options)
 		}
 	})
 }
