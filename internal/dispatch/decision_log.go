@@ -15,12 +15,15 @@ package dispatch
 // the log's name, its place in the state dir, the permission it is
 // created with — the settlement capture — the hook that assembles an
 // entry from what one settlement knows, who settled and how and what
-// was applied, and lands it through the append (FR-007) — and the two
-// paths that move entries through it: the
+// was applied, and lands it through the append (FR-007) — and the
+// three paths that move entries through it: the
 // write path — the append that settles an entry into the file, stamped
 // with the settlement moment and guarded so a backward clock never
 // inverts the log's order, and the atomic rewrite that compacts it —
-// and the read path — the scan that brings the log back whole, skipping
+// the observe path — the refresh hook that fills an entry's outcome in
+// from the base evidence the fetch already holds, never guessing what
+// it cannot see (FR-008) — and the read path — the scan that brings
+// the log back whole, skipping
 // the corrupt lines a crash or a bad hand-edit leaves behind (FR-015),
 // and the list the scan serves: one Filter answered newest first,
 // inside the 180-day window on decided_at, every term conjunctive
@@ -43,6 +46,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jflowers/gh-hud/internal/atomicfile"
+	"github.com/jflowers/gh-hud/internal/model"
 )
 
 // The log's storage anchor: its file name, its place in the state dir,
@@ -1281,6 +1285,104 @@ func (d *Dispatcher) loadDecisionLogLocked() {
 	for _, warn := range read.warnings {
 		d.logger()("%s", warn)
 	}
+}
+
+// The observe path: how an outcome reaches an entry (FR-008). The hub
+// calls the hook below once per refresh, right after the fetch returns
+// and before the auto pass runs, handing it the items that fetch
+// brought back — the base state the refresh already holds, so an
+// observation costs no new GitHub calls (research.md Decision 4). An
+// entry's outcome is marked only from evidence, and the evidence is
+// narrow: the entry's kind must be a shared failure, the only kind
+// whose Check is a name the base branch's failing checks can hold; the
+// failure must have sat on the base branch at decision time
+// (Facts.OnBase), on a commit the entry knows (Facts.BaseOID); and the
+// refresh must show that branch moved past that commit with the check
+// no longer failing on its latest one. Anything short of that leaves
+// the outcome unknown — never a guess (FR-008, US4 AC3) — and an entry
+// whose outcome is recorded keeps it: a reopened case settles into a
+// new entry (US4 AC2), and the old one keeps what it observed. The
+// matches are rewritten through the atomic path, so an outcome updates
+// the entry where it lies instead of appending a second line under the
+// same id, and a crash mid-rewrite leaves the old bytes whole.
+
+// ObserveDecisionOutcomes marks every entry the refresh can now see an
+// outcome for, and answers one line per entry marked, for the hub's
+// log. It takes the dispatcher's mutex itself, the way RecordDecision
+// does: the hub's fetch is its one caller, and it holds nothing. now is
+// the moment the observation is stamped with — the hub's clock, landed
+// in UTC, the form every timestamp the file carries takes. A read that
+// cannot happen fails closed, the error surfaced and nothing marked,
+// and a rewrite that fails leaves the old bytes in place, so the next
+// refresh observes again. The return is nil, nil for a follower, which
+// never writes the owner's state (FR-013).
+func (d *Dispatcher) ObserveDecisionOutcomes(items []model.Item, now time.Time) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return nil, nil // a follower never writes the owner's state
+	}
+	read, err := d.readDecisionLogLocked()
+	if err != nil {
+		return nil, fmt.Errorf("observe decision outcomes: %w", err)
+	}
+	// The base state the refresh holds, one item per repo: every PR of a
+	// repo carries its default branch's latest commit and the checks
+	// failing there, stamped from one query (model.FetchBaseChecks), so
+	// the first item that has one is the repo's answer. A repo with no
+	// PR in the refresh — or one whose base fetch failed, leaving the
+	// commit empty — is a repo this refresh says nothing about, and no
+	// entry of it is marked.
+	base := map[string]model.Item{}
+	for _, it := range items {
+		if it.Kind != model.KindPR || it.BaseOID == "" {
+			continue
+		}
+		if _, ok := base[it.Repo]; !ok {
+			base[it.Repo] = it
+		}
+	}
+	observedAt := now.UTC()
+	var msgs []string
+	for i := range read.entries {
+		e := &read.entries[i]
+		// An outcome already recorded stays: re-observing would restamp
+		// the entry a reopened case must keep as it was (US4 AC2).
+		if e.Outcome != "" && e.Outcome != OutcomeUnknown {
+			continue
+		}
+		// Only a shared failure's check is a name the base's failing
+		// checks can hold; the other kinds carry a PR number or a tag
+		// in Check, whose absence from the base says nothing. And the
+		// failure must have sat on the base at decision time, on a
+		// commit the entry knows — a check that wasn't failing there
+		// can't be observed passing there, and marking it passed anyway
+		// would be the guess FR-008 forbids.
+		if e.Kind != CaseSharedFailure || !e.Facts.OnBase || e.Facts.BaseOID == "" {
+			continue
+		}
+		it, ok := base[e.Repo]
+		if !ok || it.BaseOID == e.Facts.BaseOID || slices.Contains(it.BaseFailing, e.Check) {
+			// No item of the repo, a base that hasn't moved past the
+			// decision's commit, or a check still failing there: no
+			// evidence, no outcome.
+			continue
+		}
+		at := observedAt
+		e.Outcome = OutcomeCheckPassed
+		e.ObservedAt = &at
+		msgs = append(msgs, fmt.Sprintf("decision %s observed %s", e.CaseID, OutcomeCheckPassed))
+	}
+	if len(msgs) == 0 {
+		return nil, nil
+	}
+	if err := d.rewriteDecisionLogLocked(read.entries); err != nil {
+		return nil, fmt.Errorf("observe decision outcomes: %w", err)
+	}
+	return msgs, nil
 }
 
 // The list path: how a Filter is answered. FR-011's readers — the hub

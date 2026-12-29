@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jflowers/gh-hud/internal/model"
 )
 
 // baseEntry mints a fully-populated entry for the table tests: every
@@ -3362,5 +3364,313 @@ func TestListDecisions_ServesCallersOutsideThePackage(t *testing.T) {
 	}
 	if page.Total != 21 {
 		t.Errorf("total = %d, want 21: the seeded in-window entry and the twenty appended", page.Total)
+	}
+}
+
+// The observe path's tests (FR-008): what a refresh's base evidence
+// marks, what it must never mark, and what the failures do.
+
+// TestObserveDecisionOutcomes_MarksTheEntryTheBaseEvidenceCovers pins
+// US4 AC1 (specs/258): a settled link_fix whose check was failing on the
+// base it was decided under is marked check_passed, stamped with the
+// moment the hub handed over — landed in UTC, the form every stamp the
+// file carries takes. The update is a rewrite: the file keeps one line,
+// the same id, the same frozen facts, and the answer names the case for
+// the hub's log.
+func TestObserveDecisionOutcomes_MarksTheEntryTheBaseEvidenceCovers(t *testing.T) {
+	d := owningDispatcher(t)
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	before := decisionLogEntries(t, d.o().StateDir)
+	if len(before) != 1 || before[0].Outcome != "" || before[0].ObservedAt != nil {
+		t.Fatalf("the settled entry = %+v, want one with nothing observed yet", before)
+	}
+	// A clock outside UTC: the hook lands the stamp in the file's form.
+	observedOn := time.Date(2026, 12, 28, 13, 0, 0, 0, time.FixedZone("ahead", 3600))
+	items := []model.Item{{
+		Kind:        model.KindPR,
+		Repo:        "acme/app",
+		Num:         41,
+		BaseOID:     "def456abc",
+		BaseFailing: []string{"lint"},
+	}}
+	msgs, err := d.ObserveDecisionOutcomes(items, observedOn)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	wantMsgs := []string{"decision shared_failure|acme/app|ci observed check_passed"}
+	if !slices.Equal(msgs, wantMsgs) {
+		t.Errorf("msgs = %q, want %q", msgs, wantMsgs)
+	}
+	if lines := logLines(t, d.o().StateDir); len(lines) != 1 {
+		t.Fatalf("the log holds %d lines, want the one entry rewritten, never a second appended", len(lines))
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 1 {
+		t.Fatalf("the log holds %d entries, want the one", len(got))
+	}
+	e := got[0]
+	if e.ID != before[0].ID {
+		t.Errorf("ID = %s, want %s: the rewrite keeps the entry, it doesn't mint one", e.ID, before[0].ID)
+	}
+	if e.Outcome != OutcomeCheckPassed {
+		t.Errorf("Outcome = %q, want %q", e.Outcome, OutcomeCheckPassed)
+	}
+	if e.ObservedAt == nil || !e.ObservedAt.Equal(observedOn) || e.ObservedAt.Location() != time.UTC {
+		t.Errorf("ObservedAt = %v, want %v in UTC", e.ObservedAt, observedOn)
+	}
+	// The observation adds what it saw; everything the settlement
+	// recorded stays as it was (FR-002): the frozen facts, the verdict,
+	// the moment of the decision.
+	if e.DecidedAt != before[0].DecidedAt {
+		t.Errorf("DecidedAt = %v, want %v: observation never restamps the decision", e.DecidedAt, before[0].DecidedAt)
+	}
+	if !slices.Equal(e.Facts.PRs, before[0].Facts.PRs) || e.Facts.OnBase != before[0].Facts.OnBase ||
+		e.Facts.BaseOID != before[0].Facts.BaseOID || e.Facts.Stamp != before[0].Facts.Stamp {
+		t.Errorf("Facts = %+v, want the frozen %+v", e.Facts, before[0].Facts)
+	}
+	if e.SettledBy != before[0].SettledBy || e.Settlement != before[0].Settlement {
+		t.Errorf("the verdict = %s/%s, want the settlement as recorded (%s/%s)",
+			e.SettledBy, e.Settlement, before[0].SettledBy, before[0].Settlement)
+	}
+	if e.Applied == nil || before[0].Applied == nil ||
+		e.Applied.Kind != before[0].Applied.Kind || e.Applied.FixPR != before[0].Applied.FixPR {
+		t.Errorf("Applied = %+v, want the link_fix the approval accepted (%+v)", e.Applied, before[0].Applied)
+	}
+}
+
+// TestObserveDecisionOutcomes_LeavesUnknownWhatItCannotObserve pins the
+// narrow evidence FR-008 allows (US4 AC3): each case here is the
+// observable one missing a piece, and every one leaves the entry's
+// outcome unknown — the observation never guesses, and it never rewrites
+// the file for nothing.
+func TestObserveDecisionOutcomes_LeavesUnknownWhatItCannotObserve(t *testing.T) {
+	// seed settles the observable entry, breaks the piece the case
+	// names, and returns the dispatcher holding it.
+	seed := func(t *testing.T, mutate func(e *DecisionLogEntry)) *Dispatcher {
+		t.Helper()
+		d := owningDispatcher(t)
+		e := entryFor("acme/app", "ci", filterWhen)
+		e.Facts = CaseFacts{PRs: []int{40, 41}, OnBase: true, BaseOID: "abc123def"}
+		mutate(&e)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if err := d.appendDecisionLogLocked(e); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+		return d
+	}
+	// movedBase is the refresh that carries the full evidence: the base
+	// advanced past the decision's commit, and the check no longer fails
+	// on the new one.
+	movedBase := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "def456abc", BaseFailing: []string{"lint"}}}
+	for _, tc := range []struct {
+		name   string
+		mutate func(e *DecisionLogEntry)
+		items  []model.Item
+	}{
+		{
+			name:   "the check still fails on the new base",
+			mutate: func(e *DecisionLogEntry) {},
+			items:  []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "def456abc", BaseFailing: []string{"ci", "lint"}}},
+		},
+		{
+			name:   "the base has not moved past the decision's commit",
+			mutate: func(e *DecisionLogEntry) {},
+			items:  []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "abc123def", BaseFailing: []string{"lint"}}},
+		},
+		{
+			name:   "the refresh holds no item of the repo",
+			mutate: func(e *DecisionLogEntry) {},
+			items:  []model.Item{{Kind: model.KindPR, Repo: "acme/lib", Num: 7, BaseOID: "def456abc"}},
+		},
+		{
+			name: "the refresh's base fetch failed",
+			// An empty BaseFailing alone is not a green base: a fetch
+			// whose base section failed leaves the commit empty too.
+			mutate: func(e *DecisionLogEntry) {},
+			items:  []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41}},
+		},
+		{
+			name:   "the failure never sat on base",
+			mutate: func(e *DecisionLogEntry) { e.Facts.OnBase = false },
+			items:  movedBase,
+		},
+		{
+			name:   "the entry's base commit was never known",
+			mutate: func(e *DecisionLogEntry) { e.Facts.BaseOID = "" },
+			items:  movedBase,
+		},
+		{
+			name: "the case is another kind, whose check is not a check name",
+			mutate: func(e *DecisionLogEntry) {
+				e.Kind = CaseReviewReply
+				e.Check = "#40"
+				e.CaseID = caseID(CaseReviewReply, "acme/app", "#40")
+			},
+			items: movedBase,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := seed(t, tc.mutate)
+			msgs, err := d.ObserveDecisionOutcomes(tc.items, filterWhen.Add(time.Hour))
+			if err != nil {
+				t.Fatalf("ObserveDecisionOutcomes: %v, want nil: no evidence is no failure", err)
+			}
+			if len(msgs) != 0 {
+				t.Errorf("msgs = %q, want none: nothing was observed", msgs)
+			}
+			got := decisionLogEntries(t, d.o().StateDir)
+			if len(got) != 1 || got[0].Outcome != "" || got[0].ObservedAt != nil {
+				t.Errorf("the entry = %+v, want the one seeded, still unobserved", got)
+			}
+		})
+	}
+}
+
+// TestObserveDecisionOutcomes_AlreadyObservedKeepsItsStamp pins US4 AC2's
+// hold (specs/258): an entry whose outcome is recorded keeps it — a later
+// base, a later pass, restamps nothing, because the reopened case's new
+// entry is where the next observation lands.
+func TestObserveDecisionOutcomes_AlreadyObservedKeepsItsStamp(t *testing.T) {
+	d := owningDispatcher(t)
+	e := entryFor("acme/app", "ci", filterWhen)
+	e.Facts = CaseFacts{PRs: []int{40, 41}, OnBase: true, BaseOID: "abc123def"}
+	firstSeen := filterWhen.Add(time.Hour)
+	e.Outcome = OutcomeCheckPassed
+	e.ObservedAt = &firstSeen
+	d.mu.Lock()
+	err := d.appendDecisionLogLocked(e)
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	later := filterWhen.Add(2 * time.Hour)
+	items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "999000111", BaseFailing: []string{"lint"}}}
+	msgs, err := d.ObserveDecisionOutcomes(items, later)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 0 {
+		t.Errorf("msgs = %q, want none: an observed entry is never re-observed", msgs)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 1 || got[0].ObservedAt == nil || !got[0].ObservedAt.Equal(firstSeen) {
+		t.Fatalf("ObservedAt = %v, want the first observation %v kept", got[0].ObservedAt, firstSeen)
+	}
+}
+
+// TestObserveDecisionOutcomes_MarksEveryEntryTheEvidenceCovers pins the
+// reopen shape's observation half: a case settled twice under the same
+// base holds two entries, and one refresh's evidence marks both — the
+// rewrite keeps their order and their ids, so the log's story stays the
+// sequence it settled in.
+func TestObserveDecisionOutcomes_MarksEveryEntryTheEvidenceCovers(t *testing.T) {
+	d := owningDispatcher(t)
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision, the reopened case: %v", err)
+	}
+	before := decisionLogEntries(t, d.o().StateDir)
+	if len(before) != 2 || before[0].ID == before[1].ID {
+		t.Fatalf("the log holds %d entries (%v), want two with distinct ids for the reopened case", len(before), pageIDs(before))
+	}
+	observedOn := filterWhen.Add(3 * time.Hour)
+	items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "def456abc", BaseFailing: []string{"lint"}}}
+	msgs, err := d.ObserveDecisionOutcomes(items, observedOn)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	line := "decision shared_failure|acme/app|ci observed check_passed"
+	if !slices.Equal(msgs, []string{line, line}) {
+		t.Errorf("msgs = %q, want the line twice, once per entry", msgs)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if !slices.Equal(pageIDs(got), pageIDs(before)) {
+		t.Errorf("ids = %v, want %v: the rewrite keeps every entry where it lay", pageIDs(got), pageIDs(before))
+	}
+	for i := range got {
+		if got[i].Outcome != OutcomeCheckPassed || got[i].ObservedAt == nil || !got[i].ObservedAt.Equal(observedOn) {
+			t.Errorf("entry %d = %+v, want check_passed observed at %v", i, got[i], observedOn)
+		}
+	}
+}
+
+// TestObserveDecisionOutcomes_FollowerNeverWritesTheOwnersLog pins the
+// owner gate on the observe path: a follower's hub calls the hook every
+// refresh too, and the follower declines silently — no lines, no error,
+// the owner's log untouched — the way every other save declines
+// (FR-013).
+func TestObserveDecisionOutcomes_FollowerNeverWritesTheOwnersLog(t *testing.T) {
+	owner := owningDispatcher(t)
+	if err := owner.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	follower, err := New(Options{StateDir: owner.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer follower.Close()
+	items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "def456abc", BaseFailing: []string{"lint"}}}
+	msgs, err := follower.ObserveDecisionOutcomes(items, filterWhen)
+	if err != nil {
+		t.Fatalf("a follower's observation = %v, want nil: it declines silently, like every other save", err)
+	}
+	if len(msgs) != 0 {
+		t.Errorf("a follower's msgs = %q, want none: it observed nothing it may write", msgs)
+	}
+	got := decisionLogEntries(t, owner.o().StateDir)
+	if len(got) != 1 || got[0].Outcome != "" || got[0].ObservedAt != nil {
+		t.Errorf("the owner's log = %+v, want the settled entry still unobserved", got)
+	}
+}
+
+// TestObserveDecisionOutcomes_AFreshLogStaysUncreatedForNothingToObserve
+// pins the no-op: a state dir with no log yet — a hub that has settled
+// nothing — observes nothing, and the observation must not be the call
+// that creates the file: the first settlement is.
+func TestObserveDecisionOutcomes_AFreshLogStaysUncreatedForNothingToObserve(t *testing.T) {
+	d := owningDispatcher(t)
+	items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc"}}
+	msgs, err := d.ObserveDecisionOutcomes(items, filterWhen)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 0 {
+		t.Errorf("msgs = %q, want none: nothing was observed", msgs)
+	}
+	if _, err := os.Stat(decisionsLogPath(d.o().StateDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the log after a no-op observation (stat: %v), want it absent", err)
+	}
+}
+
+// TestObserveDecisionOutcomes_FailsClosedWhenTheLogCannotBeRead pins the
+// failure path: a read that cannot happen surfaces as the observation's
+// own error — fail closed, so a hub that can't see its history says so
+// instead of observing over nothing — and nothing is marked.
+func TestObserveDecisionOutcomes_FailsClosedWhenTheLogCannotBeRead(t *testing.T) {
+	d := owningDispatcher(t)
+	// A directory where the log belongs: the read fails with something
+	// other than the missing file a fresh state dir means.
+	if err := os.Mkdir(decisionsLogPath(d.o().StateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc"}}
+	msgs, err := d.ObserveDecisionOutcomes(items, filterWhen)
+	if err == nil {
+		t.Fatal("ObserveDecisionOutcomes = nil, want the read failure surfaced")
+	}
+	if !strings.HasPrefix(err.Error(), "observe decision outcomes: ") {
+		t.Errorf("error = %v, want the observation's own context wrapped around it", err)
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) {
+		t.Errorf("error = %v, want the read's *os.PathError wrapped, not another shape", err)
+	}
+	if len(msgs) != 0 {
+		t.Errorf("msgs = %q, want none: nothing was observed", msgs)
 	}
 }

@@ -2,8 +2,10 @@ package hub
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -147,7 +149,79 @@ func TestHubFetch_NilResultGuardsDiagnostics(t *testing.T) {
 	if n := d.get(func(d *fakeDisp) int { return d.diagRecs }); n != 0 {
 		t.Errorf("RecordRefreshDiagnostics calls = %d, want 0", n)
 	}
+	if calls, _, _ := d.observed(); calls != 0 {
+		t.Errorf("ObserveDecisionOutcomes calls = %d, want 0", calls)
+	}
 	if got := l.logged(); len(got) != 0 {
 		t.Errorf("log lines = %q, want none", got)
 	}
+}
+
+// TestHubFetch_ObservesDecisionOutcomes pins the wiring FR-008 (specs/258)
+// fixes: a fetch that resolves the user hands the dispatcher its items and
+// the hub's clock, and the lines the observation answers reach the hub's
+// log, one per entry, as arguments. A fetch that cannot resolve the user
+// hands nothing over: the refresh it couldn't do has no evidence to
+// observe.
+func TestHubFetch_ObservesDecisionOutcomes(t *testing.T) {
+	t.Run("a fetch that resolves the user hands over its evidence", func(t *testing.T) {
+		items := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc"}}
+		f := &fakeFetcher{res: func(int32) *model.FetchResult {
+			return &model.FetchResult{User: "me", Items: items}
+		}}
+		line := "decision shared_failure|acme/app|ci observed check_passed"
+		d := &fakeDisp{owner: true, obsMsgs: []string{line}}
+		h, l := fetchHub(t, f, d)
+		at := time.Unix(1_800_000_000, 0).UTC()
+		h.opts.Now = func() time.Time { return at }
+		h.fetch(t.Context())
+		calls, got, gotAt := d.observed()
+		if calls != 1 {
+			t.Fatalf("ObserveDecisionOutcomes calls = %d, want 1", calls)
+		}
+		if !reflect.DeepEqual(got, items) {
+			t.Errorf("the observation saw items %+v, want the fetch's %+v", got, items)
+		}
+		if !slices.Equal(gotAt, []time.Time{at}) {
+			t.Errorf("the observation was clocked %v, want the hub's [%v]", gotAt, at)
+		}
+		if got := l.logged(); !slices.Equal(got, []string{line}) {
+			t.Errorf("log lines = %q, want exactly [%q]", got, line)
+		}
+	})
+	t.Run("a fetch that cannot resolve the user observes nothing", func(t *testing.T) {
+		f := &fakeFetcher{res: func(int32) *model.FetchResult {
+			return &model.FetchResult{Items: []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 40}}}
+		}}
+		d := &fakeDisp{owner: true}
+		h, l := fetchHub(t, f, d)
+		h.fetch(t.Context())
+		if calls, _, _ := d.observed(); calls != 0 {
+			t.Errorf("ObserveDecisionOutcomes calls = %d, want 0: a fetch without a user resolved nothing", calls)
+		}
+		if got := l.logged(); len(got) != 0 {
+			t.Errorf("log lines = %q, want none", got)
+		}
+	})
+}
+
+// TestHubFetch_ObservationFailureIsLoggedNotFatal pins the observation's
+// error path: a dispatcher that cannot observe answers the error, the hub
+// logs it and moves on — the fetch's flow, the auto pass included, is
+// held up by nothing — and the lines a failed call would have answered
+// never reach the log.
+func TestHubFetch_ObservationFailureIsLoggedNotFatal(t *testing.T) {
+	f := &fakeFetcher{res: func(int32) *model.FetchResult {
+		return &model.FetchResult{User: "me", Items: []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 40}}}
+	}}
+	failure := errors.New("observe decision outcomes: read decision log: not a directory")
+	d := &fakeDisp{owner: true, obsErr: failure, obsMsgs: []string{"decision shared_failure|acme/app|ci observed check_passed"}}
+	h, l := fetchHub(t, f, d)
+	h.fetch(t.Context())
+	if got := l.logged(); !slices.Equal(got, []string{failure.Error()}) {
+		t.Errorf("log lines = %q, want exactly the failure [%q]", got, failure)
+	}
+	waitFor(t, "the auto pass to run after the failure", func() bool {
+		return d.get(func(d *fakeDisp) int { return d.autoMerges }) >= 1
+	})
 }
