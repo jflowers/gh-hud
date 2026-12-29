@@ -2,7 +2,7 @@
 
 ## 1. Fixture capture and shared parsing harness
 
-- [ ] 1.1 Capture v2 fixtures from pinned binary
+- [x] 1.1 Capture v2 fixtures from pinned binary
       and verify they parse — run the pinned
       `opencode` v2 binary, record the pin per
       design D5 (binary version, commit SHA or

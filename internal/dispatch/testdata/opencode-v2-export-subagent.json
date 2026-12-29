@@ -1,0 +1,217 @@
+{
+  "info": {
+    "id": "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 230,
+      "output": 52,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798582602715,
+      "updated": 1798582603079,
+      "busy": 1798582603033,
+      "idle": 1798582603085
+    },
+    "title": "opencode v2 fixture subagent",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3e08be6001MCQYJp9WHb7laF",
+      "time": {
+        "created": 1798582602750
+      },
+      "text": "CAPTURE_SUBAGENT please answer the task",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3e08c05001FC140tEcsKVCmV",
+      "time": {
+        "created": 1798582602761,
+        "firstToken": 1798582602781,
+        "streamed": 1798582602791,
+        "completed": 1798582602848
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_sub_1",
+          "name": "subagent",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "agent": "helper",
+              "description": "Child task for fixture",
+              "prompt": "CAPTURE_CHILD_QUESTION: ask whether the child fixture is ready, then finish."
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "The subagent is working in the background (sessionID: ses_d3c1f73d4ffe2Ro1CMxYoMMxxd). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+              }
+            ],
+            "metadata": {
+              "sessionID": "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd",
+              "status": "running",
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1798582602782,
+            "ran": 1798582602788,
+            "completed": 1798582602804
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e08c6d001PVjYie2c3Zs9I4",
+      "time": {
+        "created": 1798582602866,
+        "firstToken": 1798582602909,
+        "streamed": 1798582602914,
+        "completed": 1798582602973
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "The subagent is running its child task in the background."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 200,
+        "output": 40,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e08ce4001fzwsth032UXSV7",
+      "time": {
+        "created": 1798582602980
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    },
+    {
+      "id": "msg_2c3e08c320010H4kfSa7nGK7r3",
+      "metadata": {
+        "source": "subagent",
+        "childID": "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd",
+        "agent": "helper",
+        "state": "completed"
+      },
+      "time": {
+        "created": 1798582603041
+      },
+      "text": "<background-result kind=\"subagent\" sessionID=\"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd\" state=\"completed\" description=\"Child task for fixture\">\nChild work complete: the question was cancelled, so the child finished on its own.\n</background-result>",
+      "description": "Child task for fixture",
+      "type": "synthetic"
+    },
+    {
+      "id": "msg_2c3e08d27001VuDuy2xZFSLdun",
+      "time": {
+        "created": 1798582603052,
+        "firstToken": 1798582603065,
+        "streamed": 1798582603071,
+        "completed": 1798582603079
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "The background subagent reported completion and the parent run is complete."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 30,
+        "output": 12,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e08d4d001N318vmqlHJJoFn",
+      "time": {
+        "created": 1798582603085
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

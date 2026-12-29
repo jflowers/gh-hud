@@ -1,0 +1,42 @@
+[
+  {
+    "id": "ses_d3c1f4dbcffeJ19e6CoxbjUMtN",
+    "title": "opencode v2 fixture question",
+    "updated": 1798582612637,
+    "created": 1798582612550,
+    "projectId": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "directory": "/tmp/opencode/env/work"
+  },
+  {
+    "id": "ses_d3c1f622effehxkjPS9ygPfXa6",
+    "title": "opencode v2 fixture invalid id",
+    "updated": 1798582607600,
+    "created": 1798582607315,
+    "projectId": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "directory": "/tmp/opencode/env/work"
+  },
+  {
+    "id": "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl",
+    "title": "opencode v2 fixture subagent",
+    "updated": 1798582603079,
+    "created": 1798582602715,
+    "projectId": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "directory": "/tmp/opencode/env/work"
+  },
+  {
+    "id": "ses_d3c20cca8ffeRt9BGh2K2NOp2j",
+    "title": "opencode v2 fixture error",
+    "updated": 1798582597325,
+    "created": 1798582514521,
+    "projectId": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "directory": "/tmp/opencode/env/work"
+  },
+  {
+    "id": "ses_d3c20de3fffeBkcDpiav7z4p1g",
+    "title": "opencode v2 fixture ok",
+    "updated": 1798582510095,
+    "created": 1798582510019,
+    "projectId": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "directory": "/tmp/opencode/env/work"
+  }
+]

@@ -1,0 +1,268 @@
+{
+  "info": {
+    "id": "ses_d3c1f622effehxkjPS9ygPfXa6",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 250,
+      "output": 57,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798582607315,
+      "updated": 1798582607600,
+      "busy": 1798582607330,
+      "idle": 1798582607606
+    },
+    "title": "opencode v2 fixture invalid id",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3e09ddb00189vBlzrQ4RCjRG",
+      "time": {
+        "created": 1798582607339
+      },
+      "text": "CAPTURE_INVALID_ID please answer the task",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3e09df20014T88kLHL3Mt2nX",
+      "time": {
+        "created": 1798582607351,
+        "firstToken": 1798582607375,
+        "streamed": 1798582607385,
+        "completed": 1798582607401
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_bad_1",
+          "name": "subagent",
+          "executed": false,
+          "state": {
+            "status": "error",
+            "input": {
+              "agent": "helper",
+              "description": "Follow up bad id",
+              "prompt": "CAPTURE_CHILD_TASK: report on the invalid-id follow-up.",
+              "sessionID": "ses_bad-id!"
+            },
+            "error": {
+              "type": "tool.execution",
+              "message": "Subagent session not found: ses_bad-id!"
+            }
+          },
+          "time": {
+            "created": 1798582607377,
+            "ran": 1798582607382,
+            "completed": 1798582607390
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e09e34001rD1TIAgKHjQjur",
+      "time": {
+        "created": 1798582607415,
+        "firstToken": 1798582607427,
+        "streamed": 1798582607434,
+        "completed": 1798582607495
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_sub_2",
+          "name": "subagent",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "agent": "helper",
+              "description": "Valid child task",
+              "prompt": "CAPTURE_CHILD_TASK: do the valid child work."
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "The subagent is working in the background (sessionID: ses_d3c1f61b3ffe7H32KIHCLBr437). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."
+              }
+            ],
+            "metadata": {
+              "sessionID": "ses_d3c1f61b3ffe7H32KIHCLBr437",
+              "status": "running",
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1798582607429,
+            "ran": 1798582607432,
+            "completed": 1798582607444
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e09e93001rXEtlFhZohNa6F",
+      "time": {
+        "created": 1798582607511,
+        "firstToken": 1798582607534,
+        "streamed": 1798582607538,
+        "completed": 1798582607559
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Both subagent calls returned; the run is done."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 220,
+        "output": 45,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e09e53001ZH302R6gvYWUrZ",
+      "metadata": {
+        "source": "subagent",
+        "childID": "ses_d3c1f61b3ffe7H32KIHCLBr437",
+        "agent": "helper",
+        "state": "completed"
+      },
+      "time": {
+        "created": 1798582607565
+      },
+      "text": "<background-result kind=\"subagent\" sessionID=\"ses_d3c1f61b3ffe7H32KIHCLBr437\" state=\"completed\" description=\"Valid child task\">\nChild work complete: the mock child did its task.\n</background-result>",
+      "description": "Valid child task",
+      "type": "synthetic"
+    },
+    {
+      "id": "msg_2c3e09ed20012dH6sWA9S2mSv9",
+      "time": {
+        "created": 1798582607574,
+        "firstToken": 1798582607586,
+        "streamed": 1798582607591,
+        "completed": 1798582607600
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "The background subagent reported completion and the parent run is complete."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 30,
+        "output": 12,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e09ef6001gHu8fTN41JyDal",
+      "time": {
+        "created": 1798582607606
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

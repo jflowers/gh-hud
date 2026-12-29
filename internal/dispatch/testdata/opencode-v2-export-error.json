@@ -1,0 +1,88 @@
+{
+  "info": {
+    "id": "ses_d3c20cca8ffeRt9BGh2K2NOp2j",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "failed",
+    "time": {
+      "created": 1798582514521,
+      "updated": 1798582597325,
+      "busy": 1798582514539,
+      "idle": 1798582597328
+    },
+    "title": "opencode v2 fixture error",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3df3363001DmBtJmBhHSIvow",
+      "time": {
+        "created": 1798582514546
+      },
+      "text": "CAPTURE_ERROR please answer the task",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3df3377001fhNzOHTQCEVLGh",
+      "time": {
+        "created": 1798582597309,
+        "completed": 1798582597325
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "error",
+      "error": {
+        "type": "provider.internal",
+        "message": "mock provider exploded",
+        "status": 500,
+        "response": {
+          "body": "{\"error\":{\"message\":\"mock provider exploded\",\"type\":\"server_error\"}}"
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e076d00012sQAQilH3PWoUH",
+      "time": {
+        "created": 1798582597328
+      },
+      "type": "idle",
+      "outcome": "failed",
+      "error": {
+        "type": "provider.internal",
+        "message": "mock provider exploded",
+        "status": 500,
+        "response": {
+          "body": "{\"error\":{\"message\":\"mock provider exploded\",\"type\":\"server_error\"}}"
+        }
+      }
+    }
+  ]
+}

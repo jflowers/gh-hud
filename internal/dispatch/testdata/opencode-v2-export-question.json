@@ -1,0 +1,161 @@
+{
+  "info": {
+    "id": "ses_d3c1f4dbcffeJ19e6CoxbjUMtN",
+    "projectID": "e039fda65eb47f1603a08b3ad4fe9a35f3abba9f",
+    "model": {
+      "id": "mock-model",
+      "providerID": "mock",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 90,
+      "output": 25,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798582612550,
+      "updated": 1798582612637,
+      "busy": 1798582612565,
+      "idle": 1798582612641
+    },
+    "title": "opencode v2 fixture question",
+    "location": {
+      "directory": "/tmp/opencode/env/work"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2c3e0b24e001ihPxDGrgDf5l3t",
+      "time": {
+        "created": 1798582612573
+      },
+      "text": "CAPTURE_QUESTION please answer the task",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2c3e0b261001p4yxRHjT0UbE1A",
+      "time": {
+        "created": 1798582612579,
+        "firstToken": 1798582612593,
+        "streamed": 1798582612597,
+        "completed": 1798582612609
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "tool",
+          "id": "call_q_1",
+          "name": "question",
+          "executed": false,
+          "state": {
+            "status": "error",
+            "input": {
+              "questions": [
+                {
+                  "question": "Should the fixture use the pinned v2 binary?",
+                  "header": "Fixture pin",
+                  "options": [
+                    {
+                      "label": "Yes (Recommended)",
+                      "description": "Capture from the pinned binary"
+                    },
+                    {
+                      "label": "No",
+                      "description": "Hand-edit JSON"
+                    }
+                  ]
+                }
+              ]
+            },
+            "error": {
+              "type": "tool.execution",
+              "message": "This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them."
+            }
+          },
+          "time": {
+            "created": 1798582612594,
+            "ran": 1798582612596,
+            "completed": 1798582612602
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e0b289001LaaqHp6hMnqwBc",
+      "time": {
+        "created": 1798582612620,
+        "firstToken": 1798582612629,
+        "streamed": 1798582612632,
+        "completed": 1798582612637
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "mock-model",
+        "providerID": "mock",
+        "variant": "default"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "The question could not be answered, so the run stops here for a person to decide."
+        }
+      ],
+      "snapshot": {
+        "start": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "end": "0679fdf1308b485268b8a5ef8e000ca21dcfc4c1",
+        "files": []
+      },
+      "finish": "stop",
+      "rawFinish": "stop",
+      "cost": 0,
+      "tokens": {
+        "input": 90,
+        "output": 25,
+        "reasoning": 0,
+        "cache": {
+          "read": 0,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2c3e0b2a1001w7aTawlzKw34Z3",
+      "time": {
+        "created": 1798582612641
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}
