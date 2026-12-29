@@ -114,7 +114,7 @@
 - [x] T034 [US4] Implement outcome observation hook in `internal/hub/hub.go` after refresh detecting when `base_failing` no longer contains check and base_oid advanced past decision's `data-model.md DecisionLogEntry.facts.base_oid`; update matching entry with `data-model.md DecisionLogEntry.outcome=check_passed` and `data-model.md DecisionLogEntry.observed_at=now` via atomicfile.Write rewrite per research.md Decision 4 and FR-008; no new GitHub fetch, reuse refresh data
 - [x] T035 [US4] Ensure outcome defaults to `unknown`/absent until observed and is never guessed in `internal/dispatch/decision_log.go` per FR-008 and spec.md US4 AC3; ensure rewrite uses atomicfile discipline not append (avoid duplicate id)
 - [x] T036 [US4] Handle reopen with same case_id creating new `data-model.md DecisionLogEntry.id` with new decided_at while original entry keeps its outcome in `internal/dispatch/decision_log.go` per data-model.md State Transitions and spec.md US4 AC2
-- [ ] T037 [US4] Verify outcome updates do not extend retention (decided_at governs 180-day window, observed_at never extends) in `internal/dispatch/decision_log.go` per Assumption and research.md Decision 5
+- [x] T037 [US4] Verify outcome updates do not extend retention (decided_at governs 180-day window, observed_at never extends) in `internal/dispatch/decision_log.go` per Assumption and research.md Decision 5
 
 **Checkpoint**: User Stories including outcome loop closed - outcome visible within one hub refresh cycle (SC-007)
 
