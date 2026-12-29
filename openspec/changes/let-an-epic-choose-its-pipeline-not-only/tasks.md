@@ -19,7 +19,7 @@
 ## 4. Runner-unavailable alert for label failures
 
 - [x] 4.1 Thread the `runnerUnavailableError.Why` from 3.2 through `noteRunner`/`RunnersDown` so an undefined pipeline (`label "x" maps to "nope", which no [pipelines.nope] defines`), conflicting labels (`labels "a"→"p1" and "b"→"p2" conflict`), and unconfirmed labels or a missing epic (`epic labels not confirmed`, `epic not found`) raise `ALERT_TYPE_RUNNER_UNAVAILABLE` with that `Why` and leave the plan row in `NeedsYou` — verify `go test ./internal/dispatch -run TestRunnerUnavailable_Label` asserts the alert ref `owner/repo#N` and `Why` text, and that no fallback pipeline was tried
-- [ ] 4.2 Ensure a piece's own labels never affect routing and the supervisor never picks a pipeline — verify `go test ./internal/dispatch -run TestPipelineFor_PieceLabelsIgnored` (piece has label `lean` but its epic has none → org/default wins)
+- [x] 4.2 Ensure a piece's own labels never affect routing and the supervisor never picks a pipeline — verify `go test ./internal/dispatch -run TestPipelineFor_PieceLabelsIgnored` (piece has label `lean` but its epic has none → org/default wins)
 
 ## 5. Visibility: Plan tab, epic list, run record
 
