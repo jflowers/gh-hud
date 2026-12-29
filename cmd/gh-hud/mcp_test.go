@@ -109,7 +109,7 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 
 func TestMCPToolsLeaveApprovalsOut(t *testing.T) {
 	f := fakeHub()
-	reads := []string{"hud_attention", "hud_cases", "hud_choices", "hud_pane", "hud_rollout", "hud_run", "hud_runs", "hud_status", "hud_transcript", "hud_workspaces"}
+	reads := []string{"hud_attention", "hud_cases", "hud_choices", "hud_decisions", "hud_pane", "hud_rollout", "hud_run", "hud_runs", "hud_status", "hud_transcript", "hud_workspaces"}
 	if got := toolNames(t, mcpOverLAN(t, f, true)); !slices.Equal(got, reads) {
 		t.Errorf("read-only tools = %v, want %v", got, reads)
 	}
@@ -333,6 +333,299 @@ func TestMCPCases_ReturnActionsWithTheDecision(t *testing.T) {
 	}
 	if strings.Contains(string(rawOld), "actions") {
 		t.Errorf("a decision without actions carries an actions key: %s", rawOld)
+	}
+}
+
+// TestMCPDecisions_ServesThePageAndSendsTheFilterWhole holds FR-012's
+// mapping: the eight terms hud_decisions takes are the eight fields of
+// the hub's ListDecisions RPC, and they cross whole — match terms,
+// parsed bounds, enums, page window — while the page that comes back
+// answers as the envelope contracts/mcp.md fixes: entries newest first,
+// the total before the page was carved, the warnings the hub's read
+// raised (quickstart.md US3).
+func TestMCPDecisions_ServesThePageAndSendsTheFilterWhole(t *testing.T) {
+	page, _, _ := decisionPageFixture()
+	h := &decisionFilterHub{Fake: &hubtest.Fake{Decisions: page}}
+	cs := mcpOverLANFlags(t, lanHub(t, h), true)
+
+	var out decisionsView
+	args := map[string]any{
+		"repo":       "acme/app",
+		"case_id":    "shared_failure|acme/app|ci",
+		"since":      "2026-01-02",
+		"until":      "2026-01-03T04:05:06Z",
+		"settled_by": "owner",
+		"outcome":    "check_passed",
+		"limit":      7,
+		"offset":     3,
+	}
+	if msg := callTool(t, cs, "hud_decisions", args, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	want := dispatch.Filter{
+		Repo:      "acme/app",
+		CaseID:    "shared_failure|acme/app|ci",
+		Since:     ptrTime(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)),
+		Until:     ptrTime(time.Date(2026, 1, 3, 4, 5, 6, 0, time.UTC)),
+		SettledBy: dispatch.SettledByOwner,
+		Outcome:   dispatch.OutcomeCheckPassed,
+		Limit:     7,
+		Offset:    3,
+	}
+	if got := h.filter(); !sameFilter(got, want) {
+		t.Errorf("filter = %+v, want %+v", got, want)
+	}
+	// The page answers whole: both fixture entries, the total, and the
+	// settlement's shape a model reads.
+	if out.Total != 2 || len(out.Entries) != 2 {
+		t.Fatalf("page = %d entries (total %d), want the fixture's two and its total", len(out.Entries), out.Total)
+	}
+	first := out.Entries[0]
+	if first.CaseID != "shared_failure|acme/app|lint" || first.SettledBy != dispatch.SettledByOwner ||
+		first.Settlement != dispatch.SettlementApproved || first.Outcome != dispatch.OutcomeCheckPassed {
+		t.Errorf("entries[0] = %+v, want the lint settlement as the fixture froze it", first)
+	}
+	if first.Applied == nil || first.Applied.Kind != dispatch.DecideLinkFix || first.Applied.FixPR != 42 {
+		t.Errorf("entries[0].applied = %+v, want a link_fix on PR 42", first.Applied)
+	}
+
+	// A duration counts back from the call's own now — the CLI's forms
+	// (7d, 24h) — and a term left out crosses as the zero the hub
+	// resolves: unset is the hub's default page, never a clamp here.
+	before := time.Now()
+	if msg := callTool(t, cs, "hud_decisions", map[string]any{"since": "7d", "until": "24h"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	after := time.Now()
+	got := h.filter()
+	if got.Since == nil || got.Until == nil {
+		t.Fatalf("bounds = %+v, want 7d and 24h parsed back from the call's now", got)
+	}
+	if got.Since.Before(before.Add(-7*24*time.Hour)) || got.Since.After(after.Add(-7*24*time.Hour)) {
+		t.Errorf("since = %v, want seven days back within [%v, %v]", *got.Since,
+			before.Add(-7*24*time.Hour), after.Add(-7*24*time.Hour))
+	}
+	if got.Until.Before(before.Add(-24*time.Hour)) || got.Until.After(after.Add(-24*time.Hour)) {
+		t.Errorf("until = %v, want 24h back within [%v, %v]", *got.Until,
+			before.Add(-24*time.Hour), after.Add(-24*time.Hour))
+	}
+	if got.Repo != "" || got.CaseID != "" || got.SettledBy != "" || got.Outcome != "" ||
+		got.Limit != 0 || got.Offset != 0 {
+		t.Errorf("filter = %+v, want only the bounds set, the rest crossing unset for the hub to resolve", got)
+	}
+}
+
+// TestMCPDecisions_WireShapeIsTheContractsEnvelope pins the JSON a model
+// reads (contracts/mcp.md's Response): the envelope's three keys, and
+// entries whose camelCase keys mirror the proto's DecisionLogEntry —
+// with no run detail inline: that lives in the transcript (SC-006).
+func TestMCPDecisions_WireShapeIsTheContractsEnvelope(t *testing.T) {
+	page, _, _ := decisionPageFixture()
+	cs := mcpOverLAN(t, &hubtest.Fake{Decisions: page}, true)
+
+	var out decisionsView
+	if msg := callTool(t, cs, "hud_decisions", nil, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"entries":[`, `"total":2`, `"warnings":[]`,
+		`"case_id":"shared_failure|acme/app|lint"`,
+		`"settled_by":"owner"`, `"settlement":"approved"`,
+		`"kind":"link_fix"`, `"fix_pr":42`,
+		`"run_ids":["run-2"]`, `"outcome":"check_passed"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("hud_decisions JSON lacks %s in:\n%s", want, raw)
+		}
+	}
+	// SC-006 keeps run detail in the transcript: the entry carries the
+	// run ids, never the run's own fields.
+	for _, banned := range []string{`"Epic":`, `"Pipeline":`, `"Prompt":`, `"PieceVerdict":`} {
+		if strings.Contains(string(raw), banned) {
+			t.Errorf("hud_decisions JSON carries run detail inline (%s): %s", banned, raw)
+		}
+	}
+}
+
+// TestMCPDecisions_EmptyFilterAnswersAnEmptyEnvelope holds US3 AC4 and
+// contracts/mcp.md's response floor: a filter that matches nothing is
+// success — entries [] and warnings [], never null — not an error, and
+// the ask still reaches the hub's log (the read runs; nothing is
+// inferred client-side).
+func TestMCPDecisions_EmptyFilterAnswersAnEmptyEnvelope(t *testing.T) {
+	f := fakeHub()
+	cs := mcpOverLAN(t, f, true)
+
+	var out decisionsView
+	if msg := callTool(t, cs, "hud_decisions", map[string]any{"repo": "acme/none"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Entries == nil || len(out.Entries) != 0 {
+		t.Errorf("entries = %#v, want [] — contracts/mcp.md's empty answer, never null", out.Entries)
+	}
+	if out.Warnings == nil || len(out.Warnings) != 0 {
+		t.Errorf("warnings = %#v, want []", out.Warnings)
+	}
+	if out.Total != 0 {
+		t.Errorf("total = %d, want 0", out.Total)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"entries":[],"total":0,"warnings":[]}`; string(raw) != want {
+		t.Errorf("envelope = %s, want %s", raw, want)
+	}
+	if got := f.Called("ListDecisions acme/none"); got != 1 {
+		t.Errorf("ListDecisions reached the hub %d times, want the one ask", got)
+	}
+}
+
+// TestMCPDecisions_RejectsBadInputBeforeAnyHubCall holds the input floor
+// contracts/mcp.md's schema fixes: the enums and bounds are the hub's own
+// (settled_by owner|council|rule, outcome unknown|check_passed, limit
+// 1..1000, offset from 0), an argument nobody accepts is refused naming
+// it, and a since/until that names no moment is the tool's own error
+// before any dial — every failure answered as a tool error, so no
+// session spends a hub call discovering one.
+func TestMCPDecisions_RejectsBadInputBeforeAnyHubCall(t *testing.T) {
+	f := fakeHub()
+	cs := mcpOverLAN(t, f, true)
+
+	// Each row names the substrings its tool error must carry: the value
+	// the schema refused, or the bound it named. What is deliberately
+	// absent from every row's outcome is a success — and the foot of the
+	// test holds the proof: not one call reached the hub.
+	runs := []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"settled_by outside the enum", map[string]any{"settled_by": "boss"},
+			[]string{"boss", "owner"}},
+		{"outcome outside the enum", map[string]any{"outcome": "fixed"},
+			[]string{"fixed", "unknown"}},
+		{"limit zero", map[string]any{"limit": 0},
+			[]string{"less than 1"}},
+		{"limit past the max", map[string]any{"limit": 1001},
+			[]string{"1001"}},
+		{"offset negative", map[string]any{"offset": -1},
+			[]string{"-1"}},
+		{"limit not an integer", map[string]any{"limit": "seven"},
+			[]string{"integer"}},
+		{"since names no moment", map[string]any{"since": "yesterday"},
+			[]string{`since "yesterday"`}},
+		{"until names no moment", map[string]any{"until": "never"},
+			[]string{`until "never"`}},
+		// additionalProperties: false (the contract's schema): an
+		// argument nobody accepts is refused, naming the property.
+		{"an argument nobody accepts", map[string]any{"force": true},
+			[]string{"force"}},
+	}
+	for _, r := range runs {
+		t.Run(r.name, func(t *testing.T) {
+			msg := callTool(t, cs, "hud_decisions", r.args, nil)
+			if msg == "" {
+				t.Fatalf("hud_decisions %v answered success, want a tool error", r.args)
+			}
+			for _, want := range r.want {
+				if !strings.Contains(msg, want) {
+					t.Errorf("tool error %q lacks %q", msg, want)
+				}
+			}
+		})
+	}
+	if got := f.Called("ListDecisions"); got != 0 {
+		t.Errorf("ListDecisions reached the hub %d times behind a malformed ask, want 0", got)
+	}
+}
+
+// TestMCPDecisions_SchemaAndAnnotationsMatchTheContract pins what a
+// model sees before it ever calls (contracts/mcp.md's Tool Definition):
+// eight properties mapping 1:1 onto the RPC's request fields, their
+// enums and bounds, no required argument among them, additionalProperties
+// refused — and the read-only hint FR-012 fixes, since the log is listed,
+// never written.
+func TestMCPDecisions_SchemaAndAnnotationsMatchTheContract(t *testing.T) {
+	cs := mcpOverLAN(t, fakeHub(), true)
+	var found *mcp.Tool
+	for tool, err := range cs.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.Name == "hud_decisions" {
+			found = tool
+		}
+	}
+	if found == nil {
+		t.Fatal("hud_decisions missing from the served tools")
+	}
+	if found.Annotations == nil || !found.Annotations.ReadOnlyHint {
+		t.Errorf("hud_decisions annotations = %+v, want the read-only hint", found.Annotations)
+	}
+	raw, err := json.Marshal(found.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if schema["type"] != "object" {
+		t.Errorf("input schema type = %v, want object", schema["type"])
+	}
+	if ap, ok := schema["additionalProperties"]; !ok || ap != false {
+		t.Errorf("additionalProperties = %v (present %t), want false", ap, ok)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	names := make([]string, 0, len(props))
+	for name := range props {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	wantProps := []string{"case_id", "limit", "offset", "outcome", "repo", "settled_by", "since", "until"}
+	if !slices.Equal(names, wantProps) {
+		t.Errorf("properties = %v, want %v", names, wantProps)
+	}
+	if req, ok := schema["required"]; ok {
+		t.Errorf("required = %v, want none — every term is optional, the hub defaults the rest", req)
+	}
+	prop := func(name string) map[string]any { p, _ := props[name].(map[string]any); return p }
+	if enum, _ := prop("settled_by")["enum"].([]any); !slices.Equal(enum, []any{"owner", "council", "rule"}) {
+		t.Errorf("settled_by enum = %v, want [owner council rule]", prop("settled_by")["enum"])
+	}
+	if enum, _ := prop("outcome")["enum"].([]any); !slices.Equal(enum, []any{"unknown", "check_passed"}) {
+		t.Errorf("outcome enum = %v, want [unknown check_passed]", prop("outcome")["enum"])
+	}
+	if minimum, _ := prop("limit")["minimum"].(float64); minimum != 1 {
+		t.Errorf("limit minimum = %v, want 1", prop("limit")["minimum"])
+	}
+	if maximum, _ := prop("limit")["maximum"].(float64); maximum != 1000 {
+		t.Errorf("limit maximum = %v, want 1000", prop("limit")["maximum"])
+	}
+	if minimum, _ := prop("offset")["minimum"].(float64); minimum != 0 {
+		t.Errorf("offset minimum = %v, want 0", prop("offset")["minimum"])
+	}
+	if d, _ := prop("since")["description"].(string); !strings.Contains(d, "RFC3339") || !strings.Contains(d, "7d") {
+		t.Errorf("since description = %q, want the forms a model needs: RFC3339 and 7d named", d)
+	}
+}
+
+// TestMCPDecisions_SurfacesTheHubsError holds the failure a model reads:
+// a hub that can't serve the read comes back as a tool error carrying
+// the hub's reason — never a silent empty page, which would read as a
+// log with nothing in it.
+func TestMCPDecisions_SurfacesTheHubsError(t *testing.T) {
+	f := fakeHub()
+	f.Err = errors.New("boom")
+	cs := mcpOverLAN(t, f, true)
+
+	if msg := callTool(t, cs, "hud_decisions", map[string]any{"repo": "acme/app"}, nil); msg == "" || !strings.Contains(msg, "boom") {
+		t.Errorf("hud_decisions answered %q, want the hub's error surfaced", msg)
 	}
 }
 

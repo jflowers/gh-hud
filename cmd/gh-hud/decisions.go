@@ -56,15 +56,36 @@ const (
 // keeps the entry's full RFC3339Nano UTC moment.
 const decidedAtDisplay = "2006-01-02 15:04"
 
-// decisionsView is the page -json prints, under the names the log's own
-// lines carry — the shape quickstart.md's jq examples read (.entries[0])
-// and the hub RPC's response mirrors: the matched entries, how many
-// matched before the page was carved, and the corrupt-line warnings the
-// hub's read skipped over (FR-015).
+// decisionsView is the page both readers of the log answer with —
+// gh-hud decisions --json and the hud_decisions MCP tool (contracts/
+// cli.md, contracts/mcp.md) — under the names the log's own lines carry,
+// the shape quickstart.md's jq examples read (.entries[0]) and the hub
+// RPC's response mirrors: the matched entries, how many matched before
+// the page was carved, and the corrupt-line warnings the hub's read
+// skipped over (FR-015).
 type decisionsView struct {
 	Entries  []dispatch.DecisionLogEntry `json:"entries"`
 	Total    int                         `json:"total"`
 	Warnings []string                    `json:"warnings"`
+}
+
+// decisionsEnvelope is the page as both readers answer it: entries
+// newest first, the total as it stood before the page was carved, and
+// the warnings the hub's read raised — an empty page answering [] for
+// entries and warnings, never null, so "entries" is always an array:
+// the shape quickstart.md's {"entries":[]} promises on an empty log,
+// and the answer hud_decisions gives a filter that matches nothing
+// (US3 AC4).
+func decisionsEnvelope(page dispatch.DecisionLogPage) decisionsView {
+	entries := page.Entries
+	if entries == nil {
+		entries = []dispatch.DecisionLogEntry{}
+	}
+	warnings := page.Warnings
+	if warnings == nil {
+		warnings = []string{}
+	}
+	return decisionsView{Entries: entries, Total: page.Total, Warnings: warnings}
 }
 
 // runDecisions runs gh-hud decisions: parse the filter, check it against
@@ -203,24 +224,14 @@ func parseDecisionBound(name, value string, now time.Time) (*time.Time, error) {
 	return nil, fmt.Errorf("%s %q: want a duration like 7d or 24h, an RFC3339 time, or a date like 2026-01-01", name, value)
 }
 
-// printDecisionsJSON writes the page as the envelope quickstart.md's jq
-// examples read — {"entries": …, "total": …, "warnings": …} — with empty
-// slices for an empty page so "entries" is [] and never null, the shape
-// ./gh-hud decisions --json promises on an empty log (US3 AC4). Warnings
-// ride in the envelope here, not stderr: stdout is the machine-readable
-// stream and stays valid JSON on its own.
+// printDecisionsJSON writes the page as the envelope decisionsEnvelope
+// builds, indented for a person to read. Warnings ride in the envelope
+// here, not stderr: stdout is the machine-readable stream and stays
+// valid JSON on its own.
 func printDecisionsJSON(stdout, stderr io.Writer, page dispatch.DecisionLogPage) int {
-	entries := page.Entries
-	if entries == nil {
-		entries = []dispatch.DecisionLogEntry{}
-	}
-	warnings := page.Warnings
-	if warnings == nil {
-		warnings = []string{}
-	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(decisionsView{Entries: entries, Total: page.Total, Warnings: warnings}); err != nil {
+	if err := enc.Encode(decisionsEnvelope(page)); err != nil {
 		fmt.Fprintf(stderr, "gh-hud decisions: %v\n", err)
 		return 1
 	}
