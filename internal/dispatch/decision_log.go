@@ -19,23 +19,28 @@ package dispatch
 // three paths that move entries through it: the
 // write path — the append that settles an entry into the file, stamped
 // with the settlement moment and guarded so a backward clock never
-// inverts the log's order, and the atomic rewrite that compacts it —
+// inverts the log's order; the tail repair that trims a torn line
+// before the next settlement can fuse with it; the retry that carries a
+// settlement whose write failed transiently to the pass that lands it;
+// and the atomic rewrite that compacts the log —
 // the observe path — the refresh hook that fills an entry's outcome in
 // from the base evidence the fetch already holds, never guessing what
-// it cannot see (FR-008) — and the read path — the scan that brings
-// the log back whole, skipping
+// it cannot see (FR-008) — and the read path — the bounded scan that
+// brings the log back, skipping
 // the corrupt lines a crash or a bad hand-edit leaves behind (FR-015),
 // and the list the scan serves: one Filter answered newest first,
 // inside the 180-day window on decided_at, every term conjunctive
 // (FR-009, FR-011). The bounds live here so every writer and reader
-// shares one gate, and the sanitizer beside them so no writer invents
-// its own.
+// shares one gate, and the sanitizer beside them — control characters
+// out, tokens redacted, then the clip — so no writer invents its own.
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -255,6 +260,40 @@ func newDecisionLogEntry(c Case) DecisionLogEntry {
 // never the text, for the same reason the snapshot's and the opinion's
 // own validates do.
 func (e DecisionLogEntry) validate() error {
+	if err := e.validateIdentity(); err != nil {
+		return err
+	}
+	if err := e.validateTexts(); err != nil {
+		return err
+	}
+	if err := e.validateVerdict(); err != nil {
+		return err
+	}
+	// run_ids are links, IDs only (FR-006): each must be ID-like —
+	// present and free of whitespace — and is never existence-checked,
+	// so a run the snapshot no longer holds stays a valid link. The
+	// errors carry the position, never the id: a value the bounds
+	// refused may hold anything, and an audit line is no place to find
+	// out what.
+	for i, id := range e.RunIDs {
+		if id == "" {
+			return fmt.Errorf("%w: run id %d is empty", errBadDecisionLogEntry, i+1)
+		}
+		if strings.ContainsFunc(id, unicode.IsSpace) {
+			return fmt.Errorf("%w: run id %d contains whitespace", errBadDecisionLogEntry, i+1)
+		}
+	}
+	return e.validateMoment()
+}
+
+// validateIdentity is validate's identity leg: the id must be present —
+// it is minted, never caller-supplied — kind, repo and check must each
+// be there (they are what filters match on), and the case id must both
+// pass the bounds every surface shares (CheckCaseID: non-empty, at most
+// maxCaseID runes, no control characters, a newline being one) and agree
+// with the kind|repo|check copy, so the composite and the fields it was
+// derived from can never drift apart.
+func (e DecisionLogEntry) validateIdentity() error {
 	if e.ID == "" {
 		return fmt.Errorf("%w: id is empty", errBadDecisionLogEntry)
 	}
@@ -274,6 +313,16 @@ func (e DecisionLogEntry) validate() error {
 		return fmt.Errorf("%w: case id %s doesn't match kind|repo|check (%s)",
 			errBadDecisionLogEntry, AuditEcho(e.CaseID), AuditEcho(want))
 	}
+	return nil
+}
+
+// validateTexts is validate's untrusted-text leg: the brief within
+// maxBriefText runes, the proposal's snapshot inside its own bounds,
+// each opinion inside its own — the bounds data-model.md fixes for
+// wherever an entry enters. The errors carry counts, never the text,
+// for the same reason the snapshot's and the opinion's own validates
+// do.
+func (e DecisionLogEntry) validateTexts() error {
 	if n := utf8.RuneCountInString(e.Brief); n > maxBriefText {
 		return fmt.Errorf("%w: brief is %d characters long; the bound is %d",
 			errBadDecisionLogEntry, n, maxBriefText)
@@ -288,23 +337,15 @@ func (e DecisionLogEntry) validate() error {
 			return fmt.Errorf("%w: opinion %d: %w", errBadDecisionLogEntry, i+1, err)
 		}
 	}
-	if err := e.validateVerdict(); err != nil {
-		return err
-	}
-	// run_ids are links, IDs only (FR-006): each must be ID-like —
-	// present and free of whitespace — and is never existence-checked,
-	// so a run the snapshot no longer holds stays a valid link. The
-	// errors carry the position, never the id: a value the bounds
-	// refused may hold anything, and an audit line is no place to find
-	// out what.
-	for i, id := range e.RunIDs {
-		if id == "" {
-			return fmt.Errorf("%w: run id %d is empty", errBadDecisionLogEntry, i+1)
-		}
-		if strings.ContainsFunc(id, unicode.IsSpace) {
-			return fmt.Errorf("%w: run id %d contains whitespace", errBadDecisionLogEntry, i+1)
-		}
-	}
+	return nil
+}
+
+// validateMoment is validate's moment-and-outcome leg: decided_at must
+// be a stamped moment — not zero, in UTC, and representable as the
+// RFC3339Nano form the line carries — and observed_at must be nil while
+// the outcome is unknown, so a half-observed entry never reads as
+// history.
+func (e DecisionLogEntry) validateMoment() error {
 	if e.DecidedAt.IsZero() {
 		return fmt.Errorf("%w: decided_at is zero (case id: %s)", errBadDecisionLogEntry, AuditEcho(e.CaseID))
 	}
@@ -815,22 +856,101 @@ func controlCharToSpace(r rune) rune {
 	return r
 }
 
+// The token half of FR-010. A bound alone proved too porous: a token
+// that rides in wholly inside a field's clip — a 40-character PAT in an
+// 8000-rune brief — reached the file whole, and the walk logger's
+// fixture only proves the bound keeps out what it cuts. research.md
+// Decision 3 rejected minting a regex here — a pattern this file owns
+// would have to keep step with the shapes GitHub mints — and the
+// scanner below honors that rejection while still redacting: it walks
+// the documented credential prefixes (the classic PAT's ghp_ family and
+// the fine-grained token's github_pat_) and takes everything from a
+// prefix through the run of characters those shapes are documented to
+// carry — letters, digits, underscore. No pattern to drift, no match
+// beyond the shapes the prefixes already name.
+var gitHubTokenPrefixes = []string{
+	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+}
+
+// redactionMarker replaces a redacted token in a sanitized field. It is
+// printable ASCII inside every field's bound, and it carries no "gh",
+// so a redacted field never looks like a token and re-sanitizing one —
+// the rewrite and observe paths sanitize what they read back — leaves
+// the marker alone.
+const redactionMarker = "[REDACTED]"
+
+// redactGitHubTokens replaces every GitHub credential token in s — a
+// prefix gitHubTokenPrefixes names, plus the characters a token may
+// hold — with redactionMarker. Prose is untouched: a prefix with no
+// token characters after it ("see the ghp_ docs") is a word, not a
+// credential, and stays as written. Text without a "gh" in it takes the
+// fast path and is returned as-is, so the common brief — plain prose,
+// no tokens — never pays for a scan. Bytes are walked rune by rune so
+// the redaction never splits a multibyte character a token hides
+// behind.
+func redactGitHubTokens(s string) string {
+	if !strings.Contains(s, "gh") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if n := gitHubTokenAt(s[i:]); n > 0 {
+			b.WriteString(redactionMarker)
+			i += n
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		b.WriteRune(r)
+		i += size
+	}
+	return b.String()
+}
+
+// gitHubTokenAt reports how many bytes of s one GitHub credential token
+// occupies — the prefix plus at least one character a token may hold —
+// or 0 when s begins with something else. A bare prefix returns 0: that
+// is prose naming the shape, not a token wearing it.
+func gitHubTokenAt(s string) int {
+	for _, prefix := range gitHubTokenPrefixes {
+		if !strings.HasPrefix(s, prefix) {
+			continue
+		}
+		n := len(prefix)
+		for n < len(s) && isGitHubTokenByte(s[n]) {
+			n++
+		}
+		if n > len(prefix) {
+			return n
+		}
+	}
+	return 0
+}
+
+// isGitHubTokenByte reports whether c may ride inside a GitHub
+// credential token: the letters, digits and underscore the documented
+// shapes are made of. Everything else — a space, a punctuation mark, a
+// byte of a multibyte character — ends the token there.
+func isGitHubTokenByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
 // sanitizeDecisionText is FR-010's redactor for the text an entry may
 // carry from somewhere untrusted — the brief, a proposal's summary and
-// options, an opinion's text: the control characters controlCharToSpace
-// moves become spaces, and what survives is clipped into the bound the
-// field fixes — the transcript clip hub/transcript.go applies to every
-// part, restated here as clipRunes so each field keeps its own bound: a
-// brief rides maxBriefText, a summary or an option maxProposalSummary,
-// an opinion maxOpinionText. research.md Decision 3 forbids minting a
-// new token pattern here — no regex this file owns has to keep step
-// with the shapes GitHub mints — so a token that rides in on untrusted
-// text is bounded out exactly the way the walk logger's fixture proves:
-// TestWalkLogging_RedactsTokens plants ghp_ plus 36 characters past the
-// cut and shows the bound alone keeps it out, and a control character
-// inside one breaks it without a pattern at all.
+// options, an opinion's text, an applied decision's summary and
+// options. Three gates run, and their order is the fix: control
+// characters become spaces first, so a token cannot be broken across
+// one and slip past the scan; the tokens redactGitHubTokens finds become
+// redactionMarker second, so a token wholly inside a field's bound never
+// reaches the file; the clip cuts the field to its bound last — the
+// transcript clip hub/transcript.go applies to every part, restated here
+// as clipRunes so each field keeps its own bound: a brief rides
+// maxBriefText, a summary or an option maxProposalSummary, an opinion
+// maxOpinionText. Clipping last means a token past the bound is cut away
+// and a token inside it is redacted: neither reaches the disk raw
+// (SC-005).
 func sanitizeDecisionText(s string, n int) string {
-	return clipRunes(strings.Map(controlCharToSpace, s), n)
+	return clipRunes(redactGitHubTokens(strings.Map(controlCharToSpace, s)), n)
 }
 
 // The settlement capture: how one settlement becomes one entry. FR-007
@@ -1140,7 +1260,27 @@ func (d *Dispatcher) compactDecisionLogLocked(entries []DecisionLogEntry) {
 	}
 }
 
-// appendDecisionLogLocked settles one entry into the log: the entry
+// appendDecisionLogLocked settles one entry into the log. The buffered
+// settlements from earlier failed appends retry first, so a transient
+// failure costs a delay, not the history; then the entry lands through
+// writeDecisionLogLocked, the one writer every settle path shares. An
+// error that is not errBadDecisionLogEntry — a full disk, a blocked
+// state dir, anything that may clear — buffers the entry for that retry,
+// bounded by maxPendingDecisionLogs; a bounds refusal is permanent and
+// never buffers, because the bounds do not change by retrying. The
+// return is nil for a follower, which never writes the owner's state —
+// and never buffers either, because a follower's write returns nil
+// before it can fail. d.mu is held.
+func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
+	d.retryPendingDecisionLogsLocked()
+	err := d.writeDecisionLogLocked(e)
+	if err != nil && !errors.Is(err, errBadDecisionLogEntry) {
+		d.bufferPendingDecisionLogLocked(e)
+	}
+	return err
+}
+
+// writeDecisionLogLocked is the write half of the append: the entry
 // becomes a JSON line and is appended to decisions-log.jsonl through
 // os.OpenFile with O_CREATE|O_APPEND|O_WRONLY in decisionsLogMode, then
 // Synced, so the settlement is on disk before the call returns — a
@@ -1152,12 +1292,15 @@ func (d *Dispatcher) compactDecisionLogLocked(entries []DecisionLogEntry) {
 // without the entries past the window once they outnumber the threshold —
 // and the monotonic clock guard, which measures the entry's DecidedAt
 // against the newest entry the log already holds, read under the same
-// d.mu this append holds so no other write can interleave. A stamp that
+// d.mu this write holds so no other write can interleave. A stamp that
 // sits before it, the shape a hub whose clock moved backward is in,
 // settles at that entry's decided_at plus one nanosecond, so the log's
-// ordering never inverts. The return is nil for a follower, which never
-// writes the owner's state. d.mu is held.
-func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
+// ordering never inverts. Before the file is opened for append,
+// repairTornTailLocked trims a torn line an earlier crash left behind,
+// so this settlement cannot fuse into it and lose both. The return is
+// nil for a follower, which never writes the owner's state. d.mu is
+// held.
+func (d *Dispatcher) writeDecisionLogLocked(e DecisionLogEntry) error {
 	d.ownMu.Lock()
 	owner := d.lock != nil
 	d.ownMu.Unlock()
@@ -1178,6 +1321,9 @@ func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
 	if err != nil {
 		return fmt.Errorf("append decision log: %w", err)
 	}
+	if err := d.repairTornTailLocked(); err != nil {
+		return fmt.Errorf("append decision log: %w", err)
+	}
 	f, err := os.OpenFile(decisionsLogPath(d.o().StateDir), os.O_CREATE|os.O_APPEND|os.O_WRONLY, decisionsLogMode)
 	if err != nil {
 		return fmt.Errorf("append decision log: %w", err)
@@ -1194,6 +1340,142 @@ func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
 		return fmt.Errorf("append decision log: %w", err)
 	}
 	return nil
+}
+
+// repairTornTailLocked trims the torn tail a crash may have left in the
+// log — a final line with no terminating newline, the bytes of a
+// settlement whose write never finished (FR-015). The write path calls
+// it before every append: O_APPEND cannot help but land after those
+// bytes, and a fresh line fused onto a torn one would bury both — the
+// scan skips the pair, and the log loses the settlement it was trying
+// to record along with the new one. A file that ends in a newline is
+// whole; a missing file is a fresh state dir; an empty or non-regular
+// file has no tail to repair. The trim is Synced before the file closes,
+// so the repair survives the crash that may follow it. d.mu is held.
+func (d *Dispatcher) repairTornTailLocked() error {
+	path := decisionsLogPath(d.o().StateDir)
+	f, err := os.OpenFile(path, os.O_RDWR, decisionsLogMode)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil // a fresh state dir has no tail to repair
+		}
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	if !st.Mode().IsRegular() || st.Size() == 0 {
+		return nil
+	}
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, st.Size()-1); err != nil {
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	if last[0] == '\n' {
+		return nil // the file ends whole; nothing to repair
+	}
+	end, err := lastNewlineOffset(f, st.Size())
+	if err != nil {
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	// end is the offset of the last newline, or -1 when the whole file
+	// is one torn line; keeping through end+1 keeps the newline in the
+	// first case and empties the file in the second.
+	if err := f.Truncate(end + 1); err != nil {
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("repair decision log: %w", err)
+	}
+	d.logger()("dispatch: repaired a torn tail in the decision log")
+	return nil
+}
+
+// lastNewlineOffset reports the offset of the last '\n' in the size
+// bytes of f, or -1 when there is none. It reads backwards in fixed
+// chunks so a torn tail at the end of a large log costs one chunk, not
+// the whole file, and never allocates more than one chunk: the torn
+// line a crash leaves is the bytes of one settlement, bounded by the
+// line cap the write path already keeps.
+func lastNewlineOffset(f *os.File, size int64) (int64, error) {
+	const chunk = 32 << 10
+	buf := make([]byte, chunk)
+	for end := size; end > 0; {
+		start := end - chunk
+		if start < 0 {
+			start = 0
+		}
+		if _, err := f.ReadAt(buf[:end-start], start); err != nil {
+			return 0, fmt.Errorf("scan for the last newline: %w", err)
+		}
+		for i := end - start - 1; i >= 0; i-- {
+			if buf[i] == '\n' {
+				return start + i, nil
+			}
+		}
+		end = start
+	}
+	return -1, nil
+}
+
+// maxPendingDecisionLogs bounds the settlements buffered for retry: the
+// transient failures the buffer exists for clear in a pass or two, and a
+// buffer that grew without bound would only move the memory problem the
+// read path's cap already keeps out of the hub. When one more settlement
+// arrives past the bound, the oldest is dropped — with a warning naming
+// its case, so the loss is said out loud rather than silently aged away.
+const maxPendingDecisionLogs = 128
+
+// bufferPendingDecisionLogLocked holds a settlement whose write failed
+// transiently, for the retry the next append or supervisor pass runs.
+// The entry is buffered as it arrived, its original DecidedAt intact:
+// the monotonic guard stamps it against the log's newest moment when
+// the retry lands, exactly as a fresh append is stamped. d.mu is held.
+func (d *Dispatcher) bufferPendingDecisionLogLocked(e DecisionLogEntry) {
+	if len(d.pendingDecisionLogs) >= maxPendingDecisionLogs {
+		dropped := d.pendingDecisionLogs[0]
+		d.pendingDecisionLogs = d.pendingDecisionLogs[1:]
+		d.logger()("dispatch: dropping the oldest buffered decision log entry, case %s: %d more are pending",
+			AuditEcho(dropped.CaseID), len(d.pendingDecisionLogs))
+	}
+	d.pendingDecisionLogs = append(d.pendingDecisionLogs, e)
+}
+
+// retryPendingDecisionLogsLocked retries the buffered settlements in the
+// order they were buffered — the log's own order, oldest first. It runs
+// at the top of every append and once per supervisor pass
+// (superviseRuns), so a transient failure costs a delay, not the
+// history: the settlement lands on the first pass that finds the log
+// writable again. Each retry takes the full write path — compaction, the
+// monotonic guard, the tail repair — and one that lands is logged; one
+// the bounds refuse is permanent, dropped with a warning rather than
+// retried forever; one that fails transiently again stays buffered. A
+// follower never buffers anything to retry: its writes return nil before
+// an error can be made. d.mu is held.
+func (d *Dispatcher) retryPendingDecisionLogsLocked() {
+	if len(d.pendingDecisionLogs) == 0 {
+		return
+	}
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return // a follower never writes the owner's state
+	}
+	kept := make([]DecisionLogEntry, 0, len(d.pendingDecisionLogs))
+	for _, e := range d.pendingDecisionLogs {
+		switch err := d.writeDecisionLogLocked(e); {
+		case err == nil:
+			d.logger()("dispatch: landed a decision log entry that had been waiting to retry, case %s", AuditEcho(e.CaseID))
+		case errors.Is(err, errBadDecisionLogEntry):
+			d.logger()("dispatch: dropping a buffered decision log entry the bounds refuse, case %s: %v", AuditEcho(e.CaseID), err)
+		default:
+			kept = append(kept, e)
+		}
+	}
+	d.pendingDecisionLogs = kept
 }
 
 // rewriteDecisionLogLocked replaces the log's bytes with entries, one
@@ -1234,58 +1516,125 @@ func (d *Dispatcher) rewriteDecisionLogLocked(entries []DecisionLogEntry) error 
 // skipped, nothing around it is lost, and the skip is visible — a
 // warning per line, through the logger every operational line in this
 // package takes, and back in the read for the surfaces that report it
-// (the hub RPC's warnings field). The next write preserves what the
+// (the hub RPC's warnings field). The scan is bounded the way every
+// reader of a file a hand may have edited must be: it reads at most
+// maxDecisionLogBytes — the log's newest bytes — and a file larger than
+// that keeps its newest history and loses its oldest to a warning,
+// never the hub to an unbounded read. The next write preserves what the
 // scan returned: an append lands after it, and a rewrite built from the
 // scan compacts the bad lines away. Nothing here writes — a follower,
 // which reads the owner's log without ever writing it, depends on that
 // (FR-013).
 
+// The scan's bounds. data-model.md's Storage Mapping prices the log at
+// 10,000 entries under 40MB; the scan reads comfortably past that
+// before it stops, so the priced case never touches the cap, and a file
+// far past it degrades the way FR-015 degrades a corrupt line — the
+// newest bytes are read, the rest are skipped with a warning — instead
+// of the way an unbounded read degrades, which is an out-of-memory kill
+// of the hub that owns the log. The line cap is far lower: every writer
+// bounds each entry's fields, so a line past the cap is corruption or a
+// hand-edit, skipped whole — warned, like any corrupt line — rather
+// than buffered whole.
+const (
+	// maxDecisionLogBytes is the most of the log one scan reads: its
+	// newest bytes.
+	maxDecisionLogBytes = 64 << 20
+	// maxDecisionLogLine is the longest line one scan buffers before it
+	// declares the line too long and skips it.
+	maxDecisionLogLine = 16 << 20
+)
+
 // decisionLogRead is what one scan of the log brings back: the entries
 // whose lines parsed and passed the shared bounds gate, in the file's
 // order — oldest first, newest last, the order the rewrite expects back
-// — and one warning per line skipped, the same text the scan logged.
-// len(warnings) is the corrupt-line count research.md Decision 6 keeps.
+// — and one warning per line skipped and per window trimmed, the same
+// text the scan logged: the corrupt and too-long lines, and the bytes
+// past maxDecisionLogBytes the scan did not read. len(warnings) is the
+// skip count research.md Decision 6 keeps.
 type decisionLogRead struct {
 	// entries are the whole entries the log holds, in disk order.
 	entries []DecisionLogEntry
-	// warnings is one rendered warning per corrupt line skipped, in
-	// line order.
+	// warnings is one rendered warning per corrupt or too-long line
+	// skipped, and one for a window the scan trimmed, in line order.
 	warnings []string
 }
 
-// readDecisionLogLocked reads the whole log, one entry per line in the
-// file's order, with the corruption handling FR-015 fixes. A line that
-// doesn't parse as an entry, or parses into one the shared bounds
-// refuse, is skipped: a warning names the line and why through the
-// logger (dispatch.go's Logf seam, the one every operational line in
-// this package takes), the read carries the same warning back, and the
-// entries around the bad line come back whole — never a quarantine
-// that trades the whole file for one bad line. The newline that ends
-// every written line is a terminator, not a line of its own: a file
-// ending in one is fully read, while a torn tail — a crash mid-append —
-// ends without one and is skipped like any other corrupt line. A
-// missing log is a fresh state dir, not a failure: no entries, no
-// warnings. Any other read failure comes back as an error, fail
-// closed: a hub that cannot read its history must say so, never report
-// an empty one. Nothing is written and no ownership is asked: the
-// follower serves this read (FR-013). d.mu is held.
+// readDecisionLogLocked reads the log, one entry per line in the file's
+// order, with the corruption handling FR-015 fixes. A line that doesn't
+// parse as an entry, or parses into one the shared bounds refuse, is
+// skipped: a warning names the line and why through the logger
+// (dispatch.go's Logf seam, the one every operational line in this
+// package takes), the read carries the same warning back, and the
+// entries around the bad line come back whole — never a quarantine that
+// trades the whole file for one bad line. The newline that ends every
+// written line is a terminator, not a line of its own: a file ending in
+// one is fully read, while a torn tail — a crash mid-append — ends
+// without one and is skipped like any other corrupt line. A file past
+// maxDecisionLogBytes is read from its newest maxDecisionLogBytes: the
+// window is seeked past the partial line it cuts in half, one warning
+// names what the scan did not read, and the line numbers the other
+// warnings carry count from the window's first line. A missing log is a
+// fresh state dir, not a failure: no entries, no warnings. Any other
+// read failure comes back as an error, fail closed: a hub that cannot
+// read its history must say so, never report an empty one. Nothing is
+// written and no ownership is asked: the follower serves this read
+// (FR-013). d.mu is held.
 func (d *Dispatcher) readDecisionLogLocked() (decisionLogRead, error) {
-	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	f, err := os.Open(decisionsLogPath(d.o().StateDir))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return decisionLogRead{}, nil
 		}
 		return decisionLogRead{}, fmt.Errorf("read decision log: %w", err)
 	}
-	lines := bytes.Split(data, []byte{'\n'})
-	// The segment past the last newline is the terminator's far side,
-	// not a line: an empty file is no lines at all, and a torn tail
-	// ends without a newline so its partial line stays for the skip.
-	if n := len(lines); n > 0 && len(lines[n-1]) == 0 {
-		lines = lines[:n-1]
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return decisionLogRead{}, fmt.Errorf("read decision log: %w", err)
 	}
+	if st.Size() <= maxDecisionLogBytes {
+		return d.scanDecisionLog(bufio.NewReaderSize(f, 64<<10))
+	}
+	// FR-015's degradation for a file past the scan's bound: read the
+	// newest bytes, skip the rest, and say so once — through the seam
+	// and back in the read, the same way a corrupt line is said. The
+	// window is seeked past the partial line it cuts in half, so the
+	// scan starts on a whole line, and the line numbers the warnings
+	// carry count from that line.
+	warn := fmt.Sprintf("decisions-log: the file is %d bytes, past the %d a scan reads; reading its newest bytes, skipping the rest", st.Size(), maxDecisionLogBytes)
+	d.logger()("%s", warn)
+	if _, err := f.Seek(st.Size()-maxDecisionLogBytes, io.SeekStart); err != nil {
+		return decisionLogRead{}, fmt.Errorf("read decision log: %w", err)
+	}
+	br := bufio.NewReaderSize(f, 64<<10)
+	skipPartialLine(br)
+	read, err := d.scanDecisionLog(br)
+	if err != nil {
+		return decisionLogRead{}, err
+	}
+	read.warnings = append([]string{warn}, read.warnings...)
+	return read, nil
+}
+
+// scanDecisionLog reads the log's lines from br — the whole file, or
+// the newest window a capped read seeked to — and returns what one scan
+// brings back: the entries whose lines parse and pass the shared bounds
+// gate, one warning per line skipped, in line order. It is the loop body
+// of readDecisionLogLocked, split out so the capped and the uncapped
+// read share one scan: corruption is handled the same wherever the
+// window starts. Read errors other than the EOF that ends a clean scan
+// fail the whole read, fail closed like every read failure. d.mu is
+// held.
+func (d *Dispatcher) scanDecisionLog(br *bufio.Reader) (decisionLogRead, error) {
 	var read decisionLogRead
-	for i, line := range lines {
+	err := scanDecisionLogLines(br, func(line []byte, lineNo int) {
+		if line == nil {
+			warn := fmt.Sprintf("decisions-log: skipping line %d: longer than the %d bytes one entry can take", lineNo, maxDecisionLogLine)
+			d.logger()("%s", warn)
+			read.warnings = append(read.warnings, warn)
+			return
+		}
 		var e DecisionLogEntry
 		err := json.Unmarshal(line, &e)
 		if err == nil {
@@ -1296,14 +1645,122 @@ func (d *Dispatcher) readDecisionLogLocked() (decisionLogRead, error) {
 			// the line number and the reason it was skipped, logged
 			// through the seam and carried back for the read surfaces
 			// that report it.
-			warn := fmt.Sprintf("decisions-log: skipping corrupt entry line %d: %v", i+1, err)
+			warn := fmt.Sprintf("decisions-log: skipping corrupt entry line %d: %v", lineNo, err)
 			d.logger()("%s", warn)
 			read.warnings = append(read.warnings, warn)
-			continue
+			return
 		}
 		read.entries = append(read.entries, e)
+	})
+	if err != nil {
+		return decisionLogRead{}, fmt.Errorf("read decision log: %w", err)
 	}
 	return read, nil
+}
+
+// scanDecisionLogLines reads newline-terminated lines from br and hands
+// each to fn with its 1-based line number, counting from the first line
+// the reader is positioned at. A line is delivered without its
+// terminating newline, and the bytes past the last newline — a torn tail
+// a crash left — are delivered like any other line, so the caller can
+// skip them with a warning. A line longer than maxDecisionLogLine is
+// delivered as nil: the caller warns and moves on rather than buffering
+// a corrupt line whole. The line fn is handed may alias the reader's
+// buffer — it is valid until fn returns — and json.Unmarshal copies
+// whatever it keeps. Read failures other than the EOF that ends every
+// file come back as the error; EOF itself is a clean end.
+func scanDecisionLogLines(br *bufio.Reader, fn func(line []byte, lineNo int)) error {
+	var (
+		lineNo  int
+		tooLong bool
+		carry   []byte // the bytes of a line that outgrew the reader's buffer
+	)
+	for {
+		chunk, err := br.ReadSlice('\n')
+		switch {
+		case err == nil:
+			// The chunk ends in '\n': a complete line.
+			lineNo++
+			if tooLong {
+				tooLong, carry = false, nil
+				fn(nil, lineNo)
+				continue
+			}
+			line := cappedLine(carry, chunk[:len(chunk)-1])
+			carry = nil
+			if line == nil {
+				fn(nil, lineNo)
+				continue
+			}
+			fn(line, lineNo)
+		case errors.Is(err, bufio.ErrBufferFull):
+			// The line outgrew the reader's buffer. Accumulate it up to
+			// the line cap; past that, discard until its newline.
+			if tooLong {
+				continue
+			}
+			carry = append(carry, chunk...)
+			if len(carry) > maxDecisionLogLine {
+				tooLong, carry = true, nil
+			}
+		case errors.Is(err, io.EOF):
+			// A clean end when nothing is pending; the bytes past the
+			// last newline are a final torn line otherwise.
+			if len(chunk) == 0 && carry == nil && !tooLong {
+				return nil
+			}
+			lineNo++
+			if tooLong {
+				fn(nil, lineNo)
+				return nil
+			}
+			line := cappedLine(carry, chunk)
+			if line == nil {
+				fn(nil, lineNo)
+				return nil
+			}
+			fn(line, lineNo)
+			return nil
+		default:
+			return err
+		}
+	}
+}
+
+// cappedLine joins the bytes a long line accumulated in carry with its
+// final chunk — the piece its newline or the file's end delivered —
+// answering nil when the joined line passes maxDecisionLogLine. A line
+// can cross the cap between the reader's buffer-full reads — its tail
+// fits one buffer, so the accumulating branch never sees it pass — and
+// the join is where that band ends: the caller warns and moves on, and
+// a corrupt line is never buffered whole past the cap. The answer may
+// alias carry or the reader's buffer, valid until the caller's next
+// read.
+func cappedLine(carry []byte, chunk []byte) []byte {
+	line := chunk
+	if carry != nil {
+		carry = append(carry, chunk...)
+		line = carry
+	}
+	if len(line) > maxDecisionLogLine {
+		return nil
+	}
+	return line
+}
+
+// skipPartialLine discards the bytes before the reader's next newline —
+// the front of the window a capped read seeked into, which cuts one line
+// in half. It reads through the fixed reader buffer, so a partial line of
+// any length is skipped without being held, and it stops at the first
+// newline or the end of the file. Its errors are ignored: the scan that
+// follows re-reads the same file and reports anything real.
+func skipPartialLine(br *bufio.Reader) {
+	for {
+		_, err := br.ReadSlice('\n')
+		if err == nil || errors.Is(err, io.EOF) || !errors.Is(err, bufio.ErrBufferFull) {
+			return
+		}
+	}
 }
 
 // loadDecisionLogLocked is the boot pass over the durable log: one read
@@ -1392,32 +1849,9 @@ func (d *Dispatcher) ObserveDecisionOutcomes(items []model.Item, now time.Time) 
 	var msgs []string
 	for i := range read.entries {
 		e := &read.entries[i]
-		// An outcome already recorded stays: re-observing would restamp
-		// the entry a reopened case must keep as it was (US4 AC2).
-		if e.Outcome != "" && e.Outcome != OutcomeUnknown {
-			continue
+		if observeOutcome(e, base, observedAt) {
+			msgs = append(msgs, fmt.Sprintf("decision %s observed %s", e.CaseID, OutcomeCheckPassed))
 		}
-		// Only a shared failure's check is a name the base's failing
-		// checks can hold; the other kinds carry a PR number or a tag
-		// in Check, whose absence from the base says nothing. And the
-		// failure must have sat on the base at decision time, on a
-		// commit the entry knows — a check that wasn't failing there
-		// can't be observed passing there, and marking it passed anyway
-		// would be the guess FR-008 forbids.
-		if e.Kind != CaseSharedFailure || !e.Facts.OnBase || e.Facts.BaseOID == "" {
-			continue
-		}
-		it, ok := base[e.Repo]
-		if !ok || it.BaseOID == e.Facts.BaseOID || slices.Contains(it.BaseFailing, e.Check) {
-			// No item of the repo, a base that hasn't moved past the
-			// decision's commit, or a check still failing there: no
-			// evidence, no outcome.
-			continue
-		}
-		at := observedAt
-		e.Outcome = OutcomeCheckPassed
-		e.ObservedAt = &at
-		msgs = append(msgs, fmt.Sprintf("decision %s observed %s", e.CaseID, OutcomeCheckPassed))
 	}
 	if len(msgs) == 0 {
 		return nil, nil
@@ -1426,6 +1860,43 @@ func (d *Dispatcher) ObserveDecisionOutcomes(items []model.Item, now time.Time) 
 		return nil, fmt.Errorf("observe decision outcomes: %w", err)
 	}
 	return msgs, nil
+}
+
+// observeOutcome marks one entry's outcome from the base state the
+// refresh holds, answering whether it marked, so the caller collects one
+// line per entry marked. The checks are FR-008's narrow evidence, in
+// order: an outcome already recorded stays, the entry must be a shared
+// failure that sat on the base at a commit the entry knows, and the
+// refresh must show the branch moved past that commit with the check no
+// longer failing on its latest one. Anything short of the evidence
+// leaves the entry's unknown as it was — never a guess.
+func observeOutcome(e *DecisionLogEntry, base map[string]model.Item, observedAt time.Time) bool {
+	// An outcome already recorded stays: re-observing would restamp
+	// the entry a reopened case must keep as it was (US4 AC2).
+	if e.Outcome != "" && e.Outcome != OutcomeUnknown {
+		return false
+	}
+	// Only a shared failure's check is a name the base's failing
+	// checks can hold; the other kinds carry a PR number or a tag
+	// in Check, whose absence from the base says nothing. And the
+	// failure must have sat on the base at decision time, on a
+	// commit the entry knows — a check that wasn't failing there
+	// can't be observed passing there, and marking it passed anyway
+	// would be the guess FR-008 forbids.
+	if e.Kind != CaseSharedFailure || !e.Facts.OnBase || e.Facts.BaseOID == "" {
+		return false
+	}
+	it, ok := base[e.Repo]
+	if !ok || it.BaseOID == e.Facts.BaseOID || slices.Contains(it.BaseFailing, e.Check) {
+		// No item of the repo, a base that hasn't moved past the
+		// decision's commit, or a check still failing there: no
+		// evidence, no outcome.
+		return false
+	}
+	at := observedAt
+	e.Outcome = OutcomeCheckPassed
+	e.ObservedAt = &at
+	return true
 }
 
 // The list path: how a Filter is answered. FR-011's readers — the hub

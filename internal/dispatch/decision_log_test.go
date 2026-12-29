@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -2232,9 +2233,10 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		}
 	})
 	t.Run("straddling the clip boundary", func(t *testing.T) {
-		// The chunk-boundary case: the token begins inside the kept
-		// prefix and runs past the cut. What survives is a fragment,
-		// and the fragment is not the token.
+		// The case the clip alone could not hold: the token begins
+		// inside the kept prefix, where a bound never touches it, and
+		// redaction runs before the clip — so the marker survives
+		// inside the bound and no fragment of the token does.
 		d := owningDispatcher(t)
 		e := baseEntry()
 		e.Brief = strings.Repeat("y", maxBriefText-25) + token
@@ -2251,20 +2253,24 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		if bytes.Contains(data, []byte(token)) {
 			t.Fatalf("the log's bytes hold the raw token: %q", data)
 		}
+		if bytes.Contains(data, []byte("ghp_")) {
+			t.Fatalf("the log's bytes hold the token's prefix: %q", data)
+		}
 		var got DecisionLogEntry
 		if err := json.Unmarshal(data, &got); err != nil {
 			t.Fatalf("the stored line doesn't parse: %v (line: %s)", err, data)
 		}
-		if want := strings.Repeat("y", maxBriefText-25) + token[:24] + "…"; got.Brief != want {
-			t.Errorf("the stored brief is %d runes, want the %d y's, the token's first 24 characters and the cut marker",
+		if want := strings.Repeat("y", maxBriefText-25) + redactionMarker; got.Brief != want {
+			t.Errorf("the stored brief is %d runes, want the %d y's and the redaction marker",
 				utf8.RuneCountInString(got.Brief), maxBriefText-25)
 		}
 	})
 	t.Run("split across a control character", func(t *testing.T) {
 		// A token broken by a control character never reassembles: the
-		// NUL is a space on the way in, so no run of bytes in the file
-		// spells the token, and the read returns the redacted form
-		// (FR-010) — exactly the space-broken text.
+		// NUL becomes a space before the redaction scans, so the token
+		// up to the space is redacted and the tail after it survives as
+		// plain text — no run of bytes in the file spells the token
+		// (FR-010).
 		d := owningDispatcher(t)
 		e := baseEntry()
 		e.Brief = "ghp_" + strings.Repeat("a", 18) + "\x00" + strings.Repeat("a", 18)
@@ -2281,6 +2287,9 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		if bytes.Contains(data, []byte(token)) {
 			t.Fatalf("the log's bytes hold the raw token: %q", data)
 		}
+		if bytes.Contains(data, []byte("ghp_")) {
+			t.Fatalf("the log's bytes hold the token's prefix: %q", data)
+		}
 		d.mu.Lock()
 		read, errRead := d.readDecisionLogLocked()
 		d.mu.Unlock()
@@ -2290,7 +2299,7 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		if len(read.entries) != 1 {
 			t.Fatalf("the read returned %d entries, want 1: %+v", len(read.entries), read.entries)
 		}
-		want := "ghp_" + strings.Repeat("a", 18) + " " + strings.Repeat("a", 18)
+		want := redactionMarker + " " + strings.Repeat("a", 18)
 		if read.entries[0].Brief != want {
 			t.Errorf("the read brief = %q, want the redacted form %q", read.entries[0].Brief, want)
 		}
@@ -2331,6 +2340,9 @@ func TestAppendDecisionLog_StoresNoRawSecret(t *testing.T) {
 		}
 		if bytes.Contains(data, []byte(token)) {
 			t.Fatalf("the log's bytes hold the raw token: %q", data)
+		}
+		if bytes.Contains(data, []byte("ghp_")) {
+			t.Fatalf("the log's bytes hold the token's prefix: %q", data)
 		}
 		var got DecisionLogEntry
 		if err := json.Unmarshal(data, &got); err != nil {
@@ -3278,6 +3290,172 @@ func TestReadDecisionLog_TornTailIsSkippedNotFatal(t *testing.T) {
 	}
 }
 
+func TestReadDecisionLog_WarningsStayOneLine(t *testing.T) {
+	// A corrupt line's warning carries the entry's own validate error,
+	// and that error echoes the case id through AuditEcho — Quote folds
+	// a newline or a tab into an escape, and the cut at 32 runes keeps
+	// a hostile payload from flooding the log. The case a hand-edit or
+	// an attacker writes: an entry whose kind is empty — the branch
+	// that echoes the case id — carrying a case id with a line break
+	// and a tab stitched into it. The skip warning must stay one line:
+	// no raw newline or tab, the escape spelled out, the cut marked —
+	// or the corrupt line could forge the lines after it in every log
+	// that carries the scan's warnings.
+	dir := t.TempDir()
+	d := &Dispatcher{opts: Options{StateDir: dir}}
+	a := baseEntry()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(entryLine(t, a)), &m); err != nil {
+		t.Fatalf("the seeded line doesn't parse: %v", err)
+	}
+	m["kind"] = ""
+	m["case_id"] = "shared|acme/app|ci\nEVIL: forged\tlines"
+	hostile, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, decisionsLogPath(dir), string(hostile)+"\n")
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v, want nil: a hostile case id is skipped, not fatal", err)
+	}
+	if len(read.entries) != 0 {
+		t.Fatalf("the read returned %d entries, want none: the hostile line is skipped", len(read.entries))
+	}
+	if len(read.warnings) != 1 {
+		t.Fatalf("warnings = %q, want the one skip warning", read.warnings)
+	}
+	warning := read.warnings[0]
+	if !strings.Contains(warning, "kind is empty") || !strings.Contains(warning, "case id") {
+		t.Errorf("warning = %q, want it to name the kind and echo the case id", warning)
+	}
+	if strings.Contains(warning, "\n") || strings.Contains(warning, "\t") {
+		t.Errorf("warning = %q, want no raw newline or tab: AuditEcho must keep the warning one line", warning)
+	}
+	if !strings.Contains(warning, `\nEVIL`) {
+		t.Errorf("warning = %q, want the escaped newline spelled out", warning)
+	}
+	if !strings.Contains(warning, "…") {
+		t.Errorf("warning = %q, want the cut's marker: the hostile id runs past the echo's bound", warning)
+	}
+}
+
+// failReader is an io.Reader that always fails, for the scan's
+// read-error branch: no file-level test can produce one.
+type failReader struct{ err error }
+
+func (r failReader) Read([]byte) (int, error) { return 0, r.err }
+
+// TestScanDecisionLogLines covers the scan's line reader directly — the
+// shapes a bufio.Reader forces on a newline-delimited scan, which the
+// file-level tests above reach only through a real read: a line longer
+// than the reader's 64KiB buffer must arrive whole through the carry, a
+// line past maxDecisionLogLine must be delivered as nil — warned about
+// and skipped, never buffered — on both its newline-terminated and
+// torn-tail forms, and a read failure must come back as the error
+// without a line delivered after it.
+func TestScanDecisionLogLines(t *testing.T) {
+	t.Run("a line past the reader's buffer arrives whole", func(t *testing.T) {
+		long := strings.Repeat("x", 70<<10) // past the 64KiB reader buffer, under the line cap
+		var lines []string
+		err := scanDecisionLogLines(bufio.NewReaderSize(strings.NewReader(long+"\nok\n"), 64<<10), func(line []byte, lineNo int) {
+			if line == nil {
+				t.Errorf("line %d delivered as too long, want it whole", lineNo)
+				return
+			}
+			lines = append(lines, string(line))
+		})
+		if err != nil {
+			t.Fatalf("scanDecisionLogLines: %v", err)
+		}
+		if len(lines) != 2 || lines[0] != long || lines[1] != "ok" {
+			t.Errorf("scan handed %d lines, want the %d-byte line and \"ok\"", len(lines), len(long))
+		}
+	})
+	t.Run("a line past the cap is skipped, not buffered", func(t *testing.T) {
+		huge := strings.Repeat("x", maxDecisionLogLine+1)
+		var nils, whole []int
+		err := scanDecisionLogLines(bufio.NewReaderSize(strings.NewReader(huge+"\nok\n"), 64<<10), func(line []byte, lineNo int) {
+			if line == nil {
+				nils = append(nils, lineNo)
+				return
+			}
+			whole = append(whole, lineNo)
+		})
+		if err != nil {
+			t.Fatalf("scanDecisionLogLines: %v", err)
+		}
+		if !slices.Equal(nils, []int{1}) || !slices.Equal(whole, []int{2}) {
+			t.Errorf("too-long lines %v, whole lines %v; want [1] and [2]", nils, whole)
+		}
+	})
+	t.Run("a torn tail past the cap is skipped too", func(t *testing.T) {
+		huge := strings.Repeat("x", maxDecisionLogLine+1) // no newline after it
+		var nils, whole []int
+		err := scanDecisionLogLines(bufio.NewReaderSize(strings.NewReader(huge), 64<<10), func(line []byte, lineNo int) {
+			if line == nil {
+				nils = append(nils, lineNo)
+				return
+			}
+			whole = append(whole, lineNo)
+		})
+		if err != nil {
+			t.Fatalf("scanDecisionLogLines: %v", err)
+		}
+		if !slices.Equal(nils, []int{1}) || len(whole) != 0 {
+			t.Errorf("too-long lines %v, whole lines %v; want [1] and none", nils, whole)
+		}
+	})
+	t.Run("a line the accumulating branch saw cross is discarded whole", func(t *testing.T) {
+		// Past the cap by two reader buffers: the accumulating branch
+		// watches the carry cross the cap and discards the rest, so the
+		// line never reaches the join.
+		huge := strings.Repeat("x", maxDecisionLogLine+2*(64<<10))
+		var nils, whole []int
+		err := scanDecisionLogLines(bufio.NewReaderSize(strings.NewReader(huge+"\nok\n"), 64<<10), func(line []byte, lineNo int) {
+			if line == nil {
+				nils = append(nils, lineNo)
+				return
+			}
+			whole = append(whole, lineNo)
+		})
+		if err != nil {
+			t.Fatalf("scanDecisionLogLines: %v", err)
+		}
+		if !slices.Equal(nils, []int{1}) || !slices.Equal(whole, []int{2}) {
+			t.Errorf("too-long lines %v, whole lines %v; want [1] and [2]", nils, whole)
+		}
+	})
+	t.Run("a torn tail the accumulating branch saw cross is discarded whole", func(t *testing.T) {
+		huge := strings.Repeat("x", maxDecisionLogLine+2*(64<<10)) // no newline after it
+		var nils, whole []int
+		err := scanDecisionLogLines(bufio.NewReaderSize(strings.NewReader(huge), 64<<10), func(line []byte, lineNo int) {
+			if line == nil {
+				nils = append(nils, lineNo)
+				return
+			}
+			whole = append(whole, lineNo)
+		})
+		if err != nil {
+			t.Fatalf("scanDecisionLogLines: %v", err)
+		}
+		if !slices.Equal(nils, []int{1}) || len(whole) != 0 {
+			t.Errorf("too-long lines %v, whole lines %v; want [1] and none", nils, whole)
+		}
+	})
+	t.Run("a read failure comes back as the error", func(t *testing.T) {
+		want := errors.New("the disk went away")
+		err := scanDecisionLogLines(bufio.NewReader(failReader{want}), func(line []byte, lineNo int) {
+			t.Errorf("line %d delivered after the read failed", lineNo)
+		})
+		if !errors.Is(err, want) {
+			t.Errorf("err = %v, want %v", err, want)
+		}
+	})
+}
+
 func TestReadDecisionLog_AppendAfterCorruptionPreservesValidEntries(t *testing.T) {
 	// FR-015's second clause: the next valid write MUST NOT overwrite
 	// prior valid entries. The append lands after everything on disk —
@@ -3309,6 +3487,177 @@ func TestReadDecisionLog_AppendAfterCorruptionPreservesValidEntries(t *testing.T
 	}
 	if len(read.warnings) != 1 {
 		t.Errorf("warnings = %q, want the one corrupt line still on disk", read.warnings)
+	}
+}
+
+func TestAppendDecisionLog_RepairsATornTailBeforeAppending(t *testing.T) {
+	// The crash-safety hole the torn-tail read test left open: a crash
+	// mid-append tears the line it was writing, the read skips the
+	// fragment — and the next append, O_APPEND, lands straight after
+	// the unterminated bytes, fusing the new settlement onto the
+	// fragment. One unparseable line then holds both records, and the
+	// scan drops the pair: the torn one by design, the new settlement
+	// never by design. The write path repairs the tail before it
+	// appends — research.md Decision 1's crash is the one the design
+	// plans for — so the fragment is trimmed to the last whole line
+	// and the settlement lands on its own.
+	t.Run("a torn tail is trimmed before the settlement lands", func(t *testing.T) {
+		d := owningDispatcher(t)
+		a, b, c := baseEntry(), baseEntry(), baseEntry()
+		writeFile(t, decisionsLogPath(d.o().StateDir), entryLine(t, a)+entryLine(t, b)+`{"id":"abc`)
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(c)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append past a torn tail: %v", err)
+		}
+		if lines := logLines(t, d.o().StateDir); len(lines) != 3 {
+			t.Fatalf("the log holds %d lines, want 3 — a, b, c, the fragment trimmed away: %q", len(lines), lines)
+		}
+		d.mu.Lock()
+		read, errRead := d.readDecisionLogLocked()
+		d.mu.Unlock()
+		if errRead != nil {
+			t.Fatalf("read: %v", errRead)
+		}
+		if got, want := pageIDs(read.entries), []string{a.ID, b.ID, c.ID}; !slices.Equal(got, want) {
+			t.Errorf("the read returned %v, want %v — the repair cost no whole entry", got, want)
+		}
+		if len(read.warnings) != 0 {
+			t.Errorf("warnings = %q, want none: the repair left no fragment to skip", read.warnings)
+		}
+	})
+	t.Run("a file that is one torn line empties first", func(t *testing.T) {
+		d := owningDispatcher(t)
+		e := baseEntry()
+		writeFile(t, decisionsLogPath(d.o().StateDir), `{"id":"abc`)
+		d.mu.Lock()
+		err := d.appendDecisionLogLocked(e)
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatalf("append into a torn-only log: %v", err)
+		}
+		if lines := logLines(t, d.o().StateDir); len(lines) != 1 {
+			t.Fatalf("the log holds %d lines, want the one settlement: %q", len(lines), lines)
+		}
+		d.mu.Lock()
+		read, errRead := d.readDecisionLogLocked()
+		d.mu.Unlock()
+		if errRead != nil {
+			t.Fatalf("read: %v", errRead)
+		}
+		if len(read.entries) != 1 || read.entries[0].ID != e.ID {
+			t.Errorf("the read returned %+v, want the settlement %s alone", read.entries, e.ID)
+		}
+		if len(read.warnings) != 0 {
+			t.Errorf("warnings = %q, want none: a torn-only file repairs to empty", read.warnings)
+		}
+	})
+}
+
+func TestAppendDecisionLog_RetriesAStrandedSettlement(t *testing.T) {
+	// FR-013's durability does not end at a clean write: a settlement
+	// whose append fails — a full disk, a blocked path, anything that
+	// may clear — is buffered, and the next supervisor pass retries
+	// it, so a transient failure costs a delay, not the history. The
+	// block here is the log's own path made a directory: every open
+	// under it fails the way a full disk does, and clearing it is one
+	// Remove away. The retry must land the settlement exactly once —
+	// the buffer empties with the landing, and a second pass has
+	// nothing left to retry.
+	d := owningDispatcher(t)
+	logPath := decisionsLogPath(d.o().StateDir)
+	if err := os.Mkdir(logPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stranded := baseEntry()
+	d.mu.Lock()
+	errAppend := d.appendDecisionLogLocked(stranded)
+	pending := len(d.pendingDecisionLogs)
+	d.mu.Unlock()
+	if errAppend == nil {
+		t.Fatal("append = nil, want the blocked log's failure")
+	}
+	if pending != 1 {
+		t.Fatalf("the failed append buffered %d entries, want the one settlement", pending)
+	}
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
+	d.superviseRuns()
+	if lines := logLines(t, d.o().StateDir); len(lines) != 1 {
+		t.Fatalf("the log holds %d lines after the retry, want the one settlement: %q", len(lines), lines)
+	}
+	d.mu.Lock()
+	pending = len(d.pendingDecisionLogs)
+	d.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("the buffer holds %d entries after the retry, want it empty", pending)
+	}
+	// The landing is once: a second pass has nothing buffered, and the
+	// settlement on disk is still one line.
+	d.superviseRuns()
+	if lines := logLines(t, d.o().StateDir); len(lines) != 1 {
+		t.Fatalf("a second pass left %d lines, want the one settlement exactly once: %q", len(lines), lines)
+	}
+	d.mu.Lock()
+	read, errRead := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v", errRead)
+	}
+	if len(read.entries) != 1 || read.entries[0].ID != stranded.ID {
+		t.Errorf("the read returned %+v, want the stranded settlement %s alone", read.entries, stranded.ID)
+	}
+}
+
+func TestAppendDecisionLog_PendingBufferDrainsBeforeTheNextAppend(t *testing.T) {
+	// The drain runs at the top of every append, so the buffered
+	// settlement lands before the new one: the log's own order —
+	// oldest first, the order the rewrite expects back — survives the
+	// stranding, and the file reads a, then b, never b alone with a
+	// still waiting in the buffer.
+	d := owningDispatcher(t)
+	logPath := decisionsLogPath(d.o().StateDir)
+	if err := os.Mkdir(logPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := baseEntry()
+	d.mu.Lock()
+	errA := d.appendDecisionLogLocked(a)
+	pending := len(d.pendingDecisionLogs)
+	d.mu.Unlock()
+	if errA == nil {
+		t.Fatal("append = nil, want the blocked log's failure")
+	}
+	if pending != 1 {
+		t.Fatalf("the failed append buffered %d entries, want the one settlement", pending)
+	}
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
+	b := baseEntry()
+	d.mu.Lock()
+	errB := d.appendDecisionLogLocked(b)
+	pending = len(d.pendingDecisionLogs)
+	d.mu.Unlock()
+	if errB != nil {
+		t.Fatalf("append after the block cleared: %v", errB)
+	}
+	if pending != 0 {
+		t.Fatalf("the buffer holds %d entries, want the drain to have emptied it", pending)
+	}
+	if lines := logLines(t, d.o().StateDir); len(lines) != 2 {
+		t.Fatalf("the log holds %d lines, want the two settlements: %q", len(lines), lines)
+	}
+	d.mu.Lock()
+	read, errRead := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v", errRead)
+	}
+	if got, want := pageIDs(read.entries), []string{a.ID, b.ID}; !slices.Equal(got, want) {
+		t.Errorf("the read returned %v, want %v — the retry landed before the new settlement", got, want)
 	}
 }
 
@@ -4222,6 +4571,75 @@ func TestSC004_FilteredCallsStayUnderTwoSecondsForTenThousandEntries(t *testing.
 	}
 }
 
+func TestSC004_BoundSizedEntriesStayBoundedAndFast(t *testing.T) {
+	// SC-004's gate priced minimal entries — the seeded line's 1-4KB —
+	// while the storage bounds permit an 8,000-rune brief per entry,
+	// and the same scan runs on every hub refresh (ObserveDecisionOutcomes
+	// is wired into fetch). A log near the bound is an order of
+	// magnitude past what the gate exercised, and a hand-edited one is
+	// unbounded until the scan says stop. This seeds past the scan's
+	// 64MB window with bound-sized entries: the read keeps the newest
+	// window — FR-015's degradation, skip and warn, never an
+	// unbounded read that could take the hub down — the oldest
+	// entries are skipped with the window's own warning, and the list
+	// still answers inside SC-004's two seconds.
+	if testing.Short() {
+		t.Skip("seeds a >64MB log: too slow for -short")
+	}
+	d := owningDispatcher(t)
+	now := time.Now().UTC()
+	const entries = 8400
+	var log strings.Builder
+	var newest string
+	for i := 0; i < entries; i++ {
+		e := entryFor("acme/app", fmt.Sprintf("check-%d", i%40), now.Add(-time.Duration(entries-1-i)*time.Minute))
+		e.Brief = strings.Repeat("b", maxBriefText)
+		if i == entries-1 {
+			newest = e.ID
+		}
+		log.WriteString(entryLine(t, e))
+	}
+	path := decisionsLogPath(d.o().StateDir)
+	writeFile(t, path, log.String())
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() <= maxDecisionLogBytes {
+		t.Fatalf("the seeded log is %d bytes, want it past the %d a scan reads", st.Size(), maxDecisionLogBytes)
+	}
+	d.mu.Lock()
+	read, errRead := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if errRead != nil {
+		t.Fatalf("read: %v, want nil: a file past the window degrades, never fails", errRead)
+	}
+	if len(read.warnings) == 0 || !strings.Contains(read.warnings[0], "past the") {
+		t.Errorf("warnings = %q, want the window's own warning first", read.warnings)
+	}
+	if len(read.entries) >= entries {
+		t.Fatalf("the scan loaded %d of %d entries, want the window to have skipped the oldest", len(read.entries), entries)
+	}
+	if got := read.entries[len(read.entries)-1].ID; got != newest {
+		t.Errorf("the window's newest entry is %s, want %s: the newest history is what a bounded read keeps", got, newest)
+	}
+	start := time.Now()
+	page, err := d.ListDecisions(Filter{})
+	whole := time.Since(start)
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	if whole > 2*time.Second {
+		t.Errorf("the unfiltered list took %v, want it under 2s (SC-004)", whole)
+	}
+	if page.Total != len(read.entries) {
+		t.Errorf("the page counts %d matches, want the %d entries the window kept", page.Total, len(read.entries))
+	}
+	if page.Entries[0].ID != newest {
+		t.Errorf("the page leads with %s, want the newest entry %s", page.Entries[0].ID, newest)
+	}
+}
+
 func TestSC005_StoredBytesNeverHoldTheRawSecret(t *testing.T) {
 	// SC-005: no stored byte holds a secret the transcript redactor
 	// would remove. That redactor is the discipline research.md
@@ -4292,6 +4710,73 @@ func TestSC005_StoredBytesNeverHoldTheRawSecret(t *testing.T) {
 	}
 	if n := utf8.RuneCountInString(got[0].Brief); n != maxBriefText {
 		t.Errorf("the restamped brief is %d runes, want exactly the %d-rune bound: redaction survives the rewrite (SC-005)", n, maxBriefText)
+	}
+}
+
+func TestSC005_AnInBoundTokenNeverReachesDisk(t *testing.T) {
+	// SC-005's blind side, the review's F1 finding: the bound alone
+	// never touched a token that rode in wholly inside it — a
+	// 40-character PAT in an 8,000-rune brief — so the clip the
+	// original fixture planted past its bounds proved nothing about
+	// the token a real brief carries front and center. Every
+	// untrusted field that can hold text gets the token well inside
+	// its bound here, and the stored bytes must hold neither the
+	// token nor its prefix: the redactor — not the clip — is what
+	// keeps it off the disk, and the reads serve the marker.
+	d := owningDispatcher(t)
+	token := "ghp_" + strings.Repeat("a", 36)
+	s := baseSettlement()
+	s.Brief = "brief leaks " + token
+	s.Opinions[0].Text = "opinion leaks " + token
+	s.Proposal.Decision.Summary = token
+	s.Applied.Summary = "applied leaks " + token
+	s.Applied.Options = []string{token, "escalate"}
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	data, err := os.ReadFile(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(token)) {
+		t.Fatalf("the log's bytes hold the raw token: %q", data)
+	}
+	if bytes.Contains(data, []byte("ghp_")) {
+		t.Fatalf("the log's bytes hold the token's prefix: %q", data)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement", len(got))
+	}
+	if got[0].Applied == nil || got[0].Proposal == nil {
+		t.Fatalf("the entry lost its proposal or applied part: %+v", got[0])
+	}
+	fields := []struct {
+		name  string
+		field string
+	}{
+		{"brief", got[0].Brief},
+		{"opinion", got[0].Opinions[0].Text},
+		{"proposal summary", got[0].Proposal.Summary},
+		{"applied summary", got[0].Applied.Summary},
+		{"applied option", got[0].Applied.Options[0]},
+	}
+	for _, f := range fields {
+		if !strings.Contains(f.field, redactionMarker) {
+			t.Errorf("%s = %q, want the redaction marker: a token inside the bound is redacted, not kept", f.name, f.field)
+		}
+	}
+	// The served page carries the marker too (US5 AC3): the redacted
+	// form is what every read returns.
+	page, err := d.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	if len(page.Entries) != 1 {
+		t.Fatalf("the page holds %d entries, want the one settlement", len(page.Entries))
+	}
+	if !strings.Contains(page.Entries[0].Brief, redactionMarker) || !strings.Contains(page.Entries[0].Opinions[0].Text, redactionMarker) {
+		t.Errorf("the served brief or opinion lost the redaction marker: %q / %q", page.Entries[0].Brief, page.Entries[0].Opinions[0].Text)
 	}
 }
 

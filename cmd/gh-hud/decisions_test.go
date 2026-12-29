@@ -389,6 +389,12 @@ func TestParseDecisionBound(t *testing.T) {
 		{name: "fractional days", value: "1.5d", wantErr: true},
 		{name: "garbage", value: "yesterday", wantErr: true},
 		{name: "bad date", value: "2026-13-45", wantErr: true},
+		{name: "day count past its bound", value: "999999999999d", wantErr: true},
+		{name: "day count over a century", value: "36600d", wantErr: true},
+		{name: "negative days", value: "-7d", wantErr: true},
+		{name: "negative duration", value: "-24h", wantErr: true},
+		{name: "oversized value", value: strings.Repeat("7", 65), wantErr: true},
+		{name: "overflowing digits", value: "99999999999999999999d", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parseDecisionBound("-since", tc.value, now)
@@ -398,6 +404,9 @@ func TestParseDecisionBound(t *testing.T) {
 				}
 				if !strings.Contains(err.Error(), "-since") {
 					t.Errorf("error %q, want it to name the flag", err)
+				}
+				if !errors.Is(err, dispatch.ErrBadFilter) {
+					t.Errorf("error %q, want it wrapped in dispatch.ErrBadFilter so a caller maps it to INVALID_ARGUMENT, not a crash", err)
 				}
 				return
 			}

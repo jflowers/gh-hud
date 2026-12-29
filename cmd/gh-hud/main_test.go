@@ -161,3 +161,28 @@ func TestAttach(t *testing.T) {
 		t.Errorf("attached snapshot = %+v", s)
 	}
 }
+
+// TestRunPreFlagSubcommand covers the table run() dispatches through
+// before flag parsing: each standalone command runs and reports it, an
+// empty argument list and an unknown command run nothing. The ctl arm
+// is deliberately left to runCtl's own tests — it talks to the hub
+// socket the developer's machine may already be serving. `-h` stops
+// runDecisions at flag parsing (fs.Parse error, exit 2), before any
+// connection, so the map-hit case is safe in-process.
+func TestRunPreFlagSubcommand(t *testing.T) {
+	t.Run("no arguments runs nothing", func(t *testing.T) {
+		if code, ran := runPreFlagSubcommand(nil); ran || code != 0 {
+			t.Errorf("runPreFlagSubcommand(nil) = (%d, %v), want (0, false)", code, ran)
+		}
+	})
+	t.Run("an unknown command runs nothing", func(t *testing.T) {
+		if code, ran := runPreFlagSubcommand([]string{"no-such-command"}); ran || code != 0 {
+			t.Errorf("runPreFlagSubcommand(no-such-command) = (%d, %v), want (0, false)", code, ran)
+		}
+	})
+	t.Run("a subcommand runs and reports it", func(t *testing.T) {
+		if code, ran := runPreFlagSubcommand([]string{"decisions", "-h"}); code != 2 || !ran {
+			t.Errorf("runPreFlagSubcommand(decisions -h) = (%d, %v), want (2, true)", code, ran)
+		}
+	})
+}
