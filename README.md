@@ -215,6 +215,7 @@ These read and drive the running hub, like the dashboard does. Each but
 ```
 gh-hud status                     # machines, live agents, the plan, your queue, epics
 gh-hud runs [-n N] [-ref R]       # recent runs, newest first
+gh-hud decisions [-repo R] [-case-id C] [-since 7d]   # the decisions the hub settled, newest first (kept 180 days)
 gh-hud choices acme/app#8         # tasks that can run on an item, and where
 gh-hud dispatch acme/app#8 [-task issue]   # start one now (default: the suggested task)
 gh-hud queue [add|rm] …           # your queue
@@ -238,6 +239,22 @@ socket. To reach a hub on another machine, name its `[hub] lan` address with
 hub the Mac app on this Mac is set to, with the token the app keeps in the
 Keychain (macOS asks before handing it over). A command reaches the hub you
 named or fails; nothing falls back to another one.
+
+`gh-hud decisions` reads the durable decision log: every case the supervisor
+settled, newest first — approved or rejected by you, applied by a rule or
+the council, or overridden with a different choice — kept in
+`decisions-log.jsonl` in the state dir past the case closing, its facts
+changing and the hub restarting. `-repo`, `-case-id`, `-since`/`-until` (a
+duration like `7d`, an RFC3339 time or a bare date, inclusive on when the
+decision was made), `-settled-by`, `-outcome`, `-limit` and `-offset` filter
+and page the log; `-json` prints `{entries, total, warnings}`. An entry
+lives 180 days from its decided time — the 180th day still answers — after
+which it is never returned, and expired lines are compacted off disk once
+enough pile up; an outcome seen later never extends an entry's stay, and a
+reopened case adds a new entry while the old one keeps its outcome. A brief,
+proposal or opinion is redacted the way transcripts redact secrets before
+it is written, and a torn line in the log is skipped with a warning, never
+hiding the entries around it.
 
 ### The hub as an MCP server
 
@@ -264,6 +281,7 @@ says `no hub is running here` until one answers.
 | `hud_transcript` / `hud_pane` | a run's conversation / its live pane's screen |
 | `hud_choices` | the tasks that can run on an item, and where |
 | `hud_cases` | open supervisor cases, their decisions (with the executable actions a decision may carry) and proposals waiting for you |
+| `hud_decisions` | the durable decision log: every case the supervisor settled, with who settled it, what was applied and what came of it — filter by `repo`, `case_id`, `since`/`until`, `settled_by` or `outcome`, page with `limit`/`offset`; newest first, kept 180 days — [spec](specs/258-durable-decision-log/spec.md) |
 | `hud_workspaces` | checkouts with a problem or leftovers (`all` for every one) |
 | `hud_rollout` | the fleet rollout (state, machines on the target, each machine's step) and the toolkit rollouts worth a look plus the newest finished (`all` for every one) |
 | `hud_refresh` | refresh from GitHub now |
@@ -1612,6 +1630,13 @@ open. An escalation also lapses when its case's facts change: the PRs in
 the group, or main's commit. A PR with a failure of its own still gets its
 `ci` agent whatever the decision. The fix PR must be one gh-hud can see,
 which means it's yours, waiting on your review, or mentions you.
+
+What a case settled leaves a record that outlives it: every settlement —
+approved or rejected by you, applied by a rule or the council, or overridden
+with a different choice — is appended to `decisions-log.jsonl` in the state
+dir with the case's facts as they stood, and survives the case closing, its
+facts changing and the hub restarting. `gh-hud decisions` and the
+`hud_decisions` MCP tool list it, newest first, kept 180 days.
 
 ### Case actions
 

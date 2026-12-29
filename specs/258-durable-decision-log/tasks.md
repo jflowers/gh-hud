@@ -140,9 +140,9 @@
 
 **Purpose**: Documentation, validation, and quality gates
 
-- [ ] T043 Update `README.md` with `gh-hud decisions` usage under CLI reference, noting 180-day retention and redaction behavior per spec.md Documentation Impact
+- [x] T043 Update `README.md` with `gh-hud decisions` usage under CLI reference, noting 180-day retention and redaction behavior per spec.md Documentation Impact
 - [ ] T044 Add `[Unreleased]` entry in `CHANGELOG.md` describing durable log, new CLI command, and new MCP tool per spec.md Documentation Impact
-- [ ] T045 Document MCP tool `hud_decisions` filter parameters and read-only note in relevant docs (e.g., `cmd/gh-hud/mcp.go` comment and README MCP section) per spec.md Documentation Impact
+- [x] T045 Document MCP tool `hud_decisions` filter parameters and read-only note in relevant docs (e.g., `cmd/gh-hud/mcp.go` comment and README MCP section) per spec.md Documentation Impact
 - [ ] T046 Run quickstart.md validation suite: empty log empty list, seed data US1 AC1-2, owner verdict US2, filters US3, outcome US4, retention/redaction US5, corruption resilience, edge cases (reopen, clock backward, repo+case_id disagree, follower read, expired run, long brief chunk boundary) in repo root
 - [ ] T047 Ensure `make ci` (tidy, proto-check, lint, test -race -shuffle, vuln), `make proto-breaking`, `make mac-check`, `make android` remain green after changes per AGENTS.md and Constitution VI
 - [ ] T048 Verify TestUIStaysAClient enforcement: new behavior in `hub.Backend` with `hub/hubtest.Fake` updated; no direct GitHub token storage; state files atomic 0600; GitHub budget unchanged (polling reuse) per AGENTS.md easy-to-break rules
