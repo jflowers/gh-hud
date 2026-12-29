@@ -391,6 +391,7 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		return fmt.Errorf("proposal %s is %s, not pending", id, p.Status)
 	}
 	status := ProposalRejected
+	var applied *Decision
 	var err error
 	switch {
 	case !approve:
@@ -401,6 +402,8 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		cancel()
 		if err != nil {
 			status = ProposalRefused
+		} else {
+			applied = &p.Decision
 		}
 	case p.Decision.Kind == DecideDispatch:
 		status = ProposalApproved
@@ -409,6 +412,8 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		cancel()
 		if err != nil {
 			status = ProposalRefused
+		} else {
+			applied = &p.Decision
 		}
 	case p.Decision.Kind == DecideAnswer:
 		status = ProposalApproved
@@ -421,6 +426,7 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 			status = ProposalRefused
 		} else {
 			p.Note = what
+			applied = &p.Decision
 		}
 	default:
 		status = ProposalApproved
@@ -428,6 +434,12 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		dec.By = supervisorAgentName + ", approved"
 		if err = d.acceptDecision(dec); err != nil {
 			status = ProposalRefused
+		} else {
+			// acceptDecision stamps its own copy when it stores the
+			// decision; this copy is what the settlement's record
+			// freezes, so it carries the same moment.
+			dec.Decided = time.Now()
+			applied = &dec
 		}
 	}
 	d.mu.Lock()
@@ -440,9 +452,46 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		}
 		d.saveProposalsLocked()
 		d.resupLocked()
+		// The status flip above is the settlement moment FR-007 fixes,
+		// so the durable record is taken here and nowhere else; the
+		// mutex is held, so the locked capture is the one to call.
+		d.recordSettlementLocked(p, approve, status, applied)
 	}
 	d.mu.Unlock()
 	return err
+}
+
+// recordSettlementLocked settles the owner's verdict into the durable
+// log: the durable half of the flip settle just made. Approve and Reject
+// are the Plan tab's owner actions, so the settler is the owner and the
+// verdict the settlement (FR-004, SC-002); the proposal freezes as
+// emitted (FR-003) and Applied carries what the approval put in force —
+// nil for a rejection, the explicit record that nothing was (FR-005).
+// A refused apply records nothing: nothing was applied and the case is
+// still open, an intermediate state FR-007 keeps out of history. Brief
+// stays empty: settle never had one, and the run's brief is the run's,
+// not the verdict's. A failed append is logged, never returned — the
+// settlement stands, and an error here would report a settled proposal
+// as failed. d.mu is held.
+func (d *Dispatcher) recordSettlementLocked(p Proposal, approve bool, status ProposalStatus, applied *Decision) {
+	if status == ProposalRefused {
+		return
+	}
+	kind, rest, _ := strings.Cut(p.Decision.Case, "|")
+	repo, check, _ := strings.Cut(rest, "|")
+	verdict := SettlementRejected
+	if approve {
+		verdict = SettlementApproved
+	}
+	if rerr := d.recordDecisionLocked(DecisionSettlement{
+		Case:       Case{ID: p.Decision.Case, Kind: CaseKind(kind), Repo: repo, Check: check, CaseFacts: p.Decision.Facts},
+		Proposal:   &p,
+		SettledBy:  SettledByOwner,
+		Settlement: verdict,
+		Applied:    applied,
+	}); rerr != nil {
+		d.logger()("dispatch: the settlement of %s didn't reach the decision log: %v", p.Decision.Case, rerr)
+	}
 }
 
 // acceptDecision checks a decision against the case as it stands and, when

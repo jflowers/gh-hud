@@ -1401,6 +1401,38 @@ func logLines(t *testing.T, dir string) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
+// decisionLogEntries reads the log the settlement captures wrote, whole
+// lines only, tolerating its absence: the wiring tests' first assertion
+// is usually that nothing settled yet, and a missing log is that answer,
+// not a failure. A line that doesn't parse fails the test — the wiring
+// must write what the read path serves, and a torn or hand-shaped line
+// must never masquerade as history.
+func decisionLogEntries(t *testing.T, dir string) []DecisionLogEntry {
+	t.Helper()
+	data, err := os.ReadFile(decisionsLogPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	if !strings.HasSuffix(string(data), "\n") {
+		t.Fatalf("the log doesn't end in a newline: %q", data)
+	}
+	var out []DecisionLogEntry
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		var e DecisionLogEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("a settled line doesn't parse: %v (line: %s)", err, line)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 func TestSanitizeDecisionText_StripsControlCharacters(t *testing.T) {
 	// FR-010's redactor is the walk logger's, restated: every control
 	// character — the C0 range and DEL, a newline, a NUL, an ANSI

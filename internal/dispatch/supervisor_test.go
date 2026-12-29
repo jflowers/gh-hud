@@ -143,6 +143,97 @@ func TestSupervisorEscalate(t *testing.T) {
 	}
 }
 
+func TestSuperviseRecordsTheInboxSettlement(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
+	d.graphql = func(context.Context, string, map[string]any) error { return nil }
+	a, b := osvPR(1, "m1"), osvPR(2, "m1")
+	fix := trainPR(9) // the fix: green, waiting on review
+	fix.ReviewDecision = "REVIEW_REQUIRED"
+	items := []model.Item{a, b, fix}
+	const case1 = "shared_failure|acme/r|OSV"
+
+	// Nothing settled: no log at all.
+	d.AutoMerge(context.Background(), items)
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none before any settlement (FR-007)", entries)
+	}
+
+	// Refused decisions settle nothing, so they record nothing.
+	dropDecision(t, d, "bad.json", Decision{Case: case1, Kind: DecideLinkFix, FixPR: 77})
+	dropDecision(t, d, "merge.json", map[string]any{"case": case1, "kind": "merge"})
+	d.AutoMerge(context.Background(), items)
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none while every decision was refused (FR-007)", entries)
+	}
+
+	// The accepted decision is the settlement: one entry, settled by the
+	// rule that vetted it, recording the decision as applied (FR-004,
+	// FR-007).
+	dropDecision(t, d, "ok.json", Decision{Case: case1, Kind: DecideLinkFix, FixPR: 9, By: "test"})
+	msgs := d.AutoMerge(context.Background(), items)
+	if !strings.Contains(strings.Join(msgs, "\n"), "supervisor: link_fix acme/r/OSV → fix in #9") {
+		t.Errorf("msgs = %v", msgs)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the one settlement: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	if got.CaseID != case1 || got.Kind != CaseSharedFailure || got.Repo != "acme/r" || got.Check != "OSV" {
+		t.Errorf("identity = %s %s %s/%s, want %s", got.Kind, got.CaseID, got.Repo, got.Check, case1)
+	}
+	if !slices.Equal(got.Facts.PRs, []int{1, 2}) || got.Facts.BaseOID != "m1" {
+		t.Errorf("Facts = %+v, want the case as it stood (FR-002)", got.Facts)
+	}
+	if got.SettledBy != SettledByRule || got.Settlement != SettlementApplied {
+		t.Errorf("settled %s/%s, want %s/%s: the rule applied it (FR-004, FR-007)",
+			got.SettledBy, got.Settlement, SettledByRule, SettlementApplied)
+	}
+	if got.Applied == nil || got.Applied.Kind != DecideLinkFix || got.Applied.FixPR != 9 || got.Applied.By != "test" {
+		t.Errorf("Applied = %+v, want the applied link_fix by \"test\" (FR-005)", got.Applied)
+	}
+	if got.Proposal != nil || got.Brief != "" || len(got.Opinions) != 0 || len(got.RunIDs) != 0 {
+		t.Errorf("the inbox settlement framed no proposal, brief, opinions or runs: %+v", got)
+	}
+	if got.DecidedAt.IsZero() || got.Outcome != "" || got.ObservedAt != nil {
+		t.Errorf("DecidedAt = %v, Outcome = %q, ObservedAt = %v, want the settlement stamped and nothing observed (FR-008)",
+			got.DecidedAt, got.Outcome, got.ObservedAt)
+	}
+
+	// The settlement is in force: the PRs wait on the fix.
+	if st := d.Stage(a, nil); st.Kind != StageWait || st.Reason != "fix in #9" {
+		t.Errorf("stage = %+v", st)
+	}
+}
+
+func TestSuperviseSettlementSurvivesALogItCannotWrite(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.opts.Tasks = queueTasks()
+	d.opts.AutoMerge = config.AutoMergeConfig{Enabled: true, Method: "squash", Orgs: []string{"acme"}}
+	d.graphql = func(context.Context, string, map[string]any) error { return nil }
+	a, b := osvPR(1, "m1"), osvPR(2, "m1")
+	fix := trainPR(9)
+	fix.ReviewDecision = "REVIEW_REQUIRED"
+	items := []model.Item{a, b, fix}
+
+	// A directory where the log would land: every append fails.
+	if err := os.Mkdir(decisionsLogPath(d.opts.StateDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dropDecision(t, d, "ok.json", Decision{Case: "shared_failure|acme/r|OSV", Kind: DecideLinkFix, FixPR: 9, By: "test"})
+	msgs := d.AutoMerge(context.Background(), items)
+	// The log is a record, not a gate: the decision is in force, and the
+	// failure is said out loud.
+	if st := d.Stage(a, nil); st.Kind != StageWait || st.Reason != "fix in #9" {
+		t.Errorf("stage = %+v", st)
+	}
+	if !strings.Contains(strings.Join(msgs, "\n"), "didn't reach the decision log") {
+		t.Errorf("msgs = %v, want the append failure among them", msgs)
+	}
+}
+
 func TestDecisionOnlyForSharedOnly(t *testing.T) {
 	// A PR with a failure of its own still gets its ci agent.
 	d := newTestDispatcher(t, "refuse")
