@@ -99,7 +99,7 @@
 - [x] T030 [US3] Wire CLI to hub RPC via `internal/api/client.go` ListDecisions with hub follower behavior (read from local StateDir/decisions-log.jsonl when following) per contracts/cli.md Hub follower behavior
 - [x] T031 [US3] Register CLI subcommand in `cmd/gh-hud/main.go` (add `decisions` command to root)
 - [x] T032 [US3] Register read-only MCP tool `hud_decisions` in `cmd/gh-hud/mcp.go` with inputSchema repo/case_id/since/until/settled_by/outcome/limit/offset mapping 1:1 to ListDecisions RPC semantics per contracts/mcp.md FR-012; ensure no write operation offered
-- [ ] T033 [US3] Implement server handler for `ListDecisions` in `internal/api/server.go` enforcing conjunctive filters, newest-first, 180-day inclusive window, limit 1..1000 default 100 per contracts/hub-api.md Semantics; return `ListDecisionsResponse{entries, total, warnings}` with corrupt-line warnings
+- [x] T033 [US3] Implement server handler for `ListDecisions` in `internal/api/server.go` enforcing conjunctive filters, newest-first, 180-day inclusive window, limit 1..1000 default 100 per contracts/hub-api.md Semantics; return `ListDecisionsResponse{entries, total, warnings}` with corrupt-line warnings
 
 **Checkpoint**: User Stories 1,2,3 independently functional - users can find decisions via CLI and MCP
 
