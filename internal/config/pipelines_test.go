@@ -86,6 +86,37 @@ runner = { "jflowers" = "claude" }
 	}
 }
 
+// An [epics.labels] entry naming a pipeline no [pipelines.<name>] defines
+// warns like [epics] pipeline does, and labels differing only in case warn
+// too; the entries stay as written and the config still loads.
+func TestEpicLabels_WarnsMissingPipeline(t *testing.T) {
+	cfg := loadTOML(t, claudeAgent+`
+[pipelines.lean-build]
+issue = "claude"
+ci = "claude"
+
+[epics.labels]
+lean = "lean-build"
+ghost = "nope"
+Lean = "lean-build"
+`)
+	w := strings.Join(cfg.Warnings, "\n")
+	for _, want := range []string{
+		`[epics.labels] "ghost" maps to "nope", which no [pipelines.nope] defines`,
+		`[epics.labels] "Lean" and "lean" differ only in case; matching ignores case`,
+	} {
+		if !strings.Contains(w, want) {
+			t.Errorf("warnings lack %q:\n%s", want, w)
+		}
+	}
+	if n := strings.Count(w, "[epics.labels]"); n != 2 {
+		t.Errorf("%d [epics.labels] warnings, want exactly the two above:\n%s", n, w)
+	}
+	if got := cfg.Epics.Labels["lean"]; got != "lean-build" {
+		t.Errorf(`Epics.Labels["lean"] = %q, want "lean-build"`, got)
+	}
+}
+
 // A runner naming an agent that doesn't take issue is a warning.
 func TestRunnerAgentWithoutIssue(t *testing.T) {
 	cfg := loadTOML(t, `[agents.claude]
