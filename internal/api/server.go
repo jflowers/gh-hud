@@ -117,14 +117,13 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 	}
 	// The first snapshot always goes out, even an empty one: over
 	// HTTP/1.1 it is also what delivers the response headers.
-	var last []byte
-	sent := false
+	gate := &snapshotGate{send: send}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-quiet.C:
-			if !sent {
+			if !gate.sent {
 				// Nothing has gone out yet, so the headers haven't
 				// either; the first snapshot comes first.
 				quiet.Reset(every)
@@ -138,16 +137,7 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 			if !ok {
 				return nil
 			}
-			p := SnapshotToPB(snap)
-			key, err := contentKey(p)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, err)
-			}
-			if sent && bytes.Equal(key, last) {
-				continue
-			}
-			last, sent = key, true
-			if err := send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Snapshot{Snapshot: p}}); err != nil {
+			if err := gate.offer(snap); err != nil {
 				return err
 			}
 		case ev, ok := <-events:
@@ -159,6 +149,33 @@ func (s *Server) Subscribe(ctx context.Context, req *connect.Request[pb.Subscrib
 			}
 		}
 	}
+}
+
+// snapshotGate is Subscribe's snapshot memory: whether anything has gone
+// out, and the content key of the last snapshot that did. The hub
+// publishes every second; a snapshot that differs from the last one sent
+// only in Seq is a repeat and is skipped, so an idle hub sends only a
+// heartbeat every heartbeatEvery.
+type snapshotGate struct {
+	last []byte
+	sent bool
+	send func(*pb.SubscribeResponse) error
+}
+
+// offer sends snap unless it repeats the last snapshot sent, recording
+// what goes out. A content key that won't marshal is the hub's own state
+// gone wrong, so it ends the subscription rather than streaming on.
+func (g *snapshotGate) offer(snap hub.Snapshot) error {
+	p := SnapshotToPB(snap)
+	key, err := contentKey(p)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if g.sent && bytes.Equal(key, g.last) {
+		return nil
+	}
+	g.last, g.sent = key, true
+	return g.send(&pb.SubscribeResponse{Msg: &pb.SubscribeResponse_Snapshot{Snapshot: p}})
 }
 
 // intervalMs is d in whole milliseconds, as a Heartbeat says it.
