@@ -189,6 +189,16 @@ func runDecisions(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// The bounds parseDecisionBound holds a value to: short enough that a
+// hostile value cannot ride a usage line, and a day count small enough
+// that the instant it names is always a real moment — 999999999999d
+// overflows time.Duration into a future date, the one direction -since
+// must never point.
+const (
+	maxDecisionBoundValue = 64
+	maxDecisionBoundDays  = 36500
+)
+
 // parseDecisionBound turns a -since/-until value into the instant it names,
 // measured against now. Empty names nothing — nil — leaving that side to
 // the hub's window default: 180d ago for since, now for until (FR-009,
@@ -198,21 +208,36 @@ func runDecisions(args []string, stdout, stderr io.Writer) int {
 // here — and "24h" or "1h30m" parse as Go durations. Anything else is the
 // moment itself: an RFC3339 stamp (2026-01-02T09:30:00Z) or a bare date
 // (2026-01-02), which is that day's UTC midnight — decided_at is stored
-// UTC, so a bare date and the entries it names agree.
+// UTC, so a bare date and the entries it names agree. A value is bounded
+// before any of that: at most maxDecisionBoundValue characters, days at
+// most maxDecisionBoundDays, no negative duration — and every miss is
+// dispatch.ErrBadFilter, the error the hub's filter misses map to a
+// usage line, with the value echoed the way a case id is — AuditEcho,
+// quoted and cut — so a hostile value cannot smuggle a newline into an
+// error a log line carries.
 func parseDecisionBound(name, value string, now time.Time) (*time.Time, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return nil, nil
 	}
+	if len(value) > maxDecisionBoundValue {
+		return nil, fmt.Errorf("%w: %s %s: the value is %d characters, want at most %d",
+			dispatch.ErrBadFilter, name, dispatch.AuditEcho(value), len(value), maxDecisionBoundValue)
+	}
 	if days, ok := strings.CutSuffix(value, "d"); ok {
 		n, err := strconv.Atoi(days)
-		if err != nil {
-			return nil, fmt.Errorf("%s %q: want a whole number of days, like 7d", name, value)
+		if err != nil || n < 0 || n > maxDecisionBoundDays {
+			return nil, fmt.Errorf("%w: %s %s: want a whole number of days between 0 and %d, like 7d",
+				dispatch.ErrBadFilter, name, dispatch.AuditEcho(value), maxDecisionBoundDays)
 		}
 		at := now.Add(-time.Duration(n) * 24 * time.Hour)
 		return &at, nil
 	}
 	if d, err := time.ParseDuration(value); err == nil {
+		if d < 0 {
+			return nil, fmt.Errorf("%w: %s %s: a duration counts back from now, so it cannot be negative",
+				dispatch.ErrBadFilter, name, dispatch.AuditEcho(value))
+		}
 		at := now.Add(-d)
 		return &at, nil
 	}
@@ -221,7 +246,8 @@ func parseDecisionBound(name, value string, now time.Time) (*time.Time, error) {
 			return &at, nil
 		}
 	}
-	return nil, fmt.Errorf("%s %q: want a duration like 7d or 24h, an RFC3339 time, or a date like 2026-01-01", name, value)
+	return nil, fmt.Errorf("%w: %s %s: want a duration like 7d or 24h, an RFC3339 time, or a date like 2026-01-01",
+		dispatch.ErrBadFilter, name, dispatch.AuditEcho(value))
 }
 
 // printDecisionsJSON writes the page as the envelope decisionsEnvelope

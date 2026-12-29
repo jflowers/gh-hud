@@ -59,6 +59,38 @@ func main() {
 	os.Exit(run())
 }
 
+// runPreFlagSubcommand runs the subcommands that come before flag
+// parsing — the standalone commands that own the whole argument list —
+// and reports whether one ran. The chain of ifs this replaces grew one
+// arm per command and pushed run() past the complexity ceiling CI holds
+// it to; the table holds the same arms without the branching, and a new
+// command is a line here, not another arm run() carries. mcp reads
+// stdin, so it alone takes the input stream; the ctl commands keep their
+// own switch, which needs the command name runCtl takes whole.
+func runPreFlagSubcommand(args []string) (code int, ran bool) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	subcommands := map[string]func(args []string) int{
+		"epic":       func(a []string) int { return runEpic(a, os.Stdout, os.Stderr) },
+		"release":    func(a []string) int { return runRelease(a, os.Stdout, os.Stderr) },
+		"branches":   func(a []string) int { return runBranches(a, os.Stdout, os.Stderr) },
+		"decisions":  func(a []string) int { return runDecisions(a, os.Stdout, os.Stderr) },
+		"toolkit":    func(a []string) int { return runToolkit(a, os.Stdout, os.Stderr) },
+		"dewey":      func(a []string) int { return runDewey(a, os.Stdout, os.Stderr) },
+		"workspaces": func(a []string) int { return runWorkspaces(a, os.Stdout, os.Stderr) },
+		"checkout":   func(a []string) int { return runCheckout(a, os.Stdout, os.Stderr) },
+		"mcp":        func(a []string) int { return runMCP(a, os.Stdin, os.Stdout, os.Stderr) },
+	}
+	if fn, ok := subcommands[args[0]]; ok {
+		return fn(args[1:]), true
+	}
+	if ctlCommands[args[0]] {
+		return runCtl(args[0], args[1:], os.Stdout, os.Stderr), true
+	}
+	return 0, false
+}
+
 // run is main with an exit code, so deferred cleanup (the dispatch lock,
 // the fleet loop, the hub socket) runs before the process exits.
 //
@@ -71,35 +103,8 @@ func main() {
 //     stops the hub; attached clients wait for the next one.
 func run() int {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "epic" {
-		return runEpic(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "release" {
-		return runRelease(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "branches" {
-		return runBranches(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "decisions" {
-		return runDecisions(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && ctlCommands[args[0]] {
-		return runCtl(args[0], args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "toolkit" {
-		return runToolkit(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "dewey" {
-		return runDewey(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "workspaces" {
-		return runWorkspaces(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "checkout" {
-		return runCheckout(args[1:], os.Stdout, os.Stderr)
-	}
-	if len(args) > 0 && args[0] == "mcp" {
-		return runMCP(args[1:], os.Stdin, os.Stdout, os.Stderr)
+	if code, ran := runPreFlagSubcommand(args); ran {
+		return code
 	}
 	serve := len(args) > 0 && args[0] == "serve"
 	if serve {

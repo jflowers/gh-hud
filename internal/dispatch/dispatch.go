@@ -586,6 +586,14 @@ type Dispatcher struct {
 	// guarded by mu; decisionsMod is decisions.json's mtime.
 	decisions    []Decision
 	decisionsMod time.Time
+	// pendingDecisionLogs are the settlements whose decision log append
+	// failed transiently (decision_log.go), guarded by mu; the next
+	// append or supervisor pass retries them, bounded by
+	// maxPendingDecisionLogs. In-memory only — a crash drops what never
+	// reached the file, which the buffer accepts: the live state still
+	// records the settlement itself, and the log only loses the entry
+	// the failed write already failed to write.
+	pendingDecisionLogs []DecisionLogEntry
 	// proposals are the supervisor agent's answers (supervisor_run.go),
 	// guarded by mu; proposalsMod is proposals.json's mtime and supRunning
 	// the cases with a run in flight.

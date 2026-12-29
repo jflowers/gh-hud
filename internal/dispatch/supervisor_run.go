@@ -185,11 +185,14 @@ func (d *Dispatcher) Proposals() []Proposal {
 
 // superviseRuns drops proposals whose case closed or changed, and starts a
 // supervisor run for each open case that has no decision, no proposal for
-// its facts and no run in flight. It returns the notes of runs that ended
-// since the last pass. Owner only.
+// its facts and no run in flight. It first retries any settlement whose
+// decision log write failed transiently — the log is a record, not a
+// gate, and this pass is its retry seam (decision_log.go) — and it
+// returns the notes of runs that ended since the last pass. Owner only.
 func (d *Dispatcher) superviseRuns() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.retryPendingDecisionLogsLocked()
 	d.findingReviewsLocked()
 	notes := d.supNotes
 	d.supNotes = nil
