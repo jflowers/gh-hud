@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,5 +129,42 @@ func TestFinishMarksUnread(t *testing.T) {
 	got := d.snapshot()[0]
 	if !got.Unread || got.FinishedAt == nil || got.ExitCode != nil || !unread(got) {
 		t.Errorf("record = %+v", got)
+	}
+}
+
+// TestRereadUnknownSessionList is FR-002 on the reread path: an unread
+// record whose listing comes back in a shape the decoder doesn't know
+// stops being unread — the machine answered, the list didn't parse — and
+// carries the listing's reason, never "no session found" invented from a
+// list that was never parsed.
+func TestRereadUnknownSessionList(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.ocLocal = func(context.Context) (string, error) { return "2.6.7", nil }
+	d.sessionListOut = func(context.Context, Machine, string) (string, error) { return `{"sessions":[]}`, nil }
+	exports := 0
+	d.export = func(context.Context, Machine, string, string) (string, error) {
+		exports++
+		return "", errors.New("no session")
+	}
+	end := time.Now().Add(-time.Hour).UTC()
+	r := Record{Runner: "herdr", Machine: "lap1", PaneID: "w1:p1", StartedAt: end.Add(-time.Hour),
+		Dir: t.TempDir(), Unread: true, FinishedAt: &end}
+	d.records = []Record{r}
+	d.rereadRecord(r, "reread|test")
+	got := d.snapshot()[0]
+	if got.Unread {
+		t.Error("still unread: the machine answered; the list didn't parse")
+	}
+	if !strings.Contains(got.FinishError, "opencode session list") {
+		t.Errorf("finish error = %q, want the listing's reason", got.FinishError)
+	}
+	if strings.Contains(got.FinishError, "no opencode session found") {
+		t.Errorf("finish error = %q: an unreadable list is not a missing session", got.FinishError)
+	}
+	if got.ExitCode != nil {
+		t.Errorf("exit code = %v, want unknown", got.ExitCode)
+	}
+	if exports != 0 {
+		t.Errorf("exports = %d, want none from a listing that failed", exports)
 	}
 }

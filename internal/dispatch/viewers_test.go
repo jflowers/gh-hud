@@ -88,3 +88,24 @@ func TestTranscriptExportsTheRunsSession(t *testing.T) {
 		t.Errorf("OpenTranscript says it differently: %v", err)
 	}
 }
+
+// TestTranscriptRefusesBadSessionID is FR-004 at the transcript viewer: a
+// run whose stored id is outside the ses_ shape is refused before the id
+// reaches `opencode export` argv.
+func TestTranscriptRefusesBadSessionID(t *testing.T) {
+	d, err := New(Options{Root: "/tmp/ghws", StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := 0
+	d.export = func(context.Context, Machine, string, string) (string, error) {
+		exports++
+		return "", nil
+	}
+	if _, err := d.Transcript(context.Background(), Run{SessionID: "x'; rm -rf /", Dir: "/w/r"}); err == nil || !strings.Contains(err.Error(), "bad session id") {
+		t.Errorf("transcript with a bad id: %v", err)
+	}
+	if exports != 0 {
+		t.Errorf("exports = %d: a bad session id must never reach opencode export", exports)
+	}
+}

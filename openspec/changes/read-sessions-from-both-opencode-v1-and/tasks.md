@@ -46,7 +46,7 @@
       makes the session read unknown — never
       parsed with a stale version, never ok.
 
-- [ ] 2.2 Make `listSessions`/`scanDir` in
+- [x] 2.2 Make `listSessions`/`scanDir` in
       `internal/dispatch/dispatch.go` use the
       versioned decoder and verify lookup and
       fail-closed — call `majorFor` at the

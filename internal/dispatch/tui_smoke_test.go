@@ -102,7 +102,7 @@ func TestTUISmoke(t *testing.T) {
 	}
 	if got.SessionID == "" {
 		t.Error("session not linked")
-	} else if rs, err := listSessions(ctx, m, dir); err == nil {
+	} else if rs, err := d.listSessions(ctx, m, dir); err == nil {
 		// The session gh-hud created through the TUI's server, so the
 		// command ran as a command rather than as --prompt text.
 		for _, s := range rs {

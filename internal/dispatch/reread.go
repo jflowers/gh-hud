@@ -9,6 +9,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -75,15 +76,25 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 	defer cancel()
 	m := d.machineFor(r.Machine)
 	id := r.SessionID
-	var o outcome
-	if id == "" {
+	// lookupMiss mirrors finishRecord's: a record id outside the ses_
+	// shape is refused before `opencode export` (FR-004), and a listing
+	// that can't be read fails closed with its own reason (FR-002), so the
+	// reread records why the session list was unreadable instead of
+	// reporting "no session found" from a list that was never parsed.
+	lookupMiss, missUnreachable := "", false
+	if id != "" && !sessionID.MatchString(id) {
+		lookupMiss = fmt.Sprintf("bad session id %q", id)
+	} else if id == "" {
 		var err error
-		if id, err = findSession(ctx, m, r); errors.Is(err, errUnreachable) {
-			o = outcome{reason: err.Error(), unreachable: true}
+		if id, err = d.findSession(ctx, m, r); err != nil {
+			lookupMiss, missUnreachable = err.Error(), errors.Is(err, errUnreachable)
 		}
 	}
-	if !o.unreachable {
+	var o outcome
+	if lookupMiss == "" {
 		o = d.readOutcome(ctx, m, r.Dir, id)
+	} else {
+		o = outcome{reason: lookupMiss, unreachable: missUnreachable}
 	}
 	var insp *inspection
 	if !o.unreachable && r.InspectError != "" && !d.ranSince(r) {
