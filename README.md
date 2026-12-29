@@ -1464,6 +1464,7 @@ Each row shows its stage after the run tag:
 | `▸ci wait` | the step ran in the last 30 minutes; it waits before another round |
 | `▸rebase after #12` | the step waits for #12, which changes the same files, to merge |
 | `▸you: review 3/3 rounds` | the pipeline stopped (orange `◆`); the reason follows the task |
+| `▸you: merge by hand: the reviewer can't approve this` | your PR's checks are done and only [your own merge](#merge-by-hand) lands it |
 | `▸you: ci shared: Lint (3 PRs)` | the failing check is shared; one fix is needed, not one per PR |
 | `▸ci fix in #1031` | a supervisor linked the shared failure to the PR that fixes it |
 | `▸ci update: main fixed Lint` | main fixed the failing check; gh-hud updates the PR so its checks rerun |
@@ -3272,6 +3273,17 @@ To stop a PR, add the hold label or convert it to a draft: gh-hud turns
 auto-merge off at the next refresh, or takes a queued PR out of the merge
 queue, so a merge can still land before then. A run that fails or leaves
 work does the same.
+
+<a id="merge-by-hand"></a>**Merging by hand.** A repo's own review bot may be barred from approving
+some changes (in `jflowers/dotfiles`: CI, secrets and gh-hud's config), and
+you can't approve your own PR. Such a bot labels the PR `waiting on you`.
+Once your labelled PR's checks are done and a required approval is all that
+blocks it, the plan lists it as `needs you: merge by hand: the reviewer
+can't approve this`. If a check the rules don't require failed, it says
+`waiting on you: see the PR's comment` instead, since the failure may be the
+review itself. gh-hud doesn't merge it for you. A PR without the label still
+waits with `needs approval`, as its review may yet come, and so does a
+labelled one that's a draft, on hold or still running checks.
 
 A PR or issue a person must handle (a Dewey curation PR, say) gets the
 `human-gate` label (`human_gate_label` at the top level of the config to

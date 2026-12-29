@@ -18,5 +18,8 @@ func (d *Dispatcher) stopNote(st Stage, ref string) string {
 		d.capNoted = map[string]bool{}
 	}
 	d.capNoted[key] = true
+	if st.Task == "" { // no step stopped, so there's none to start
+		return fmt.Sprintf("%s needs you: %s", ref, st.Reason)
+	}
 	return fmt.Sprintf("auto stopped on %s at %s (%s): start it with a if it's worth it", ref, st.Task, st.Reason)
 }
