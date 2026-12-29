@@ -3767,3 +3767,79 @@ func TestObserveDecisionOutcomes_FailsClosedWhenTheLogCannotBeRead(t *testing.T)
 		t.Errorf("msgs = %q, want none: nothing was observed", msgs)
 	}
 }
+
+// TestObserveDecisionOutcomes_TheMarkedOutcomeNeverExtendsRetention pins
+// the spec Assumption with research.md Decision 5: the 180-day window
+// measures decided_at, never observed_at. Two entries whose checks the
+// refresh can see passing — one decided a day past the 180-day floor,
+// one decided exactly on it — both get their outcomes marked, the
+// expired one's update as fresh as the floor one's. The list still
+// returns only the entry decided inside the window: the outcome update
+// extended nothing, not for the default window, not for a query asking
+// for observed outcomes, not for a since asking past the floor —
+// decided_at is the retention authority on every read path (FR-009).
+func TestObserveDecisionOutcomes_TheMarkedOutcomeNeverExtendsRetention(t *testing.T) {
+	d := owningDispatcher(t)
+	// Two observable entries: one a day past the 180-day floor, one
+	// exactly on it — the boundary FR-009 keeps inclusive.
+	expired := entryFor("acme/app", "ci", filterWhen.Add(-decisionRetention-24*time.Hour))
+	expired.Facts = CaseFacts{PRs: []int{40}, OnBase: true, BaseOID: "abc123def"}
+	atFloor := entryFor("acme/lib", "lint", filterWhen.Add(-decisionRetention))
+	atFloor.Facts = CaseFacts{PRs: []int{7}, OnBase: true, BaseOID: "abc123def"}
+	d.mu.Lock()
+	err := d.appendDecisionLogLocked(expired)
+	if err == nil {
+		err = d.appendDecisionLogLocked(atFloor)
+	}
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	// One refresh marks both: the base moved past each entry's commit
+	// with its check no longer failing there.
+	observedAt := filterWhen.Add(-time.Hour)
+	items := []model.Item{
+		{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc", BaseFailing: []string{"lint"}},
+		{Kind: model.KindPR, Repo: "acme/lib", Num: 7, BaseOID: "def456abc", BaseFailing: []string{"ci"}},
+	}
+	msgs, err := d.ObserveDecisionOutcomes(items, observedAt)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("msgs = %q, want both entries marked: the update itself is not retention's business", msgs)
+	}
+	marked := decisionLogEntries(t, d.o().StateDir)
+	for _, e := range marked {
+		if e.Outcome != OutcomeCheckPassed || e.ObservedAt == nil || !e.ObservedAt.Equal(observedAt) {
+			t.Fatalf("the entries = %+v, want both marked at %v: the expired one updates like any other", marked, observedAt)
+		}
+	}
+	// decided_at governs the window (FR-009): however recent the
+	// observation, the entry decided past the floor never returns.
+	longAgo := filterWhen.Add(-400 * 24 * time.Hour)
+	tests := []struct {
+		name   string
+		filter Filter
+	}{
+		{"the default window", Filter{}},
+		{"a query asking for observed outcomes", Filter{Outcome: OutcomeCheckPassed}},
+		{"a since asking past the floor", Filter{Since: &longAgo}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d.mu.Lock()
+			page, err := d.listDecisionsLocked(tt.filter, filterWhen)
+			d.mu.Unlock()
+			if err != nil {
+				t.Fatalf("list = %v, want nil", err)
+			}
+			if got, want := pageIDs(page.Entries), []string{atFloor.ID}; !slices.Equal(got, want) {
+				t.Errorf("the page = %v, want only %s: a marked outcome never extends retention", got, atFloor.ID)
+			}
+			if page.Total != 1 {
+				t.Errorf("total = %d, want 1", page.Total)
+			}
+		})
+	}
+}
