@@ -8,6 +8,26 @@ under [Unreleased] until a release tags them.
 
 ### Added
 
+- gh-hud can convene a council of independent reviewers over a supervisor
+  proposal before anything applies (have-gh-hud-convene-the-council-itself).
+  For a delegable kind — a kind the epic's delegated-kinds allowlist names;
+  until one is named, the council never convenes — the hub asks every
+  `[[supervisor.council.reviewers]]` entry in parallel, through the same
+  headless, read-only harness, blinded to the supervisor's answer: a choice
+  between options brings the reviewer the facts and the options, an epic
+  plan brings the plan without its reasoning. Each reviewer holds exactly
+  one lens — `evidence` (do the facts support the proposal, or is the named
+  cause a symptom?) or `process` (should a declarative source change
+  instead, does gh-hud already handle this, who owns the repo, is other
+  work in flight) — and at least one reviewer must run another vendor's
+  model than the supervisor's for the kind. The verdict is computed in
+  code and fails closed: a unanimous choice from at least `min_reviewers`
+  (2 by default) valid replies applies the proposal in `act` mode;
+  dissent, a timeout, an invalid reply, or a short or same-vendor council
+  escalates to you with a sanitized one-line summary of who dissented and
+  why. Proposals and cases carry the verdict as a `council_verdict` field
+  on state and the hub API; files written before the field load as before.
+  - Spec: `openspec/changes/have-gh-hud-convene-the-council-itself/specs/supervisor-council/spec.md`
 - An epic can state its outcome — how far gh-hud tracks it past the
   merges (#1036): `merged` (the default, ending at the merges),
   `released` (a release of the repo published after the pieces) or

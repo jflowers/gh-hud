@@ -1845,6 +1845,114 @@ output, cache, cost, turns, tool calls — when the harness reported it,
 and `harness`, `lean` or `opencode`, so you can tell them apart wherever
 the hub API shows a proposal.
 
+### Supervisor council
+
+gh-hud can check a supervisor proposal with a council: independent
+reviewers that read the facts through one lens each, blinded to the
+supervisor's answer, with the verdict computed in gh-hud code — never by a
+model. Only a unanimous council lets a proposal apply without you, and only
+in `act` mode; every other outcome fails closed and waits for you. The
+council answers one question: asked independently, do other models reach
+the same conclusion?
+
+```toml
+[supervisor.council]
+timeout_secs = 30   # one reviewer's run, in seconds; 30 by default
+min_reviewers = 2   # valid replies a verdict needs; 2 by default
+
+[[supervisor.council.reviewers]]
+model = "anthropic/claude-sonnet-4"
+lens = "evidence"
+
+[[supervisor.council.reviewers]]
+model = "openai/gpt-4o"
+lens = "process"
+timeout_secs = 60   # optional; the council's timeout_secs when left out
+```
+
+The council convenes after a proposal for a delegable kind — a kind the
+epic's delegated-kinds allowlist marks as one the council may decide. With
+no allowlist, or none named, every kind keeps its pre-council path and the
+council never convenes: a no-op, not a new gate. Configure at least two
+reviewers with distinct lenses, and at least one reviewer from a vendor
+other than the supervisor's.
+
+Each `[[supervisor.council.reviewers]]` entry takes three keys:
+
+| Key              | What it sets                                          |
+| ---------------- | ----------------------------------------------------- |
+| `model`          | the reviewer's model, `provider/model`; required      |
+| `lens`           | `evidence` or `process`; required                     |
+| `timeout_secs`   | optional; 1 through 600, or the council's otherwise   |
+
+**Valid lenses.** A reviewer's prompt asks only its lens's questions:
+
+- `evidence` — do the facts support the proposal: does it address the
+  cause, or only move a threshold? Is the cause it names the cause, or a
+  symptom of another?
+- `process` — is there a declarative source to change instead? Should this
+  be a pull request? Does gh-hud already handle this? Who owns the repo it
+  would change? Is other work in flight on it?
+
+One lens per reviewer is the point: two reviewers weighing the same
+questions would correlate their answers, and the council would lose the
+independence it was convened for.
+
+**Reviewers are blinded.** For a choice between options, each reviewer
+receives the facts and the options, never the supervisor's answer; for an
+epic plan, the plan, never its reasoning. Every GitHub-derived field is
+capped, stripped of control characters and embedded as data before the
+prompt is built — text that reads like a command stays content — and the
+shared context (repo, check, PR, base OID) is built once and copied
+identically to every reviewer.
+
+**At least one reviewer must come from another vendor.** The vendor is the
+prefix before the first `/` of a model string (`anthropic/`, `openai/`,
+`deepseek/`); a model with no `/` carries no vendor and doesn't count. At
+least one reviewer's vendor must differ from the vendor of the model the
+supervisor runs for that kind — the
+[`[supervisor.kinds.<kind>]`](#supervisor-kinds) override, or
+`[supervisor]`'s model. A council that cannot be proved diverse escalates
+to you as `too few reviewers` without asking anyone; config load warns
+about the same drift when the file sets the models.
+
+**Timeout and count bounds.** `timeout_secs` defaults to 30; a value below
+1 or above 600 falls back to the default with a warning (600 matches
+`[supervisor]`'s run timeout, so a reviewer cannot outlast the run it
+reviews). `min_reviewers` defaults to 2 and never runs below it — the
+minimum a verdict needs — and a value above your reviewer count hands every
+delegable proposal back to you: the documented off switch. A reviewer entry
+that misses its `model`, sets a malformed one, or names an unknown `lens`
+draws a load warning naming the entry and drops just that reviewer; a
+council table that cannot be parsed leaves the council unset, which
+escalates rather than asks. None of it fails the load.
+
+**How reviewers run.** Every reviewer runs the opencode harness — the same
+headless, read-only setup [the supervisor agent](#the-supervisor-agent)
+uses — on its own configured model, in parallel, each on its own deadline,
+whatever kind it checks: vendor diversity demands models the Claude harness
+cannot run. Credentials load in the harness's shell and never pass through
+council code. A reviewer returns one JSON object — `choice` (from the
+options it was shown), `reason` (at most 500 characters) and the `evidence`
+locators it relied on (at most 10, each at most 300 characters, the whole
+reply at most 16 KiB). A reply that misses a field, names an unknown choice
+or fails to parse marks that reviewer failed; a reviewer gets one run, no
+retry, and its log lands beside the supervisor's, `-council-<lens>` in the
+name.
+
+**The verdict is code, and it fails closed.** A unanimous choice from at
+least `min_reviewers` valid replies is `agreed`, and applies only for a
+delegable kind while `mode = "act"`; agreement with act mode off waits for
+you like any other proposal. Everything else — dissent, a timeout, an
+invalid reply, a short council, a same-vendor council, a harness that
+cannot be prepared — is `escalate`: the case waits for you, the proposal
+carrying a one-line summary naming who dissented and why, sanitized the way
+decision summaries are — newlines and control characters become spaces,
+secret-shaped values redact, the line clips to 300 characters. The verdict
+rides the proposal and the case record as `council_verdict` — `kind`,
+`choice`, `summary` — on state and the hub API, and files written before
+the field load unchanged.
+
 ### What a ci run found
 
 A `ci` agent sometimes works out that a failure isn't the PR's to fix: main

@@ -229,4 +229,29 @@ public interface CaseOrBuilder extends
    * @return The waitRetryAt.
    */
   com.google.protobuf.Timestamp getWaitRetryAt();
+
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   * @return Whether the councilVerdict field is set.
+   */
+  boolean hasCouncilVerdict();
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   * @return The councilVerdict.
+   */
+  io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict();
 }

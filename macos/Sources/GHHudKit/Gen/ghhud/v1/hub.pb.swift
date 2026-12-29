@@ -3760,6 +3760,19 @@ public nonisolated struct Ghhud_V1_Case: @unchecked Sendable {
   /// Clears the value of `waitRetryAt`. Subsequent reads from it will return its default value.
   public mutating func clearWaitRetryAt() {_uniqueStorage()._waitRetryAt = nil}
 
+  /// council_verdict: what the council concluded over the case's
+  /// proposal (supervisor-council FR-006) — agreed with the unanimous
+  /// choice, or escalate with the sanitized one-line disagreement;
+  /// unset when no council was convened.
+  public var councilVerdict: Ghhud_V1_CouncilVerdict {
+    get {_storage._councilVerdict ?? Ghhud_V1_CouncilVerdict()}
+    set {_uniqueStorage()._councilVerdict = newValue}
+  }
+  /// Returns true if `councilVerdict` has been explicitly set.
+  public var hasCouncilVerdict: Bool {_storage._councilVerdict != nil}
+  /// Clears the value of `councilVerdict`. Subsequent reads from it will return its default value.
+  public mutating func clearCouncilVerdict() {_uniqueStorage()._councilVerdict = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4002,11 +4015,44 @@ public nonisolated struct Ghhud_V1_Proposal: @unchecked Sendable {
     set {_uniqueStorage()._harness = newValue}
   }
 
+  /// council_verdict: what the council concluded over this proposal
+  /// (supervisor-council FR-006); unset when no council was convened.
+  public var councilVerdict: Ghhud_V1_CouncilVerdict {
+    get {_storage._councilVerdict ?? Ghhud_V1_CouncilVerdict()}
+    set {_uniqueStorage()._councilVerdict = newValue}
+  }
+  /// Returns true if `councilVerdict` has been explicitly set.
+  public var hasCouncilVerdict: Bool {_storage._councilVerdict != nil}
+  /// Clears the value of `councilVerdict`. Subsequent reads from it will return its default value.
+  public mutating func clearCouncilVerdict() {_uniqueStorage()._councilVerdict = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// CouncilVerdict is what the council concluded over a proposal
+/// (supervisor-council FR-006): agreed with the unanimous choice, or
+/// escalate with the sanitized one-line disagreement the owner reads.
+public nonisolated struct Ghhud_V1_CouncilVerdict: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// open set: agreed, escalate
+  public var kind: String = String()
+
+  /// agreed: the unanimous choice
+  public var choice: String = String()
+
+  /// escalate: the one-line disagreement, sanitized
+  public var summary: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// DecisionLogEntry is one settled case's record in the durable decision
@@ -11957,7 +12003,7 @@ nonisolated extension Ghhud_V1_QueueEntry: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Case"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0\u{1}note\0\u{1}waiting\0\u{3}wait_reason\0\u{3}wait_code\0\u{3}wait_kind\0\u{3}wait_retry_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}repo\0\u{1}check\0\u{1}facts\0\u{1}decision\0\u{1}supervising\0\u{1}proposal\0\u{1}pr\0\u{1}note\0\u{1}waiting\0\u{3}wait_reason\0\u{3}wait_code\0\u{3}wait_kind\0\u{3}wait_retry_at\0\u{3}council_verdict\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -11975,6 +12021,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _waitCode: String = String()
     var _waitKind: String = String()
     var _waitRetryAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _councilVerdict: Ghhud_V1_CouncilVerdict? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12000,6 +12047,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _waitCode = source._waitCode
       _waitKind = source._waitKind
       _waitRetryAt = source._waitRetryAt
+      _councilVerdict = source._councilVerdict
     }
   }
 
@@ -12033,6 +12081,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._waitCode) }()
         case 14: try { try decoder.decodeSingularStringField(value: &_storage._waitKind) }()
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._waitRetryAt) }()
+        case 16: try { try decoder.decodeSingularMessageField(value: &_storage._councilVerdict) }()
         default: break
         }
       }
@@ -12090,6 +12139,9 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
       try { if let v = _storage._waitRetryAt {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
       } }()
+      try { if let v = _storage._councilVerdict {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12114,6 +12166,7 @@ nonisolated extension Ghhud_V1_Case: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._waitCode != rhs_storage._waitCode {return false}
         if _storage._waitKind != rhs_storage._waitKind {return false}
         if _storage._waitRetryAt != rhs_storage._waitRetryAt {return false}
+        if _storage._councilVerdict != rhs_storage._councilVerdict {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -12399,7 +12452,7 @@ nonisolated extension Ghhud_V1_CaseAction: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Proposal"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}decision\0\u{1}status\0\u{1}created\0\u{3}no_answer\0\u{1}note\0\u{1}log\0\u{1}usage\0\u{1}harness\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}decision\0\u{1}status\0\u{1}created\0\u{3}no_answer\0\u{1}note\0\u{1}log\0\u{1}usage\0\u{1}harness\0\u{3}council_verdict\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -12411,6 +12464,7 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
     var _log: String = String()
     var _usage: Ghhud_V1_RunUsage? = nil
     var _harness: String = String()
+    var _councilVerdict: Ghhud_V1_CouncilVerdict? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12430,6 +12484,7 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
       _log = source._log
       _usage = source._usage
       _harness = source._harness
+      _councilVerdict = source._councilVerdict
     }
   }
 
@@ -12457,6 +12512,7 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
         case 7: try { try decoder.decodeSingularStringField(value: &_storage._log) }()
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._usage) }()
         case 9: try { try decoder.decodeSingularStringField(value: &_storage._harness) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._councilVerdict) }()
         default: break
         }
       }
@@ -12496,6 +12552,9 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
       if !_storage._harness.isEmpty {
         try visitor.visitSingularStringField(value: _storage._harness, fieldNumber: 9)
       }
+      try { if let v = _storage._councilVerdict {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12514,10 +12573,51 @@ nonisolated extension Ghhud_V1_Proposal: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._log != rhs_storage._log {return false}
         if _storage._usage != rhs_storage._usage {return false}
         if _storage._harness != rhs_storage._harness {return false}
+        if _storage._councilVerdict != rhs_storage._councilVerdict {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Ghhud_V1_CouncilVerdict: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CouncilVerdict"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}choice\0\u{1}summary\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.choice) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.summary) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.choice.isEmpty {
+      try visitor.visitSingularStringField(value: self.choice, fieldNumber: 2)
+    }
+    if !self.summary.isEmpty {
+      try visitor.visitSingularStringField(value: self.summary, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_CouncilVerdict, rhs: Ghhud_V1_CouncilVerdict) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.choice != rhs.choice {return false}
+    if lhs.summary != rhs.summary {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -615,6 +615,12 @@ type Dispatcher struct {
 	// findingReviewing is the ci runs the supervisor is reading, by run id
 	// (findings.go).
 	findingReviewing map[string]bool
+	// delegableKinds is the supervisor kinds a council may be convened
+	// over (supervisor_council.go): a slice a sibling change owns — nil
+	// or empty means no kind is delegable, so the council is a
+	// fail-closed no-op and every proposal keeps its pre-council path
+	// (FR-001). Tests set it to convene over a kind.
+	delegableKinds []string
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
