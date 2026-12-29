@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -4107,5 +4108,116 @@ func TestObserveDecisionOutcomes_LeavesCompactionToTheAppend(t *testing.T) {
 	marked := got[len(got)-1]
 	if marked.CaseID != observable.CaseID || marked.Outcome != OutcomeCheckPassed || marked.ObservedAt == nil || !marked.ObservedAt.Equal(now) {
 		t.Errorf("the observable entry = %+v, want the outcome marked at %v", marked, now)
+	}
+}
+
+func TestSC004_FilteredCallsStayUnderTwoSecondsForTenThousandEntries(t *testing.T) {
+	// SC-004: a filtered decisions call returns only the entries it
+	// matches and finishes inside two seconds over a log of 10,000
+	// entries — the size plan.md scopes (entries ~1-4KB, 1k-10k per
+	// hub) — while the page those entries make in memory stays under
+	// the 40MB the storage mapping budgets (data-model.md Storage
+	// Mapping). Both commands the scenario prices, `gh-hud decisions`
+	// and `hud_decisions`, sit on this one load-and-filter seam, so
+	// the timing and the matching are verified where they live. The
+	// log is seeded through the file in a single write: ten thousand
+	// appends are ten thousand re-reads of a growing file, and the
+	// two seconds price the list, not the seeder.
+	if testing.Short() {
+		t.Skip("seeds a 10,000-entry log: too slow for -short")
+	}
+	d := owningDispatcher(t)
+	now := time.Now().UTC()
+	var log strings.Builder
+	var firstLine string
+	// Disk order is oldest first — the append's settlement sequence —
+	// so line i is minted at now-9,999 minutes for i=0 and now for
+	// i=9,999: the newest entry lands last, where the scan's newest-
+	// first page can find it. One entry in four settles by rule; the
+	// rest — the newest included — settle by owner, so the filtered
+	// page and the unfiltered one lead with the same entry.
+	for i := 0; i < 10000; i++ {
+		e := entryFor("acme/app", fmt.Sprintf("check-%d", i%40), now.Add(-time.Duration(9999-i)*time.Minute))
+		e.Brief = strings.Repeat("b", 2000)
+		if i%4 == 0 {
+			e.SettledBy = SettledByRule
+		} else {
+			e.SettledBy = SettledByOwner
+		}
+		line := entryLine(t, e)
+		if i == 0 {
+			firstLine = line
+		}
+		log.WriteString(line)
+	}
+	if n := len(firstLine); n < 1<<10 || n > 4<<10 {
+		t.Fatalf("the seeded line is %d bytes, want one inside the 1-4KB band plan.md sizes entries by", n)
+	}
+	writeFile(t, decisionsLogPath(d.o().StateDir), log.String())
+
+	// The storage mapping's <40MB prices the biggest []Entry these
+	// paths make: the full load the filter reads — 10,000 entries at
+	// once. The page a list returns is bounded by maxListLimit and
+	// tiny beside it, so the bound is measured on the load itself,
+	// its retained slice held live with the scan's file bytes
+	// collected away — the mapping prices entries, not I/O buffers.
+	runtime.GC()
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	d.mu.Lock()
+	read, err := d.readDecisionLogLocked()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	if len(read.entries) != 10000 {
+		t.Fatalf("the scan loaded %d entries, want all 10,000", len(read.entries))
+	}
+	if grown := after.HeapAlloc - before.HeapAlloc; grown >= 40<<20 {
+		t.Errorf("the loaded entries grew the heap by %dMB, want it under 40MB (data-model.md Storage Mapping)", grown>>20)
+	}
+
+	start := time.Now()
+	page, err := d.ListDecisions(Filter{})
+	whole := time.Since(start)
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	if whole > 2*time.Second {
+		t.Errorf("the unfiltered list took %v, want it under 2s (SC-004)", whole)
+	}
+	if page.Total != 10000 || len(page.Entries) != defaultListLimit {
+		t.Fatalf("the page holds %d entries of %d matched, want the default page over all 10,000 matches", len(page.Entries), page.Total)
+	}
+	if !page.Entries[0].DecidedAt.After(page.Entries[1].DecidedAt) {
+		t.Errorf("the page leads with %v, want the newest decision first (FR-011)", page.Entries[0].DecidedAt)
+	}
+
+	start = time.Now()
+	filtered, err := d.ListDecisions(Filter{SettledBy: SettledByOwner})
+	matched := time.Since(start)
+	if err != nil {
+		t.Fatalf("ListDecisions, the owner filter: %v", err)
+	}
+	if matched > 2*time.Second {
+		t.Errorf("the filtered list took %v, want it under 2s (SC-004)", matched)
+	}
+	if filtered.Total != 7500 {
+		t.Fatalf("the filtered page counts %d matches, want the 7,500 settled by owner", filtered.Total)
+	}
+	if len(filtered.Entries) != defaultListLimit {
+		t.Fatalf("the filtered page holds %d entries, want the default page", len(filtered.Entries))
+	}
+	if filtered.Entries[0].ID != page.Entries[0].ID {
+		t.Errorf("the filtered page leads with %s, want the newest owner entry %s", filtered.Entries[0].ID, page.Entries[0].ID)
+	}
+	for _, e := range filtered.Entries {
+		if e.SettledBy != SettledByOwner {
+			t.Fatalf("entry %s carries settled_by %q, want owner entries alone: a filter returns its matches only (SC-004)", e.ID, e.SettledBy)
+		}
 	}
 }
