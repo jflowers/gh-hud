@@ -525,8 +525,13 @@ type Dispatcher struct {
 	leanTriage triageGitHub
 	// export runs `opencode export` (exportSession; stubbed in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
-	// listSessions lists a checkout's opencode sessions (a hook for tests).
+	// listSessions lists a checkout's opencode sessions, decoded for the
+	// principal's opencode major (listSessionsVersioned; a hook for tests).
 	listSessions func(ctx context.Context, m Machine, dir string) ([]rawSession, error)
+	// sessionListOut runs `opencode session list` and returns its raw JSON
+	// output before decoding (sessionListOut; a hook for tests, so tests
+	// drive the version-dispatched read itself).
+	sessionListOut func(ctx context.Context, m Machine, dir string) (string, error)
 	// sessionTree lists every session under a run's (sessionTree in
 	// usage.go; stubbed in tests).
 	sessionTree func(ctx context.Context, m Machine, dir, id string) ([]string, error)
@@ -944,15 +949,15 @@ func New(opts Options) (*Dispatcher, error) {
 	}
 	opts.Dirs = dirs
 	d := &Dispatcher{
-		opts:         opts,
-		logf:         opts.Logf,
-		hubStartTime: time.Now(),
-		local:        indexEntry{ix: opts.LocalIndex, at: time.Now()},
-		indexCache:   map[string]indexEntry{},
-		indexLoading: map[string]bool{},
-		export:       exportSession,
-		listSessions: listSessions,
-		sessionTree:  sessionTree,
+		opts:           opts,
+		logf:           opts.Logf,
+		hubStartTime:   time.Now(),
+		local:          indexEntry{ix: opts.LocalIndex, at: time.Now()},
+		indexCache:     map[string]indexEntry{},
+		indexLoading:   map[string]bool{},
+		export:         exportSession,
+		sessionListOut: sessionListOut,
+		sessionTree:    sessionTree,
 		graphql: func(ctx context.Context, query string, vars map[string]any) error {
 			return gh.New().Graphql(ctx, query, vars, nil)
 		},
@@ -962,6 +967,13 @@ func New(opts Options) (*Dispatcher, error) {
 		caseGitHub: gh.New(),
 		mergeTried: map[string]string{},
 	}
+	// The listing is version-dispatched at the point of use (task 2.2,
+	// FR-001): the default hook reads the principal's opencode major
+	// (majorFor) and decodes with the decoder that major demands, so every
+	// listSessions caller — the busy check, the scan cache, the session
+	// lookup — fails closed on a probe or shape it can't parse instead of
+	// guessing v1. A test that needs a fixed list replaces this hook.
+	d.listSessions = d.listSessionsVersioned
 	d.leanStartWait, d.leanProbeEvery, d.leanKillGrace = 20*time.Second, 30*time.Second, cancelGone
 	d.bgctx, d.bgcancel = context.WithCancel(context.Background())
 	d.loadState()
@@ -2272,12 +2284,13 @@ func decodeV2Sessions(out []byte) ([]rawSession, error) {
 	return sessions, nil
 }
 
-// listSessions runs `opencode session list` rooted at dir on the machine.
-// opencode scopes session listings per project, so sessions in a
-// workspace are only visible when the listing runs from that workspace's
-// directory; an empty dir lists the current directory's project only.
-// Remotes run their own opencode through the login shell.
-func listSessions(ctx context.Context, m Machine, dir string) ([]rawSession, error) {
+// sessionListOut runs `opencode session list` rooted at dir on the machine
+// and returns its raw JSON output. opencode scopes session listings per
+// project, so sessions in a workspace are only visible when the listing
+// runs from that workspace's directory; an empty dir lists the current
+// directory's project only. Remotes run their own opencode through the
+// login shell.
+func sessionListOut(ctx context.Context, m Machine, dir string) (string, error) {
 	bin := "opencode"
 	if m.Local {
 		bin = opencodeBinary()
@@ -2285,11 +2298,29 @@ func listSessions(ctx context.Context, m Machine, dir string) ([]rawSession, err
 	argv := []string{bin, "session", "list", "-n", "60", "--format", "json"}
 	out, err := m.Run(ctx, dir, argv...)
 	if err != nil {
-		return nil, fmt.Errorf("opencode session list: %w", err)
+		return "", fmt.Errorf("opencode session list: %w", err)
 	}
-	// v1 shape until task 2.2 wires majorFor at this call site; decodeSessions
-	// with major 1 is exactly the unmarshal this function has always done.
-	return decodeSessions(1, []byte(out))
+	return out, nil
+}
+
+// listSessionsVersioned is the listSessions hook's default: the version
+// half of the session read (task 2.2). The principal's opencode major is
+// read at the point of use (majorFor, task 2.1) and the listing is decoded
+// with the decoder that major demands — version-dispatched parsing, never
+// shape sniffing (design D1). A probe that fails, or a major neither
+// decoder handles, fails closed: the error goes back to the caller, which
+// reports the session read unknown instead of parsing with a stale or
+// guessed version (FR-001, FR-002).
+func (d *Dispatcher) listSessionsVersioned(ctx context.Context, m Machine, dir string) ([]rawSession, error) {
+	major, err := d.majorFor(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	out, err := d.sessionListOut(ctx, m, dir)
+	if err != nil {
+		return nil, err
+	}
+	return decodeSessions(major, []byte(out))
 }
 
 // sessionScanDirs is one checkout dir per repo: opencode keys sessions

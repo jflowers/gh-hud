@@ -474,3 +474,249 @@ func TestOpenTranscriptCmd(t *testing.T) {
 		t.Errorf("remote opencode:\n got %q\nwant %q", got, want)
 	}
 }
+
+// TestFindSession pins the lookup path (task 2.2): findSession resolves the
+// dispatched session through the dispatcher's default listing hook, which
+// reads the principal's opencode major at the point of use (majorFor) and
+// decodes with the decoder that major demands — so a session created on a
+// host running either opencode major is found, and an id outside the ses_
+// shape elsewhere in the list is ignored. The probe ran exactly once: the
+// wiring did the version dispatch, not a test's bypass.
+func TestFindSession(t *testing.T) {
+	v2Fixture, err := os.ReadFile(filepath.Join("testdata", "opencode-v2-sessions.json"))
+	if err != nil {
+		t.Fatalf("read v2 session fixture: %v", err)
+	}
+	for _, c := range []struct {
+		name   string
+		probe  string // what the machine's version probe answers
+		list   string // what `opencode session list` prints
+		record Record
+		wantID string
+	}{
+		{
+			name:  "v2 fixture",
+			probe: "OPENCODE 2.6.7\n",
+			list:  string(v2Fixture),
+			record: Record{Mode: modeRun, Dir: "/tmp/opencode/env/work", Title: "opencode v2 fixture ok",
+				StartedAt: time.UnixMilli(1798582510019)},
+			wantID: "ses_d3c20de3fffeBkcDpiav7z4p1g",
+		},
+		{
+			name:  "v1 list",
+			probe: "OPENCODE 1.14.2\n",
+			list:  `[{"id":"ses_1","title":"write tests","updated":1700000000123,"created":1700000000000,"directory":"/w/acme"}]`,
+			record: Record{Mode: modeRun, Dir: "/w/acme", Title: "write tests",
+				StartedAt: time.UnixMilli(1700000000000)},
+			wantID: "ses_1",
+		},
+		{
+			name:  "bad id on a non-matching session",
+			probe: "OPENCODE 2.6.7\n",
+			list: `[{"id":"evil","title":"someone else","created":1700000000000,"directory":"/w/acme"},` +
+				`{"id":"ses_good","title":"write tests","created":1700000000500,"directory":"/w/acme"}]`,
+			record: Record{Mode: modeRun, Dir: "/w/acme", Title: "write tests",
+				StartedAt: time.UnixMilli(1700000000500)},
+			wantID: "ses_good",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			probes := 0
+			d.ocRemote = func(context.Context, Machine) (string, error) {
+				probes++
+				return c.probe, nil
+			}
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+				return c.list, nil
+			}
+			got, err := d.findSession(context.Background(), remoteM("lap1", 2), c.record)
+			if err != nil {
+				t.Fatalf("findSession: %v", err)
+			}
+			if got != c.wantID {
+				t.Errorf("findSession = %q, want %q", got, c.wantID)
+			}
+			if probes != 1 {
+				t.Errorf("version probes = %d, want 1: the listing must read the major at the point of use", probes)
+			}
+		})
+	}
+}
+
+// TestFindSession_FailClosed pins the lookup's refusal contract (FR-001,
+// FR-002, FR-004): a listing that cannot be read — a probe that fails, a
+// major no decoder knows, a shape the decoder rejects — or one whose
+// match carries an id outside the ses_ shape is an error carrying no id,
+// never an empty or partial list treated as fact and never a bad id
+// handed to `opencode export`.
+func TestFindSession_FailClosed(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		probe   func(context.Context, Machine) (string, error)
+		list    string
+		record  Record
+		wantErr string
+	}{
+		{
+			name:    "probe fails",
+			probe:   func(context.Context, Machine) (string, error) { return "", errors.New("ssh lap1: no route to host") },
+			list:    "[]",
+			record:  Record{Mode: modeRun, Dir: "/w/acme", StartedAt: time.UnixMilli(1700000000000)},
+			wantErr: "opencode version probe on lap1",
+		},
+		{
+			name:    "major neither decoder knows",
+			probe:   func(context.Context, Machine) (string, error) { return "OPENCODE 3.0.0\n", nil },
+			list:    "[]",
+			record:  Record{Mode: modeRun, Dir: "/w/acme", StartedAt: time.UnixMilli(1700000000000)},
+			wantErr: "opencode session list: unsupported opencode major 3",
+		},
+		{
+			name:    "unknown shape",
+			probe:   func(context.Context, Machine) (string, error) { return "OPENCODE 2.6.7\n", nil },
+			list:    `{"sessions":[]}`,
+			record:  Record{Mode: modeRun, Dir: "/w/acme", StartedAt: time.UnixMilli(1700000000000)},
+			wantErr: "opencode session list",
+		},
+		{
+			name:  "matching id outside the ses_ shape",
+			probe: func(context.Context, Machine) (string, error) { return "OPENCODE 2.6.7\n", nil },
+			list:  `[{"id":"x'; rm -rf /","title":"write tests","created":1700000000000,"directory":"/w/acme"}]`,
+			record: Record{Mode: modeRun, Dir: "/w/acme", Title: "write tests",
+				StartedAt: time.UnixMilli(1700000000000)},
+			wantErr: `find session: bad session id "x'; rm -rf /"`,
+		},
+		{
+			name:  "older match carries the bad id",
+			probe: func(context.Context, Machine) (string, error) { return "OPENCODE 2.6.7\n", nil },
+			list: `[{"id":"ses_good","title":"write tests","created":1700000000500,"directory":"/w/acme"},` +
+				`{"id":"evil","title":"write tests","created":1700000000000,"directory":"/w/acme"}]`,
+			record: Record{Mode: modeRun, Dir: "/w/acme", Title: "write tests",
+				StartedAt: time.UnixMilli(1700000000500)},
+			wantErr: `find session: bad session id "evil"`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.ocRemote = c.probe
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			got, err := d.findSession(context.Background(), remoteM("lap1", 2), c.record)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("findSession = %q, %v; want an error containing %q", got, err, c.wantErr)
+			}
+			if got != "" {
+				t.Errorf("findSession = %q: a refused lookup returns no id", got)
+			}
+		})
+	}
+}
+
+// TestFinishUnknownSessionList is FR-002's run-level read: when a run's
+// session listing cannot be read — the machine's version probe failed, or
+// the list came back in a shape the decoder doesn't know — the run records
+// unknown with the listing's reason, never "no session found" invented
+// from a list that was never parsed, nothing is exported, and the run is
+// not unread: the machine answered, the list didn't parse.
+func TestFinishUnknownSessionList(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		probe   func(context.Context) (string, error)
+		list    string
+		wantErr string
+	}{
+		{
+			name:    "failed probe",
+			probe:   func(context.Context) (string, error) { return "", errors.New("ssh: connection refused") },
+			list:    "[]",
+			wantErr: "opencode version probe on",
+		},
+		{
+			name:    "unknown shape",
+			probe:   func(context.Context) (string, error) { return "2.6.7", nil },
+			list:    `{"sessions":[]}`,
+			wantErr: "opencode session list",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.ocLocal = c.probe
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			exports := 0
+			d.export = func(context.Context, Machine, string, string) (string, error) {
+				exports++
+				return "", errors.New("no session")
+			}
+			// machineFor falls back to the local machine for a name no
+			// config defines, so the probe fake above is ocLocal's.
+			r := Record{Runner: "herdr", Machine: "lap1", PaneID: "w1:p1",
+				StartedAt: time.Now().Add(-time.Hour), Dir: t.TempDir()}
+			d.records = []Record{r}
+			d.finishRecord(r, nil, false)
+			got := d.snapshot()[0]
+			if got.ExitCode != nil || got.Result != "" {
+				t.Errorf("outcome = code %v result %q, want unknown", got.ExitCode, got.Result)
+			}
+			if s := runStatus(got, false, false); s != RunUnknown {
+				t.Errorf("status = %v, want unknown", s)
+			}
+			if !strings.Contains(got.FinishError, c.wantErr) {
+				t.Errorf("finish error = %q, want it to mention %q", got.FinishError, c.wantErr)
+			}
+			if strings.Contains(got.FinishError, "no opencode session found") {
+				t.Errorf("finish error = %q: a list that couldn't be read is not a missing session", got.FinishError)
+			}
+			if got.Unread {
+				t.Error("unread: the machine answered; the list didn't parse")
+			}
+			if exports != 0 {
+				t.Errorf("exports = %d, want none from a listing that failed", exports)
+			}
+		})
+	}
+}
+
+// TestFinishBadSessionID is FR-004 on the record's own id: a stored id
+// outside the ses_ shape is refused before `opencode export` runs — at
+// finish and at reread — with the refusal as the run's reason, while the
+// record keeps the id it had.
+func TestFinishBadSessionID(t *testing.T) {
+	const badID = `x'; rm -rf /`
+	for _, c := range []struct {
+		name string
+		run  func(d *Dispatcher, r Record)
+	}{
+		{"finish", func(d *Dispatcher, r Record) { d.finishRecord(r, nil, false) }},
+		{"reread", func(d *Dispatcher, r Record) { d.rereadRecord(r, "reread|test") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+				t.Error("listing ran: the record already names its session")
+				return "[]", nil
+			}
+			exports := 0
+			d.export = func(context.Context, Machine, string, string) (string, error) {
+				exports++
+				return "", errors.New("no session")
+			}
+			r := Record{Runner: "herdr", Machine: "lap1", PaneID: "w1:p1",
+				StartedAt: time.Now().Add(-time.Hour), SessionID: badID, Dir: t.TempDir()}
+			d.records = []Record{r}
+			c.run(d, r)
+			got := d.snapshot()[0]
+			if exports != 0 {
+				t.Errorf("exports = %d: a bad session id must never reach opencode export", exports)
+			}
+			if want := fmt.Sprintf("bad session id %q", badID); got.FinishError != want {
+				t.Errorf("finish error = %q, want %q", got.FinishError, want)
+			}
+			if got.ExitCode != nil || got.Result != "" {
+				t.Errorf("outcome = %v %q, want unknown", got.ExitCode, got.Result)
+			}
+			if got.SessionID != badID {
+				t.Errorf("session id = %q, want the record's own kept", got.SessionID)
+			}
+		})
+	}
+}

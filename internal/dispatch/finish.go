@@ -522,8 +522,13 @@ func (d *Dispatcher) subagentQuestions(ctx context.Context, m Machine, dir strin
 // session in its checkout created at or after the dispatch, with the
 // dispatch title when the runner set one (headless runs). TUI runs record
 // their session at dispatch; this matches older TUI records, untitled.
-func findSession(ctx context.Context, m Machine, r Record) (string, error) {
-	rs, err := listSessions(ctx, m, r.Dir)
+// The listing runs through the dispatcher's version-aware hook (majorFor
+// at the listing site, task 2.2), and the id it settles on is validated
+// before it is returned (FR-004): an id outside the ses_ shape is refused
+// — never handed to `opencode export` — so a listing with a broken id
+// fails closed instead of finding the wrong session.
+func (d *Dispatcher) findSession(ctx context.Context, m Machine, r Record) (string, error) {
+	rs, err := d.listSessions(ctx, m, r.Dir)
 	if err != nil {
 		return "", err
 	}
@@ -540,6 +545,9 @@ func findSession(ctx context.Context, m Machine, r Record) (string, error) {
 			id, best = s.ID, s.Created
 		}
 	}
+	if id != "" && !sessionID.MatchString(id) {
+		return "", fmt.Errorf("find session: bad session id %q", id)
+	}
 	return id, nil
 }
 
@@ -554,17 +562,30 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	m := d.machineFor(r.Machine)
 	id := r.SessionID
 	var o outcome
-	if id == "" && r.Agent == "" {
+	// lookupMiss is why no session id the outcome could be read from came
+	// out of the record or the listing: a record id outside the ses_ shape
+	// is refused before it reaches `opencode export` (FR-004), and a
+	// listing that could not be read — failed probe, unknown shape — fails
+	// closed with its own reason (FR-002), so the run records unknown
+	// instead of the outcome read below reporting "no session found" from
+	// a list that was never parsed. An unreachable machine is the one miss
+	// that also marks the record unread for a later reread.
+	lookupMiss, missUnreachable := "", false
+	if id != "" && !sessionID.MatchString(id) {
+		lookupMiss = fmt.Sprintf("bad session id %q", id)
+	} else if id == "" && r.Agent == "" {
 		var err error
-		if id, err = findSession(ctx, m, r); errors.Is(err, errUnreachable) {
-			o = outcome{reason: err.Error(), unreachable: true}
+		if id, err = d.findSession(ctx, m, r); err != nil {
+			lookupMiss, missUnreachable = err.Error(), errors.Is(err, errUnreachable)
 		}
 	}
 	switch {
 	case r.Agent != "":
 		o = readLean(ctx, r, d.leanMaxRun(), func(ctx context.Context, path string, w io.Writer) error { return leanStream(ctx, m, path, w) }, d.leanPull)
-	case !o.unreachable:
+	case lookupMiss == "":
 		o = d.readOutcome(ctx, m, r.Dir, id)
+	default:
+		o = outcome{reason: lookupMiss, unreachable: missUnreachable}
 	}
 	if exitCode != nil {
 		if *exitCode != 0 || o.code == nil {
@@ -1068,6 +1089,11 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 			return "", fmt.Errorf("read the run's log: %w", err)
 		}
 		return lean.Transcript(log)
+	}
+	if !sessionID.MatchString(r.SessionID) {
+		// FR-004: the record's session id reaches `opencode export` argv;
+		// one outside the ses_ shape is refused before any command runs.
+		return "", fmt.Errorf("bad session id %q", r.SessionID)
 	}
 	return d.export(ctx, d.machineFor(r.Machine), r.Dir, r.SessionID)
 }

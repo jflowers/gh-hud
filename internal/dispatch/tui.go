@@ -430,7 +430,7 @@ func sameRecord(a, b Record) bool {
 func (d *Dispatcher) resolveTUISession(r Record) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	id, _ := findSession(ctx, d.machineFor(r.Machine), r)
+	id, _ := d.findSession(ctx, d.machineFor(r.Machine), r)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.tuiBusy, paneKey(r.Machine, r.PaneID))
