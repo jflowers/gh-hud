@@ -674,6 +674,17 @@ const (
 	// decided time, inclusive at the boundary (FR-009): 180 days past
 	// decided_at, never extended by observed_at (spec Assumptions).
 	decisionRetention = 180 * 24 * time.Hour
+
+	// decisionCompactionThreshold is how many entries past the
+	// retention window a write tolerates before it rewrites the log
+	// without them: research.md Decision 5's eager bound, the number
+	// that keeps storage from growing without bound over repeated runs
+	// (SC-008) without a daily sweeper. The list's lazy floor already
+	// keeps those entries out of every read (FR-009), so compaction is
+	// a storage bound, never a correctness one: a write that finds no
+	// more than this many past the window leaves the file alone, and
+	// the log stays additive until the overflow is real.
+	decisionCompactionThreshold = 100
 )
 
 // Filter is the query object every list of the log answers to. The
@@ -1084,25 +1095,49 @@ func monotonicDecidedAt(decided, lastDecided time.Time) time.Time {
 	return lastDecided.Add(time.Nanosecond)
 }
 
-// lastDecisionAtLocked is the newest decided_at the log holds — the
-// moment the monotonic guard measures a new settlement against. It is
-// the last entry the read returns: entries settle newest-last on disk,
-// and the corrupt lines the read skips order nothing. A missing or
-// empty log is the zero time, which the guard reads as "nothing to sit
-// before". The read is the same one every reader takes, so the guard
-// measures against exactly the history a reader would see — not an
-// in-memory copy a restart could have missed — and a read that cannot
-// happen fails closed: a hub that cannot see its last moment must not
-// append a possibly-inverted one. d.mu is held.
-func (d *Dispatcher) lastDecisionAtLocked() (time.Time, error) {
-	read, err := d.readDecisionLogLocked()
-	if err != nil {
-		return time.Time{}, err
+// retainedDecisions is the retention seam the write path compacts
+// through: the entries the 180-day window keeps at now, in the order
+// given, and how many it does not. The floor is the same inclusive one
+// every list applies — an entry decided exactly now-180d is kept, one
+// decided a nanosecond before it is not (FR-009) — and it measures
+// decided_at alone: observed_at never extends retention (research.md
+// Decision 5), so an outcome freshly marked changes nothing here. The
+// arithmetic stands apart from any file so the boundary is pinned
+// exactly, the same way the guard's does.
+func retainedDecisions(entries []DecisionLogEntry, now time.Time) (retained []DecisionLogEntry, expired int) {
+	since := now.Add(-decisionRetention)
+	retained = make([]DecisionLogEntry, 0, len(entries))
+	for _, e := range entries {
+		if e.DecidedAt.Before(since) {
+			expired++
+			continue
+		}
+		retained = append(retained, e)
 	}
-	if len(read.entries) == 0 {
-		return time.Time{}, nil
+	return retained, expired
+}
+
+// compactDecisionLogLocked is the eager half of retention (research.md
+// Decision 5): a write that read more than decisionCompactionThreshold
+// entries past the 180-day window rewrites the log without them,
+// through the same atomic path every rewrite takes, so storage does not
+// grow without bound over repeated runs (SC-008). Only the append runs
+// it — the one write that settles new history — never the observe path,
+// whose rewrite must hold every entry the read returned, expired ones
+// included: an outcome update is not a retention decision, and a marked
+// outcome never extends what the window keeps. A compaction that cannot
+// happen is a warning through the seam, never a failed settlement:
+// FR-009 says expired entries MAY be deleted, so the append proceeds on
+// the old bytes — settlement outranks hygiene — and the next write
+// compacts again. d.mu is held.
+func (d *Dispatcher) compactDecisionLogLocked(entries []DecisionLogEntry) {
+	retained, expired := retainedDecisions(entries, time.Now())
+	if expired <= decisionCompactionThreshold {
+		return
 	}
-	return read.entries[len(read.entries)-1].DecidedAt, nil
+	if err := d.rewriteDecisionLogLocked(retained); err != nil {
+		d.logger()("dispatch: the decision log couldn't be compacted: %v", err)
+	}
 }
 
 // appendDecisionLogLocked settles one entry into the log: the entry
@@ -1111,14 +1146,17 @@ func (d *Dispatcher) lastDecisionAtLocked() (time.Time, error) {
 // Synced, so the settlement is on disk before the call returns — a
 // restart, or a crash, finds it there (FR-013, research.md Decision 2).
 // O_APPEND is what makes the write one whole line at the end of the file;
-// Sync is what makes it durable. Before the line is built, the entry's
-// DecidedAt passes the monotonic clock guard: it is measured against the
-// newest entry the log already holds — read under the same d.mu this
-// append holds, so no other write can interleave — and a stamp that sits
-// before it, the shape a hub whose clock moved backward is in, settles
-// at that entry's decided_at plus one nanosecond, so the log's ordering
-// never inverts. The return is nil for a follower, which never writes
-// the owner's state. d.mu is held.
+// Sync is what makes it durable. One read of the log opens the write and
+// serves both halves that must see the history as a reader would:
+// retention's eager half — compactDecisionLogLocked rewrites the file
+// without the entries past the window once they outnumber the threshold —
+// and the monotonic clock guard, which measures the entry's DecidedAt
+// against the newest entry the log already holds, read under the same
+// d.mu this append holds so no other write can interleave. A stamp that
+// sits before it, the shape a hub whose clock moved backward is in,
+// settles at that entry's decided_at plus one nanosecond, so the log's
+// ordering never inverts. The return is nil for a follower, which never
+// writes the owner's state. d.mu is held.
 func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
 	d.ownMu.Lock()
 	owner := d.lock != nil
@@ -1126,9 +1164,14 @@ func (d *Dispatcher) appendDecisionLogLocked(e DecisionLogEntry) error {
 	if !owner {
 		return nil // a follower never writes the owner's state
 	}
-	last, err := d.lastDecisionAtLocked()
+	read, err := d.readDecisionLogLocked()
 	if err != nil {
 		return fmt.Errorf("append decision log: %w", err)
+	}
+	d.compactDecisionLogLocked(read.entries)
+	var last time.Time
+	if n := len(read.entries); n > 0 {
+		last = read.entries[n-1].DecidedAt
 	}
 	e.DecidedAt = monotonicDecidedAt(e.DecidedAt, last)
 	line, err := decisionLogLine(e)

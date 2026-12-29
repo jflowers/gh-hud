@@ -2408,6 +2408,39 @@ func TestMonotonicDecidedAt_KeepsTheLogMovingForward(t *testing.T) {
 	}
 }
 
+func TestRetainedDecisions_KeepsTheWindowInclusive(t *testing.T) {
+	// Fixed moments, never the clock: the boundary FR-009 keeps
+	// inclusive — an entry decided exactly now-180d stays, one decided
+	// a nanosecond before it goes — pinned as arithmetic, apart from
+	// any file, the same way the guard's own test pins its rules.
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	atFloor := now.Add(-decisionRetention)
+	older := atFloor.Add(-time.Nanosecond)
+	entries := []DecisionLogEntry{
+		entryFor("acme/app", "older", older),
+		entryFor("acme/app", "floor", atFloor),
+		entryFor("acme/app", "newer", now.Add(-time.Hour)),
+	}
+	retained, expired := retainedDecisions(entries, now)
+	if expired != 1 {
+		t.Errorf("expired = %d, want 1: only the entry before the floor", expired)
+	}
+	if got, want := pageIDs(retained), []string{entries[1].ID, entries[2].ID}; !slices.Equal(got, want) {
+		t.Errorf("retained = %v, want the floor entry and the newer one, in order", got)
+	}
+	// A window that has moved past everything retains nothing — the
+	// rewrite compaction would make is the empty file, retention's end
+	// state, never a missing one.
+	retained, expired = retainedDecisions(entries, now.Add(decisionRetention))
+	if len(retained) != 0 || expired != len(entries) {
+		t.Errorf("retainedDecisions past everything = %d retained, %d expired, want none and all", len(retained), expired)
+	}
+	// An empty log retains nothing and expires nothing.
+	if retained, expired = retainedDecisions(nil, now); len(retained) != 0 || expired != 0 {
+		t.Errorf("retainedDecisions(nil) = %d retained, %d expired, want none of either", len(retained), expired)
+	}
+}
+
 func TestAppendDecisionLog_GuardsAClockThatMovedBackward(t *testing.T) {
 	// quickstart's edge case: "Clock backward between two writes →
 	// second entry's decided_at = first + 1ns". The last entry is
@@ -2534,6 +2567,153 @@ func TestAppendDecisionLog_GuardSurvivesARestart(t *testing.T) {
 	}
 	if want := ahead.Add(time.Nanosecond); !read.entries[1].DecidedAt.Equal(want) {
 		t.Errorf("the guarded decided_at = %v, want the last entry's + 1ns (%v)", read.entries[1].DecidedAt, want)
+	}
+}
+
+// seedDecisionLog plants entries in the log as one file, oldest first —
+// the state a hub would have written them into — for the tests whose
+// append must find an overflow already there: seeding through the append
+// itself would compact the moment the threshold was crossed, so the
+// overflow is planted whole, valid lines only.
+func seedDecisionLog(t *testing.T, dir string, entries []DecisionLogEntry) {
+	t.Helper()
+	var buf bytes.Buffer
+	for _, e := range entries {
+		line, err := decisionLogLine(e)
+		if err != nil {
+			t.Fatalf("seed line for %s: %v", e.CaseID, err)
+		}
+		buf.Write(line)
+	}
+	writeFile(t, decisionsLogPath(dir), buf.String())
+}
+
+// expiredDecision mints an entry decided a day past the 180-day floor:
+// past the window by a margin no test run's duration could close, the
+// shape compaction exists to clear.
+func expiredDecision(repo, check string, now time.Time) DecisionLogEntry {
+	return entryFor(repo, check, now.Add(-decisionRetention-24*time.Hour))
+}
+
+func TestAppendDecisionLog_CompactsPastTheRetentionThreshold(t *testing.T) {
+	// research.md Decision 5's eager half: a write that reads more than
+	// decisionCompactionThreshold entries past the window rewrites the
+	// log without them before the settlement lands, so storage does not
+	// grow without bound (SC-008) — and what the window keeps survives
+	// in order, the settlement newest last, in a file the rewrite
+	// rebuilt through the atomic discipline (FR-013).
+	d := owningDispatcher(t)
+	now := time.Now().UTC()
+	var entries []DecisionLogEntry
+	for i := range decisionCompactionThreshold + 1 {
+		entries = append(entries, expiredDecision("acme/app", fmt.Sprintf("old%d", i), now))
+	}
+	kept := []DecisionLogEntry{
+		entryFor("acme/app", "new0", now.Add(-2*time.Hour)),
+		entryFor("acme/app", "new1", now.Add(-time.Hour)),
+	}
+	seedDecisionLog(t, d.o().StateDir, append(entries, kept...))
+
+	s := baseSettlement()
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 3 {
+		t.Fatalf("the log holds %d entries, want the two kept seeds and the settlement: %+v", len(got), got)
+	}
+	wantCaseIDs := []string{kept[0].CaseID, kept[1].CaseID, s.Case.ID}
+	for i, want := range wantCaseIDs {
+		if got[i].CaseID != want {
+			t.Errorf("entry %d = %s, want %s: the kept seeds in order, the settlement newest last (got %v)",
+				i, got[i].CaseID, want, pageIDs(got))
+		}
+	}
+	// The rewrite rebuilt the file through atomicfile's temp-and-rename,
+	// so the compacted log takes the state-file discipline again.
+	fi, err := os.Stat(decisionsLogPath(d.o().StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != decisionsLogMode {
+		t.Errorf("mode = %v, want %v: the compacted file is a state file (FR-013)", fi.Mode().Perm(), decisionsLogMode)
+	}
+}
+
+func TestAppendDecisionLog_LeavesTheLogAloneAtTheRetentionThreshold(t *testing.T) {
+	// "Exceeds 100" is strict: a write that reads exactly the threshold
+	// past the window leaves the file alone — the log stays additive —
+	// and the expired entries wait on disk for a later write to find one
+	// more. The list's lazy floor keeps them out of every read either
+	// way (FR-009).
+	d := owningDispatcher(t)
+	now := time.Now().UTC()
+	var entries []DecisionLogEntry
+	for i := range decisionCompactionThreshold {
+		entries = append(entries, expiredDecision("acme/app", fmt.Sprintf("old%d", i), now))
+	}
+	kept := entryFor("acme/app", "new", now.Add(-time.Hour))
+	seedDecisionLog(t, d.o().StateDir, append(entries, kept))
+
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != decisionCompactionThreshold+2 {
+		t.Fatalf("the log holds %d entries, want every seed and the settlement: nothing compacts at the threshold", len(got))
+	}
+	if last := got[len(got)-1]; last.CaseID != caseID(CaseSharedFailure, "acme/app", "ci") {
+		t.Errorf("the last entry = %s, want the settlement appended after the seeds", last.CaseID)
+	}
+}
+
+func TestAppendDecisionLog_AFailedCompactionNeverRefusesTheSettlement(t *testing.T) {
+	// FR-009's MAY: deleting expired entries is hygiene, so a compaction
+	// that cannot happen — here the atomic temp path is a directory, so
+	// every rewrite fails while a plain append still can — is a warning
+	// through the seam, never a failed settlement. The append lands on
+	// the old bytes, expired entries included, and the next write
+	// compacts again.
+	var logs []string
+	d, err := New(Options{StateDir: t.TempDir(), Logf: func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	now := time.Now().UTC()
+	var entries []DecisionLogEntry
+	for i := range decisionCompactionThreshold + 1 {
+		entries = append(entries, expiredDecision("acme/lib", fmt.Sprintf("old%d", i), now))
+	}
+	seedDecisionLog(t, d.o().StateDir, entries)
+	if err := os.Mkdir(decisionsLogPath(d.o().StateDir)+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	s := baseSettlement()
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v, want nil: the settlement outranks the hygiene", err)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != decisionCompactionThreshold+2 {
+		t.Fatalf("the log holds %d entries, want every seed and the settlement: the failed rewrite left the old bytes in place", len(got))
+	}
+	if last := got[len(got)-1]; last.CaseID != s.Case.ID {
+		t.Errorf("the last entry = %s, want the settlement landed at the end", last.CaseID)
+	}
+	// The failure is visible — one line through the seam, the
+	// compaction's own context — and nothing else the dispatcher says
+	// mentions it.
+	var compactionWarnings []string
+	for _, line := range logs {
+		if strings.HasPrefix(line, "dispatch: the decision log couldn't be compacted: ") {
+			compactionWarnings = append(compactionWarnings, line)
+		}
+	}
+	if len(compactionWarnings) != 1 {
+		t.Errorf("compaction warnings = %q, want exactly one (all logs: %q)", compactionWarnings, logs)
 	}
 }
 
@@ -3841,5 +4021,47 @@ func TestObserveDecisionOutcomes_TheMarkedOutcomeNeverExtendsRetention(t *testin
 				t.Errorf("total = %d, want 1", page.Total)
 			}
 		})
+	}
+}
+
+// TestObserveDecisionOutcomes_LeavesCompactionToTheAppend pins where
+// research.md Decision 5 put the eager half: the append alone. A log
+// holding far more expired entries than the compaction threshold keeps
+// every one of them through an observation — the observe path rewrites
+// entries where they lie, expired ones included, and never deletes: an
+// outcome update is not a retention decision, and the next settlement's
+// append is what clears the overflow.
+func TestObserveDecisionOutcomes_LeavesCompactionToTheAppend(t *testing.T) {
+	d := owningDispatcher(t)
+	now := time.Now().UTC()
+	var entries []DecisionLogEntry
+	for i := range decisionCompactionThreshold + 50 {
+		entries = append(entries, expiredDecision("acme/app", fmt.Sprintf("old%d", i), now))
+	}
+	// The one entry the refresh can see passing: its failure sat on base
+	// at a commit it knows, and the base moved past that commit with the
+	// check no longer failing there. The expired seeds carry no base
+	// facts, so the observe path has nothing to say about them.
+	observable := entryFor("acme/app", "ci", now.Add(-time.Hour))
+	observable.Facts = CaseFacts{PRs: []int{40}, OnBase: true, BaseOID: "abc123def"}
+	seedDecisionLog(t, d.o().StateDir, append(entries, observable))
+
+	items := []model.Item{
+		{Kind: model.KindPR, Repo: "acme/app", Num: 40, BaseOID: "def456abc", BaseFailing: []string{"lint"}},
+	}
+	msgs, err := d.ObserveDecisionOutcomes(items, now)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("msgs = %q, want the one observable entry marked", msgs)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != decisionCompactionThreshold+51 {
+		t.Fatalf("the log holds %d entries, want every seed and the marked one: the observe path never compacts", len(got))
+	}
+	marked := got[len(got)-1]
+	if marked.CaseID != observable.CaseID || marked.Outcome != OutcomeCheckPassed || marked.ObservedAt == nil || !marked.ObservedAt.Equal(now) {
+		t.Errorf("the observable entry = %+v, want the outcome marked at %v", marked, now)
 	}
 }
