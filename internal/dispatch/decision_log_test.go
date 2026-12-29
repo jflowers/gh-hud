@@ -2026,6 +2026,34 @@ func TestRecordDecision_FreezesWhatItRecords(t *testing.T) {
 	}
 }
 
+func TestRecordDecision_KeepsALinkToARunTheDispatcherNoLongerHolds(t *testing.T) {
+	// Runs leave by their own retention; the log keeps its 180 days.
+	// The settlement names a run no store holds anymore, and the
+	// entry is still written and still served with the id intact:
+	// run ids are ID-like strings at the write path, never
+	// existence-checked (data-model.md RunLink). The consumer joins
+	// the id against Snapshot.runs and renders the gap as "run
+	// expired" — the log's one job is to keep the link that names
+	// it, so a later existence check would break the edge the
+	// data model promises.
+	d := owningDispatcher(t)
+	s := baseSettlement()
+	s.RunIDs = []string{"luna|gh-hud-1|2026-12-27T09:00:00Z"}
+	if err := d.RecordDecision(s); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	page, err := d.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatalf("ListDecisions: %v", err)
+	}
+	if page.Total != 1 || len(page.Entries) != 1 {
+		t.Fatalf("the page holds %d of %d entries, want the one settlement", len(page.Entries), page.Total)
+	}
+	if got := page.Entries[0]; !slices.Equal(got.RunIDs, s.RunIDs) {
+		t.Errorf("RunIDs = %q, want %q intact: the link outlives the run", got.RunIDs, s.RunIDs)
+	}
+}
+
 func TestRecordDecision_NothingAppliedStaysOffTheLine(t *testing.T) {
 	// A rejected proposal applied nothing, and the entry says so the
 	// one way the data model fixes: applied absent, nil when read
