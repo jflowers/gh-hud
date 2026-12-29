@@ -309,6 +309,24 @@ func supWaitReason(cf *claudeFail, now time.Time, scheduled bool) string {
 	}
 }
 
+// planRateRetry counts and schedules FR-007's rate-limit retry. The
+// count survives within one episode — prev non-nil means the previous
+// wait was the same rate limit under the same episode — and a retry is
+// scheduled only while the count is under the limit and the reported
+// reset time is present, valid, and still ahead. It reports whether
+// this wait is a scheduled retry.
+func planRateRetry(w *supWait, prev *supWait, cf *claudeFail, now time.Time) bool {
+	w.rateRetries = 1
+	if prev != nil {
+		w.rateRetries = prev.rateRetries + 1
+	}
+	if w.rateRetries > rateRetryLimit || !cf.reset.present || !cf.reset.valid || !cf.reset.at.After(now) {
+		return false
+	}
+	w.retryAt = scheduleRetry(cf.reset.at, now)
+	return true
+}
+
 // waitSupervisorFailure records a Claude harness failure (FR-005): the
 // case waits for the owner with the reason, no proposal is filed — a
 // no-answer escalation would read as an answer the run never gave —
@@ -329,15 +347,11 @@ func (d *Dispatcher) waitSupervisorFailure(c Case, cf *claudeFail) {
 	w := supWait{code: cf.code, kind: cf.kind, facts: c.CaseFacts, at: now}
 	scheduled := false
 	if cf.code == failRateLimited {
-		if prev, ok := d.supWaiting[c.ID]; ok && prev.code == failRateLimited && prev.facts.equal(c.CaseFacts) {
-			w.rateRetries = prev.rateRetries + 1
-		} else {
-			w.rateRetries = 1
+		var prev *supWait
+		if p, ok := d.supWaiting[c.ID]; ok && p.code == failRateLimited && p.facts.equal(c.CaseFacts) {
+			prev = &p
 		}
-		scheduled = w.rateRetries <= rateRetryLimit && cf.reset.present && cf.reset.valid && cf.reset.at.After(now)
-		if scheduled {
-			w.retryAt = scheduleRetry(cf.reset.at, now)
-		}
+		scheduled = planRateRetry(&w, prev, cf, now)
 	}
 	w.reason = supWaitReason(cf, now, scheduled)
 	delete(d.supRunning, c.ID)
@@ -403,15 +417,11 @@ func (d *Dispatcher) waitSupervisorItemLocked(kind, item, runID string, cf *clau
 	w := supItemWait{supWait: supWait{code: cf.code, kind: cf.kind, at: now}, item: item, runID: runID}
 	scheduled := false
 	if cf.code == failRateLimited {
-		if prev, ok := d.supItemWaiting[key]; ok && prev.code == failRateLimited && prev.runID == runID {
-			w.rateRetries = prev.rateRetries + 1
-		} else {
-			w.rateRetries = 1
+		var prev *supWait
+		if p, ok := d.supItemWaiting[key]; ok && p.code == failRateLimited && p.runID == runID {
+			prev = &p.supWait
 		}
-		scheduled = w.rateRetries <= rateRetryLimit && cf.reset.present && cf.reset.valid && cf.reset.at.After(now)
-		if scheduled {
-			w.retryAt = scheduleRetry(cf.reset.at, now)
-		}
+		scheduled = planRateRetry(&w.supWait, prev, cf, now)
 	}
 	w.reason = supWaitReason(cf, now, scheduled)
 	if d.supItemWaiting == nil {
@@ -511,6 +521,33 @@ func (d *Dispatcher) superviseRuns() []string {
 		return notes
 	}
 	cases := d.train.openCases()
+	changed := d.pruneSupervisorWorkLocked(cases)
+	if gn := d.fileGateProposalsLocked(cases, time.Now()); len(gn) > 0 {
+		notes, changed = append(notes, gn...), true
+	}
+	if d.o().Supervisor.Enabled {
+		for _, c := range cases {
+			if len(d.supRunning) >= supervisorMaxRunning {
+				break
+			}
+			if note, started := d.startSupervisorCaseLocked(c); started {
+				notes = append(notes, note)
+				changed = true
+			}
+		}
+	}
+	if changed {
+		d.saveProposalsLocked()
+		d.resupLocked()
+	}
+	return notes
+}
+
+// pruneSupervisorWorkLocked drops the proposals and waits whose case
+// closed, got decided or changed facts (FR-005) — a wait over is over,
+// and the next failure starts a fresh episode with FR-007's rate count
+// at zero — and reports whether anything moved. mu held.
+func (d *Dispatcher) pruneSupervisorWorkLocked(cases []Case) bool {
 	byID := map[string]Case{}
 	for _, c := range cases {
 		byID[c.ID] = c
@@ -521,9 +558,6 @@ func (d *Dispatcher) superviseRuns() []string {
 		return !ok || !p.Decision.Facts.equal(c.CaseFacts)
 	})
 	changed := len(d.proposals) != n
-	// A wait whose case closed, got decided, or whose facts moved on is
-	// over: the next failure starts a fresh episode, FR-007's rate count
-	// with it.
 	for id, w := range d.supWaiting {
 		c, ok := byID[id]
 		if !ok || c.Decision != nil || !w.facts.equal(c.CaseFacts) {
@@ -531,58 +565,59 @@ func (d *Dispatcher) superviseRuns() []string {
 			changed = true
 		}
 	}
-	if gn := d.fileGateProposalsLocked(cases, time.Now()); len(gn) > 0 {
-		notes, changed = append(notes, gn...), true
+	return changed
+}
+
+// startSupervisorCaseLocked starts a supervisor run on c when nothing
+// holds it — a decision, a proposal for its facts, a run in flight, or
+// a wait not yet ready (FR-007) — and returns the run's note. The run
+// is marked in flight before it starts, so supervisorMaxRunning counts
+// it; the second return says whether a run started at all. mu held.
+func (d *Dispatcher) startSupervisorCaseLocked(c Case) (string, bool) {
+	if c.Check == gateCaseCheck && c.Kind == CaseFullsend {
+		return "", false // gh-hud's own proposal, never the supervisor's
 	}
-	if d.o().Supervisor.Enabled {
-		for _, c := range cases {
-			if len(d.supRunning) >= supervisorMaxRunning {
-				break
-			}
-			if c.Check == gateCaseCheck && c.Kind == CaseFullsend {
-				continue // gh-hud's own proposal, never the supervisor's
-			}
-			if c.Decision != nil || d.supRunning[c.ID] || slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
-				continue
-			}
-			if w, ok := d.supWaiting[c.ID]; ok && !w.ready(time.Now()) {
-				continue // FR-007: a rate limit waits for its reset, or for you
-			}
-			if d.supRunning == nil {
-				d.supRunning = map[string]bool{}
-			}
-			d.supRunning[c.ID] = true
-			changed = true
-			if c.Kind == CaseFullsend && c.Check == threadsCheck {
-				notes = append(notes, fmt.Sprintf("supervisor: answering fullsend's needs_human threads on %s#%d", c.Repo, c.PR))
-				go d.runThreadsCase(c)
-				continue
-			}
-			if c.Kind == CaseFullsend {
-				notes = append(notes, fmt.Sprintf("supervisor: looking at %s#%d (%s)", c.Repo, c.PR, c.Check))
-				go d.runFullsendCase(c)
-				continue
-			}
-			if c.Kind == CaseReleaseDue {
-				notes = append(notes, fmt.Sprintf("supervisor: a release of %s is due; looking at what's in flight", c.Repo))
-				go d.runReleaseCase(c, d.train.release[c.ID])
-				continue
-			}
-			if c.Kind == CaseReviewReply {
-				notes = append(notes, fmt.Sprintf("supervisor: drafting replies on %s#%d", c.Repo, c.PR))
-				go d.runReviewCase(c)
-				continue
-			}
-			brief := supervisorBrief(c, d.train.items, time.Now())
-			notes = append(notes, fmt.Sprintf("supervisor: looking at %s %s", c.Repo, c.Check))
-			go d.runCase(c, brief)
-		}
+	if c.Decision != nil || d.supRunning[c.ID] || slices.ContainsFunc(d.proposals, func(p Proposal) bool { return p.Decision.Case == c.ID }) {
+		return "", false
 	}
-	if changed {
-		d.saveProposalsLocked()
-		d.resupLocked()
+	if w, ok := d.supWaiting[c.ID]; ok && !w.ready(time.Now()) {
+		return "", false // FR-007: a rate limit waits for its reset, or for you
 	}
-	return notes
+	if d.supRunning == nil {
+		d.supRunning = map[string]bool{}
+	}
+	d.supRunning[c.ID] = true
+	return d.launchSupervisorRunLocked(c), true
+}
+
+// launchSupervisorRunLocked starts c's run goroutine and returns its
+// note: each case kind its own flow. mu held; the train is the pass's
+// own snapshot, so the goroutine may outlive the lock.
+func (d *Dispatcher) launchSupervisorRunLocked(c Case) string {
+	if c.Kind == CaseFullsend && c.Check == threadsCheck {
+		note := fmt.Sprintf("supervisor: answering fullsend's needs_human threads on %s#%d", c.Repo, c.PR)
+		go d.runThreadsCase(c)
+		return note
+	}
+	if c.Kind == CaseFullsend {
+		note := fmt.Sprintf("supervisor: looking at %s#%d (%s)", c.Repo, c.PR, c.Check)
+		go d.runFullsendCase(c)
+		return note
+	}
+	if c.Kind == CaseReleaseDue {
+		note := fmt.Sprintf("supervisor: a release of %s is due; looking at what's in flight", c.Repo)
+		go d.runReleaseCase(c, d.train.release[c.ID])
+		return note
+	}
+	if c.Kind == CaseReviewReply {
+		note := fmt.Sprintf("supervisor: drafting replies on %s#%d", c.Repo, c.PR)
+		go d.runReviewCase(c)
+		return note
+	}
+	brief := supervisorBrief(c, d.train.items, time.Now())
+	note := fmt.Sprintf("supervisor: looking at %s %s", c.Repo, c.Check)
+	go d.runCase(c, brief)
+	return note
 }
 
 // runCase runs the supervisor on one case and files its proposal.
@@ -1274,6 +1309,37 @@ type agentRun struct {
 	harness string
 }
 
+// prepareOpencodeSupervisor lays out the opencode supervisor's
+// directories and config files — the agents dir, the work and runs
+// dirs, the supervisor agent and the auto-question config — and
+// resolves the run seam. Its dirs are 0700: the run's config and work
+// are its own.
+func (d *Dispatcher) prepareOpencodeSupervisor() (work, cfgDir, logs string, run func(ctx context.Context, spec supervisorSpec) ([]byte, error), err error) {
+	base := filepath.Join(d.o().StateDir, supervisorDir)
+	cfgDir = filepath.Join(base, "opencode")
+	work = filepath.Join(base, "work")
+	logs = filepath.Join(base, "runs")
+	for _, dir := range []string{filepath.Join(cfgDir, "agents"), work, logs} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", "", "", nil, err
+		}
+	}
+	agentFile := filepath.Join(cfgDir, "agents", supervisorAgentName+".md")
+	if err := ensureSupervisorFile(agentFile, supervisorAgentMD, "can't write the supervisor agent"); err != nil {
+		return "", "", "", nil, err
+	}
+	aqFile := filepath.Join(cfgDir, autoQuestionFile)
+	aq := supervisorAutoQuestion(d.o().Supervisor)
+	if err := ensureSupervisorFile(aqFile, aq, "can't write the supervisor's auto-question config"); err != nil {
+		return "", "", "", nil, err
+	}
+	run = d.supervisorRun
+	if run == nil {
+		run = runOpencodeSupervisor
+	}
+	return work, cfgDir, logs, run, nil
+}
+
 func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id string, check func(out []byte) error) (agentRun, error) {
 	harness, model := d.supervisorHarness(kind)
 	if harness == config.AgentClaude {
@@ -1292,27 +1358,9 @@ func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id 
 	if harness != config.AgentOpencode {
 		return agentRun{}, fmt.Errorf("the %s supervisor is set to the %s harness, which this build can't run; it refused rather than fall back to opencode", kind, harness)
 	}
-	base := filepath.Join(d.o().StateDir, supervisorDir)
-	cfgDir := filepath.Join(base, "opencode")
-	work := filepath.Join(base, "work")
-	logs := filepath.Join(base, "runs")
-	for _, dir := range []string{filepath.Join(cfgDir, "agents"), work, logs} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return agentRun{}, err
-		}
-	}
-	agentFile := filepath.Join(cfgDir, "agents", supervisorAgentName+".md")
-	if err := ensureSupervisorFile(agentFile, supervisorAgentMD, "can't write the supervisor agent"); err != nil {
+	work, cfgDir, logs, run, err := d.prepareOpencodeSupervisor()
+	if err != nil {
 		return agentRun{}, err
-	}
-	aqFile := filepath.Join(cfgDir, autoQuestionFile)
-	aq := supervisorAutoQuestion(d.o().Supervisor)
-	if err := ensureSupervisorFile(aqFile, aq, "can't write the supervisor's auto-question config"); err != nil {
-		return agentRun{}, err
-	}
-	run := d.supervisorRun
-	if run == nil {
-		run = runOpencodeSupervisor
 	}
 	logPath := filepath.Join(logs, time.Now().UTC().Format("20060102T150405")+"-"+id+".jsonl")
 	defer pruneLogs(logs)

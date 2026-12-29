@@ -1342,15 +1342,86 @@ func checkClaimedCommands(cmds []string) error {
 	return errors.Join(refused...)
 }
 
+// claimRepoFlag takes the -R flag at argv[i]: exactly once, with a
+// valid owner/repo after it. It returns the repo named and the index of
+// the value it consumed.
+func claimRepoFlag(argv []string, i int, repo string, refuse func(string) error) (string, int, error) {
+	if repo != "" {
+		return "", 0, refuse("-R appears twice")
+	}
+	if i+1 >= len(argv) {
+		return "", 0, refuse("-R needs an owner/repo after it")
+	}
+	repo = argv[i+1]
+	if !validGHRepo(repo) {
+		return "", 0, refuse("the -R value isn't a valid owner/repo")
+	}
+	return repo, i + 1, nil
+}
+
+// claimBranchFlag takes the --branch flag at argv[i]: only on gh run
+// list, and only as "--branch main". It returns the index of the value
+// it consumed.
+func claimBranchFlag(argv []string, i int, flags ghReadFlags, refuse func(string) error) (int, error) {
+	if !flags.branchMain {
+		return 0, refuse("--branch belongs to gh run list alone")
+	}
+	if i+1 >= len(argv) || argv[i+1] != "main" {
+		return 0, refuse("--branch takes only main")
+	}
+	return i + 1, nil
+}
+
+// claimParts walks the argument vector past the subcommand — the parts
+// a claimed command may carry (FR-003): -R exactly once with a valid
+// owner/repo, --log-failed only on gh run view, --branch only as
+// "--branch main" on gh run list, and beyond those at most the one
+// positional id or branch name, each a valid selector. It returns the
+// repo -R named, or the refusal a part that breaks the rule earns.
+func claimParts(argv []string, flags ghReadFlags, refuse func(string) error) (string, error) {
+	repo := ""
+	selectors := 0
+	for i := 3; i < len(argv); i++ {
+		tok := argv[i]
+		switch {
+		case tok == "-R":
+			r, next, err := claimRepoFlag(argv, i, repo, refuse)
+			if err != nil {
+				return "", err
+			}
+			repo, i = r, next
+		case tok == "--log-failed":
+			if !flags.logFailed {
+				return "", refuse("--log-failed belongs to gh run view alone")
+			}
+		case tok == "--branch":
+			next, err := claimBranchFlag(argv, i, flags, refuse)
+			if err != nil {
+				return "", err
+			}
+			i = next
+		case strings.HasPrefix(tok, "-"):
+			return "", refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view) and --branch main (on gh run list) are")
+		default:
+			selectors++
+			if selectors > flags.selectors {
+				return "", refuse("a command takes at most one id or branch name")
+			}
+			if !validSelector(tok) {
+				return "", refuse("that id or branch name isn't valid")
+			}
+		}
+	}
+	return repo, nil
+}
+
 // checkClaimedCommand refuses one claimed command when it isn't a shape
 // the read-only set allows (FR-003). The command is treated as an
 // argument vector — Fields splits it, nothing is ever shell-evaluated —
 // and the checks run in the order the requirement states them:
 // metacharacters on the raw string first, so a smuggled second command
-// can't survive to the argv checks; then the set; then the parts — -R
-// exactly once with a valid owner/repo, at most the one positional id or
-// branch name, and beyond those only the two flags the supervisor's own
-// instructions use, on the commands that use them. The refusal names the
+// can't survive to the argv checks; then the set; then the parts, which
+// claimParts holds to the shapes above. The refusal names the
 // rule and the command, sanitized and quoted, and takes the one retry
 // every refused answer gets.
 func checkClaimedCommand(cmd string) error {
@@ -1372,46 +1443,9 @@ func checkClaimedCommand(cmd string) error {
 	if !ok {
 		return refuse(ghReadOnlyWhy)
 	}
-	var repo string
-	selectors := 0
-	for i := 3; i < len(argv); i++ {
-		tok := argv[i]
-		switch {
-		case tok == "-R":
-			if repo != "" {
-				return refuse("-R appears twice")
-			}
-			if i+1 >= len(argv) {
-				return refuse("-R needs an owner/repo after it")
-			}
-			i++
-			repo = argv[i]
-			if !validGHRepo(repo) {
-				return refuse("the -R value isn't a valid owner/repo")
-			}
-		case tok == "--log-failed":
-			if !flags.logFailed {
-				return refuse("--log-failed belongs to gh run view alone")
-			}
-		case tok == "--branch":
-			if !flags.branchMain {
-				return refuse("--branch belongs to gh run list alone")
-			}
-			if i+1 >= len(argv) || argv[i+1] != "main" {
-				return refuse("--branch takes only main")
-			}
-			i++
-		case strings.HasPrefix(tok, "-"):
-			return refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view) and --branch main (on gh run list) are")
-		default:
-			selectors++
-			if selectors > flags.selectors {
-				return refuse("a command takes at most one id or branch name")
-			}
-			if !validSelector(tok) {
-				return refuse("that id or branch name isn't valid")
-			}
-		}
+	repo, err := claimParts(argv, flags, refuse)
+	if err != nil {
+		return err
 	}
 	if repo == "" {
 		return refuse("name the repo with -R owner/repo")

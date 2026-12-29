@@ -64,65 +64,114 @@ func (d *Dispatcher) epicReviewsLocked() {
 	// would review: the sweep below keys an item wait's life on it.
 	live := map[string]string{}
 	for i := range d.epics {
-		e := &d.epics[i]
-		if e.State != epic.StateApproved || e.Plan == nil || e.Plan.Stale || e.Approved == nil || e.ApprovedPlan != e.Plan.ID {
-			continue
-		}
-		for _, n := range e.Plan.Nodes {
-			if n.State != epic.NodeReady || d.epicReviewing[n.Ref] {
-				continue
-			}
-			rec, ok := lastPieceRecord(d.pieceRecordsLocked(), n.Ref, *e.Approved)
-			if !ok || rec.FinishedAt == nil && rec.ExitCode == nil {
-				continue // never ran, or still running
-			}
-			end := recordEnd(rec)
-			if unread(rec) && time.Since(end) < epicUnreadWait {
-				continue // its machine didn't answer yet; the outcome may still come
-			}
-			if !e.CheckedAt.After(end) {
-				continue // GitHub hasn't been asked since it ended
-			}
-			id := runID(rec)
-			if r, ok := e.Report(n.Ref); ok && r.RunID == id && (r.Verdict != epic.VerdictReviewing || !sup || rec.HumanNeeded) {
-				continue // reviewed; one still "reviewing" after a restart is asked again
-			}
-			live[n.Ref] = id
-			// supervisor-claude-backend-FR-005/FR-007: a Claude failure
-			// on this run waits — the next pass re-asks it when the wait
-			// is ready, the same contract a case gets. A run that moved
-			// on ends the episode and the re-ask starts fresh.
-			if w, ok := d.supItemWaiting[supItemKey(supKindPiece, n.Ref)]; ok {
-				if w.runID != id {
-					delete(d.supItemWaiting, supItemKey(supKindPiece, n.Ref))
-				} else if !w.ready(time.Now()) {
-					continue
-				}
-			}
-			rep := epic.Report{Piece: n.Ref, RunID: id, On: runOn(rec.Machine, rec.Workspace),
-				Status: string(runStatus(rec, false, false)), Finished: end,
-				Summary: clipKeep(rec.Summary, reportSummaryMax), Reason: firstOf(rec.FinishError, rec.FailReason)}
-			if rec.HumanNeeded {
-				// The agent already handed the decision to a person; there's
-				// nothing for the supervisor to judge.
-				rep.Verdict, rep.Why = epic.VerdictHuman, "the agent asked a person to decide (see its comment on the issue)"
-			} else if !sup {
-				rep.Verdict = epic.VerdictNone
-			}
-			e.Reports = slices.DeleteFunc(e.Reports, func(r epic.Report) bool { return r.Piece == n.Ref })
-			e.Reports = append(e.Reports, rep)
+		if d.reviewPieceRunsLocked(&d.epics[i], sup, live) {
 			changed = true
-			if sup && !rec.HumanNeeded {
-				d.epicReviewing[n.Ref] = true
-				ce := cloneEpic(*e)
-				d.goEpic(func() { d.reviewPiece(ce, n, rec, rep) })
-			}
 		}
 	}
-	// Piece waits whose episode is over are dropped: the piece was
-	// reviewed or its run was replaced, its epic stopped being approved,
-	// or it left the plan. One still in flight keeps its wait — the
-	// retry it is running needs the rate count.
+	d.prunePieceWaitsLocked(live)
+	if changed {
+		d.saveEpicsLocked()
+	}
+}
+
+// reviewPieceRunsLocked walks one approved epic's ready pieces and
+// starts the reviews that are due, reporting whether the epic changed.
+// It skips every epic that isn't approved-as-read: not approved, no
+// plan, a stale plan, an approval that names another plan. mu held.
+func (d *Dispatcher) reviewPieceRunsLocked(e *epic.Epic, sup bool, live map[string]string) bool {
+	if e.State != epic.StateApproved || e.Plan == nil || e.Plan.Stale || e.Approved == nil || e.ApprovedPlan != e.Plan.ID {
+		return false
+	}
+	changed := false
+	recs := d.pieceRecordsLocked()
+	for _, n := range e.Plan.Nodes {
+		rec, end, id, ok := d.pieceRunToReview(e, n, recs, sup)
+		if !ok {
+			continue
+		}
+		live[n.Ref] = id
+		if d.pieceWaitHoldsLocked(n.Ref, id) {
+			continue
+		}
+		d.startPieceReviewLocked(e, n, rec, end, id, sup)
+		changed = true
+	}
+	return changed
+}
+
+// pieceRunToReview is the piece's run this pass would review, when
+// there is one: a ready piece not already being reviewed, whose newest
+// issue run ended — past the unread window, checked against GitHub
+// since — that no report covers yet, unless the run needed a person.
+// mu held.
+func (d *Dispatcher) pieceRunToReview(e *epic.Epic, n epic.Node, recs []Record, sup bool) (Record, time.Time, string, bool) {
+	if n.State != epic.NodeReady || d.epicReviewing[n.Ref] {
+		return Record{}, time.Time{}, "", false
+	}
+	rec, ok := lastPieceRecord(recs, n.Ref, *e.Approved)
+	if !ok || rec.FinishedAt == nil && rec.ExitCode == nil {
+		return Record{}, time.Time{}, "", false // never ran, or still running
+	}
+	end := recordEnd(rec)
+	if unread(rec) && time.Since(end) < epicUnreadWait {
+		return Record{}, time.Time{}, "", false // its machine didn't answer yet; the outcome may still come
+	}
+	if !e.CheckedAt.After(end) {
+		return Record{}, time.Time{}, "", false // GitHub hasn't been asked since it ended
+	}
+	id := runID(rec)
+	if r, ok := e.Report(n.Ref); ok && r.RunID == id && (r.Verdict != epic.VerdictReviewing || !sup || rec.HumanNeeded) {
+		return Record{}, time.Time{}, "", false // reviewed; one still "reviewing" after a restart is asked again
+	}
+	return rec, end, id, true
+}
+
+// pieceWaitHoldsLocked says whether a Claude wait holds the piece's
+// review this pass (supervisor-claude-backend-FR-005/FR-007): a wait
+// from another run is a stale episode — dropped, and the re-ask starts
+// fresh — while one not yet ready holds the re-ask for its reset. mu
+// held.
+func (d *Dispatcher) pieceWaitHoldsLocked(ref, id string) bool {
+	if w, ok := d.supItemWaiting[supItemKey(supKindPiece, ref)]; ok {
+		if w.runID != id {
+			delete(d.supItemWaiting, supItemKey(supKindPiece, ref))
+		} else if !w.ready(time.Now()) {
+			return true
+		}
+	}
+	return false
+}
+
+// startPieceReviewLocked files the piece's report for its ended run —
+// verdict human when the agent already handed the decision to a
+// person, none when no supervisor runs — and asks the supervisor to
+// judge it otherwise, in the background on a clone of the epic. mu
+// held; the goroutine outlives the lock.
+func (d *Dispatcher) startPieceReviewLocked(e *epic.Epic, n epic.Node, rec Record, end time.Time, id string, sup bool) {
+	rep := epic.Report{Piece: n.Ref, RunID: id, On: runOn(rec.Machine, rec.Workspace),
+		Status: string(runStatus(rec, false, false)), Finished: end,
+		Summary: clipKeep(rec.Summary, reportSummaryMax), Reason: firstOf(rec.FinishError, rec.FailReason)}
+	if rec.HumanNeeded {
+		// The agent already handed the decision to a person; there's
+		// nothing for the supervisor to judge.
+		rep.Verdict, rep.Why = epic.VerdictHuman, "the agent asked a person to decide (see its comment on the issue)"
+	} else if !sup {
+		rep.Verdict = epic.VerdictNone
+	}
+	e.Reports = slices.DeleteFunc(e.Reports, func(r epic.Report) bool { return r.Piece == n.Ref })
+	e.Reports = append(e.Reports, rep)
+	if sup && !rec.HumanNeeded {
+		d.epicReviewing[n.Ref] = true
+		ce := cloneEpic(*e)
+		d.goEpic(func() { d.reviewPiece(ce, n, rec, rep) })
+	}
+}
+
+// prunePieceWaitsLocked drops the piece waits whose episode is over:
+// the piece was reviewed or its run was replaced, its epic stopped
+// being approved, or it left the plan. One still in flight keeps its
+// wait — the retry it is running needs the rate count. mu held.
+func (d *Dispatcher) prunePieceWaitsLocked(live map[string]string) {
 	for k, w := range d.supItemWaiting {
 		if w.kind != supKindPiece || d.epicReviewing[w.item] {
 			continue
@@ -130,9 +179,6 @@ func (d *Dispatcher) epicReviewsLocked() {
 		if live[w.item] != w.runID {
 			delete(d.supItemWaiting, k)
 		}
-	}
-	if changed {
-		d.saveEpicsLocked()
 	}
 }
 

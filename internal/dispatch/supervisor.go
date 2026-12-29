@@ -410,50 +410,58 @@ func (tp *trainPlan) openCases() []Case {
 			if dec, ok := tp.live[c.ID]; ok {
 				c.Decision = &dec
 			}
-			if st, ok := tp.sup[c.ID]; ok {
-				c.Supervising, c.Proposal = st.running, st.pending
-				c.waitFields(st)
-			}
+			tp.supCaseState(&c, c.ID)
 			out = append(out, c)
 		}
 	}
 	for id, r := range tp.review {
 		c := Case{ID: id, Kind: CaseReviewReply, Repo: r.Repo, PR: r.Num, CaseFacts: CaseFacts{PRs: []int{r.Num}, Stamp: r.Stamp}}
-		if st, ok := tp.sup[id]; ok {
-			c.Supervising, c.Proposal = st.running, st.pending
-			c.waitFields(st)
-		}
+		tp.supCaseState(&c, id)
 		out = append(out, c)
 	}
 	for id, rc := range tp.release {
 		c := Case{ID: id, Kind: CaseReleaseDue, Repo: rc.Repo, Check: rc.Latest, CaseFacts: releaseCaseFacts(rc)}
-		if st, ok := tp.sup[id]; ok {
-			c.Supervising, c.Proposal = st.running, st.pending
-			c.waitFields(st)
-			if st.answer != nil {
-				dec := st.answer.Decision
-				c.Decision = &dec
-			}
+		if st, ok := tp.supCaseState(&c, id); ok && st.answer != nil {
+			dec := st.answer.Decision
+			c.Decision = &dec
 		}
 		out = append(out, c)
 	}
 	for id, f := range tp.fullsend {
 		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
-		if st, ok := tp.sup[id]; ok {
-			c.Supervising, c.Proposal = st.running, st.pending
-			c.waitFields(st)
-		}
+		tp.supCaseState(&c, id)
 		out = append(out, c)
 	}
-	for i := range out {
-		if c := &out[i]; c.Decision == nil && c.Proposal == nil && !c.Supervising && !c.Waiting {
-			if st := tp.sup[c.ID]; st.settled != nil {
-				c.Note = st.settled.outcome()
-			}
-		}
-	}
+	tp.noteSettled(out)
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// supCaseState carries a case's live supervisor state onto it — a run
+// in flight, the pending proposal, and the wait's fields (FR-005) —
+// and returns the state for callers that need more of it.
+func (tp *trainPlan) supCaseState(c *Case, id string) (supState, bool) {
+	st, ok := tp.sup[id]
+	if !ok {
+		return supState{}, false
+	}
+	c.Supervising, c.Proposal = st.running, st.pending
+	c.waitFields(st)
+	return st, true
+}
+
+// noteSettled carries each case's settled outcome onto it as its note,
+// when nothing live outranks the note.
+func (tp *trainPlan) noteSettled(out []Case) {
+	for i := range out {
+		c := &out[i]
+		if c.Decision != nil || c.Proposal != nil || c.Supervising || c.Waiting {
+			continue
+		}
+		if st := tp.sup[c.ID]; st.settled != nil {
+			c.Note = st.settled.outcome()
+		}
+	}
 }
 
 // Cases returns the open cases from the latest refresh.

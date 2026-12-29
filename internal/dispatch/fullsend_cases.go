@@ -326,15 +326,43 @@ func (a caseAnswer) decision(c Case) (Decision, error) {
 // mode: only /fs-review, which asks fullsend's reviewers again.
 func actsAlone(dec Decision) bool { return dec.Kind == DecideCommand && dec.Command == "/fs-review" }
 
-// runFullsendCase asks the supervisor about a fullsend_pr case and files
-// its answer: an escalation applies at once; a command waits for you, or
-// posts in act mode when it may.
-func (d *Dispatcher) runFullsendCase(c Case) {
+// caseContext is the bounded context a supervisor case runs under: the
+// configured timeout, or ten minutes when none is set.
+func (d *Dispatcher) caseContext() (context.Context, context.CancelFunc) {
 	timeout := time.Duration(d.o().Supervisor.TimeoutSecs) * time.Second
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	return context.WithTimeout(context.Background(), timeout)
+}
+
+// noAnswerDecision is the escalation a case files when the supervisor
+// run produced no answer: it only says so, and never pretends a run
+// that failed answered.
+func noAnswerDecision(c Case, why string) Decision {
+	return Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
+		Summary: "the supervisor found no answer: " + why}
+}
+
+// parseCaseAnswer reads the supervisor's fenced json answer for a
+// fullsend_pr case into a decision.
+func parseCaseAnswer(out []byte, c Case) (Decision, error) {
+	block, err := agentJSON(out)
+	if err != nil {
+		return Decision{}, err
+	}
+	var a caseAnswer
+	if err := json.Unmarshal([]byte(block), &a); err != nil {
+		return Decision{}, fmt.Errorf("the json block doesn't parse: %w", err)
+	}
+	return a.decision(c)
+}
+
+// runFullsendCase asks the supervisor about a fullsend_pr case and files
+// its answer: an escalation applies at once; a command waits for you, or
+// posts in act mode when it may.
+func (d *Dispatcher) runFullsendCase(c Case) {
+	ctx, cancel := d.caseContext()
 	defer cancel()
 
 	p := Proposal{ID: proposalID(c, time.Now()), Created: time.Now()}
@@ -344,19 +372,12 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 	it, ok := caseItem(tp, c)
 	if !ok {
 		p.NoAnswer, p.Note = true, "the PR isn't in the latest refresh"
-		dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts, Summary: "the supervisor found no answer: " + p.Note}
+		dec = noAnswerDecision(c, p.Note)
 	} else {
 		var err error
 		run, err = d.askAgent(ctx, supKindCase, c.Repo, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), func(out []byte) error {
-			block, err := agentJSON(out)
-			if err != nil {
-				return err
-			}
-			var a caseAnswer
-			if err := json.Unmarshal([]byte(block), &a); err != nil {
-				return fmt.Errorf("the json block doesn't parse: %w", err)
-			}
-			dec, err = a.decision(c)
+			var err error
+			dec, err = parseCaseAnswer(out, c)
 			return err
 		})
 		if err != nil {
@@ -369,12 +390,20 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 				return
 			}
 			p.NoAnswer, p.Note = true, err.Error()
-			dec = Decision{Case: c.ID, Kind: DecideEscalate, By: supervisorAgentName, Facts: c.CaseFacts,
-				Summary: "the supervisor found no answer: " + clip(err.Error(), 200)}
+			dec = noAnswerDecision(c, clip(err.Error(), 200))
 		}
 	}
 	p.Log, p.Usage, p.Harness = run.log, run.usage, run.harness
 	p.Decision = dec
+	d.applyFullsendDecision(ctx, dec, &p)
+	d.fileProposal(c, p)
+}
+
+// applyFullsendDecision sets the proposal's status from the answer: an
+// escalation only says so, a dispatch runs at once, and a command runs
+// at once only in act mode when it may act alone. An apply that fails
+// refuses the proposal with the error.
+func (d *Dispatcher) applyFullsendDecision(ctx context.Context, dec Decision, p *Proposal) {
 	p.Status = ProposalPending
 	switch {
 	case dec.Kind == DecideEscalate:
@@ -390,16 +419,6 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 			p.Status, p.Note = ProposalRefused, err.Error()
 		}
 	}
-
-	d.mu.Lock()
-	delete(d.supRunning, c.ID)
-	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
-	d.proposals = slices.DeleteFunc(d.proposals, func(o Proposal) bool { return o.Decision.Case == c.ID })
-	d.proposals = append(d.proposals, p)
-	d.supNotes = append(d.supNotes, proposalNote(p, c))
-	d.saveProposalsLocked()
-	d.resupLocked()
-	d.mu.Unlock()
 }
 
 // caseItem is a fullsend_pr case's PR as the latest refresh has it.
@@ -490,44 +509,94 @@ func (d *Dispatcher) fullsendCaseStage(it model.Item) (Stage, bool) {
 		return Stage{}, false
 	}
 	if st, ok := tp.sup[id]; ok {
-		switch {
-		case st.pending != nil && fc.Label == threadsCheck:
-			return Stage{Kind: StageNeedsYou, Reason: "approve: " + answerWords(st.pending.Decision) + "?"}, true
-		case st.pending != nil:
-			return Stage{Kind: StageNeedsYou, Reason: "approve: " + clip(st.pending.Decision.Command, 120) + "?"}, true
-		case st.running:
-			return Stage{Kind: StageWait, Reason: "supervisor looking (" + fc.Label + ")"}, true
-		case st.waiting != nil:
-			return Stage{Kind: StageWait, Reason: clip(st.waiting.reason, 120)}, true
+		if s, live := fullsendSupStage(st, fc.Label); live {
+			return s, true
 		}
 	}
+	return fullsendProposalStage(d.lastCaseProposal(id, fc.Stamp), fc.Label)
+}
+
+// fullsendSupStage is the stage a case shows while the supervisor works
+// it: a pending answer needs you, and a run or a wait is a wait. The
+// second return is false when the state has nothing live to show.
+func fullsendSupStage(st supState, label string) (Stage, bool) {
+	switch {
+	case st.pending != nil && label == threadsCheck:
+		return Stage{Kind: StageNeedsYou, Reason: "approve: " + answerWords(st.pending.Decision) + "?"}, true
+	case st.pending != nil:
+		return Stage{Kind: StageNeedsYou, Reason: "approve: " + clip(st.pending.Decision.Command, 120) + "?"}, true
+	case st.running:
+		return Stage{Kind: StageWait, Reason: "supervisor looking (" + label + ")"}, true
+	case st.waiting != nil:
+		return Stage{Kind: StageWait, Reason: clip(st.waiting.reason, 120)}, true
+	}
+	return Stage{}, false
+}
+
+// lastCaseProposal is the newest proposal for the case's current facts.
+func (d *Dispatcher) lastCaseProposal(id, stamp string) *Proposal {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	var last *Proposal
 	for i := range d.proposals {
-		if p := d.proposals[i]; p.Decision.Case == id && p.Decision.Facts.Stamp == fc.Stamp {
+		if p := d.proposals[i]; p.Decision.Case == id && p.Decision.Facts.Stamp == stamp {
 			last = &p
 		}
 	}
-	d.mu.Unlock()
-	switch {
-	case last == nil && fc.Label == gateCaseCheck:
-		return Stage{Kind: StageNeedsYou, Reason: fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds", gateRounds)}, true
-	case last == nil:
-		return Stage{Kind: StageNeedsYou, Reason: "fullsend waits for a maintainer (" + fc.Label + ")"}, true
-	case last.Decision.Kind == DecideEscalate:
-		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
-	case (last.Status == ProposalApplied || last.Status == ProposalApproved) && fc.Label == threadsCheck:
-		return Stage{Kind: StageWait, Reason: clip(last.Note, 120)}, true
-	case (last.Status == ProposalApplied || last.Status == ProposalApproved) && last.Decision.Kind == DecideDispatch:
-		return Stage{Kind: StageWait, Reason: "dispatched " + last.Decision.Command + " (supervisor)"}, true
-	case last.Status == ProposalApplied || last.Status == ProposalApproved:
-		return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}, true
-	case last.Status == ProposalRejected && last.Decision.By == gateProposer:
-		return Stage{Kind: StageNeedsYou, Reason: "uf review: yours (you rejected another /fs-fix)"}, true
-	case last.Status == ProposalRejected:
-		return Stage{Kind: StageNeedsYou, Reason: fc.Label + ": yours (you rejected the supervisor's answer)"}, true
+	return last
+}
+
+// applied reports whether a proposal's answer ran: you approved it, or
+// it never needed approval.
+func (p Proposal) applied() bool {
+	return p.Status == ProposalApplied || p.Status == ProposalApproved
+}
+
+// fullsendProposalStage is the stage from the case's last proposal for
+// its current facts, or from the label when there is none.
+func fullsendProposalStage(last *Proposal, label string) (Stage, bool) {
+	if last == nil {
+		return fullsendNoProposalStage(label), true
 	}
-	return Stage{Kind: StageNeedsYou, Reason: fc.Label + ": " + last.Note}, true
+	if last.Decision.Kind == DecideEscalate {
+		return Stage{Kind: StageNeedsYou, Reason: last.Decision.Summary}, true
+	}
+	if last.applied() {
+		return fullsendAppliedStage(last, label), true
+	}
+	if last.Status == ProposalRejected {
+		return fullsendRejectedStage(last, label), true
+	}
+	return Stage{Kind: StageNeedsYou, Reason: label + ": " + last.Note}, true
+}
+
+// fullsendNoProposalStage is the stage a case shows when the supervisor
+// has filed nothing for its current facts.
+func fullsendNoProposalStage(label string) Stage {
+	if label == gateCaseCheck {
+		return Stage{Kind: StageNeedsYou, Reason: fmt.Sprintf("uf review still asks for changes after %d /fs-fix rounds", gateRounds)}
+	}
+	return Stage{Kind: StageNeedsYou, Reason: "fullsend waits for a maintainer (" + label + ")"}
+}
+
+// fullsendAppliedStage is the stage a case shows while its answer runs.
+func fullsendAppliedStage(last *Proposal, label string) Stage {
+	switch {
+	case label == threadsCheck:
+		return Stage{Kind: StageWait, Reason: clip(last.Note, 120)}
+	case last.Decision.Kind == DecideDispatch:
+		return Stage{Kind: StageWait, Reason: "dispatched " + last.Decision.Command + " (supervisor)"}
+	}
+	return Stage{Kind: StageWait, Reason: "posted " + clip(last.Decision.Command, 80) + "; fullsend is on it"}
+}
+
+// fullsendRejectedStage is the stage a case shows when you rejected the
+// supervisor's answer.
+func fullsendRejectedStage(last *Proposal, label string) Stage {
+	if last.Decision.By == gateProposer {
+		return Stage{Kind: StageNeedsYou, Reason: "uf review: yours (you rejected another /fs-fix)"}
+	}
+	return Stage{Kind: StageNeedsYou, Reason: label + ": yours (you rejected the supervisor's answer)"}
 }
 
 // fullsendBrief is the supervisor's prompt for a fullsend_pr case.

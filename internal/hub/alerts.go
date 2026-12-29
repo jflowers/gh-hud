@@ -201,6 +201,22 @@ func (a *Alerter) RunnersDown(downs []dispatch.RunnerDown) []Alert {
 	return out
 }
 
+// noteRunnerFail records one sighting of a runner-failure key and
+// reports whether it is news. The seen set is the Alerter's memory of
+// the last hour of failures — one sighting per (item, kind, code) —
+// so a sighting inside the hour's dedup window is old news, while a
+// fresh key, or one the hour has released, starts its window now.
+func (a *Alerter) noteRunnerFail(key string, now time.Time) bool {
+	if last, ok := a.runnerFails[key]; ok && now.Sub(last) < time.Hour {
+		return false
+	}
+	if a.runnerFails == nil {
+		a.runnerFails = map[string]time.Time{}
+	}
+	a.runnerFails[key] = now
+	return true
+}
+
 // RunnerUnavailable raises #1011's runner-unavailable alert
 // (supervisor-claude-backend-FR-006): a case's supervisor kind can't
 // run at all — the Claude harness failed (FR-005) — and the case waits
@@ -228,13 +244,9 @@ func (a *Alerter) RunnerUnavailable(cases []dispatch.Case, now time.Time) []Aler
 			continue
 		}
 		key := c.ID + "|" + c.WaitKind + "|" + c.WaitCode
-		if last, ok := a.runnerFails[key]; ok && now.Sub(last) < time.Hour {
+		if !a.noteRunnerFail(key, now) {
 			continue
 		}
-		if a.runnerFails == nil {
-			a.runnerFails = map[string]time.Time{}
-		}
-		a.runnerFails[key] = now
 		if !a.notify {
 			continue
 		}

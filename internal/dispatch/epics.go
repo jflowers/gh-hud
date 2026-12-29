@@ -373,38 +373,11 @@ func (d *Dispatcher) epicPass() []string {
 	d.epicNotes = nil
 	due := false
 	for i := range d.epics {
-		e := &d.epics[i]
-		switch {
-		case e.State == epic.StateReading && !d.epicReading[e.Ref]:
-			d.startEpicReadLocked(e.Ref) // e.g. after a restart
-		case e.State == epic.StateError && !d.epicReading[e.Ref]:
-			// supervisor-claude-backend-FR-005/FR-007: a Claude failure
-			// waits — the same contract a case gets. The next pass
-			// retries when the wait is ready: a rate limit after its
-			// clamped delay, anything else at once. An error with no
-			// wait — a GitHub failure, or a restart that lost the
-			// memory-only one — keeps today's behavior: nothing here
-			// retries it.
-			if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && w.ready(time.Now()) {
-				e.State, e.Error = epic.StateReading, ""
-				d.startEpicReadLocked(e.Ref)
-			}
-		case e.Plan != nil && e.State != epic.StateClosed && time.Since(e.CheckedAt) >= epicCheckEvery:
+		if d.epicPassOneLocked(&d.epics[i]) {
 			due = true
 		}
 	}
-	// Epic waits whose epic can no longer retry are over: closed,
-	// re-planned, dropped. One still in error or still reading keeps its
-	// wait — the retry it holds, or is running, needs the rate count.
-	for k, w := range d.supItemWaiting {
-		if w.kind != supKindEpic {
-			continue
-		}
-		if i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == w.item }); i < 0 ||
-			d.epics[i].State != epic.StateError && d.epics[i].State != epic.StateReading {
-			delete(d.supItemWaiting, k)
-		}
-	}
+	d.pruneEpicWaitsLocked()
 	if due && !d.epicChecking {
 		d.epicChecking = true
 		d.goEpic(func() {
@@ -415,6 +388,47 @@ func (d *Dispatcher) epicPass() []string {
 	}
 	d.epicReviewsLocked()
 	return notes
+}
+
+// epicPassOneLocked advances one epic's own state machine and reports
+// whether a status refresh is due for it: a reading epic not actually
+// reading — e.g. after a restart — starts its read; an errored one
+// retries when its wait is ready (supervisor-claude-backend-FR-005/
+// FR-007: a Claude failure waits — the same contract a case gets — and
+// the next pass retries when the wait lifts: a rate limit after its
+// clamped delay, anything else at once; an error with no wait — a
+// GitHub failure, or a restart that lost the memory-only one — keeps
+// today's behavior: nothing here retries it); a plan holding steady
+// past epicCheckEvery is due. mu held.
+func (d *Dispatcher) epicPassOneLocked(e *epic.Epic) bool {
+	switch {
+	case e.State == epic.StateReading && !d.epicReading[e.Ref]:
+		d.startEpicReadLocked(e.Ref) // e.g. after a restart
+	case e.State == epic.StateError && !d.epicReading[e.Ref]:
+		if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && w.ready(time.Now()) {
+			e.State, e.Error = epic.StateReading, ""
+			d.startEpicReadLocked(e.Ref)
+		}
+	case e.Plan != nil && e.State != epic.StateClosed && time.Since(e.CheckedAt) >= epicCheckEvery:
+		return true
+	}
+	return false
+}
+
+// pruneEpicWaitsLocked drops the epic waits whose epic can no longer
+// retry: closed, re-planned, dropped. One still in error or still
+// reading keeps its wait — the retry it holds, or is running, needs
+// the rate count. mu held.
+func (d *Dispatcher) pruneEpicWaitsLocked() {
+	for k, w := range d.supItemWaiting {
+		if w.kind != supKindEpic {
+			continue
+		}
+		if i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == w.item }); i < 0 ||
+			d.epics[i].State != epic.StateError && d.epics[i].State != epic.StateReading {
+			delete(d.supItemWaiting, k)
+		}
+	}
 }
 
 func (d *Dispatcher) startEpicReadLocked(ref string) {
@@ -499,8 +513,18 @@ func (d *Dispatcher) readEpic(ref string) {
 	d.clearSupervisorItemWaitLocked(supKindEpic, ref)
 	e.Plan, e.Error, e.CheckedAt = plan, "", time.Now()
 	e.Changes = nil
-	// Against the plan you approved: rewording alone keeps the approval
-	// (gh-hud#118), anything structural asks you again and says what.
+	diff := d.reappraiseEpicLocked(e, ref, wasApproved, plan)
+	d.epicReadNoteLocked(ref, wasApproved, e, plan, diff)
+	d.saveEpicsLocked()
+}
+
+// reappraiseEpicLocked re-checks a freshly read plan against the one
+// you approved: rewording alone keeps the approval (gh-hud#118) — the
+// approved plan and snapshot move to what was just read — while
+// anything structural asks you again, its changes named on the epic.
+// The state lands approved or planned either way, and the diff it
+// judged returns so the note can quote it. mu held.
+func (d *Dispatcher) reappraiseEpicLocked(e *epic.Epic, ref, wasApproved string, plan *epic.Plan) epic.PlanDiff {
 	var diff epic.PlanDiff
 	if wasApproved != "" && wasApproved != plan.ID && e.ApprovedSnapshot != nil {
 		repo, _, _ := epic.ParseRef(ref)
@@ -517,6 +541,13 @@ func (d *Dispatcher) readEpic(ref string) {
 	} else {
 		e.State = epic.StatePlanned
 	}
+	return diff
+}
+
+// epicReadNoteLocked notes what a fresh read of an epic found: the
+// same plan staying approved, rewording that keeps the approval, a
+// changed plan that waits for you, or a first read. mu held.
+func (d *Dispatcher) epicReadNoteLocked(ref, wasApproved string, e *epic.Epic, plan *epic.Plan, diff epic.PlanDiff) {
 	c := e.Counts()
 	switch {
 	case wasApproved != "" && wasApproved == plan.ID:
@@ -534,7 +565,6 @@ func (d *Dispatcher) readEpic(ref string) {
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: plan read (%d pieces: %d done, %d ready): approve it in the Plan tab (E) or with gh-hud epic approve %s",
 			ref, len(plan.Nodes), c[epic.NodeDone], c[epic.NodeReady], ref))
 	}
-	d.saveEpicsLocked()
 }
 
 // planEpic fetches an epic, has the planner read it, checks the answer and
@@ -770,6 +800,18 @@ func prevSection(prev *epic.Plan, mentioned []string) string {
 // ---------------------------------------------------------------------------
 // status
 
+// epicCheck is what a status refresh learned about one epic: the plan
+// refreshed, whether its body changed since the plan was read, whether
+// the epic issue closed on GitHub, the label holding it ("" for none),
+// and whether the issue was read at all.
+type epicCheck struct {
+	plan   *epic.Plan
+	stale  bool
+	closed bool   // the epic issue is closed on GitHub
+	held   string // the label holding the epic; "" for none
+	read   bool   // the epic issue was read
+}
+
 // checkEpics refreshes every planned epic's status and notices body changes.
 func (d *Dispatcher) checkEpics() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -783,27 +825,7 @@ func (d *Dispatcher) checkEpics() {
 	}
 	d.mu.Unlock()
 
-	type result struct {
-		plan   *epic.Plan
-		stale  bool
-		closed bool   // the epic issue is closed on GitHub
-		held   string // the label holding the epic; "" for none
-		read   bool   // the epic issue was read
-	}
-	results := map[string]result{}
-	for _, e := range todo {
-		repo, _, _ := epic.ParseRef(e.Ref)
-		facts := d.fetchFacts(ctx, e.Plan.Refs())
-		epic.Refresh(e.Plan, repo, facts)
-		r := result{plan: e.Plan, stale: e.Plan.Stale}
-		if iss, err := d.fetchEpicIssue(ctx, e.Ref); err == nil {
-			// A raw hash is what plans read before bodyHash existed hold.
-			r.stale = !bodyMatches(iss.Body, e.Plan.BodyHash) || !slices.Equal(iss.SubIssues, e.Plan.SubIssues)
-			r.closed = iss.State == "CLOSED"
-			r.held, r.read = d.holdLabel(iss.Labels), true
-		}
-		results[e.Ref] = r
-	}
+	results := d.checkEpicPlans(ctx, todo)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -817,40 +839,78 @@ func (d *Dispatcher) checkEpics() {
 		if e.State == epic.StateClosed {
 			continue // finished meanwhile
 		}
-		fresh := r.stale && !e.Plan.Stale
-		r.plan.Stale = r.stale
-		e.Plan, e.CheckedAt = r.plan, time.Now()
-		if r.read && r.held != e.Held {
-			if r.held != "" {
-				d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s has the %s label: none of its pieces start until it's removed", e.Ref, r.held))
-			} else if e.State == epic.StateApproved {
-				d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: the %s label is gone, so its pieces start again", e.Ref, e.Held))
-			}
-			e.Held = r.held
-		}
-		if r.closed {
-			// Closed on GitHub: nothing more starts, and it's no longer
-			// checked. Its plan and progress stay as they were.
-			now := time.Now()
-			e.State, e.Closed, e.ClosedNote = epic.StateClosed, &now, "closed on GitHub"
-			d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s was closed on GitHub: gh-hud stopped working on it", e.Ref))
-			continue
-		}
-		d.noteFinishedLocked(e)
-		if fresh && !d.epicReading[e.Ref] {
-			// supervisor-claude-backend-FR-007: a wait not yet ready
-			// holds this read too — a rate limit waits for its clamped
-			// retry, or for you; the fresh read below is not it.
-			if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && !w.ready(time.Now()) {
-				continue
-			}
-			// Read it again now; its pieces wait until the read ends.
-			d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s changed since its plan was read: reading it again", e.Ref))
-			e.State, e.Error = epic.StateReading, ""
-			d.startEpicReadLocked(e.Ref)
-		}
+		d.applyEpicCheckLocked(e, r)
 	}
 	d.saveEpicsLocked()
+}
+
+// checkEpicPlans refreshes each epic's plan against GitHub — its
+// pieces' status and its own issue — and returns what it learned by
+// ref. A refresh that can't read the issue keeps the plan's own
+// staleness and reads nothing.
+func (d *Dispatcher) checkEpicPlans(ctx context.Context, todo []epic.Epic) map[string]epicCheck {
+	results := map[string]epicCheck{}
+	for _, e := range todo {
+		repo, _, _ := epic.ParseRef(e.Ref)
+		facts := d.fetchFacts(ctx, e.Plan.Refs())
+		epic.Refresh(e.Plan, repo, facts)
+		r := epicCheck{plan: e.Plan, stale: e.Plan.Stale}
+		if iss, err := d.fetchEpicIssue(ctx, e.Ref); err == nil {
+			// A raw hash is what plans read before bodyHash existed hold.
+			r.stale = !bodyMatches(iss.Body, e.Plan.BodyHash) || !slices.Equal(iss.SubIssues, e.Plan.SubIssues)
+			r.closed = iss.State == "CLOSED"
+			r.held, r.read = d.holdLabel(iss.Labels), true
+		}
+		results[e.Ref] = r
+	}
+	return results
+}
+
+// applyEpicCheckLocked carries what a status refresh learned onto the
+// epic: the refreshed plan and its staleness, a hold label come or
+// gone, a close on GitHub, the pieces finished meanwhile, and the
+// fresh read a changed body earns — held by a wait not yet ready
+// (supervisor-claude-backend-FR-007), started otherwise. mu held.
+func (d *Dispatcher) applyEpicCheckLocked(e *epic.Epic, r epicCheck) {
+	fresh := r.stale && !e.Plan.Stale
+	r.plan.Stale = r.stale
+	e.Plan, e.CheckedAt = r.plan, time.Now()
+	if r.read && r.held != e.Held {
+		d.noteHeldLabelLocked(e, r.held)
+		e.Held = r.held
+	}
+	if r.closed {
+		// Closed on GitHub: nothing more starts, and it's no longer
+		// checked. Its plan and progress stay as they were.
+		now := time.Now()
+		e.State, e.Closed, e.ClosedNote = epic.StateClosed, &now, "closed on GitHub"
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s was closed on GitHub: gh-hud stopped working on it", e.Ref))
+		return
+	}
+	d.noteFinishedLocked(e)
+	if fresh && !d.epicReading[e.Ref] {
+		// supervisor-claude-backend-FR-007: a wait not yet ready
+		// holds this read too — a rate limit waits for its clamped
+		// retry, or for you; the fresh read below is not it.
+		if w, ok := d.supItemWaiting[supItemKey(supKindEpic, e.Ref)]; ok && !w.ready(time.Now()) {
+			return
+		}
+		// Read it again now; its pieces wait until the read ends.
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s changed since its plan was read: reading it again", e.Ref))
+		e.State, e.Error = epic.StateReading, ""
+		d.startEpicReadLocked(e.Ref)
+	}
+}
+
+// noteHeldLabelLocked notes a hold label arriving or going: held, its
+// pieces never start; released from an approved plan, they start
+// again. mu held.
+func (d *Dispatcher) noteHeldLabelLocked(e *epic.Epic, held string) {
+	if held != "" {
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s has the %s label: none of its pieces start until it's removed", e.Ref, held))
+	} else if e.State == epic.StateApproved {
+		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: the %s label is gone, so its pieces start again", e.Ref, e.Held))
+	}
 }
 
 // ---------------------------------------------------------------------------

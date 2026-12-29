@@ -473,12 +473,23 @@ func TestRunnerUnavailableAlertsOncePerKey(t *testing.T) {
 	if want := "the supervisor can't run acme/r OSV: claude isn't logged in: please /login"; got[0].Text != want {
 		t.Errorf("text = %q, want %q", got[0].Text, want)
 	}
+	if last, ok := a.runnerFails["shared_failure|acme/r|OSV|case|logged-out"]; !ok || last != t0 {
+		t.Errorf("runnerFails key = %v, ok = %v; want the first sighting at %v", last, ok, t0)
+	}
+	// The whole map after the first sighting: exactly one failure seen,
+	// written at the first pass's time — nothing else tracked.
+	if want := map[string]time.Time{"shared_failure|acme/r|OSV|case|logged-out": t0}; !reflect.DeepEqual(a.runnerFails, want) {
+		t.Errorf("runnerFails = %v, want exactly %v", a.runnerFails, want)
+	}
 
 	// FR-006's scenario: the supervisor retries while still logged out
 	// — a fresh wait, same key — and no second alert is raised.
 	loggedOut.WaitReason = "claude isn't logged in: still down, retrying"
 	if got := a.RunnerUnavailable([]dispatch.Case{loggedOut}, t0.Add(5*time.Minute)); got != nil {
 		t.Errorf("re-alerted within the hour: %q", texts(got))
+	}
+	if last := a.runnerFails["shared_failure|acme/r|OSV|case|logged-out"]; last != t0 {
+		t.Errorf("the retried failure rewrote the key: %v, want %v", last, t0)
 	}
 
 	// A different code is a separate key: news.
@@ -501,6 +512,17 @@ func TestRunnerUnavailableAlertsOncePerKey(t *testing.T) {
 	if got := a.RunnerUnavailable([]dispatch.Case{healed}, t0.Add(90*time.Minute)); got != nil {
 		t.Errorf("healed case alerted: %q", texts(got))
 	}
+
+	// The seen set stays current as the window passes: the logged-out
+	// key — last written by the 61-minute alert, 29 minutes ago —
+	// survives, while the rate-limited key aged out of the prune sweep,
+	// so the map holds only the failures of the last hour.
+	if last := a.runnerFails["shared_failure|acme/r|OSV|case|logged-out"]; last != t0.Add(61*time.Minute) {
+		t.Errorf("logged-out key = %v, want the 61-minute alert time %v", last, t0.Add(61*time.Minute))
+	}
+	if _, ok := a.runnerFails["shared_failure|acme/r|OSV|case|rate-limited"]; ok {
+		t.Error("the rate-limited key outlived the hour it was allowed to silence")
+	}
 }
 
 // The dedup window is also each key's life: a pass after the hour
@@ -518,6 +540,40 @@ func TestRunnerUnavailablePrunesAgedKeys(t *testing.T) {
 	a.RunnerUnavailable(nil, t0.Add(time.Hour))
 	if len(a.runnerFails) != 0 {
 		t.Errorf("runnerFails = %v, want the aged key pruned", a.runnerFails)
+	}
+	// The pruned map is empty as a whole, not just missing the key: the
+	// sweep holds live episodes only.
+	if !reflect.DeepEqual(a.runnerFails, map[string]time.Time{}) {
+		t.Errorf("runnerFails = %v, want the empty map after the prune", a.runnerFails)
+	}
+}
+
+// TestNoteRunnerFail_DedupWindow pins the seen-set primitive FR-006's
+// alert pass leans on: the first sighting of a key is news, a sighting
+// inside the hour is old news, and the hour's passing makes it news
+// again. The map tracks every sighting either way.
+func TestNoteRunnerFail_DedupWindow(t *testing.T) {
+	a := NewAlerter(on())
+	t0 := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	key := "shared_failure|acme/r|OSV|case|logged-out"
+
+	if !a.noteRunnerFail(key, t0) {
+		t.Fatal("the first sighting of a key must be news")
+	}
+	if want := map[string]time.Time{key: t0}; !reflect.DeepEqual(a.runnerFails, want) {
+		t.Errorf("runnerFails = %v, want exactly %v", a.runnerFails, want)
+	}
+	if a.noteRunnerFail(key, t0.Add(5*time.Minute)) {
+		t.Error("a sighting inside the hour is old news")
+	}
+	if last := a.runnerFails[key]; last != t0 {
+		t.Errorf("the old-news sighting rewrote the key: %v, want %v", last, t0)
+	}
+	if !a.noteRunnerFail(key, t0.Add(61*time.Minute)) {
+		t.Error("after the hour the key is news again")
+	}
+	if last := a.runnerFails[key]; last != t0.Add(61*time.Minute) {
+		t.Errorf("runnerFails key = %v, want the fresh sighting at %v", last, t0.Add(61*time.Minute))
 	}
 }
 

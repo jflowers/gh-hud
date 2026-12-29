@@ -462,6 +462,64 @@ func TestEpicReadClaudeFailureWaits(t *testing.T) {
 	}
 }
 
+// The wait FR-005 records on an epic lifts on the next pass when it's
+// ready (supervisor-claude-backend-FR-005: anything but a rate limit
+// retries at once): the epic leaves StateError with the error cleared
+// and its read restarts.
+func TestEpicPassOneLocked_RetriesReadyWait(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{}
+	d := claudeEpicSetup(t, oc, f)
+	if _, err := d.EnrollEpic("acme/app#100"); err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	ref := "acme/app#100"
+	d.mu.Lock()
+	d.epics[0].State = epic.StateError
+	d.epics[0].Error = "claude isn't logged in"
+	delete(d.epicReading, ref) // the failed read finished; only the wait holds
+	if d.supItemWaiting == nil {
+		d.supItemWaiting = map[string]supItemWait{}
+	}
+	d.supItemWaiting[supItemKey(supKindEpic, ref)] = supItemWait{supWait: supWait{code: failLoggedOut, kind: supKindEpic}}
+	due := d.epicPassOneLocked(&d.epics[0])
+	state, errText, reading := d.epics[0].State, d.epics[0].Error, d.epicReading[ref]
+	d.mu.Unlock()
+	if due {
+		t.Error("a retrying epic reported a status refresh due")
+	}
+	if state != epic.StateReading || errText != "" {
+		t.Errorf("epic = %s holding %q, want StateReading with the error cleared", state, errText)
+	}
+	if !reading {
+		t.Error("the ready wait didn't restart the read")
+	}
+}
+
+// A reading epic the dispatcher no longer marks as reading — a restart
+// lost the memory-only map — starts its read again on the next pass.
+func TestEpicPassOneLocked_RestartsStalledRead(t *testing.T) {
+	oc := &fakeSupervisor{}
+	f := &fakeClaudeSupervisor{}
+	d := claudeEpicSetup(t, oc, f)
+	if _, err := d.EnrollEpic("acme/app#100"); err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	ref := "acme/app#100"
+	d.mu.Lock()
+	d.epics[0].State = epic.StateReading
+	delete(d.epicReading, ref)
+	due := d.epicPassOneLocked(&d.epics[0])
+	reading := d.epicReading[ref]
+	d.mu.Unlock()
+	if due {
+		t.Error("a restarting read reported a status refresh due")
+	}
+	if !reading {
+		t.Error("the stalled read didn't restart")
+	}
+}
+
 // A GitHub failure on the read is not a harness failure (FR-005): the
 // epic keeps its own error path — the error is the record, no wait is
 // recorded, nothing alerts, and no claude run ever started. A pass

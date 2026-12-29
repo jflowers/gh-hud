@@ -163,35 +163,50 @@ func makeSupervisorDir(parent, part string) (string, error) {
 	return dir, nil
 }
 
-// WriteSupervisorFile writes dir/name, a file inside the supervisor's
-// config dir (FR-002): a temp file beside the destination — created
-// O_EXCL and O_NOFOLLOW, so a planted link or file is refused rather
-// than followed or truncated — then a rename, which replaces whatever
-// stands at name (a planted symlink included, without following it) and
-// lands the file whole at mode 0600. A crash between the create and the
-// rename strands the temp file, and O_EXCL would then refuse every
-// later write — an isolation failure with no way out — so a temp that
-// is a plain file is removed for exactly one retry; a link or a
-// directory in its place still refuses. name must be a plain file name:
-// the dir it names is the run's own, and a path out of it is refused.
-func WriteSupervisorFile(dir, name string, data []byte) error {
-	if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
-		return fmt.Errorf("supervisor file %q: not a plain file name", name)
-	}
-	dst := filepath.Join(dir, name)
-	tmp := dst + ".tmp"
+// plainFileName says whether name is a plain file name: the dir it names
+// is the run's own, and a path out of it is refused.
+func plainFileName(name string) bool {
+	return name != "" && name == filepath.Base(name) && name != "." && name != ".."
+}
+
+// createSupervisorTemp creates the temp file with O_EXCL and O_NOFOLLOW,
+// so a planted link or file is refused rather than followed or
+// truncated. A crash between the create and the rename strands the temp
+// file, and O_EXCL would then refuse every later write — an isolation
+// failure with no way out — so a temp that is a plain file is removed
+// for exactly one retry; a link or a directory in its place still
+// refuses. Whatever a race puts back before the retry fails O_EXCL
+// again.
+func createSupervisorTemp(tmp string) (*os.File, error) {
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		// The residue is ours only when it is a plain file: a planted
 		// link or directory stays, and the write keeps failing closed
-		// exactly as FR-002 means it to. Whatever a race puts back
-		// before the retry fails O_EXCL again.
+		// exactly as FR-002 means it to.
 		if fi, statErr := os.Lstat(tmp); statErr == nil && fi.Mode().IsRegular() {
 			if rmErr := os.Remove(tmp); rmErr == nil {
 				f, err = os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
 			}
 		}
 	}
+	return f, err
+}
+
+// WriteSupervisorFile writes dir/name, a file inside the supervisor's
+// config dir (FR-002): createSupervisorTemp creates the temp beside the
+// destination — created O_EXCL and O_NOFOLLOW, so a planted link or
+// file is refused rather than followed or truncated — then a rename,
+// which replaces whatever stands at name (a planted symlink included,
+// without following it) and lands the file whole at mode 0600. name must
+// be a plain file name: the dir it names is the run's own, and a path
+// out of it is refused.
+func WriteSupervisorFile(dir, name string, data []byte) error {
+	if !plainFileName(name) {
+		return fmt.Errorf("supervisor file %q: not a plain file name", name)
+	}
+	dst := filepath.Join(dir, name)
+	tmp := dst + ".tmp"
+	f, err := createSupervisorTemp(tmp)
 	if err != nil {
 		return fmt.Errorf("write supervisor file %s: %w", dst, err)
 	}

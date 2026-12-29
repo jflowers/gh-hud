@@ -1058,15 +1058,56 @@ func Load(path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	md, err := toml.Decode(string(data), cfg)
-	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	if err := decodeConfigFile(path, string(data), cfg); err != nil {
+		return nil, err
 	}
-	dispUndecoded, err := decodeDispatch(string(data), cfg)
-	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+	if err := normalizeUpkeep(path, cfg); err != nil {
+		return nil, err
 	}
-	kindsUndecoded, kindsWarns := decodeSupervisorKinds(string(data), &cfg.Supervisor)
+	normalizeRefreshLimits(cfg)
+	if err := validateLabels(path, cfg); err != nil {
+		return nil, err
+	}
+	if err := normalizeModeDefaults(cfg); err != nil {
+		return nil, err
+	}
+	if err := normalizeSupervisorDefaults(cfg); err != nil {
+		return nil, err
+	}
+	normalizeMachineDefaults(cfg)
+	if err := normalizeWorkspace(path, cfg); err != nil {
+		return nil, err
+	}
+	applyRunnerDefaults(cfg)
+	defaultDispatchTasks(cfg)
+	if err := checkAgents(cfg.Agents, cfg.Machines); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	cfg.Warnings = append(cfg.Warnings, checkPipelines(cfg)...)
+	if err := checkByLabel(cfg.Dispatch); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := fillFleet(&cfg.Fleet, cfg.Machines); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// decodeConfigFile decodes the config file's tables into cfg — the
+// reflection decode plus the hand-decoded [dispatch] and
+// [supervisor.kinds] tables — and appends the warnings the file itself
+// asks for: unknown keys, the agents-to-role deprecation, comments
+// that need attention, and the dispatch_instances_only notice.
+func decodeConfigFile(path, data string, cfg *Config) error {
+	md, err := toml.Decode(data, cfg)
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	dispUndecoded, err := decodeDispatch(data, cfg)
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	kindsUndecoded, kindsWarns := decodeSupervisorKinds(data, &cfg.Supervisor)
 	if len(kindsWarns) > 0 {
 		cfg.Warnings = append(cfg.Warnings, kindsWarns...)
 	}
@@ -1093,26 +1134,39 @@ func Load(path string) (*Config, error) {
 	if !cfg.DispatchInstancesOnly {
 		cfg.Warnings = append(cfg.Warnings, "config: dispatch_instances_only = false does nothing: gh-hud only uses the fleet's org@label instances (#157)")
 	}
+	return nil
+}
+
+// normalizeUpkeep validates dewey_reindex and the [upkeep] table:
+// unset values take their defaults, and a value that isn't one of the
+// allowed modes is an error.
+func normalizeUpkeep(path string, cfg *Config) error {
 	switch cfg.DeweyReindex {
 	case "":
 		cfg.DeweyReindex = DeweyReindexReport
 	case DeweyReindexOff, DeweyReindexReport, DeweyReindexAuto:
 	default:
-		return nil, fmt.Errorf("%s: dispatch dewey_reindex %q: want off, report or auto", path, cfg.DeweyReindex)
+		return fmt.Errorf("%s: dispatch dewey_reindex %q: want off, report or auto", path, cfg.DeweyReindex)
 	}
 	if cfg.Upkeep.KeepBackups < 1 {
 		cfg.Upkeep.KeepBackups = 14
 	}
 	if cfg.Upkeep.KeepSessions < 0 {
-		return nil, fmt.Errorf("%s: upkeep keep_sessions %d: want 0 (keep all) or more days", path, cfg.Upkeep.KeepSessions)
+		return fmt.Errorf("%s: upkeep keep_sessions %d: want 0 (keep all) or more days", path, cfg.Upkeep.KeepSessions)
 	}
 	switch cfg.Upkeep.Mode {
 	case "":
 		cfg.Upkeep.Mode = UpkeepReport
 	case UpkeepOff, UpkeepReport, UpkeepAuto:
 	default:
-		return nil, fmt.Errorf("%s: upkeep mode %q: want off, report or auto", path, cfg.Upkeep.Mode)
+		return fmt.Errorf("%s: upkeep mode %q: want off, report or auto", path, cfg.Upkeep.Mode)
 	}
+	return nil
+}
+
+// normalizeRefreshLimits defaults the fetch limits, and warns when
+// [hub] agent_token can't work without [hub] lan.
+func normalizeRefreshLimits(cfg *Config) {
 	if cfg.Hub.AgentToken && cfg.Hub.LAN == "" {
 		cfg.Warnings = append(cfg.Warnings, "config: [hub] agent_token does nothing without [hub] lan")
 	}
@@ -1128,38 +1182,56 @@ func Load(path string) (*Config, error) {
 	if cfg.QueueWindowHours < 1 {
 		cfg.QueueWindowHours = 48
 	}
+}
+
+// validateLabels checks the machines, the dispatch order, the overlays
+// and the label rules, normalizing each machine's label rules in place.
+func validateLabels(path string, cfg *Config) error {
 	if err := validateMachines(cfg.Machines); err != nil {
-		return nil, err
+		return err
 	}
 	if err := validateDispatchFirst(cfg.DispatchFirst, cfg.Machines); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := validateOverlays(cfg.Overlays); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := normalizeLabelRules("", &cfg.Labels, &cfg.ExcludeLabels); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	for i := range cfg.Machines {
 		mc := &cfg.Machines[i]
 		if err := normalizeLabelRules("machines "+mc.Name+": ", &mc.Labels, &mc.ExcludeLabels); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	return nil
+}
+
+// normalizeModeDefaults defaults the auto_merge method and the
+// supervisor mode; any other value in them is an error.
+func normalizeModeDefaults(cfg *Config) error {
 	switch cfg.AutoMerge.Method {
 	case "":
 		cfg.AutoMerge.Method = "squash"
 	case "squash", "merge", "rebase":
 	default:
-		return nil, fmt.Errorf("auto_merge method %q: want squash, merge or rebase", cfg.AutoMerge.Method)
+		return fmt.Errorf("auto_merge method %q: want squash, merge or rebase", cfg.AutoMerge.Method)
 	}
 	switch cfg.Supervisor.Mode {
 	case "":
 		cfg.Supervisor.Mode = "propose"
 	case "propose", "act":
 	default:
-		return nil, fmt.Errorf("supervisor mode %q: want propose or act", cfg.Supervisor.Mode)
+		return fmt.Errorf("supervisor mode %q: want propose or act", cfg.Supervisor.Mode)
 	}
+	return nil
+}
+
+// normalizeSupervisorDefaults defaults the epics' and supervisor's
+// numbers, checks the second-opinion models and the supervisor kinds,
+// and defaults the gate labels.
+func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2
 	}
@@ -1171,7 +1243,7 @@ func Load(path string) (*Config, error) {
 	}
 	for _, m := range cfg.Supervisor.SecondOpinionModels {
 		if strings.TrimSpace(m) == "" {
-			return nil, fmt.Errorf("supervisor second_opinion_models: empty model name")
+			return fmt.Errorf("supervisor second_opinion_models: empty model name")
 		}
 	}
 	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)
@@ -1181,6 +1253,12 @@ func Load(path string) (*Config, error) {
 	if cfg.AutoMerge.HoldLabel == "" {
 		cfg.AutoMerge.HoldLabel = "hold"
 	}
+	return nil
+}
+
+// normalizeMachineDefaults defaults each machine's ssh target, slots,
+// workspace root and dispatch mode.
+func normalizeMachineDefaults(cfg *Config) {
 	for i := range cfg.Machines {
 		mc := &cfg.Machines[i]
 		if mc.SSH == "" {
@@ -1196,8 +1274,14 @@ func Load(path string) (*Config, error) {
 			mc.DispatchMode = ""
 		}
 	}
+}
+
+// normalizeWorkspace resolves the slack notify table and defaults the
+// known bots, the click gestures, the workspace root and the agent
+// name.
+func normalizeWorkspace(path string, cfg *Config) error {
 	if err := resolveSlackNotify(&cfg.SlackNotify, cfg.Machines); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	if len(cfg.KnownBots) == 0 {
 		cfg.KnownBots = Default().KnownBots
@@ -1214,6 +1298,13 @@ func Load(path string) (*Config, error) {
 	if cfg.Agent == "" {
 		cfg.Agent = "autonomy"
 	}
+	return nil
+}
+
+// applyRunnerDefaults defaults how dispatch runs on the hub: its
+// slots, the busy window, the dirty-tree policy, the watch commands,
+// the dispatch mode and the blocked-notify floor.
+func applyRunnerDefaults(cfg *Config) {
 	// The hub's slots: unset keeps Default's 2, and an explicit 0 means the
 	// hub takes no dispatch (its agents all run on the workers).
 	if cfg.MaxConcurrent < 0 {
@@ -1242,6 +1333,11 @@ func Load(path string) (*Config, error) {
 	if cfg.BlockedNotifySecs < 0 {
 		cfg.BlockedNotifySecs = 0
 	}
+}
+
+// defaultDispatchTasks fills the [dispatch] task table's missing
+// entries from the defaults, in place.
+func defaultDispatchTasks(cfg *Config) {
 	if cfg.Dispatch == nil {
 		cfg.Dispatch = DefaultDispatch()
 	} else {
@@ -1257,17 +1353,6 @@ func Load(path string) (*Config, error) {
 			}
 		}
 	}
-	if err := checkAgents(cfg.Agents, cfg.Machines); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	cfg.Warnings = append(cfg.Warnings, checkPipelines(cfg)...)
-	if err := checkByLabel(cfg.Dispatch); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if err := fillFleet(&cfg.Fleet, cfg.Machines); err != nil {
-		return nil, err
-	}
-	return cfg, nil
 }
 
 // fillFleet applies fleet defaults and validates the [fleet] table against

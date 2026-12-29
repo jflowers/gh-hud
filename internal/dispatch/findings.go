@@ -276,29 +276,41 @@ func (d *Dispatcher) findingReviewsLocked() {
 	if !d.o().Supervisor.Enabled || d.train == nil {
 		return
 	}
-	items := map[string]model.Item{}
-	for _, it := range d.train.items {
-		if it.Kind == model.KindPR {
-			items[it.Ref()] = it
-		}
-	}
-	seen := map[string]bool{}
-	changed := false
+	items := trainPRs(d.train.items)
 	// live is each PR whose run this pass would read, and the run it
 	// would read: the sweep below keys an item wait's life on it.
 	live := map[string]string{}
+	changed := d.reviewFindingRecordsLocked(items, live)
+	d.pruneFindingWaitsLocked(live)
+	if changed {
+		_ = d.saveStateLocked()
+	}
+}
+
+// trainPRs is the train's PR items keyed by ref.
+func trainPRs(items []model.Item) map[string]model.Item {
+	out := map[string]model.Item{}
+	for _, it := range items {
+		if it.Kind == model.KindPR {
+			out[it.Ref()] = it
+		}
+	}
+	return out
+}
+
+// reviewFindingRecordsLocked walks each PR's newest ci record, newest
+// first, and starts the readings that are due, reporting whether any
+// record changed. mu held.
+func (d *Dispatcher) reviewFindingRecordsLocked(items map[string]model.Item, live map[string]string) bool {
+	seen := map[string]bool{}
+	changed := false
 	for i := len(d.records) - 1; i >= 0; i-- {
 		rec := &d.records[i]
 		if rec.Task != TaskCI || seen[rec.Ref] {
 			continue
 		}
 		seen[rec.Ref] = true
-		if rec.FindingRead || rec.Basis == nil || !finished(*rec) || rec.Unread || rec.ExitCode == nil {
-			// A newer run ends the waited episode for good: the old
-			// record is history, and the next failure starts fresh.
-			if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok && w.runID != runID(*rec) {
-				delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
-			}
+		if d.skipFindingRecordLocked(rec) {
 			continue
 		}
 		id := runID(*rec)
@@ -306,40 +318,20 @@ func (d *Dispatcher) findingReviewsLocked() {
 		if d.findingReviewing[id] || len(d.findingReviewing) >= supervisorMaxRunning {
 			continue
 		}
-		if time.Since(recordEnd(*rec)) > findingReviewWindow || rec.HumanNeeded || len(rec.Pushed) > 0 {
-			// Terminal: no retry can ever run, so the wait ends here —
-			// and the record keeps the wait's reason, the note a failed
-			// read would have left.
-			if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
-				rec.FindingRead, rec.FindingNote = true, "the supervisor couldn't read the run: "+clip(w.reason, 200)
+		if ch, over := d.closeFindingReadLocked(rec, items); over {
+			if ch {
 				changed = true
 			}
-			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref)
-			continue
-		}
-		it, ok := items[rec.Ref]
-		if !ok {
-			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR left the train; nothing waits
-			continue
-		}
-		probe := Finding{Facts: *rec.Basis}
-		if probe.Facts.Head != it.HeadOID || probe.Facts.Base != it.BaseOID {
-			d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR changed; the episode is over
-			rec.FindingRead, rec.FindingNote = true, "the PR changed before the supervisor read the run"
-			changed = true
 			continue
 		}
 		// supervisor-claude-backend-FR-005/FR-007: a Claude failure on
 		// this run waits — the next pass re-reads when the wait is
 		// ready, the same contract a case gets. A newer run ends the
 		// episode and the re-read starts fresh.
-		if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
-			if w.runID != id {
-				delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
-			} else if !w.ready(time.Now()) {
-				continue
-			}
+		if d.findingWaitHoldsLocked(rec, id) {
+			continue
 		}
+		it := items[rec.Ref]
 		if d.findingReviewing == nil {
 			d.findingReviewing = map[string]bool{}
 		}
@@ -348,10 +340,74 @@ func (d *Dispatcher) findingReviewsLocked() {
 		r := *rec
 		go d.readFinding(r, id, brief)
 	}
-	// Finding waits whose record can no longer be retried are over:
-	// superseded by a newer run, read, closed, or gone from the train.
-	// One still in flight keeps its wait — the retry it is running
-	// needs the rate count.
+	return changed
+}
+
+// skipFindingRecordLocked says whether rec leaves nothing for the
+// supervisor to read — already read, no facts, unfinished, unread, or
+// exit pending — and ends the waited episode a newer run closed: the
+// old record is history, and the next failure starts fresh. mu held.
+func (d *Dispatcher) skipFindingRecordLocked(rec *Record) bool {
+	if rec.FindingRead || rec.Basis == nil || !finished(*rec) || rec.Unread || rec.ExitCode == nil {
+		if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok && w.runID != runID(*rec) {
+			delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
+		}
+		return true
+	}
+	return false
+}
+
+// closeFindingReadLocked ends rec's wait when its reading can never
+// run, reporting (changed, over): the run is terminal — too old to
+// retry, human-needed, or with pushed commits — the PR left the train,
+// or the PR changed under it. The record keeps the wait's reason where
+// one held — the note a failed read would have left; over is false
+// when the reading may go ahead. mu held.
+func (d *Dispatcher) closeFindingReadLocked(rec *Record, items map[string]model.Item) (changed, over bool) {
+	if time.Since(recordEnd(*rec)) > findingReviewWindow || rec.HumanNeeded || len(rec.Pushed) > 0 {
+		// Terminal: no retry can ever run, so the wait ends here.
+		if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
+			rec.FindingRead, rec.FindingNote = true, "the supervisor couldn't read the run: "+clip(w.reason, 200)
+			changed = true
+		}
+		d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref)
+		return changed, true
+	}
+	it, ok := items[rec.Ref]
+	if !ok {
+		d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR left the train; nothing waits
+		return false, true
+	}
+	probe := Finding{Facts: *rec.Basis}
+	if probe.Facts.Head != it.HeadOID || probe.Facts.Base != it.BaseOID {
+		d.clearSupervisorItemWaitLocked(supKindFinding, rec.Ref) // the PR changed; the episode is over
+		rec.FindingRead, rec.FindingNote = true, "the PR changed before the supervisor read the run"
+		return true, true
+	}
+	return false, false
+}
+
+// findingWaitHoldsLocked says whether a Claude wait holds the record's
+// reading this pass (supervisor-claude-backend-FR-005/FR-007): a wait
+// from another run is a stale episode — dropped, and the re-read
+// starts fresh — while one not yet ready holds the re-read for its
+// reset. mu held.
+func (d *Dispatcher) findingWaitHoldsLocked(rec *Record, id string) bool {
+	if w, ok := d.supItemWaiting[supItemKey(supKindFinding, rec.Ref)]; ok {
+		if w.runID != id {
+			delete(d.supItemWaiting, supItemKey(supKindFinding, rec.Ref))
+		} else if !w.ready(time.Now()) {
+			return true
+		}
+	}
+	return false
+}
+
+// pruneFindingWaitsLocked drops the finding waits whose record can no
+// longer be retried: superseded by a newer run, read, closed, or gone
+// from the train. One still in flight keeps its wait — the retry it is
+// running needs the rate count. mu held.
+func (d *Dispatcher) pruneFindingWaitsLocked(live map[string]string) {
 	for k, w := range d.supItemWaiting {
 		if w.kind != supKindFinding || d.findingReviewing[w.runID] {
 			continue
@@ -359,9 +415,6 @@ func (d *Dispatcher) findingReviewsLocked() {
 		if live[w.item] != w.runID {
 			delete(d.supItemWaiting, k)
 		}
-	}
-	if changed {
-		_ = d.saveStateLocked()
 	}
 }
 

@@ -31,24 +31,76 @@ import (
 	"github.com/jflowers/gh-hud/internal/lean"
 )
 
+// prepareClaudeSupervisor lays out the Claude supervisor's config dir,
+// materializes the answer schema into it every time — so the path
+// SupervisorArgs hands --json-schema exists before the CLI reads it and
+// always holds what this build embeds — makes the work and runs dirs,
+// and resolves the run seam. The gate runs once per ask, not once per
+// attempt: SupervisorBinary pins the version and verifies what the
+// distribution ships (FR-002), and both attempts — the run and its one
+// retry — exec the same gated binary, so a binary swapped on disk
+// mid-ask is a question for the next ask, not a hole in this one. A
+// gate failure rides every run call as its error, so it reaches
+// classifyClaudeFail like any other failure and nothing is ever exec'd
+// ungated. Behind the seam a fake stands in for the whole run, gate
+// included, so fake-seam tests never trigger it. Every fail-closed
+// exit is a claudeFail (FR-005).
+func (d *Dispatcher) prepareClaudeSupervisor(ctx context.Context, kind string) (cfgDir, work, logs string, run func(ctx context.Context, spec claudeSupervisorSpec) ([]byte, error), err error) {
+	cfgDir, err = lean.SupervisorConfigDir(d.o().StateDir)
+	if err != nil {
+		return "", "", "", nil, &claudeFail{code: failIsolation, kind: kind, detail: err.Error()}
+	}
+	if werr := lean.WriteSupervisorFile(cfgDir, "schema.json", supervisorSchemaJSON); werr != nil {
+		return "", "", "", nil, &claudeFail{code: failIsolation, kind: kind, detail: "can't write the claude supervisor's answer schema: " + werr.Error()}
+	}
+	base := filepath.Join(d.o().StateDir, supervisorDir)
+	work = filepath.Join(base, "work")
+	logs = filepath.Join(base, "runs")
+	for _, dir := range []string{work, logs} {
+		if merr := os.MkdirAll(dir, 0o700); merr != nil {
+			return "", "", "", nil, &claudeFail{code: failIsolation, kind: kind, detail: merr.Error()}
+		}
+	}
+	run = d.supervisorClaudeRun
+	if run == nil {
+		bin, _, gerr := lean.SupervisorBinary(ctx, d.o().Agents[config.AgentClaude].AllowUnverified)
+		run = func(ctx context.Context, spec claudeSupervisorSpec) ([]byte, error) {
+			if gerr != nil {
+				return nil, gerr
+			}
+			return execClaudeSupervisor(ctx, spec, bin)
+		}
+	}
+	return cfgDir, work, logs, run, nil
+}
+
+// joinClaudeAttemptErr carries a malformed answer's company into its
+// error: the Bash claims the run made beside it, and the run's own
+// error wrapped exactly as a refused check's is below.
+func joinClaudeAttemptErr(aerr, claims, err error) error {
+	if claims != nil {
+		aerr = errors.Join(aerr, claims)
+	}
+	if err != nil {
+		aerr = fmt.Errorf("%w (run: %w)", aerr, err)
+	}
+	return aerr
+}
+
 // askClaudeAgent is askAgent's Claude half: the same shape — run, check,
 // one retry for a refused answer, both refusals kept (#1030) — pointed
-// at the gated claude exec through the supervisorClaudeRun seam, the
-// gate resolved once per ask so the run and its retry exec the same
-// verified binary. The
-// schema is materialized into the run's config dir every time, so the
-// path SupervisorArgs hands --json-schema exists before the CLI reads
-// it and always holds what this build embeds. A malformed answer — no
+// at the gated claude exec through the supervisorClaudeRun seam, with
+// prepareClaudeSupervisor laying out the config dir, the schema and the
+// gate before any attempt runs. A malformed answer — no
 // result event, a failed run, a reply that isn't one JSON object or
 // doesn't match the schema — ends the run with no retry (FR-002), and
 // every fail-closed exit is a claudeFail (FR-005): the case waits for
 // the owner with the reason and no opencode run starts — the one
 // fallback this change exists to forbid. The run's claimed Bash tool
-// calls are held
-// to the read-only gh set (checkClaimedCommands, FR-003) beside the
-// check — the same function askAgent's opencode half runs, so the set
-// can't drift between harnesses. A well-formed answer check refuses
-// gets the one retry in the session the run reported (FR-004): its
+// calls are held to the read-only gh set (checkClaimedCommands, FR-003)
+// beside the check — the same function askAgent's opencode half runs,
+// so the set can't drift between harnesses. A well-formed answer check
+// refuses gets the one retry in the session the run reported (FR-004): its
 // prompt the refusal alone, the agent keeping what it found; a run
 // that reported no session — or an id that fails validation — starts
 // a fresh one, and only a prompt carrying the whole brief, refusal
@@ -58,40 +110,9 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 		return agentRun{}, &claudeFail{code: failGenericExec, kind: kind,
 			detail: fmt.Sprintf("the %s supervisor is set to the claude harness but has no model: set [supervisor.kinds.%s] model or [supervisor] model", kind, kind)}
 	}
-	cfgDir, err := lean.SupervisorConfigDir(d.o().StateDir)
+	cfgDir, work, logs, run, err := d.prepareClaudeSupervisor(ctx, kind)
 	if err != nil {
-		return agentRun{}, &claudeFail{code: failIsolation, kind: kind, detail: err.Error()}
-	}
-	if err := lean.WriteSupervisorFile(cfgDir, "schema.json", supervisorSchemaJSON); err != nil {
-		return agentRun{}, &claudeFail{code: failIsolation, kind: kind, detail: "can't write the claude supervisor's answer schema: " + err.Error()}
-	}
-	base := filepath.Join(d.o().StateDir, supervisorDir)
-	work := filepath.Join(base, "work")
-	logs := filepath.Join(base, "runs")
-	for _, dir := range []string{work, logs} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return agentRun{}, &claudeFail{code: failIsolation, kind: kind, detail: err.Error()}
-		}
-	}
-	run := d.supervisorClaudeRun
-	if run == nil {
-		// The gate runs once per ask, not once per attempt:
-		// SupervisorBinary pins the version and verifies what the
-		// distribution ships (FR-002), and both attempts — the run and
-		// its one retry — exec the same gated binary, so a binary
-		// swapped on disk mid-ask is a question for the next ask, not a
-		// hole in this one. A gate failure rides every run call as its
-		// error, so it reaches classifyClaudeFail like any other
-		// failure and nothing is ever exec'd ungated. Behind the seam a
-		// fake stands in for the whole run, gate included, so
-		// fake-seam tests never trigger it.
-		bin, _, gerr := lean.SupervisorBinary(ctx, d.o().Agents[config.AgentClaude].AllowUnverified)
-		run = func(ctx context.Context, spec claudeSupervisorSpec) ([]byte, error) {
-			if gerr != nil {
-				return nil, gerr
-			}
-			return execClaudeSupervisor(ctx, spec, bin)
-		}
+		return agentRun{}, err
 	}
 	logPath := filepath.Join(logs, time.Now().UTC().Format("20060102T150405")+"-"+id+".jsonl")
 	defer pruneLogs(logs)
@@ -141,13 +162,8 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 			// FR-006's canonical codes and the case waits on it; opencode
 			// never takes over. A run error rides along wrapped, exactly
 			// as a refused check's does below.
-			if claims != nil {
-				aerr = errors.Join(aerr, claims)
-			}
-			if err != nil {
-				aerr = fmt.Errorf("%w (run: %w)", aerr, err)
-			}
-			return agentRun{log: logPath, usage: spent, harness: HarnessLean}, classifyClaudeFail(kind, logPath, aerr)
+			return agentRun{log: logPath, usage: spent, harness: HarnessLean},
+				classifyClaudeFail(kind, logPath, joinClaudeAttemptErr(aerr, claims, err))
 		}
 		perr := check(claudeAnswerStream(answer))
 		if claims != nil {
