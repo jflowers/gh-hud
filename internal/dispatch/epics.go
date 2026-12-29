@@ -586,9 +586,9 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 	facts := d.fetchFacts(ctx, append(slices.Clone(iss.SubIssues), mentioned...))
 	tasks := epic.TaskListIssues(slices.DeleteFunc(epic.TaskListRefs(repo, iss.Body), func(r string) bool { return r == ref }), facts)
 	others := slices.DeleteFunc(slices.Clone(mentioned), func(r string) bool {
-		return slices.Contains(iss.SubIssues, r) || slices.Contains(tasks, r)
+		return slices.Contains(iss.SubIssues, r)
 	})
-	if len(others) == 0 {
+	if !slices.ContainsFunc(others, func(r string) bool { return !slices.Contains(tasks, r) }) {
 		// Structured: its sub-issues and task list are the plan. No
 		// supervisor read.
 		plan, err := epic.FromStructure(iss.SubIssues, tasks, facts)
@@ -598,7 +598,8 @@ func (d *Dispatcher) planEpic(ctx context.Context, ref string, prev *epic.Plan) 
 		return d.finishPlan(ctx, plan, iss, prev, facts), iss, "", nil
 	}
 	// The planner may place the sub-issues even where the body doesn't
-	// mention them.
+	// mention them, and everything the body does mention, its task list
+	// included.
 	allowed := append(slices.Clone(iss.SubIssues), others...)
 	brief := epicBrief(ref, iss, allowed, facts, prev)
 	var plan *epic.Plan

@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jflowers/gh-hud/internal/epic"
@@ -46,5 +47,40 @@ func TestEpicTaskListWithProse(t *testing.T) {
 	}
 	if !slices.Contains(e.Plan.Sources, epic.SourceTaskList) {
 		t.Errorf("sources = %v", e.Plan.Sources)
+	}
+}
+
+// With prose around it, the planner may place a checklist issue that isn't
+// a sub-issue: its brief lists each ref once, and its first answer stands.
+func TestEpicTaskListWithProse_PlannerPlacesChecklistIssues(t *testing.T) {
+	d, g, f := epicSetup(t, planJSON(`{"nodes": [
+		{"ref": "acme/app#102", "phase": "Spike"},
+		{"ref": "acme/lib#5", "phase": "Ports", "after": ["acme/app#102"]},
+		{"ref": "acme/app#103", "phase": "Ports", "after": ["acme/lib#5"]}],
+		"skipped": [{"ref": "acme/app#104", "why": "context"}]}`))
+	g.body = "- [ ] #102 the spike\n- [ ] acme/lib#5 the lib part\n- [ ] #103 the port\n\nBackground: #104."
+	g.subs = []string{"acme/app#103"}
+	ref, _ := d.EnrollEpic("acme/app#100")
+	e := read(t, d, ref)
+	if e.State != epic.StatePlanned || e.Plan == nil {
+		t.Fatalf("epic = %s %q, want it planned", e.State, e.Error)
+	}
+	if len(f.calls()) != 1 {
+		t.Errorf("supervisor calls = %d, want 1", len(f.calls()))
+	}
+	var got []string
+	for _, n := range e.Plan.Nodes {
+		got = append(got, n.Ref+" "+n.Phase+" after "+strings.Join(n.After, ","))
+	}
+	want := []string{"acme/app#102 Spike after ", "acme/lib#5 Ports after acme/app#102", "acme/app#103 Ports after acme/lib#5"}
+	if !slices.Equal(got, want) {
+		t.Errorf("nodes = %q, want %q", got, want)
+	}
+	brief := f.calls()[0].Prompt
+	for _, line := range []string{"- acme/app#102 [issue, open] second\n", "- acme/lib#5 [issue, open] lib piece\n",
+		"- acme/app#103 [issue, open] third\n", "- acme/app#104 [issue, open] related\n"} {
+		if n := strings.Count(brief, line); n != 1 {
+			t.Errorf("brief lists %q %d times, want once", line, n)
+		}
 	}
 }

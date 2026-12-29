@@ -473,6 +473,11 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- An epic that mixes a checklist with other mentions can be read again
+  when some checklist issues aren't its sub-issues. The planner's brief
+  left those issues out, and a plan that placed one was refused with
+  `… isn't mentioned in the epic`, though the body named it. The planner
+  now gets every ref the body mentions.
 - A failed remote command's error no longer ends with a bash job-control
   notice such as `[1]- Exit 1 bash -lc "$1" < /dev/null` (#1085). The
   ssh wrapper that gives each remote script its own process group let
