@@ -281,7 +281,7 @@ func TestRemoteVersionCachedWithIndex(t *testing.T) {
 	// Once it's old, the scan asks again; a failed scan keeps the version
 	// only when the probe answered.
 	d.cacheMu.Lock()
-	d.ocVersions["lap1"] = ocVersionEntry{v: "1.0.0", at: time.Now().Add(-ocVersionTTL)}
+	d.ocVersions[ocKey(m)] = ocVersionEntry{v: "1.0.0", at: time.Now().Add(-ocVersionTTL)}
 	d.indexCache = map[string]indexEntry{}
 	d.cacheMu.Unlock()
 	d.scanHook = func(context.Context, Machine, bool) (*ghws.Index, string, bool, error) {

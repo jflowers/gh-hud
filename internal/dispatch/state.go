@@ -177,11 +177,12 @@ func (d *Dispatcher) remoteIndex(ctx context.Context, m Machine) *ghws.Index {
 // opencode version is due (ocVersionTTL), asks that in the same ssh round
 // trip and caches the answer.
 func (d *Dispatcher) scanWithVersion(ctx context.Context, m Machine) *ghws.Index {
-	want := d.versionStale(m.key())
+	key := ocKey(m)
+	want := d.versionStale(key)
 	ix, v, gotV, err := d.scan(ctx, m, want)
 	if want && gotV {
 		d.cacheMu.Lock()
-		d.storeVersionLocked(m.key(), v)
+		d.storeVersionLocked(key, v)
 		d.cacheMu.Unlock()
 	}
 	if err != nil {

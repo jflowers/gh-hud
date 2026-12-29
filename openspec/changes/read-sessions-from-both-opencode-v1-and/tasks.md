@@ -19,7 +19,7 @@
       test fails when a committed fixture's
       SHA256 drifts from the recorded pin.
 
-- [ ] 1.2 Add version-dispatched decoders for
+- [x] 1.2 Add version-dispatched decoders for
       `rawSession` in `internal/dispatch/dispatch.go`
       and verify round-trip — add v2 struct tags
       / custom `UnmarshalJSON` that populates
@@ -31,7 +31,7 @@
 
 ## 2. Version at point of use
 
-- [ ] 2.1 Extend `internal/dispatch/ocversion.go`
+- [x] 2.1 Extend `internal/dispatch/ocversion.go`
       to key by machine+user and expose
       `majorFor(Machine) int` at point of use
       and verify TTL refresh and fail-closed —
