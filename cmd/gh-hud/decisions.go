@@ -128,29 +128,10 @@ func runDecisions(args []string, stdout, stderr io.Writer) int {
 	// Check the arguments against the bounds before the dial. The hub's
 	// Filter.validate stays the gate for what this command misses — these
 	// checks just fail fast, without a hub in the loop.
-	if *limit < 1 || *limit > decisionsMaxLimit {
-		return usage("-limit %d is outside 1..%d", *limit, decisionsMaxLimit)
-	}
-	if *offset < 0 {
-		return usage("-offset %d is negative", *offset)
-	}
-	switch *settledBy {
-	case "", dispatch.SettledByOwner, dispatch.SettledByCouncil, dispatch.SettledByRule:
-	default:
-		return usage("-settled-by %s is not %s, %s or %s", *settledBy,
-			dispatch.SettledByOwner, dispatch.SettledByCouncil, dispatch.SettledByRule)
-	}
-	switch *outcome {
-	case "", dispatch.OutcomeUnknown, dispatch.OutcomeCheckPassed:
-	default:
-		return usage("-outcome %s is not %s or %s", *outcome, dispatch.OutcomeUnknown, dispatch.OutcomeCheckPassed)
-	}
-	now := time.Now()
-	sinceAt, err := parseDecisionBound("-since", *since, now)
-	if err != nil {
+	if err := checkDecisionsBounds(*limit, *offset, *settledBy, *outcome); err != nil {
 		return usage("%v", err)
 	}
-	untilAt, err := parseDecisionBound("-until", *until, now)
+	sinceAt, untilAt, err := parseDecisionsWindow(*since, *until, time.Now())
 	if err != nil {
 		return usage("%v", err)
 	}
@@ -187,6 +168,48 @@ func runDecisions(args []string, stdout, stderr io.Writer) int {
 	}
 	printDecisions(stdout, page.Entries)
 	return 0
+}
+
+// checkDecisionsBounds checks the page bounds contracts/cli.md fixes for
+// this command's flags — limit inside 1..decisionsMaxLimit, offset from 0,
+// settled-by and outcome one of the log's own terms — so a bad value
+// fails before the dial, the way every ctl command checks its arguments.
+// The hub's Filter.validate stays the gate for what this misses; a miss
+// here is the command's exit 2, never a hub round trip.
+func checkDecisionsBounds(limit, offset int, settledBy, outcome string) error {
+	if limit < 1 || limit > decisionsMaxLimit {
+		return fmt.Errorf("-limit %d is outside 1..%d", limit, decisionsMaxLimit)
+	}
+	if offset < 0 {
+		return fmt.Errorf("-offset %d is negative", offset)
+	}
+	switch settledBy {
+	case "", dispatch.SettledByOwner, dispatch.SettledByCouncil, dispatch.SettledByRule:
+	default:
+		return fmt.Errorf("-settled-by %s is not %s, %s or %s", settledBy,
+			dispatch.SettledByOwner, dispatch.SettledByCouncil, dispatch.SettledByRule)
+	}
+	switch outcome {
+	case "", dispatch.OutcomeUnknown, dispatch.OutcomeCheckPassed:
+	default:
+		return fmt.Errorf("-outcome %s is not %s or %s", outcome, dispatch.OutcomeUnknown, dispatch.OutcomeCheckPassed)
+	}
+	return nil
+}
+
+// parseDecisionsWindow parses -since and -until against the one now, so
+// both bounds name moments from the same clock. Each value holds to
+// parseDecisionBound's forms (FR-009), the defaults resolved hub-side.
+func parseDecisionsWindow(since, until string, now time.Time) (*time.Time, *time.Time, error) {
+	sinceAt, err := parseDecisionBound("-since", since, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	untilAt, err := parseDecisionBound("-until", until, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sinceAt, untilAt, nil
 }
 
 // The bounds parseDecisionBound holds a value to: short enough that a
