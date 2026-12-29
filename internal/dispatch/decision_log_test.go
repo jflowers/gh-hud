@@ -372,6 +372,59 @@ func TestDecisionLogEntry_Validate_HoldsTheVerdictValueSets(t *testing.T) {
 	}
 }
 
+func TestDecisionLogEntry_Validate_HoldsTheFR004Pairing(t *testing.T) {
+	// FR-004 pairs who settled with how: the owner's settlement is a
+	// verdict against the proposal — approved, rejected or the
+	// different_choice override — and a rule or the council settles by
+	// applying, with no owner verdict to record. That pairing is the
+	// owner's distinct identity in the log (Constitution I: the owner's
+	// act and automation's act are different acts), so a pair that
+	// crosses is a conflation the gate refuses — on the write path it
+	// never reaches the file, and on the read path it reads as corrupt,
+	// never as history.
+	pairs := []struct {
+		settledBy  string
+		settlement string
+		ok         bool
+	}{
+		{SettledByOwner, SettlementApproved, true},
+		{SettledByOwner, SettlementRejected, true},
+		{SettledByOwner, SettlementDifferentChoice, true},
+		{SettledByCouncil, SettlementApplied, true},
+		{SettledByRule, SettlementApplied, true},
+		{SettledByOwner, SettlementApplied, false},
+		{SettledByCouncil, SettlementApproved, false},
+		{SettledByCouncil, SettlementRejected, false},
+		{SettledByCouncil, SettlementDifferentChoice, false},
+		{SettledByRule, SettlementApproved, false},
+		{SettledByRule, SettlementRejected, false},
+		{SettledByRule, SettlementDifferentChoice, false},
+	}
+	for _, p := range pairs {
+		e := baseEntry()
+		e.SettledBy, e.Settlement = p.settledBy, p.settlement
+		err := e.validate()
+		if p.ok && err != nil {
+			t.Errorf("validate() with %s/%s = %v, want nil", p.settledBy, p.settlement, err)
+		}
+		if !p.ok && !errors.Is(err, errBadDecisionLogEntry) {
+			t.Errorf("validate() with %s/%s = %v, want the conflation refusal", p.settledBy, p.settlement, err)
+		}
+	}
+	// Either field alone still passes: the mint stamps neither, and the
+	// settlement capture fills both in before anything reaches the file.
+	onlyWho := baseEntry()
+	onlyWho.SettledBy = SettledByOwner
+	if err := onlyWho.validate(); err != nil {
+		t.Errorf("validate() with %s alone = %v, want nil", SettledByOwner, err)
+	}
+	onlyHow := baseEntry()
+	onlyHow.Settlement = SettlementApplied
+	if err := onlyHow.validate(); err != nil {
+		t.Errorf("validate() with %s alone = %v, want nil", SettlementApplied, err)
+	}
+}
+
 func TestDecisionLogEntry_Validate_HoldsRunIDBounds(t *testing.T) {
 	// data-model.md's validation: run ids are ID-like — non-empty, no
 	// whitespace — and never existence-checked. A link whose run sits
@@ -1697,11 +1750,14 @@ func TestRecordDecision_SettlesTheCaptureIntoTheLog(t *testing.T) {
 	}
 }
 
-func TestRecordDecision_RefusesASettlementWithoutItsVerdict(t *testing.T) {
-	// The capture fails closed: no who, no how, or a value either set
-	// doesn't know, and the settlement never reaches the file — the
-	// refusal happens before anything is minted or opened, so each
-	// case leaves a fresh state dir with no log in it.
+func TestRecordDecision_RefusesASettlementPastTheBounds(t *testing.T) {
+	// The capture fails closed: no who, no how, a value either set
+	// doesn't know, or a pair that crosses FR-004's settler-settlement
+	// pairing — an owner's verdict can't ride a rule's or council's
+	// applied, and neither a rule nor the council can claim the owner's
+	// verdict — and the settlement never reaches the file. The refusal
+	// happens before anything is minted or opened, so each case leaves
+	// a fresh state dir with no log in it.
 	tests := []struct {
 		name   string
 		mutate func(*DecisionSettlement)
@@ -1710,6 +1766,11 @@ func TestRecordDecision_RefusesASettlementWithoutItsVerdict(t *testing.T) {
 		{"no how settled", func(s *DecisionSettlement) { s.Settlement = "" }},
 		{"a settler the set doesn't know", func(s *DecisionSettlement) { s.SettledBy = "committee" }},
 		{"a settlement the set doesn't know", func(s *DecisionSettlement) { s.Settlement = "deferred" }},
+		{"an owner's applied", func(s *DecisionSettlement) { s.Settlement = SettlementApplied }},
+		{"a rule claiming the owner's approval", func(s *DecisionSettlement) { s.SettledBy = SettledByRule }},
+		{"a council claiming the owner's rejection", func(s *DecisionSettlement) {
+			s.SettledBy, s.Settlement = SettledByCouncil, SettlementRejected
+		}},
 	}
 	for _, tt := range tests {
 		d := owningDispatcher(t)
@@ -2712,32 +2773,51 @@ func TestReadDecisionLog_SkipsMalformedLinesWithWarning(t *testing.T) {
 func TestReadDecisionLog_SkipsEntriesPastTheBounds(t *testing.T) {
 	// A line can parse as JSON and still be wrong: the shared gate every
 	// writer runs is the reader's gate too, so a hand-edited line past
-	// the bounds reads as corrupt, never as history.
-	dir := t.TempDir()
-	d := &Dispatcher{opts: Options{StateDir: dir}}
-	a, b := baseEntry(), baseEntry()
-	bad := baseEntry()
-	bad.ID = ""
-	raw, err := json.Marshal(bad)
-	if err != nil {
-		t.Fatal(err)
+	// the bounds reads as corrupt, never as history — the identity's
+	// bounds here, and FR-004's pairing of who settled with how, which
+	// a hand-edit can cross but a settled entry never would. The forged
+	// line is marshalled straight to the file, the way a hand-edit
+	// would, bypassing the gate the write path runs, and the entries
+	// around it survive whole.
+	tests := []struct {
+		name  string
+		forge func(*DecisionLogEntry)
+		want  string
+	}{
+		{"an empty id", func(e *DecisionLogEntry) { e.ID = "" },
+			"decisions-log: skipping corrupt entry line 2: invalid decision log entry: id is empty"},
+		{"a settler crossed with its settlement", func(e *DecisionLogEntry) {
+			e.SettledBy, e.Settlement = SettledByOwner, SettlementApplied
+		}, `decisions-log: skipping corrupt entry line 2: invalid decision log entry: an owner settles by approved, rejected or different_choice, never applied (case id: "shared_failure|acme/app|ci")`},
 	}
-	writeFile(t, decisionsLogPath(dir), entryLine(t, a)+string(raw)+"\n"+entryLine(t, b))
-	d.mu.Lock()
-	read, err := d.readDecisionLogLocked()
-	d.mu.Unlock()
-	if err != nil {
-		t.Fatalf("read: %v, want nil", err)
-	}
-	if len(read.entries) != 2 {
-		t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
-	}
-	if read.entries[0].ID != a.ID || read.entries[1].ID != b.ID {
-		t.Errorf("the read returned %s, %s, want %s, %s", read.entries[0].ID, read.entries[1].ID, a.ID, b.ID)
-	}
-	want := "decisions-log: skipping corrupt entry line 2: invalid decision log entry: id is empty"
-	if len(read.warnings) != 1 || read.warnings[0] != want {
-		t.Errorf("warnings = %q, want exactly [%q]", read.warnings, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			d := &Dispatcher{opts: Options{StateDir: dir}}
+			a, b := baseEntry(), baseEntry()
+			bad := baseEntry()
+			tt.forge(&bad)
+			raw, err := json.Marshal(bad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, decisionsLogPath(dir), entryLine(t, a)+string(raw)+"\n"+entryLine(t, b))
+			d.mu.Lock()
+			read, err := d.readDecisionLogLocked()
+			d.mu.Unlock()
+			if err != nil {
+				t.Fatalf("read: %v, want nil", err)
+			}
+			if len(read.entries) != 2 {
+				t.Fatalf("the read returned %d entries, want 2: %+v", len(read.entries), read.entries)
+			}
+			if read.entries[0].ID != a.ID || read.entries[1].ID != b.ID {
+				t.Errorf("the read returned %s, %s, want %s, %s", read.entries[0].ID, read.entries[1].ID, a.ID, b.ID)
+			}
+			if len(read.warnings) != 1 || read.warnings[0] != tt.want {
+				t.Errorf("warnings = %q, want exactly [%q]", read.warnings, tt.want)
+			}
+		})
 	}
 }
 
