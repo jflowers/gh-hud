@@ -1174,7 +1174,7 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 // carries none of the refused actions.
 func (d *Dispatcher) askSupervisor(ctx context.Context, c Case, brief, id string) (Decision, agentRun, error) {
 	var dec Decision
-	run, err := d.askAgent(ctx, supKindCase, c.Repo, "gh-hud supervisor: "+c.Repo+" "+c.Check, brief, id, func(out []byte) error {
+	run, err := d.askAgent(ctx, supKindCase, c.Repo, "gh-hud supervisor: "+c.Repo+" "+c.Check, brief, id, true, func(out []byte) error {
 		var perr error
 		dec, perr = parseProposal(out)
 		if perr == nil && dec.Case != c.ID {
@@ -1340,7 +1340,15 @@ func (d *Dispatcher) prepareOpencodeSupervisor() (work, cfgDir, logs string, run
 	return work, cfgDir, logs, run, nil
 }
 
-func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id string, check func(out []byte) error) (agentRun, error) {
+// askAgent runs one supervisor ask on the harness the kind picks: the
+// gated claude half when [supervisor.kinds.<kind>] says so (FR-009),
+// opencode otherwise. useSchema says the run's answer is a Decision
+// checked against supervisor.schema.json — only askSupervisor's case
+// answers are. The other kinds' answers have their own shapes and their
+// own checks (the schema file's own description says they don't use
+// it), so they run schema-less, exactly like the opencode half below,
+// where the check is the only validator.
+func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id string, useSchema bool, check func(out []byte) error) (agentRun, error) {
 	harness, model := d.supervisorHarness(kind)
 	if harness == config.AgentClaude {
 		// supervisor-claude-backend-FR-009: the Anthropic allowlist is
@@ -1349,7 +1357,7 @@ func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id 
 		// wait (design D8).
 		ok, reason := d.claudeAllowed(repo)
 		if ok {
-			return d.askClaudeAgent(ctx, kind, model, title, brief, id, check)
+			return d.askClaudeAgent(ctx, kind, model, title, brief, id, useSchema, check)
 		}
 		harness = config.AgentOpencode
 		model = d.o().Supervisor.Model

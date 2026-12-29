@@ -1283,7 +1283,7 @@ func TestAskAgent_SingleRefusalWhenRetryNeverRan(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // the run starts under a dead context: one attempt, no retry
 	refusal := errors.New("the answer has no fenced json block")
-	_, err := d.askAgent(ctx, supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return refusal })
+	_, err := d.askAgent(ctx, supKindCase, "acme/r", "t", "brief", "x", true, func([]byte) error { return refusal })
 	if err == nil || err.Error() != refusal.Error() {
 		t.Errorf("err = %v, want the single refusal %q unchanged", err, refusal)
 	}
@@ -1305,7 +1305,7 @@ func TestAskAgent_JoinedRefusalsAreBounded(t *testing.T) {
 	d := supervisedDispatcher(t, "act", f)
 	var n int
 	var first, retry error
-	_, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error {
+	_, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", true, func([]byte) error {
 		n++
 		refusal := fmt.Errorf("%d: %s", n, strings.Repeat("a", 600))
 		if n == 1 {
@@ -1705,7 +1705,7 @@ func TestSupervisorConfigDir(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{agentText("done")}}
 	d := supervisedDispatcher(t, "propose", f)
 	d.opts.Supervisor.SecondOpinionModels = []string{"deepseek/deepseek-v4"}
-	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", true, func([]byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	cfgDir := f.calls()[0].ConfigDir
@@ -1745,7 +1745,7 @@ func TestSupervisorConfigDir(t *testing.T) {
 	d.opts.Supervisor.SecondOpinion = &off
 	d.opts.Supervisor.SecondOpinionModels = nil
 	f.answers = [][]byte{agentText("done")}
-	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "y", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "y", true, func([]byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	aq, _ = os.ReadFile(filepath.Join(cfgDir, autoQuestionFile))
@@ -1914,7 +1914,7 @@ func TestAskAgent_ClaimedCommandOutsideTheSetRefused(t *testing.T) {
 	}, []byte("\n"))
 	f := &fakeSupervisor{answers: [][]byte{refused, agentText("clean")}}
 	d := supervisedDispatcher(t, "act", f)
-	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", true, func([]byte) error { return nil }); err != nil {
 		t.Fatalf("askAgent: %v", err)
 	}
 	calls := f.calls()
@@ -1937,7 +1937,7 @@ func TestAskAgent_ClaimedReadOnlyCommandsPass(t *testing.T) {
 	}, []byte("\n"))
 	f := &fakeSupervisor{answers: [][]byte{out}}
 	d := supervisedDispatcher(t, "act", f)
-	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", func([]byte) error { return nil }); err != nil {
+	if _, err := d.askAgent(context.Background(), supKindCase, "acme/r", "t", "brief", "x", true, func([]byte) error { return nil }); err != nil {
 		t.Fatalf("askAgent: %v", err)
 	}
 	if n := len(f.calls()); n != 1 {

@@ -431,7 +431,7 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	if ask == nil {
 		ask = d.askAgent
 	}
-	run, err := ask(ctx, supKindRelease, rc.Repo, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), func(out []byte) error {
+	run, err := ask(ctx, supKindRelease, rc.Repo, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), false, func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err

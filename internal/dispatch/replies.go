@@ -356,7 +356,7 @@ func (d *Dispatcher) runReviewCase(c Case) {
 	default:
 		var ans draftAnswer
 		var drafts []Reply
-		run, err = d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud replies: %s#%d", c.Repo, c.PR), replyBrief(c, title, url, threads), "replies-"+shortHash(c.ID), func(out []byte) error {
+		run, err = d.askAgent(ctx, supKindReplies, c.Repo, fmt.Sprintf("gh-hud replies: %s#%d", c.Repo, c.PR), replyBrief(c, title, url, threads), "replies-"+shortHash(c.ID), false, func(out []byte) error {
 			block, err := agentJSON(out)
 			if err != nil {
 				return err

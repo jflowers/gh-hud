@@ -35,14 +35,20 @@ import (
 // with the opencode harness (supervisor-claude-backend-FR-002), instead
 // of leaving the harness to fish free text out of the transcript. Args
 // carries the rest: -p, --strict-mcp-config, the Boundary rule in the
-// system prompt. The splice leans on Args' contract — the prompt is
-// always last, so len(args)-1 is the flag slot ahead of it — and an
-// argv without one is refused as an error, not a panic: the caller
-// fails closed where the failure is named.
+// system prompt. Only the case kind's Decision answer has a schema;
+// the other kinds' answers have their own shapes and their own checks,
+// so an empty schema leaves Args as it was — no --json-schema, the
+// check the only validator. The splice leans on Args' contract — the
+// prompt is always last, so len(args)-1 is the flag slot ahead of it —
+// and an argv without one is refused as an error, not a panic: the
+// caller fails closed where the failure is named.
 func SupervisorArgs(cfg config.AgentConfig, session, title, rules, schema, prompt string) ([]string, error) {
 	args := Args(cfg, session, title, rules, prompt)
 	if len(args) == 0 {
 		return nil, errors.New("the claude argv has no prompt to precede: Args returned no arguments")
+	}
+	if schema == "" {
+		return args, nil
 	}
 	return slices.Insert(args, len(args)-1, "--json-schema", schema), nil
 }

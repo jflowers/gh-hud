@@ -59,6 +59,22 @@ func TestSupervisorArgs_BoundaryWithoutRules(t *testing.T) {
 	}
 }
 
+// A kind whose answer has its own shape carries no schema: the argv is
+// Args as it was — no --json-schema, the prompt still last (FR-002).
+func TestSupervisorArgs_NoSchemaOmitsFlag(t *testing.T) {
+	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
+	got, err := SupervisorArgs(cfg, "s", "t", "Rules.", "", "the brief")
+	if err != nil {
+		t.Fatalf("SupervisorArgs: %v", err)
+	}
+	if i := slices.Index(got, "--json-schema"); i >= 0 {
+		t.Errorf("SupervisorArgs carries --json-schema at %d: %q", i, got)
+	}
+	if got[len(got)-1] != "the brief" {
+		t.Errorf("the prompt isn't last: %q", got)
+	}
+}
+
 // The scrubbed env: the hub's Anthropic keys and Claude session settings
 // are gone, the prior config dir is replaced by the isolated one, every
 // GH* and GITHUB* credential goes (the wrapper's shell line puts the one

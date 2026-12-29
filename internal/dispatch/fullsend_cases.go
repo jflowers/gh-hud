@@ -375,7 +375,7 @@ func (d *Dispatcher) runFullsendCase(c Case) {
 		dec = noAnswerDecision(c, p.Note)
 	} else {
 		var err error
-		run, err = d.askAgent(ctx, supKindCase, c.Repo, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), func(out []byte) error {
+		run, err = d.askAgent(ctx, supKindCase, c.Repo, fmt.Sprintf("gh-hud fullsend: %s#%d", c.Repo, c.PR), fullsendBrief(c, it, tp.fullsend[c.ID].Epic, len(d.fixPostsOn(it.Ref())), d.fixRunWords(it.Ref(), it.HeadOID, it.Labels)), "fullsend-"+shortHash(c.ID), false, func(out []byte) error {
 			var err error
 			dec, err = parseCaseAnswer(out, c)
 			return err
