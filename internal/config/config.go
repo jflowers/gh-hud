@@ -274,6 +274,14 @@ type SupervisorConfig struct {
 	// (decodeSupervisorKinds), because a table that cannot be parsed must
 	// warn, not fail the load: every kind then runs as unset.
 	Kinds map[string]SupervisorKindConfig `toml:"-"`
+	// Council is the [supervisor.council] table: the independent
+	// reviewers gh-hud convenes to check a delegable proposal before any
+	// of it applies (have-gh-hud-convene-the-council-itself). Load
+	// decodes the table by hand (decodeSupervisorCouncil), as it does
+	// Kinds, because a table that cannot be parsed must warn, not fail
+	// the load: the council then runs as unset, so a delegable proposal
+	// escalates to the owner instead of applying unchecked.
+	Council CouncilConfig `toml:"-"`
 }
 
 // SupervisorKindConfig is one [supervisor.kinds.<kind>] table: the harness
@@ -379,6 +387,25 @@ func sanitizeValue(s string) string {
 	return clean
 }
 
+// nameTomlValue renders a TOML value a load warning names: the type's
+// lowercase name, or the value itself when it can be shown safely — a
+// string quoted, anything else by %v — sanitized the way sanitizeValue
+// sanitizes, so an unvalidated value never reaches a log raw. A warning
+// that names what the file set where a table belongs reads better than
+// the decoder's own error.
+func nameTomlValue(md toml.MetaData, prim toml.Primitive, typ string) string {
+	shown := strings.ToLower(typ)
+	var val any
+	if err := md.PrimitiveDecode(prim, &val); err == nil && val != nil {
+		if str, ok := val.(string); ok {
+			shown = fmt.Sprintf("%q", sanitizeValue(str))
+		} else {
+			shown = sanitizeValue(fmt.Sprintf("%v", val))
+		}
+	}
+	return shown
+}
+
 // decodeSupervisorKinds reads the [supervisor.kinds] table by hand, the way
 // decodeDispatch reads [dispatch], apart from the main decode: a table that
 // cannot be parsed must warn instead of failing the load, with every kind
@@ -403,16 +430,7 @@ func decodeSupervisorKinds(data string, s *SupervisorConfig) ([]toml.Key, []stri
 	// A kinds key that isn't a table decodes nowhere — the decoder drops it
 	// silently — so it is caught here by its type, naming the value.
 	if t := md.Type("supervisor", "kinds"); t != "" && t != "Hash" {
-		shown := strings.ToLower(t)
-		var val any
-		if err := md.PrimitiveDecode(raw.Supervisor.Kinds, &val); err == nil && val != nil {
-			if str, ok := val.(string); ok {
-				shown = fmt.Sprintf("%q", sanitizeValue(str))
-			} else {
-				shown = sanitizeValue(fmt.Sprintf("%v", val))
-			}
-		}
-		return nil, []string{fmt.Sprintf("config: [supervisor.kinds]: cannot be parsed (kinds = %s is not a table); all kinds run as unset", shown)}
+		return nil, []string{fmt.Sprintf("config: [supervisor.kinds]: cannot be parsed (kinds = %s is not a table); all kinds run as unset", nameTomlValue(md, raw.Supervisor.Kinds, t))}
 	}
 	var prims map[string]toml.Primitive
 	if err := md.PrimitiveDecode(raw.Supervisor.Kinds, &prims); err != nil {
@@ -435,18 +453,365 @@ func decodeSupervisorKinds(data string, s *SupervisorConfig) ([]toml.Key, []stri
 	s.Kinds = kinds
 	var undecoded []toml.Key
 	for _, k := range md.Undecoded() {
-		if isSupervisorKindsKey(k) {
+		if isSupervisorTableKey(k, "kinds") {
 			undecoded = append(undecoded, k)
 		}
 	}
 	return undecoded, nil
 }
 
-// isSupervisorKindsKey reports whether a TOML key names the
-// [supervisor.kinds] table or something in it: the keys decodeSupervisorKinds
+// isSupervisorTableKey reports whether a TOML key names the
+// [supervisor.<table>] table or something in it: the keys a hand decode
 // owns, kept out of the main decode's unknown-key accounting.
-func isSupervisorKindsKey(k toml.Key) bool {
-	return len(k) >= 2 && k[0] == "supervisor" && k[1] == "kinds"
+func isSupervisorTableKey(k toml.Key, table string) bool {
+	return len(k) >= 2 && k[0] == "supervisor" && k[1] == table
+}
+
+// The [supervisor.council] defaults and bounds
+// (supervisor-council-FR-008). The timeout cap deliberately matches
+// [supervisor]'s run timeout default of 600: a council reviewer is the
+// same shape of headless agent run as the supervisor itself, so a
+// reviewer must not be configurable to outlast the run it reviews —
+// this is the numeric ceiling the spec leaves to the implementation.
+const (
+	// DefaultCouncilTimeoutSecs is a council reviewer's timeout, in
+	// seconds, when [supervisor.council] leaves timeout_secs unset or
+	// sets it out of range.
+	DefaultCouncilTimeoutSecs = 30
+	// DefaultCouncilMinReviewers is how many valid replies a verdict
+	// needs when min_reviewers is unset — and the floor it clamps to,
+	// the minimum supervisor-council-FR-007 sets.
+	DefaultCouncilMinReviewers = 2
+	// MaxCouncilTimeoutSecs is the highest timeout_secs, council or
+	// reviewer, that loads; anything above falls back with a warning.
+	MaxCouncilTimeoutSecs = 600
+)
+
+// LensEvidence is the Evidence lens a [[supervisor.council.reviewers]] entry
+// may set (supervisor-council-FR-008): the reviewer is asked only whether the
+// facts support the proposal, and whether its named cause is the cause or a
+// symptom (supervisor-council-FR-003).
+const LensEvidence = "evidence"
+
+// LensProcess is the Process lens a [[supervisor.council.reviewers]] entry
+// may set (supervisor-council-FR-008): the reviewer is asked only the process
+// questions — declarative source, PR, gh-hud handling, repo ownership,
+// in-flight work (supervisor-council-FR-004).
+const LensProcess = "process"
+
+// CouncilConfig is the [supervisor.council] table: the independent
+// reviewers gh-hud convenes to check a delegable supervisor proposal
+// before any of it applies, the verdict computed in gh-hud code
+// (have-gh-hud-convene-the-council-itself, supervisor-council-FR-008).
+// A table that cannot be parsed warns and leaves the council unset —
+// never a failed load — and an unset council configures no reviewers,
+// so a delegable proposal escalates to the owner without calling any
+// reviewer (fail-closed, supervisor-council-FR-001). VendorDiverse is
+// the vendor-diversity half of that fail-closed check: a convene runs
+// it with the model the kind runs and escalates as too few reviewers
+// when no reviewer's vendor differs from the supervisor model's
+// (supervisor-council-FR-001, design D3).
+type CouncilConfig struct {
+	// TimeoutSecs bounds one reviewer run, in seconds
+	// (DefaultCouncilTimeoutSecs by default). A value below 1 or above
+	// MaxCouncilTimeoutSecs falls back to the default at load with a
+	// warning.
+	TimeoutSecs int
+	// MinReviewers is how many reviewers must return a valid reply in
+	// time for a verdict to stand (DefaultCouncilMinReviewers by
+	// default). A value below DefaultCouncilMinReviewers clamps to it at
+	// load with a warning. A value above the configured reviewer count
+	// is the documented way to leave every proposal with the owner: the
+	// council always runs short and escalates.
+	MinReviewers int
+	// Reviewers are the [[supervisor.council.reviewers]] entries: the
+	// models and lenses the council fans out to, in file order. After
+	// a load every one of them carries a lens of LensEvidence or
+	// LensProcess and a model validModel accepts; an entry that misses
+	// either warns and is dropped (supervisor-council-FR-008).
+	Reviewers []CouncilReviewerConfig
+}
+
+// CouncilReviewerConfig is one [[supervisor.council.reviewers]] entry: a
+// reviewer gh-hud asks for an opinion on a delegable supervisor proposal
+// (supervisor-council-FR-008), with the lens picking which slice of the
+// question it sees (supervisor-council-FR-003, FR-004).
+type CouncilReviewerConfig struct {
+	// Model is the reviewer's model, provider/model, the shape
+	// [supervisor]'s Model takes.
+	Model string `toml:"model"`
+	// Lens is the slice of the question the reviewer is asked:
+	// LensEvidence or LensProcess.
+	Lens string `toml:"lens"`
+	// TimeoutSecs bounds this reviewer's run. A reviewer that leaves it
+	// unset runs with the council's TimeoutSecs, and one that sets it
+	// below 1 or above MaxCouncilTimeoutSecs falls back to that at load
+	// with a warning. After a load it is always the reviewer's effective
+	// timeout, within 1 through MaxCouncilTimeoutSecs.
+	TimeoutSecs int `toml:"timeout_secs"`
+}
+
+// councilReviewerTable mirrors one [[supervisor.council.reviewers]] entry
+// for decodeSupervisorCouncil's hand decode. TimeoutSecs is a pointer so a
+// value the file set — 0 included — stays distinguishable from one it left
+// unset: both run with the council's timeout, but only a set out-of-range
+// one draws a load warning.
+type councilReviewerTable struct {
+	Model       string `toml:"model"`
+	Lens        string `toml:"lens"`
+	TimeoutSecs *int   `toml:"timeout_secs"`
+}
+
+// decodeCouncilReviewers reads the [[supervisor.council.reviewers]] array:
+// a reviewers key that is neither an array of tables nor an array has no
+// entry to decode — caught here by its type, naming the value, like the
+// council table above — and a reviewer that cannot be parsed voids the
+// whole table, never a partial load, the way one unparsable kind voids
+// [supervisor.kinds] (supervisor-council-FR-008). It returns the decoded
+// entries; warnings mean none of them may load.
+func decodeCouncilReviewers(md toml.MetaData, reviewers toml.Primitive) ([]councilReviewerTable, []string) {
+	if !md.IsDefined("supervisor", "council", "reviewers") {
+		return nil, nil
+	}
+	switch t := md.Type("supervisor", "council", "reviewers"); t {
+	case "ArrayHash", "Array":
+	default:
+		return nil, []string{fmt.Sprintf("config: [supervisor.council.reviewers]: cannot be parsed (reviewers = %s is not an array of tables); council runs as unset", nameTomlValue(md, reviewers, t))}
+	}
+	var prims []toml.Primitive
+	if err := md.PrimitiveDecode(reviewers, &prims); err != nil {
+		return nil, []string{fmt.Sprintf("config: [supervisor.council.reviewers]: cannot be parsed (%s); council runs as unset", sanitizeValue(err.Error()))}
+	}
+	var entries []councilReviewerTable
+	var parseWarns []string
+	for i, prim := range prims {
+		var rt councilReviewerTable
+		if err := md.PrimitiveDecode(prim, &rt); err != nil {
+			parseWarns = append(parseWarns, fmt.Sprintf("config: [supervisor.council.reviewers[%d]]: cannot be parsed (%s); council runs as unset", i, sanitizeValue(err.Error())))
+			continue
+		}
+		entries = append(entries, rt)
+	}
+	if len(parseWarns) > 0 {
+		// Never a partial load: one unparsable reviewer voids the
+		// whole table, the way one unparsable kind does.
+		return nil, parseWarns
+	}
+	return entries, nil
+}
+
+// councilReviewers turns decoded reviewer entries into the ones the council
+// loads, in file order: each is checked against supervisor-council-FR-008 —
+// a lens other than LensEvidence or LensProcess, a model validModel refuses
+// (the one model-shape check [supervisor.kinds.<kind>] models run through
+// too), or no model at all warns naming the entry and drops just that
+// reviewer, never the load — and each survivor gets its effective timeout:
+// one left without a usable timeout runs with the council's. The check
+// comes before the timeout, so a dropped reviewer never draws the fallback
+// warning for a run it will not make. It returns the survivors and the
+// warnings.
+func councilReviewers(councilTimeout int, entries []councilReviewerTable) ([]CouncilReviewerConfig, []string) {
+	var reviewers []CouncilReviewerConfig
+	var warns []string
+	for i, rt := range entries {
+		where := fmt.Sprintf("[supervisor.council.reviewers[%d]]", i)
+		bad := false
+		switch rt.Lens {
+		case LensEvidence, LensProcess:
+		default:
+			warns = append(warns, fmt.Sprintf("config: %s: lens %q: want %q or %q; reviewer dropped", where, sanitizeValue(rt.Lens), LensEvidence, LensProcess))
+			bad = true
+		}
+		switch {
+		case strings.TrimSpace(rt.Model) == "":
+			warns = append(warns, fmt.Sprintf("config: %s: model is empty; reviewer dropped", where))
+			bad = true
+		case !validModel(rt.Model):
+			warns = append(warns, fmt.Sprintf("config: %s: model %q: %s; reviewer dropped", where, sanitizeValue(rt.Model), modelShapeHint))
+			bad = true
+		}
+		if bad {
+			continue
+		}
+		// A reviewer left without a usable timeout runs with the
+		// council's, so what lands in the config is always the
+		// reviewer's effective timeout.
+		rc := CouncilReviewerConfig{Model: rt.Model, Lens: rt.Lens, TimeoutSecs: councilTimeout}
+		switch {
+		case rt.TimeoutSecs == nil:
+		case *rt.TimeoutSecs >= 1 && *rt.TimeoutSecs <= MaxCouncilTimeoutSecs:
+			rc.TimeoutSecs = *rt.TimeoutSecs
+		default:
+			warns = append(warns, fmt.Sprintf("config: %s: timeout_secs %d: want 1 through %d; using the council timeout %d", where, *rt.TimeoutSecs, MaxCouncilTimeoutSecs, councilTimeout))
+		}
+		reviewers = append(reviewers, rc)
+	}
+	return reviewers, warns
+}
+
+// decodeSupervisorCouncil reads the [supervisor.council] table by hand, the
+// way decodeSupervisorKinds reads [supervisor.kinds], apart from the main
+// decode: a table that cannot be parsed must warn instead of failing the
+// load, with the council then running as unset — no reviewers, so a
+// delegable proposal escalates to the owner — never a partial load. It
+// clamps the numbers as supervisor-council-FR-008 asks, each with a load
+// warning: timeout_secs below 1 or above MaxCouncilTimeoutSecs falls back
+// to DefaultCouncilTimeoutSecs, min_reviewers below
+// DefaultCouncilMinReviewers clamps to it, and a reviewer timeout out of
+// range runs with the council's. The reviewers themselves are decoded by
+// decodeCouncilReviewers and checked by councilReviewers: one FR-008
+// refuses warns naming it and drops, never the load, and the rest keep
+// their file order. It returns the council-table keys nothing read, for
+// the unknown-key warning, and the load warnings.
+func decodeSupervisorCouncil(data string, s *SupervisorConfig) ([]toml.Key, []string) {
+	var raw struct {
+		Supervisor struct {
+			Council toml.Primitive `toml:"council"`
+		} `toml:"supervisor"`
+	}
+	md, err := toml.Decode(data, &raw)
+	if err != nil {
+		// The main decode already accepted this data, so this is
+		// unreachable; treat it as unparsable all the same.
+		return nil, []string{fmt.Sprintf("config: [supervisor.council]: cannot be parsed (%s); council runs as unset", sanitizeValue(err.Error()))}
+	}
+	if !md.IsDefined("supervisor", "council") {
+		return nil, nil
+	}
+	// A council key that isn't a table decodes nowhere — the decoder drops
+	// it silently — so it is caught here by its type, naming the value.
+	if t := md.Type("supervisor", "council"); t != "" && t != "Hash" {
+		return nil, []string{fmt.Sprintf("config: [supervisor.council]: cannot be parsed (council = %s is not a table); council runs as unset", nameTomlValue(md, raw.Supervisor.Council, t))}
+	}
+	var c struct {
+		TimeoutSecs  int            `toml:"timeout_secs"`
+		MinReviewers int            `toml:"min_reviewers"`
+		Reviewers    toml.Primitive `toml:"reviewers"`
+	}
+	if err := md.PrimitiveDecode(raw.Supervisor.Council, &c); err != nil {
+		return nil, []string{fmt.Sprintf("config: [supervisor.council]: cannot be parsed (%s); council runs as unset", sanitizeValue(err.Error()))}
+	}
+	// A reviewers key that cannot be parsed warns and voids the whole
+	// table — never a partial load — the way an unparsable kind voids
+	// [supervisor.kinds].
+	entries, entryWarns := decodeCouncilReviewers(md, c.Reviewers)
+	if len(entryWarns) > 0 {
+		return nil, entryWarns
+	}
+	var warns []string
+	if c.TimeoutSecs < 1 || c.TimeoutSecs > MaxCouncilTimeoutSecs {
+		if md.IsDefined("supervisor", "council", "timeout_secs") {
+			warns = append(warns, fmt.Sprintf("config: [supervisor.council]: timeout_secs %d: want 1 through %d; using the default %d", c.TimeoutSecs, MaxCouncilTimeoutSecs, DefaultCouncilTimeoutSecs))
+		}
+		c.TimeoutSecs = DefaultCouncilTimeoutSecs
+	}
+	if c.MinReviewers < DefaultCouncilMinReviewers {
+		if md.IsDefined("supervisor", "council", "min_reviewers") {
+			warns = append(warns, fmt.Sprintf("config: [supervisor.council]: min_reviewers %d: want %d or more; clamped to %d", c.MinReviewers, DefaultCouncilMinReviewers, DefaultCouncilMinReviewers))
+		}
+		c.MinReviewers = DefaultCouncilMinReviewers
+	}
+	// councilReviewers drops what FR-008 refuses, one entry at a time,
+	// and gives each survivor its effective timeout.
+	reviewers, reviewerWarns := councilReviewers(c.TimeoutSecs, entries)
+	warns = append(warns, reviewerWarns...)
+	s.Council = CouncilConfig{TimeoutSecs: c.TimeoutSecs, MinReviewers: c.MinReviewers, Reviewers: reviewers}
+	var undecoded []toml.Key
+	for _, k := range md.Undecoded() {
+		if isSupervisorTableKey(k, "council") {
+			undecoded = append(undecoded, k)
+		}
+	}
+	return undecoded, warns
+}
+
+// modelVendor returns a model's vendor — the prefix before the first "/"
+// of its model string (supervisor-council-FR-001) — and whether it has one
+// at all. The shared validator accepts single-token models ("gpt-4o"),
+// which carry no vendor: for a reviewer that means it cannot count toward
+// diversity, and for the supervisor that no reviewer can be proved
+// independent of it. [supervisor]'s Model is the one model that bypasses
+// load validation (it reaches the harness as written), so an empty or
+// malformed prefix ("/x") reports no vendor rather than a partial one.
+func modelVendor(model string) (vendor string, ok bool) {
+	vendor, _, found := strings.Cut(model, "/")
+	if !found || vendor == "" {
+		return "", false
+	}
+	return vendor, true
+}
+
+// VendorDiverse reports whether the council's reviewers pass
+// supervisor-council-FR-001's vendor-diversity check against
+// supervisorModel, the model the supervisor runs for the kind a proposal
+// came from: at least one reviewer's vendor — the prefix before the first
+// "/" of its model — MUST differ from the supervisor model's, because a
+// different model of the same vendor is not independence (design D3). A
+// reviewer model without a "/" carries no vendor and does not count toward
+// diversity. A supervisor model that is missing (empty), that validModel
+// refuses, or that carries no "/" fails the check: the council cannot be
+// proved diverse, so the caller escalates to the owner as too few
+// reviewers without calling any reviewer (fail-closed). internal/dispatch
+// calls this at convene time with the model its supervisorHarness resolver
+// picked for the kind — the model that will actually run;
+// checkCouncilVendorDiversity is the advisory load-time twin, warning over
+// the same predicate.
+func (c CouncilConfig) VendorDiverse(supervisorModel string) bool {
+	if !validModel(supervisorModel) {
+		return false
+	}
+	supervisor, ok := modelVendor(supervisorModel)
+	if !ok {
+		return false
+	}
+	for _, r := range c.Reviewers {
+		if vendor, ok := modelVendor(r.Model); ok && vendor != supervisor {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCouncilVendorDiversity warns when the reviewers that loaded cannot
+// pass the vendor-diversity check against a supervisor model the file sets
+// — [supervisor]'s Model and each [supervisor.kinds.<kind>] override, the
+// two places dispatch's supervisorHarness resolves a kind's model from —
+// so the operator hears about reviewer/supervisor vendor drift at load,
+// not at the escalation. One warning per distinct failing model: every
+// kind a file leaves unset runs [supervisor]'s model, so one warning
+// covers them all, and a kind that repeats that model draws no second.
+// The check is advisory here (supervisor-council-FR-001 is the run's to
+// enforce): which kinds are delegable, and the model a kind left unset
+// runs, only become known at convene time, where VendorDiverse decides
+// with the model that actually runs and escalates when it fails. A
+// council with no reviewers configured is the documented off state —
+// nothing to check. It must run after checkSupervisorKinds so a
+// warned-away kind's model is already gone: its kind runs [supervisor]'s
+// model, the one the first check covers, instead of warning over a model
+// no run would use.
+func checkCouncilVendorDiversity(s *SupervisorConfig) []string {
+	if len(s.Council.Reviewers) == 0 {
+		return nil
+	}
+	var warns []string
+	checked := make(map[string]bool)
+	check := func(where, model string) {
+		if model == "" || checked[model] {
+			return
+		}
+		checked[model] = true
+		if s.Council.VendorDiverse(model) {
+			return
+		}
+		warns = append(warns, fmt.Sprintf("config: [supervisor.council]: no reviewer model's vendor differs from %s model %q; the council escalates to the owner as too few reviewers", where, sanitizeValue(model)))
+	}
+	check("[supervisor]", s.Model)
+	for _, kind := range supervisorKinds {
+		if kc, ok := s.Kinds[kind]; ok && kc.Model != "" {
+			check(fmt.Sprintf("[supervisor.kinds.%s]", sanitizeValue(kind)), kc.Model)
+		}
+	}
+	return warns
 }
 
 // EpicsConfig bounds the work gh-hud starts on an approved epic.
@@ -1144,9 +1509,9 @@ func Load(path string) (*Config, error) {
 }
 
 // decodeConfigFile decodes the config file's tables into cfg — the
-// reflection decode plus the hand-decoded [dispatch] and
-// [supervisor.kinds] tables — and appends the warnings the file itself
-// asks for: unknown keys, the agents-to-role deprecation, comments
+// reflection decode plus the hand-decoded [dispatch], [supervisor.kinds]
+// and [supervisor.council] tables — and appends the warnings the file
+// itself asks for: unknown keys, the agents-to-role deprecation, comments
 // that need attention, and the dispatch_instances_only notice.
 func decodeConfigFile(path, data string, cfg *Config) error {
 	md, err := toml.Decode(data, cfg)
@@ -1161,17 +1526,23 @@ func decodeConfigFile(path, data string, cfg *Config) error {
 	if len(kindsWarns) > 0 {
 		cfg.Warnings = append(cfg.Warnings, kindsWarns...)
 	}
+	councilUndecoded, councilWarns := decodeSupervisorCouncil(data, &cfg.Supervisor)
+	if len(councilWarns) > 0 {
+		cfg.Warnings = append(cfg.Warnings, councilWarns...)
+	}
 	var undecoded []toml.Key
 	for _, k := range md.Undecoded() {
-		// [dispatch] and [supervisor.kinds] are decoded by hand; their
-		// leftovers join below, from each decode's own bookkeeping.
-		if k[0] == "dispatch" || isSupervisorKindsKey(k) {
+		// [dispatch], [supervisor.kinds] and [supervisor.council] are
+		// decoded by hand; their leftovers join below, from each decode's
+		// own bookkeeping.
+		if k[0] == "dispatch" || isSupervisorTableKey(k, "kinds") || isSupervisorTableKey(k, "council") {
 			continue
 		}
 		undecoded = append(undecoded, k)
 	}
 	undecoded = append(undecoded, dispUndecoded...)
 	undecoded = append(undecoded, kindsUndecoded...)
+	undecoded = append(undecoded, councilUndecoded...)
 	if w := unknownKeys(undecoded); w != "" {
 		cfg.Warnings = append(cfg.Warnings, w)
 	}
@@ -1280,6 +1651,8 @@ func normalizeModeDefaults(cfg *Config) error {
 
 // normalizeSupervisorDefaults defaults the epics' and supervisor's
 // numbers, checks the second-opinion models and the supervisor kinds,
+// defaults the council's numbers, warns when the council's reviewers
+// cannot be vendor-diverse against the supervisor models the file sets,
 // and defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
@@ -1291,12 +1664,23 @@ func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Supervisor.TimeoutSecs <= 0 {
 		cfg.Supervisor.TimeoutSecs = 600
 	}
+	// An absent or warned-away [supervisor.council] leaves its numbers at
+	// zero here, the way the supervisor's timeout above does; values the
+	// table set out of range were already clamped, with a warning, by
+	// decodeSupervisorCouncil.
+	if cfg.Supervisor.Council.TimeoutSecs < 1 || cfg.Supervisor.Council.TimeoutSecs > MaxCouncilTimeoutSecs {
+		cfg.Supervisor.Council.TimeoutSecs = DefaultCouncilTimeoutSecs
+	}
+	if cfg.Supervisor.Council.MinReviewers < DefaultCouncilMinReviewers {
+		cfg.Supervisor.Council.MinReviewers = DefaultCouncilMinReviewers
+	}
 	for _, m := range cfg.Supervisor.SecondOpinionModels {
 		if strings.TrimSpace(m) == "" {
 			return fmt.Errorf("supervisor second_opinion_models: empty model name")
 		}
 	}
 	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)
+	cfg.Warnings = append(cfg.Warnings, checkCouncilVendorDiversity(&cfg.Supervisor)...)
 	if cfg.HumanGateLabel == "" {
 		cfg.HumanGateLabel = "human-gate"
 	}

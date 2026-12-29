@@ -152,4 +152,25 @@ public interface ProposalOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHarnessBytes();
+
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   * @return Whether the councilVerdict field is set.
+   */
+  boolean hasCouncilVerdict();
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   * @return The councilVerdict.
+   */
+  io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict();
 }

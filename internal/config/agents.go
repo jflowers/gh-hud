@@ -99,18 +99,23 @@ func (a AgentConfig) Covers(repo string) bool {
 // underscores, at most 64 characters in all.
 var modelSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// modelShapeHint is the shape the errors for [agents.<name>] and
-// [supervisor.kinds.<kind>] models both name, so the two can't drift.
+// modelShapeHint is the shape the errors for [agents.<name>],
+// [supervisor.kinds.<kind>] and [supervisor.council.reviewers] models name,
+// so the three can't drift.
 const modelShapeHint = `"provider/model" or "model": segments of letters, digits, dots, hyphens or underscores starting with a letter or digit, at most one "/", at most 128 characters in all`
 
 // validModel reports whether m is a model name a harness can take safely:
 // a single token with at most one "/", each segment matching modelSegment,
 // no empty segment, at most 128 characters in all — so no space, path,
 // shell or URL metacharacter can pass. It is the one model-shape check in
-// internal/config: both [agents.<name>] models (checkAgents) and
-// [supervisor.kinds.<kind>] models (checkSupervisorKinds) run through it;
-// no second copy may grow beside the supervisor table
-// (supervisor-claude-backend-FR-001).
+// internal/config: [agents.<name>] models (checkAgents),
+// [supervisor.kinds.<kind>] models (checkSupervisorKinds) and
+// [supervisor.council.reviewers] models (councilReviewers) all run
+// through it, and the council's vendor-diversity check runs the
+// supervisor model through it (CouncilConfig.VendorDiverse) so a
+// malformed model fails that check rather than yielding a partial
+// vendor; no second copy may grow beside the supervisor tables
+// (supervisor-claude-backend-FR-001, supervisor-council-FR-008).
 func validModel(m string) bool {
 	if len(m) == 0 || len(m) > 128 {
 		return false

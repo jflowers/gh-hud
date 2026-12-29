@@ -650,7 +650,7 @@ func caseToPB(c dispatch.Case) *pb.Case {
 	out := &pb.Case{Id: c.ID, Kind: string(c.Kind), Repo: c.Repo, Check: c.Check, Pr: int64(c.PR),
 		Facts: factsToPB(c.CaseFacts), Supervising: c.Supervising, Note: c.Note,
 		Waiting: c.Waiting, WaitReason: c.WaitReason, WaitCode: c.WaitCode, WaitKind: c.WaitKind,
-		WaitRetryAt: ts(c.WaitRetryAt)}
+		WaitRetryAt: ts(c.WaitRetryAt), CouncilVerdict: councilVerdictToPB(c.CouncilVerdict)}
 	if c.Decision != nil {
 		out.Decision = decisionToPB(*c.Decision)
 	}
@@ -664,7 +664,7 @@ func caseFromPB(p *pb.Case) dispatch.Case {
 	c := dispatch.Case{ID: p.GetId(), Kind: dispatch.CaseKind(p.GetKind()), Repo: p.GetRepo(), Check: p.GetCheck(), PR: int(p.GetPr()),
 		CaseFacts: factsFromPB(p.GetFacts()), Supervising: p.GetSupervising(), Note: p.GetNote(),
 		Waiting: p.GetWaiting(), WaitReason: p.GetWaitReason(), WaitCode: p.GetWaitCode(), WaitKind: p.GetWaitKind(),
-		WaitRetryAt: fromTS(p.GetWaitRetryAt())}
+		WaitRetryAt: fromTS(p.GetWaitRetryAt()), CouncilVerdict: councilVerdictFromPB(p.GetCouncilVerdict())}
 	if p.GetDecision() != nil {
 		d := decisionFromPB(p.GetDecision())
 		c.Decision = &d
@@ -812,13 +812,33 @@ func decisionFromPBPtr(p *pb.Decision) *dispatch.Decision {
 
 func proposalToPB(p dispatch.Proposal) *pb.Proposal {
 	return &pb.Proposal{Id: p.ID, Decision: decisionToPB(p.Decision), Status: string(p.Status), Created: ts(p.Created),
-		NoAnswer: p.NoAnswer, Note: p.Note, Log: p.Log, Usage: runUsageToPB(p.Usage), Harness: p.Harness}
+		NoAnswer: p.NoAnswer, Note: p.Note, Log: p.Log, Usage: runUsageToPB(p.Usage), Harness: p.Harness,
+		CouncilVerdict: councilVerdictToPB(p.CouncilVerdict)}
 }
 
 func proposalFromPB(p *pb.Proposal) dispatch.Proposal {
 	return dispatch.Proposal{ID: p.GetId(), Decision: decisionFromPB(p.GetDecision()), Status: dispatch.ProposalStatus(p.GetStatus()),
 		Created: fromTS(p.GetCreated()), NoAnswer: p.GetNoAnswer(), Note: p.GetNote(), Log: p.GetLog(),
-		Usage: runUsageFromPB(p.GetUsage()), Harness: p.GetHarness()}
+		Usage: runUsageFromPB(p.GetUsage()), Harness: p.GetHarness(),
+		CouncilVerdict: councilVerdictFromPB(p.GetCouncilVerdict())}
+}
+
+// councilVerdictToPB converts the council's verdict over a proposal
+// (supervisor-council FR-006); nil — no council was convened — stays
+// nil, so an old hub's or client's empty state round-trips empty.
+func councilVerdictToPB(v *dispatch.CouncilVerdict) *pb.CouncilVerdict {
+	if v == nil {
+		return nil
+	}
+	return &pb.CouncilVerdict{Kind: string(v.Kind), Choice: v.Choice, Summary: v.Summary}
+}
+
+// councilVerdictFromPB converts a wire verdict back; unset is nil.
+func councilVerdictFromPB(p *pb.CouncilVerdict) *dispatch.CouncilVerdict {
+	if p == nil {
+		return nil
+	}
+	return &dispatch.CouncilVerdict{Kind: dispatch.CouncilVerdictKind(p.GetKind()), Choice: p.GetChoice(), Summary: p.GetSummary()}
 }
 
 func epicPlanToPB(p *epic.Plan) *pb.EpicPlan {

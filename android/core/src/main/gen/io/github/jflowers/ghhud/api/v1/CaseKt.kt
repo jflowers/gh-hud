@@ -415,6 +415,54 @@ public object CaseKt {
 
     public val CaseKt.Dsl.waitRetryAtOrNull: com.google.protobuf.Timestamp?
       get() = _builder.waitRetryAtOrNull
+
+    /**
+     * ```
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];`
+     */
+    public var councilVerdict: io.github.jflowers.ghhud.api.v1.CouncilVerdict
+      @kotlin.jvm.JvmName("getCouncilVerdict")
+        get() = _builder.councilVerdict
+      @kotlin.jvm.JvmName("setCouncilVerdict")
+        set(value) {
+        _builder.councilVerdict = value
+      }
+    /**
+     * ```
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];`
+     */
+    public fun clearCouncilVerdict() {
+      _builder.clearCouncilVerdict()
+    }
+    /**
+     * ```
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];`
+     * @return Whether the councilVerdict field is set.
+     */
+    public fun hasCouncilVerdict(): kotlin.Boolean {
+      return _builder.hasCouncilVerdict()
+    }
+
+    public val CaseKt.Dsl.councilVerdictOrNull: io.github.jflowers.ghhud.api.v1.CouncilVerdict?
+      get() = _builder.councilVerdictOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Case.copy(block: `io.github.jflowers.ghhud.api.v1`.CaseKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Case =
@@ -431,4 +479,7 @@ public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.proposalOrNull: io.gith
 
 public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.waitRetryAtOrNull: com.google.protobuf.Timestamp?
   get() = if (hasWaitRetryAt()) getWaitRetryAt() else null
+
+public val io.github.jflowers.ghhud.api.v1.CaseOrBuilder.councilVerdictOrNull: io.github.jflowers.ghhud.api.v1.CouncilVerdict?
+  get() = if (hasCouncilVerdict()) getCouncilVerdict() else null
 

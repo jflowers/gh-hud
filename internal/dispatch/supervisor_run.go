@@ -111,6 +111,12 @@ type Proposal struct {
 	// Proposal-side grouping matches; "" on a proposal from before the
 	// field.
 	Harness string `json:"harness,omitempty"`
+	// CouncilVerdict is what the council concluded over this proposal
+	// (supervisor_council.go): an agreed verdict with the unanimous
+	// choice, or an escalate carrying the sanitized one-line summary
+	// FR-006 leaves with the owner. Nil when no council was convened.
+	// Durable: saveProposalsLocked round-trips it, so a restart keeps it.
+	CouncilVerdict *CouncilVerdict `json:"council_verdict,omitempty"`
 }
 
 // supState is a case's supervisor state, as the stages show it.
@@ -129,6 +135,21 @@ type supState struct {
 	// is in flight — an in-flight retry keeps the wait beneath it for
 	// FR-007's counter, and shows as running.
 	waiting *supWait
+}
+
+// councilVerdict is the council's verdict over the case's proposal, nil
+// when none was convened: a pending proposal carries its own, and a
+// settled one keeps the verdict that applied it or left it to you.
+// answer is skipped by construction — release_due escalations
+// (release_due.go) never convene, so theirs is always nil.
+func (st supState) councilVerdict() *CouncilVerdict {
+	switch {
+	case st.pending != nil:
+		return st.pending.CouncilVerdict
+	case st.settled != nil:
+		return st.settled.CouncilVerdict
+	}
+	return nil
 }
 
 // outcome says how a settled proposal ended, for a case left to you.
@@ -660,7 +681,27 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	dec.Facts = c.CaseFacts
 	p.Decision = dec
 
+	// supervisor-council-FR-001/FR-006: a real proposal over a delegable
+	// kind convenes the council before anything applies — the no-answer
+	// escalation above has no proposal to review, and a claudeFail
+	// already returned. The verdict supersedes the default gate: only an
+	// agreed verdict in act mode applies without the owner; a dissent, a
+	// failed reviewer or a short council waits for the owner carrying
+	// the sanitized one-line summary. A council that never met — a
+	// non-delegable kind, or no allowlist wired yet — leaves the
+	// pre-council gate untouched.
 	apply := dec.Kind == DecideEscalate || d.o().Supervisor.Mode == "act"
+	if err == nil {
+		if verdict, convened := d.conveneCouncil(ctx, d.delegableKinds, councilConveneInput{
+			Kind:    supKindCase,
+			Case:    c,
+			Facts:   brief,
+			Options: []string{string(DecideLinkFix), string(DecideEscalate)},
+		}); convened {
+			p.CouncilVerdict = &verdict
+			apply = verdict.Kind == councilVerdictAgreed && d.o().Supervisor.Mode == "act"
+		}
+	}
 	var applied *Decision
 	if apply {
 		p.Status = ProposalApplied
@@ -729,7 +770,15 @@ func proposalNote(p Proposal, c Case) string {
 	}
 	switch p.Status {
 	case ProposalPending:
-		return fmt.Sprintf("supervisor proposes %s for %s: approve or reject in the Plan tab", p.Decision.stageReason(), what)
+		note := fmt.Sprintf("supervisor proposes %s for %s", p.Decision.stageReason(), what)
+		if p.CouncilVerdict != nil {
+			if p.CouncilVerdict.Kind == councilVerdictEscalate {
+				note += ": the council escalated: " + p.CouncilVerdict.Summary
+			} else {
+				note += ": the council agreed"
+			}
+		}
+		return note + ": approve or reject in the Plan tab"
 	case ProposalRefused:
 		return fmt.Sprintf("supervisor proposal for %s refused: %s", what, p.Note)
 	}
@@ -915,19 +964,28 @@ func (d *Dispatcher) recordSettlementLocked(p Proposal, approve bool, status Pro
 // applied is both — because nothing was settled and the case is still
 // open, the intermediate state FR-007 keeps out of history. A council's
 // settlements land through the same capture with SettledByCouncil — the
-// pairing FR-004 holds there too — but the council itself is this
-// feature's out-of-scope assumption, so no site sets it yet. A failed
-// append is logged, never returned — the settlement stands, and an
-// error here would report an applied proposal as failed. d.mu is held.
+// pairing FR-004 holds there too: the verdict rides the proposal, so
+// only an agreed verdict that applied marks the council as the settler;
+// a rule-applied proposal carries no verdict, and an escalated council
+// never applied. A failed append is logged, never returned — the
+// settlement stands, and an error here would report an applied proposal
+// as failed. d.mu is held.
 func (d *Dispatcher) recordRuleSettlementLocked(p Proposal, c Case, brief string, applied *Decision) {
 	if applied == nil {
 		return
+	}
+	// supervisor-council-FR-006: the verdict rides the proposal, and
+	// only an agreed council can have applied it — the escalate path
+	// never applies — so the council, not the rule, settled it.
+	settledBy := SettledByRule
+	if p.CouncilVerdict != nil && p.CouncilVerdict.Kind == councilVerdictAgreed {
+		settledBy = SettledByCouncil
 	}
 	if rerr := d.recordDecisionLocked(DecisionSettlement{
 		Case:       c,
 		Brief:      brief,
 		Proposal:   &p,
-		SettledBy:  SettledByRule,
+		SettledBy:  settledBy,
 		Settlement: SettlementApplied,
 		Applied:    applied,
 	}); rerr != nil {

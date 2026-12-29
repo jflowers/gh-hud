@@ -266,6 +266,48 @@ public object ProposalKt {
     public fun clearHarness() {
       _builder.clearHarness()
     }
+
+    /**
+     * ```
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];`
+     */
+    public var councilVerdict: io.github.jflowers.ghhud.api.v1.CouncilVerdict
+      @kotlin.jvm.JvmName("getCouncilVerdict")
+        get() = _builder.councilVerdict
+      @kotlin.jvm.JvmName("setCouncilVerdict")
+        set(value) {
+        _builder.councilVerdict = value
+      }
+    /**
+     * ```
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];`
+     */
+    public fun clearCouncilVerdict() {
+      _builder.clearCouncilVerdict()
+    }
+    /**
+     * ```
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * ```
+     *
+     * `.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];`
+     * @return Whether the councilVerdict field is set.
+     */
+    public fun hasCouncilVerdict(): kotlin.Boolean {
+      return _builder.hasCouncilVerdict()
+    }
+
+    public val ProposalKt.Dsl.councilVerdictOrNull: io.github.jflowers.ghhud.api.v1.CouncilVerdict?
+      get() = _builder.councilVerdictOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Proposal.copy(block: `io.github.jflowers.ghhud.api.v1`.ProposalKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Proposal =
@@ -279,4 +321,7 @@ public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.createdOrNull: com.
 
 public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.usageOrNull: io.github.jflowers.ghhud.api.v1.RunUsage?
   get() = if (hasUsage()) getUsage() else null
+
+public val io.github.jflowers.ghhud.api.v1.ProposalOrBuilder.councilVerdictOrNull: io.github.jflowers.ghhud.api.v1.CouncilVerdict?
+  get() = if (hasCouncilVerdict()) getCouncilVerdict() else null
 

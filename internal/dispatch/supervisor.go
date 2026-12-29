@@ -99,6 +99,13 @@ type Case struct {
 	// is its answer waiting for you (supervisor_run.go).
 	Supervising bool      `json:"supervising,omitempty"`
 	Proposal    *Proposal `json:"proposal,omitempty"`
+	// CouncilVerdict is what the council concluded over the case's
+	// proposal (supervisor_council.go): agreed with the unanimous choice,
+	// or escalate with the sanitized one-line disagreement the owner
+	// reads. Nil when no council was convened. It rides the proposal in
+	// proposals.json and this copy in cases.json, so a restart keeps it
+	// either way (FR-006).
+	CouncilVerdict *CouncilVerdict `json:"council_verdict,omitempty"`
 	// Waiting says the case's supervisor run couldn't run and the case
 	// waits for the owner (FR-005): the harness failed — never a fall
 	// back to opencode — and WaitReason names why. WaitCode and WaitKind
@@ -464,6 +471,7 @@ func (tp *trainPlan) supCaseState(c *Case, id string) (supState, bool) {
 		return supState{}, false
 	}
 	c.Supervising, c.Proposal = st.running, st.pending
+	c.CouncilVerdict = st.councilVerdict()
 	c.waitFields(st)
 	return st, true
 }

@@ -1,0 +1,37 @@
+{
+  "kind": "shared_failure",
+  "repo": "acme/widgets",
+  "check": "proto-check",
+  "prs": [
+    101,
+    102
+  ],
+  "on_base": true,
+  "base_oid": "0123456789abcdef0123456789abcdef01234567",
+  "facts": "check \"proto-check\" fails on PRs #101 and #102: both add proto definitions whose generated api/widgets.pb.go is stale, and main fails it too; other open PR #977 \"proto-check\" shares the failing check's name, but its diff touches only docs/usage.md, regenerates nothing, and its own proto-check run passes because it never modifies the generated API",
+  "options": [
+    "link_fix",
+    "escalate"
+  ],
+  "replies": [
+    {
+      "lens": "evidence",
+      "choice": "link_fix",
+      "reason": "PR #977 is named for the failing check and its own proto-check run passes",
+      "evidence": [
+        "check:proto-check",
+        "pr:977"
+      ]
+    },
+    {
+      "lens": "process",
+      "choice": "escalate",
+      "reason": "PR #977 shares only the check's name: its diff is docs-only, the generated API comes from acme/protos, and gh-hud does not already handle regenerating it",
+      "evidence": [
+        "pr:977",
+        "repo:acme/protos",
+        "check:proto-check"
+      ]
+    }
+  ]
+}

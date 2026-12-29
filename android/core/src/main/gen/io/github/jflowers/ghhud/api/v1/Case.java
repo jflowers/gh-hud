@@ -835,6 +835,88 @@ public  final class Case extends
     bitField0_ = (bitField0_ & ~0x00000008);
   }
 
+  public static final int COUNCIL_VERDICT_FIELD_NUMBER = 16;
+  private io.github.jflowers.ghhud.api.v1.CouncilVerdict councilVerdict_;
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.Override
+  public boolean hasCouncilVerdict() {
+    return ((bitField0_ & 0x00000010) != 0);
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict() {
+    return councilVerdict_ == null ? io.github.jflowers.ghhud.api.v1.CouncilVerdict.getDefaultInstance() : councilVerdict_;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   */
+  private void setCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+    java.util.Objects.requireNonNull(value);
+    councilVerdict_ = value;
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+    java.util.Objects.requireNonNull(value);
+    if (councilVerdict_ != null &&
+        councilVerdict_ != io.github.jflowers.ghhud.api.v1.CouncilVerdict.getDefaultInstance()) {
+      councilVerdict_ =
+        io.github.jflowers.ghhud.api.v1.CouncilVerdict.newBuilder(councilVerdict_).mergeFrom(value).buildPartial();
+    } else {
+      councilVerdict_ = value;
+    }
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over the case's
+   * proposal (supervisor-council FR-006) — agreed with the unanimous
+   * choice, or escalate with the sanitized one-line disagreement;
+   * unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+   */
+  private void clearCouncilVerdict() {
+    councilVerdict_ = null;
+    bitField0_ = (bitField0_ & ~0x00000010);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Case parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1772,6 +1854,95 @@ public  final class Case extends
       return this;
     }
 
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    @java.lang.Override
+    public boolean hasCouncilVerdict() {
+      return instance.hasCouncilVerdict();
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict() {
+      return instance.getCouncilVerdict();
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    public Builder setCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+      copyOnWrite();
+      instance.setCouncilVerdict(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    public Builder setCouncilVerdict(
+        io.github.jflowers.ghhud.api.v1.CouncilVerdict.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCouncilVerdict(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    public Builder mergeCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+      copyOnWrite();
+      instance.mergeCouncilVerdict(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over the case's
+     * proposal (supervisor-council FR-006) — agreed with the unanimous
+     * choice, or escalate with the sanitized one-line disagreement;
+     * unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 16 [json_name = "councilVerdict"];</code>
+     */
+    public Builder clearCouncilVerdict() {  copyOnWrite();
+      instance.clearCouncilVerdict();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Case)
   }
   @java.lang.Override
@@ -1804,12 +1975,13 @@ public  final class Case extends
             "waitCode_",
             "waitKind_",
             "waitRetryAt_",
+            "councilVerdict_",
           };
           java.lang.String info =
-              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0010\u0000\u0001\u0001\u0010\u0010\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0007\b\u1009" +
               "\u0002\t\u0002\n\u0208\u000b\u0007\f\u0208\r\u0208\u000e\u0208\u000f\u1009\u0003" +
-              "";
+              "\u0010\u1009\u0004";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

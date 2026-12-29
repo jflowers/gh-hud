@@ -538,6 +538,78 @@ public  final class Proposal extends
 
   }
 
+  public static final int COUNCIL_VERDICT_FIELD_NUMBER = 10;
+  private io.github.jflowers.ghhud.api.v1.CouncilVerdict councilVerdict_;
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.Override
+  public boolean hasCouncilVerdict() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict() {
+    return councilVerdict_ == null ? io.github.jflowers.ghhud.api.v1.CouncilVerdict.getDefaultInstance() : councilVerdict_;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   */
+  private void setCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+    java.util.Objects.requireNonNull(value);
+    councilVerdict_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+    java.util.Objects.requireNonNull(value);
+    if (councilVerdict_ != null &&
+        councilVerdict_ != io.github.jflowers.ghhud.api.v1.CouncilVerdict.getDefaultInstance()) {
+      councilVerdict_ =
+        io.github.jflowers.ghhud.api.v1.CouncilVerdict.newBuilder(councilVerdict_).mergeFrom(value).buildPartial();
+    } else {
+      councilVerdict_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * council_verdict: what the council concluded over this proposal
+   * (supervisor-council FR-006); unset when no council was convened.
+   * </pre>
+   *
+   * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+   */
+  private void clearCouncilVerdict() {
+    councilVerdict_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Proposal parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1170,6 +1242,83 @@ public  final class Proposal extends
       return this;
     }
 
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    @java.lang.Override
+    public boolean hasCouncilVerdict() {
+      return instance.hasCouncilVerdict();
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.CouncilVerdict getCouncilVerdict() {
+      return instance.getCouncilVerdict();
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    public Builder setCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+      copyOnWrite();
+      instance.setCouncilVerdict(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    public Builder setCouncilVerdict(
+        io.github.jflowers.ghhud.api.v1.CouncilVerdict.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCouncilVerdict(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    public Builder mergeCouncilVerdict(io.github.jflowers.ghhud.api.v1.CouncilVerdict value) {
+      copyOnWrite();
+      instance.mergeCouncilVerdict(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * council_verdict: what the council concluded over this proposal
+     * (supervisor-council FR-006); unset when no council was convened.
+     * </pre>
+     *
+     * <code>.ghhud.v1.CouncilVerdict council_verdict = 10 [json_name = "councilVerdict"];</code>
+     */
+    public Builder clearCouncilVerdict() {  copyOnWrite();
+      instance.clearCouncilVerdict();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Proposal)
   }
   @java.lang.Override
@@ -1196,11 +1345,12 @@ public  final class Proposal extends
             "log_",
             "usage_",
             "harness_",
+            "councilVerdict_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u1009\u0000\u0003" +
+              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u0208\u0002\u1009\u0000\u0003" +
               "\u0208\u0004\u1009\u0001\u0005\u0007\u0006\u0208\u0007\u0208\b\u1009\u0002\t\u0208" +
-              "";
+              "\n\u1009\u0003";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

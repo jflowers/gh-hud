@@ -1271,6 +1271,11 @@ message Case {
   string wait_code = 13;
   string wait_kind = 14;
   google.protobuf.Timestamp wait_retry_at = 15;
+  // council_verdict: what the council concluded over the case's
+  // proposal (supervisor-council FR-006) — agreed with the unanimous
+  // choice, or escalate with the sanitized one-line disagreement;
+  // unset when no council was convened.
+  CouncilVerdict council_verdict = 16;
 }
 
 // CaseFacts are what a case looked like.
@@ -1375,6 +1380,18 @@ message Proposal {
   // "opencode" otherwise — so Run- and Proposal-side grouping matches;
   // empty on a proposal from before the field (FR-010).
   string harness = 9;
+  // council_verdict: what the council concluded over this proposal
+  // (supervisor-council FR-006); unset when no council was convened.
+  CouncilVerdict council_verdict = 10;
+}
+
+// CouncilVerdict is what the council concluded over a proposal
+// (supervisor-council FR-006): agreed with the unanimous choice, or
+// escalate with the sanitized one-line disagreement the owner reads.
+message CouncilVerdict {
+  string kind = 1;    // open set: agreed, escalate
+  string choice = 2;  // agreed: the unanimous choice
+  string summary = 3; // escalate: the one-line disagreement, sanitized
 }
 
 // DecisionLogEntry is one settled case's record in the durable decision
