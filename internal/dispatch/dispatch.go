@@ -928,6 +928,7 @@ func New(opts Options) (*Dispatcher, error) {
 	d.loadQueueLocked()
 	d.loadSkipsLocked()
 	d.loadDecisionsLocked()
+	d.loadDecisionLogLocked()
 	d.loadProposalsLocked()
 	d.loadEpicsLocked()
 	d.acquireOwnership()

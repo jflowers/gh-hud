@@ -2277,6 +2277,125 @@ func TestAppendDecisionLog_GuardSurvivesARestart(t *testing.T) {
 	}
 }
 
+// The boot pass over the log: corruption the scan would skip is said
+// out loud at startup, once, through the seam — not held for the first
+// list to surface (research.md Decision 6, FR-013).
+func TestLoadDecisionLog_SaysTheCorruptionAtBoot(t *testing.T) {
+	dir := t.TempDir()
+	d1, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1.mu.Lock()
+	err = d1.appendDecisionLogLocked(baseEntry())
+	d1.mu.Unlock()
+	if err != nil {
+		t.Fatalf("seed append: %v", err)
+	}
+	d1.Close()
+	f, err := os.OpenFile(decisionsLogPath(dir), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("this line is not json\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var boot []string
+	d2, err := New(Options{StateDir: dir, Logf: func(format string, args ...any) {
+		boot = append(boot, fmt.Sprintf(format, args...))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d2.Close)
+	if joined := strings.Join(boot, "\n"); !strings.Contains(joined, "decisions-log: skipping corrupt entry line 2") {
+		t.Errorf("boot log = %q, want the corrupt line said at startup", joined)
+	}
+}
+
+// The history a restart finds is the history the last run wrote: the
+// same entries, in the same order, the window holding the same edge,
+// the corruption skipped the same way (FR-013, spec US1 AC3).
+func TestListDecisions_SurvivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	d1, err := New(Options{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One entry past retention and two inside the window, oldest first
+	// so the monotonic guard never measures backwards.
+	entry := func(repo string, at time.Time) DecisionLogEntry {
+		e := baseEntry()
+		e.Repo = repo
+		e.CaseID = caseID(CaseSharedFailure, repo, "ci")
+		e.DecidedAt = at
+		return e
+	}
+	now := time.Now().UTC()
+	old := entry("acme/old", now.Add(-200*24*time.Hour))
+	recent1 := entry("acme/app", now.Add(-time.Hour))
+	recent2 := entry("acme/lib", now)
+	d1.mu.Lock()
+	for _, e := range []DecisionLogEntry{old, recent1, recent2} {
+		if err := d1.appendDecisionLogLocked(e); err != nil {
+			d1.mu.Unlock()
+			t.Fatalf("seed append: %v", err)
+		}
+	}
+	d1.mu.Unlock()
+	f, err := os.OpenFile(decisionsLogPath(dir), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("this line is not json\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := d1.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Total != 2 || len(before.Entries) != 2 || len(before.Warnings) != 1 {
+		t.Fatalf("before = %+v, want the two in-window entries and the one warning", before)
+	}
+	if before.Entries[0].CaseID != recent2.CaseID || before.Entries[1].CaseID != recent1.CaseID {
+		t.Fatalf("before order = %s, %s, want newest first", before.Entries[0].CaseID, before.Entries[1].CaseID)
+	}
+
+	// Close releases the dispatch lock, so the next dispatcher on the
+	// same state dir is a restarted owner, not a follower.
+	d1.Close()
+	var boot []string
+	d2, err := New(Options{StateDir: dir, Logf: func(format string, args ...any) {
+		boot = append(boot, fmt.Sprintf(format, args...))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d2.Close)
+	if joined := strings.Join(boot, "\n"); !strings.Contains(joined, "skipping corrupt entry line 4") {
+		t.Errorf("boot log = %q, want the corrupt line said at startup", joined)
+	}
+	after, err := d2.ListDecisions(Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Total != before.Total || len(after.Entries) != len(before.Entries) ||
+		after.Entries[0].CaseID != before.Entries[0].CaseID || after.Entries[1].CaseID != before.Entries[1].CaseID ||
+		!after.Entries[0].DecidedAt.Equal(before.Entries[0].DecidedAt) ||
+		!after.Entries[1].DecidedAt.Equal(before.Entries[1].DecidedAt) ||
+		len(after.Warnings) != len(before.Warnings) || after.Warnings[0] != before.Warnings[0] {
+		t.Errorf("after = %+v, want the same page the restart started with: %+v", after, before)
+	}
+}
+
 func TestAppendDecisionLog_RefusesAnUnstampedEntry(t *testing.T) {
 	// The mint always stamps, so a zero decided_at is a missing stamp —
 	// a bug, not a backward clock. The guard must not manufacture
