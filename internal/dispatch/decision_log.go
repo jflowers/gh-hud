@@ -231,7 +231,9 @@ func newDecisionLogEntry(c Case) DecisionLogEntry {
 // must sit inside its bounds too: the brief within maxBriefText runes,
 // the proposal's snapshot inside its own, each opinion inside its own.
 // settled_by and settlement, where the settlement capture recorded
-// them, must be values their sets carry, and every run id must be
+// them, must be values their sets carry, and the two must pair as
+// FR-004 fixes — an owner settles by a verdict against the proposal,
+// a rule or the council by applying — and every run id must be
 // ID-like — present and free of whitespace — never existence-checked,
 // a run's retention being independent of the decision's.
 // The write path sanitizes into these bounds before it validates, so a
@@ -273,28 +275,8 @@ func (e DecisionLogEntry) validate() error {
 			return fmt.Errorf("%w: opinion %d: %w", errBadDecisionLogEntry, i+1, err)
 		}
 	}
-	// settled_by, when the capture recorded one, must be a value the
-	// set carries: the same owner|council|rule the filters select on,
-	// so a hand-edited line can't invent a fourth settler. The error
-	// echoes through AuditEcho, never raw — a rejected value may hold
-	// anything, and an audit line is no place to find out what.
-	switch e.SettledBy {
-	case "", SettledByOwner, SettledByCouncil, SettledByRule:
-	default:
-		return fmt.Errorf("%w: settled_by %s is not %s, %s or %s",
-			errBadDecisionLogEntry, AuditEcho(e.SettledBy), SettledByOwner, SettledByCouncil, SettledByRule)
-	}
-	// settlement, when the capture recorded one, must be a value the
-	// set carries: the same approved, rejected, different_choice and
-	// applied FR-004 and FR-007 name, so a hand-edited line can't
-	// invent a fifth way to settle. The error echoes through AuditEcho,
-	// never raw, for the same reason the settled_by refusal does.
-	switch e.Settlement {
-	case "", SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied:
-	default:
-		return fmt.Errorf("%w: settlement %s is not %s, %s, %s or %s",
-			errBadDecisionLogEntry, AuditEcho(e.Settlement),
-			SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied)
+	if err := e.validateVerdict(); err != nil {
+		return err
 	}
 	// run_ids are links, IDs only (FR-006): each must be ID-like —
 	// present and free of whitespace — and is never existence-checked,
@@ -333,6 +315,73 @@ func (e DecisionLogEntry) validate() error {
 	if e.ObservedAt != nil && (e.Outcome == "" || e.Outcome == OutcomeUnknown) {
 		return fmt.Errorf("%w: observed_at is set while the outcome is unknown (case id: %s)",
 			errBadDecisionLogEntry, AuditEcho(e.CaseID))
+	}
+	return nil
+}
+
+// validateVerdict is validate's verdict leg: the value sets settled_by
+// and settlement must carry a value from, where the settlement capture
+// recorded them, and FR-004's pairing across the two — the owner
+// settles by a verdict against the proposal, a rule or the council by
+// applying. The write path sanitizes into these bounds before it
+// validates, so a refusal here is the read path's too: a hand-edited
+// line past any of them reads as corrupt, never as history.
+func (e DecisionLogEntry) validateVerdict() error {
+	// settled_by, when the capture recorded one, must be a value the
+	// set carries: the same owner|council|rule the filters select on,
+	// so a hand-edited line can't invent a fourth settler. The error
+	// echoes through AuditEcho, never raw — a rejected value may hold
+	// anything, and an audit line is no place to find out what.
+	switch e.SettledBy {
+	case "", SettledByOwner, SettledByCouncil, SettledByRule:
+	default:
+		return fmt.Errorf("%w: settled_by %s is not %s, %s or %s",
+			errBadDecisionLogEntry, AuditEcho(e.SettledBy), SettledByOwner, SettledByCouncil, SettledByRule)
+	}
+	// settlement, when the capture recorded one, must be a value the
+	// set carries: the same approved, rejected, different_choice and
+	// applied FR-004 and FR-007 name, so a hand-edited line can't
+	// invent a fifth way to settle. The error echoes through AuditEcho,
+	// never raw, for the same reason the settled_by refusal does.
+	switch e.Settlement {
+	case "", SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied:
+	default:
+		return fmt.Errorf("%w: settlement %s is not %s, %s, %s or %s",
+			errBadDecisionLogEntry, AuditEcho(e.Settlement),
+			SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied)
+	}
+	// FR-004 pairs who settled with how. The owner's settlement is a
+	// verdict against the proposal — approved, rejected, or the
+	// different_choice override — while a rule or the council settles
+	// by applying, with no owner verdict to record. That pairing is the
+	// owner's distinct identity in the log (Constitution I: the owner's
+	// act and automation's act are different acts, and the record must
+	// never blur them), so a pair that crosses — an owner's verdict
+	// riding a rule's settlement, a rule claiming the owner's verdict —
+	// is a conflation this gate refuses: on the write path it never
+	// reaches the file, and on the read path it reads as corrupt, never
+	// as history. Either field alone still passes — the mint stamps
+	// neither, and the settlement capture fills both in before anything
+	// reaches the file.
+	if e.SettledBy != "" && e.Settlement != "" {
+		switch e.SettledBy {
+		case SettledByOwner:
+			switch e.Settlement {
+			case SettlementApproved, SettlementRejected, SettlementDifferentChoice:
+			default:
+				return fmt.Errorf("%w: an owner settles by %s, %s or %s, never %s (case id: %s)",
+					errBadDecisionLogEntry,
+					SettlementApproved, SettlementRejected, SettlementDifferentChoice, SettlementApplied,
+					AuditEcho(e.CaseID))
+			}
+		case SettledByCouncil, SettledByRule:
+			if e.Settlement != SettlementApplied {
+				return fmt.Errorf("%w: %s settles by %s, never %s, %s or %s (case id: %s)",
+					errBadDecisionLogEntry, e.SettledBy, SettlementApplied,
+					SettlementApproved, SettlementRejected, SettlementDifferentChoice,
+					AuditEcho(e.CaseID))
+			}
+		}
 	}
 	return nil
 }
@@ -710,7 +759,11 @@ func sanitizeDecisionText(s string, n int) string {
 // returns (FR-013). A settlement must record who settled and how; the
 // capture refuses one without either before anything is minted, fail
 // closed — an entry that reached the file without its verdict could
-// never be told apart from history a hand-edit forged. Everything it
+// never be told apart from history a hand-edit forged. The two must
+// also pair as FR-004 fixes — the owner settles by a verdict against
+// the proposal, a rule or the council by applying — and the shared gate
+// holds that pairing the same way, so a crossed settlement never
+// reaches the file either. Everything it
 // freezes is copied — the case's facts, the proposal, the opinions,
 // the applied decision, the run ids — because the live case, proposal
 // and decision keep moving after the settlement, and a settled entry
@@ -776,7 +829,11 @@ func (d *Dispatcher) RecordDecision(s DecisionSettlement) error {
 // who settled, how, what was applied, the runs behind it, the case as
 // it stood, and the brief, proposal and opinions as emitted — and
 // settles it into the log through the append, so it is on disk, Synced,
-// before the call returns (FR-013). d.mu is held.
+// before the call returns (FR-013). The who and the how must pair as
+// FR-004 fixes — an owner's verdict never rides a rule's or council's
+// applied — and the shared gate refuses a crossed one before anything
+// is written, the same refusal a hand-edited line meets on the read.
+// d.mu is held.
 func (d *Dispatcher) recordDecisionLocked(s DecisionSettlement) error {
 	if s.SettledBy == "" || s.Settlement == "" {
 		return fmt.Errorf("%w: a settlement must record who settled and how (case id: %s)",
