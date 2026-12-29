@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -24,6 +25,7 @@ type fakeGitHub struct {
 	state  string                    // the epic issue's state ("" = OPEN)
 	subs   []string                  // the epic's sub-issues
 	labels []string                  // the epic issue's labels
+	fail   bool                      // the epic issue fetch fails; facts still answer
 }
 
 var aliasRe = regexp.MustCompile(`r(\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ issueOrPullRequest\(number: (\d+)\)`)
@@ -34,6 +36,9 @@ func (g *fakeGitHub) query(_ context.Context, q string, out any) error {
 	var data any
 	if strings.Contains(q, "issue(number:") {
 		g.issues++
+		if g.fail {
+			return errors.New("test: GitHub isn't reachable")
+		}
 		data = map[string]any{"repository": map[string]any{"issue": map[string]any{
 			"title": "The epic", "url": "https://github.com/acme/app/issues/100", "body": g.body, "state": g.state,
 			"subIssues": map[string]any{"nodes": subNodes(g.subs)}, "labels": map[string]any{"nodes": labelNodes(g.labels)}}}}

@@ -224,6 +224,13 @@ type Epic struct {
 	// label on the epic issue, as of the last check): none of its pieces
 	// start while it's there. "" when none is.
 	Held string `json:"held,omitempty"`
+	// Labels are the epic issue's GitHub labels as of the last status
+	// check; LabelsKnown says a check read them (an epic not checked yet,
+	// or whose check couldn't read the issue, has none, which isn't the
+	// same as unlabelled). [epics.labels] pipeline routing only reads a
+	// confirmed set — it never acts on missing information.
+	Labels      []string `json:"labels,omitempty"`
+	LabelsKnown bool     `json:"labels_known,omitempty"`
 	// Runs is how many runs the epic's pieces have started since the plan
 	// was approved, and RunBudget how many they get ([epics]
 	// max_total_runs; 0: no limit). Worked out from the runs, not stored.
