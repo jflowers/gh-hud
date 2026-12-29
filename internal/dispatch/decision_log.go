@@ -1696,35 +1696,50 @@ func scanDecisionLogLines(br *bufio.Reader, fn func(line []byte, lineNo int)) er
 		case errors.Is(err, bufio.ErrBufferFull):
 			// The line outgrew the reader's buffer. Accumulate it up to
 			// the line cap; past that, discard until its newline.
-			if tooLong {
-				continue
-			}
-			carry = append(carry, chunk...)
-			if len(carry) > maxDecisionLogLine {
-				tooLong, carry = true, nil
-			}
+			carry, tooLong = carryOverlong(carry, chunk, tooLong)
 		case errors.Is(err, io.EOF):
 			// A clean end when nothing is pending; the bytes past the
 			// last newline are a final torn line otherwise.
-			if len(chunk) == 0 && carry == nil && !tooLong {
+			line, clean := finalLine(carry, chunk, tooLong)
+			if clean {
 				return nil
 			}
 			lineNo++
-			if tooLong {
-				fn(nil, lineNo)
-				return nil
-			}
-			line := cappedLine(carry, chunk)
-			if line == nil {
-				fn(nil, lineNo)
-				return nil
-			}
 			fn(line, lineNo)
 			return nil
 		default:
 			return err
 		}
 	}
+}
+
+// finalLine decides what the log's last bytes deliver: nothing at all
+// when the file ended clean (clean), and otherwise the capped final
+// line — nil when that line was discarded as overlong (tooLong) or
+// overran the cap on its own.
+func finalLine(carry []byte, chunk []byte, tooLong bool) (line []byte, clean bool) {
+	if len(chunk) == 0 && carry == nil && !tooLong {
+		return nil, true
+	}
+	if tooLong {
+		return nil, false
+	}
+	return cappedLine(carry, chunk), false
+}
+
+// carryOverlong accumulates the bytes of a line that outgrew the
+// reader's buffer, up to the line cap; past that it turns the line over
+// (tooLong) and drops what it carried, so the rest is discarded until
+// the line's newline.
+func carryOverlong(carry []byte, chunk []byte, tooLong bool) ([]byte, bool) {
+	if tooLong {
+		return carry, tooLong
+	}
+	carry = append(carry, chunk...)
+	if len(carry) > maxDecisionLogLine {
+		return nil, true
+	}
+	return carry, false
 }
 
 // cappedLine joins the bytes a long line accumulated in carry with its

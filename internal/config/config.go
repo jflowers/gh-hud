@@ -497,19 +497,49 @@ func (c EpicsConfig) RunBudget() int {
 // StatusCommentOn reports whether gh-hud keeps epics' progress comments.
 func (c EpicsConfig) StatusCommentOn() bool { return c.StatusComment == nil || *c.StatusComment }
 
+// parseOutcomeStall is the one parse of an [epics] outcome_stall: the
+// trimmed value, the interval it names — the 72h default when unset or
+// unparsable, the same fallback the fleet's poll uses — and whether it
+// parsed. OutcomeStallEvery runs the interval and checkOutcomeStall
+// warns from the trimmed value, so the two readers can't drift apart
+// (issue #1036).
+func parseOutcomeStall(raw string) (s string, d time.Duration, parsed bool) {
+	s = strings.TrimSpace(raw)
+	if s == "" {
+		return s, 72 * time.Hour, true
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return s, 72 * time.Hour, false
+	}
+	return s, d, true
+}
+
 // OutcomeStallEvery is how long a finished epic's outcome may wait — on
 // a release or a rollout — before it opens an epic_stall case; 0 turns
 // the case off. An unset or unparsable stall is the default (72h), the
 // same fallback the fleet's poll uses.
 func (c EpicsConfig) OutcomeStallEvery() time.Duration {
-	if c.OutcomeStall == "" {
-		return 72 * time.Hour
-	}
-	d, err := time.ParseDuration(c.OutcomeStall)
-	if err != nil {
-		return 72 * time.Hour
-	}
+	_, d, _ := parseOutcomeStall(c.OutcomeStall)
 	return d
+}
+
+// checkOutcomeStall warns about an [epics] outcome_stall that won't do
+// what its writer may expect: one that doesn't parse silently falls
+// back to 72h, and one at zero or below silently turns the stall case
+// off — the only escalation a stalled outcome wait has. The load
+// warning keeps both visible (constitution III; issue #1036).
+func checkOutcomeStall(e EpicsConfig) []string {
+	s, d, parsed := parseOutcomeStall(e.OutcomeStall)
+	switch {
+	case s == "":
+		return nil // unset: the 72h default, nothing to say
+	case !parsed:
+		return []string{fmt.Sprintf("config: [epics] outcome_stall %q isn't a duration; using 72h", s)}
+	case d <= 0:
+		return []string{fmt.Sprintf("config: [epics] outcome_stall %s: outcome waits open no stall case", s)}
+	}
+	return nil
 }
 
 // BranchesConfig is the hub's branch pruning (`gh-hud branches` runs it
@@ -1103,6 +1133,7 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	cfg.Warnings = append(cfg.Warnings, checkPipelines(cfg)...)
+	cfg.Warnings = append(cfg.Warnings, checkOutcomeStall(cfg.Epics)...)
 	if err := checkByLabel(cfg.Dispatch); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

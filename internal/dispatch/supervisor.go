@@ -395,6 +395,23 @@ func (c *Case) waitFields(st supState) {
 	c.Note = st.waiting.reason
 }
 
+// epicStallCases lists the epic-stall cases with their live supervisor
+// state, in map order. Where gh-hud applied the answer without you —
+// the stall case's own decision path — the answer stands on the case as
+// its decision, the same promotion the release loop makes (issue #1036).
+func (tp *trainPlan) epicStallCases() []Case {
+	var out []Case
+	for id, sc := range tp.epicstall {
+		c := Case{ID: id, Kind: CaseEpicStall, Repo: sc.Repo, Check: sc.check(), CaseFacts: epicStallFacts(sc)}
+		if st, ok := tp.supCaseState(&c, id); ok && st.answer != nil {
+			dec := st.answer.Decision
+			c.Decision = &dec
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // openCases lists the plan's cases, in a stable order, with their live
 // decisions.
 func (tp *trainPlan) openCases() []Case {
@@ -427,17 +444,7 @@ func (tp *trainPlan) openCases() []Case {
 		}
 		out = append(out, c)
 	}
-	for id, sc := range tp.epicstall {
-		c := Case{ID: id, Kind: CaseEpicStall, Repo: sc.Repo, Check: sc.check(), CaseFacts: epicStallFacts(sc)}
-		if st, ok := tp.sup[id]; ok {
-			c.Supervising, c.Proposal = st.running, st.pending
-			if st.answer != nil {
-				dec := st.answer.Decision
-				c.Decision = &dec
-			}
-		}
-		out = append(out, c)
-	}
+	out = append(out, tp.epicStallCases()...)
 	for id, f := range tp.fullsend {
 		c := Case{ID: id, Kind: CaseFullsend, Repo: f.Repo, Check: f.Label, PR: f.Num, CaseFacts: CaseFacts{PRs: []int{f.Num}, Stamp: f.Stamp}}
 		tp.supCaseState(&c, id)

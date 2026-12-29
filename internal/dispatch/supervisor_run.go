@@ -781,6 +781,34 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 	if p.Status != ProposalPending {
 		return fmt.Errorf("proposal %s is %s, not pending", id, p.Status)
 	}
+	p, status, applied, err := d.applySettlement(p, approve)
+	d.mu.Lock()
+	if i = slices.IndexFunc(d.proposals, func(o Proposal) bool { return o.ID == id }); i >= 0 {
+		d.proposals[i].Status = status
+		if err != nil {
+			d.proposals[i].Note = err.Error()
+		} else if p.Note != "" {
+			d.proposals[i].Note = p.Note
+		}
+		d.saveProposalsLocked()
+		d.resupLocked()
+		// The status flip above is the settlement moment FR-007 fixes,
+		// so the durable record is taken here and nowhere else; the
+		// mutex is held, so the locked capture is the one to call.
+		d.recordSettlementLocked(p, approve, status, applied)
+	}
+	d.mu.Unlock()
+	return err
+}
+
+// applySettlement carries out a pending proposal's verdict — the half of
+// settle that runs before the proposals are locked again — and reports
+// the status it settled to, the decision the approval put in force (nil
+// for a rejection or a refusal) and the error behind a refusal. The
+// proposal copy it returns carries what the verdict changed: an answer
+// arm's Note says what posted. d.mu is not held here — the arms post to
+// GitHub and take their time, and acceptDecision takes the lock itself.
+func (d *Dispatcher) applySettlement(p Proposal, approve bool) (Proposal, ProposalStatus, *Decision, error) {
 	status := ProposalRejected
 	var applied *Decision
 	var err error
@@ -808,10 +836,7 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 		}
 	case p.Decision.Kind == DecideAnswer:
 		status = ProposalApproved
-		post := d.postReplies
-		if strings.HasPrefix(p.Decision.Case, string(CaseFullsend)+"|") {
-			post = d.postThreadsAnswer
-		}
+		post := d.answerPoster(p.Decision.Case)
 		var what string
 		if what, err = post(p.Decision); err != nil {
 			status = ProposalRefused
@@ -833,23 +858,16 @@ func (d *Dispatcher) settle(id string, approve bool) error {
 			applied = &dec
 		}
 	}
-	d.mu.Lock()
-	if i = slices.IndexFunc(d.proposals, func(o Proposal) bool { return o.ID == id }); i >= 0 {
-		d.proposals[i].Status = status
-		if err != nil {
-			d.proposals[i].Note = err.Error()
-		} else if p.Note != "" {
-			d.proposals[i].Note = p.Note
-		}
-		d.saveProposalsLocked()
-		d.resupLocked()
-		// The status flip above is the settlement moment FR-007 fixes,
-		// so the durable record is taken here and nowhere else; the
-		// mutex is held, so the locked capture is the one to call.
-		d.recordSettlementLocked(p, approve, status, applied)
+	return p, status, applied, err
+}
+
+// answerPoster picks where an approved answer posts: a fullsend case's
+// threads answer to its threads, every other case's replies to theirs.
+func (d *Dispatcher) answerPoster(caseID string) func(Decision) (string, error) {
+	if strings.HasPrefix(caseID, string(CaseFullsend)+"|") {
+		return d.postThreadsAnswer
 	}
-	d.mu.Unlock()
-	return err
+	return d.postReplies
 }
 
 // recordSettlementLocked settles the owner's verdict into the durable

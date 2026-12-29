@@ -59,13 +59,7 @@ func renderStatus(e epic.Epic) string {
 		}
 	}
 	fmt.Fprintf(&b, "%d pieces: %s\n\n", len(e.Plan.Nodes), strings.Join(tally, " · "))
-	if e.WaitsOn != "" {
-		fmt.Fprintf(&b, "**Waiting on %s**", e.WaitsOn)
-		if e.WaitingSince != nil {
-			fmt.Fprintf(&b, " — since %s", e.WaitingSince.Local().Format("Jan 2, 15:04"))
-		}
-		b.WriteString(". The epic closes when its outcome holds.\n\n")
-	}
+	b.WriteString(waitBlock(e))
 	b.WriteString("| Piece | State | |\n|---|---|---|\n")
 	for _, s := range statusOrder {
 		for _, n := range e.Plan.Nodes {
@@ -86,6 +80,43 @@ func renderStatus(e epic.Epic) string {
 
 func cell(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "|", `\|`), "\n", " ")
+}
+
+// waitBlock is the progress comment's waiting-on paragraph: what the
+// epic waits on before its outcome holds, and since when once the wait
+// has a clock. Empty when the epic isn't waiting.
+func waitBlock(e epic.Epic) string {
+	if e.WaitsOn == "" {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Waiting on %s**", waitMarkdown(e.WaitsOn))
+	if e.WaitingSince != nil {
+		fmt.Fprintf(&b, " — since %s", e.WaitingSince.Local().Format("Jan 2, 15:04"))
+	}
+	b.WriteString(". The epic closes when its outcome holds.\n\n")
+	return b.String()
+}
+
+// waitMarkdown renders a wait for the progress comment. The
+// identifiers in it — repo, tag — are data, never formatting
+// (constitution V): GitHub already constrains what they hold, and a
+// wait with nothing markdown-active in it renders verbatim. Anything
+// active that nonetheless reaches here — a crafted tag, say — is
+// escaped rather than interpreted.
+func waitMarkdown(w string) string {
+	const active = "*_[]`<>\\"
+	if !strings.ContainsAny(w, active) {
+		return w
+	}
+	var b strings.Builder
+	for _, r := range w {
+		if strings.ContainsRune(active, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // writeEpicStatus brings each approved epic's progress comment up to date,

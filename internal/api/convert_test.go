@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/jflowers/gh-hud/internal/api/gen/ghhud/v1"
 	"github.com/jflowers/gh-hud/internal/dispatch"
+	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/fleet"
 	"github.com/jflowers/gh-hud/internal/hub"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -51,6 +52,11 @@ func (f *filler) fill(v reflect.Value, path string, t *testing.T) {
 		// A closed enum on the wire (convert.go's kind switches): one
 		// of its values.
 		v.SetString(string(dispatch.CaseActionRerunWorkflow))
+		return
+	case v.Type() == reflect.TypeFor[epic.Outcome]():
+		// An enum the reader validates (epicPlanFromPB): one of its
+		// values, so the round trip carries what really crosses.
+		v.SetString(string(epic.OutcomeReleased))
 		return
 	}
 	switch v.Kind() {
@@ -230,13 +236,43 @@ func TestZeroValuesStayZero(t *testing.T) {
 	if p := RunToPB(dispatch.Run{}); p.GetUsage() != nil {
 		t.Errorf("nil usage crossed to the wire as %+v", p.GetUsage())
 	}
+	// An epic that never waited keeps its nil wait: an older hub omits
+	// the wait fields and the convert layer must not invent them, in
+	// either direction. The reflection filler can't express this seam —
+	// it always allocs pointers — so it is pinned by hand (issue #1036).
+	pe := epicToPB(epic.Epic{})
+	if pe.GetPiecesDone() != nil || pe.GetWaitingSince() != nil || pe.GetWaitsOn() != "" {
+		t.Errorf("nil wait crossed to the wire as %+v", pe)
+	}
+	if he := epicFromPB(pe); he.PiecesDone != nil || he.WaitingSince != nil || he.WaitsOn != "" {
+		t.Errorf("nil wait came back as piecesDone %v waitsOn %q waitingSince %v",
+			he.PiecesDone, he.WaitsOn, he.WaitingSince)
+	}
+	// A plan with no outcome comes back without one: the older hub's
+	// omission decodes to the empty outcome that the epic package
+	// defaults to merged, never to an invented value.
+	if pp := epicPlanToPB(&epic.Plan{}); pp.GetOutcome() != "" {
+		t.Errorf("empty outcome crossed to the wire as %q", pp.GetOutcome())
+	}
+	if p := epicPlanFromPB(&pb.EpicPlan{}); p.Outcome != "" {
+		t.Errorf("empty outcome came back as %q", p.Outcome)
+	}
+	// An outcome the wire shouldn't carry decodes to merged — the
+	// fail-safe of the absent one (FR-006) — and a valid one passes
+	// through untouched.
+	if p := epicPlanFromPB(&pb.EpicPlan{Outcome: "bogus"}); p.Outcome != epic.OutcomeMerged {
+		t.Errorf("bogus outcome came back as %q, want merged", p.Outcome)
+	}
+	if p := epicPlanFromPB(&pb.EpicPlan{Outcome: "released"}); p.Outcome != epic.OutcomeReleased {
+		t.Errorf("released outcome came back as %q", p.Outcome)
+	}
 	// A proposal's usage (supervisor-claude-backend-FR-010) shares the
 	// seam: a run that said nothing stays unmeasured.
 	if pr := proposalFromPB(proposalToPB(dispatch.Proposal{})); pr.Usage != nil {
 		t.Errorf("nil proposal usage came back as %+v", pr.Usage)
 	}
-	if pb := proposalToPB(dispatch.Proposal{}); pb.GetUsage() != nil {
-		t.Errorf("nil proposal usage crossed to the wire as %+v", pb.GetUsage())
+	if pbr := proposalToPB(dispatch.Proposal{}); pbr.GetUsage() != nil {
+		t.Errorf("nil proposal usage crossed to the wire as %+v", pbr.GetUsage())
 	}
 }
 

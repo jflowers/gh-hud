@@ -80,12 +80,17 @@ func (sc epicStallCase) stamp() string {
 }
 
 // epicStallCasesLocked are the finished epics whose outcome has waited
-// past [epics] outcome_stall, by case id. Caller holds d.mu.
-func (d *Dispatcher) epicStallCasesLocked(now time.Time) map[string]epicStallCase {
+// past [epics] outcome_stall, by case id. prev holds the cases the last
+// pass built: while the releases watcher hasn't finished its first read
+// — the hub just started — a case whose wait hasn't moved stands as the
+// last read built it, so the startup window drops no answer and files
+// no fresh one (issue #1036). Caller holds d.mu.
+func (d *Dispatcher) epicStallCasesLocked(now time.Time, prev map[string]epicStallCase) map[string]epicStallCase {
 	stall := d.o().Epics.OutcomeStallEvery()
 	if stall <= 0 {
 		return nil
 	}
+	read := d.releaseSourceReadLocked()
 	out := map[string]epicStallCase{}
 	for _, e := range d.epics {
 		if e.State == epic.StateClosed || e.WaitsOn == "" || e.WaitingSince == nil {
@@ -94,17 +99,34 @@ func (d *Dispatcher) epicStallCasesLocked(now time.Time) map[string]epicStallCas
 		if now.Sub(*e.WaitingSince) < stall {
 			continue
 		}
-		repo, num, _ := epic.ParseRef(e.Ref)
-		_, kind := d.outcomeWait(e)
-		var next string
-		if kind == "release" {
-			// The Cut Release action names the tag the repo's commits
-			// call for now — the same call a release_due case makes.
-			if rel, ok := d.latestReleaseLocked(repo); ok {
-				next = releases.NextTagFor(rel.Latest, rel.Pending)
-			}
+		if e.Plan == nil {
+			// No plan: no outcome to judge, so no case either — the
+			// wait keeps whatever it says until a plan returns and the
+			// status pass settles it. Never judged on the unknown
+			// (FR-003).
+			continue
 		}
-		out[caseID(CaseEpicStall, repo, "epic #"+strconv.Itoa(num))] = epicStallCase{
+		repo, num, _ := epic.ParseRef(e.Ref)
+		id := caseID(CaseEpicStall, repo, "epic #"+strconv.Itoa(num))
+		if old, ok := prev[id]; ok && !read &&
+			old.WaitsOn == e.WaitsOn && old.Since.Equal(*e.WaitingSince) {
+			out[id] = old
+			continue
+		}
+		_, kind, rel, watched := d.outcomeWait(e)
+		var next string
+		if kind == "release" && watched && rel.Err == "" {
+			// The Cut Release action names the tag the repo's commits
+			// call for now — the same call a release_due case makes,
+			// read from the one fetch outcomeWait already made. Only
+			// with the latest read: on a failed read Latest is empty
+			// and NextTagFor would answer v0.1.0, colliding with the
+			// real latest behind the error, so that case escalates
+			// with no action. A never-released repo has no Err, and
+			// v0.1.0 is its correct first tag.
+			next = releases.NextTagFor(rel.Latest, rel.Pending)
+		}
+		out[id] = epicStallCase{
 			Ref: e.Ref, Repo: repo, Num: num, WaitsOn: e.WaitsOn, Kind: kind, Next: next, Since: *e.WaitingSince,
 		}
 	}
@@ -149,10 +171,13 @@ func (d *Dispatcher) fileEpicStallProposalsLocked(cases []Case, now time.Time) [
 
 // stallSummary is the stall answer's line: what the wait is and how long
 // it has run, in whole days — a clock the owner reads, not one the case
-// chases (the stamp keeps the case stable).
+// chases (the stamp keeps the case stable). The wait renders as data
+// (FR-004), the same escape the progress comment uses: markdown-active
+// characters in it read as text, never as formatting.
 func stallSummary(sc epicStallCase, now time.Time) string {
+	w := waitMarkdown(sc.WaitsOn)
 	if days := int(now.Sub(sc.Since).Hours() / 24); days > 0 {
-		return fmt.Sprintf("finished pieces have waited %dd on %s", days, sc.WaitsOn)
+		return fmt.Sprintf("finished pieces have waited %dd on %s", days, w)
 	}
-	return "finished pieces have waited less than a day on " + sc.WaitsOn
+	return "finished pieces have waited less than a day on " + w
 }

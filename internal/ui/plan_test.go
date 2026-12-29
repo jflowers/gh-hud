@@ -216,10 +216,35 @@ func TestPlanFinishesAnEpic(t *testing.T) {
 }
 
 func TestEpicStatusHeld(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	e := epic.Epic{State: epic.StateApproved, Held: "hold", Plan: &epic.Plan{Nodes: []epic.Node{{State: epic.NodeReady}}}}
-	if s, c := epicStatus(e); s != "held by the hold label: nothing starts · 0/1 done, 1 ready, 0 in progress" || c != cOrange {
+	if s, c := epicStatus(e, now); s != "held by the hold label: nothing starts · 0/1 done, 1 ready, 0 in progress" || c != cOrange {
 		t.Errorf("epicStatus = %q", s)
 	}
+}
+
+// An epic whose pieces are done and that waits on its outcome says what
+// it waits on, and for how long once the wait has a clock.
+func TestEpicStatusWaitsOn(t *testing.T) {
+	t.Run("clock known", func(t *testing.T) {
+		// Both ends of the wait are fixed, so the rendered "for 2h" is a
+		// constant the test asserts, not a race with the wall clock.
+		now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+		since := now.Add(-2 * time.Hour)
+		e := epic.Epic{State: epic.StateApproved, Wait: epic.Wait{WaitsOn: "a release of acme/app", WaitingSince: &since},
+			Plan: &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#101", Title: "first", State: epic.NodeDone}}}}
+		if s, c := epicStatus(e, now); s != "pieces done · waiting on a release of acme/app for 2h · 1/1 done, 0 ready, 0 in progress" || c != cOrange {
+			t.Errorf("epicStatus = %q", s)
+		}
+	})
+	t.Run("no clock yet", func(t *testing.T) {
+		now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+		e := epic.Epic{State: epic.StateApproved, Wait: epic.Wait{WaitsOn: "a release of acme/app"},
+			Plan: &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#101", Title: "first", State: epic.NodeDone}}}}
+		if s, c := epicStatus(e, now); s != "pieces done · waiting on a release of acme/app · 1/1 done, 0 ready, 0 in progress" || c != cOrange {
+			t.Errorf("epicStatus = %q", s)
+		}
+	})
 }
 
 func TestPlanEpicRowStatus(t *testing.T) {

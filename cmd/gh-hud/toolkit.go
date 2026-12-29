@@ -345,39 +345,15 @@ type toolkitRollouts struct {
 }
 
 // RolloutDone reports whether repo's release tag was rolled out, and
-// where that rollout stands when it hasn't. The toolkit stores versions
-// without the "v" a release tag carries, so both sides are compared
-// bare.
+// where that rollout stands when it hasn't. A toolkit that isn't
+// running is an error path like any other: never done, never a panic,
+// named in the wait.
 func (t toolkitRollouts) RolloutDone(repo, tag string) (bool, string) {
 	c := t.now()
 	if c == nil {
 		return false, "the toolkit is off"
 	}
-	ver := strings.TrimPrefix(tag, "v")
-	snap := c.Snapshot()
-	for _, ts := range snap.Tools {
-		if ts.Release != repo {
-			continue
-		}
-		for _, r := range snap.Rollouts {
-			if r.Tool != ts.Name || strings.TrimPrefix(r.Version, "v") != ver {
-				continue
-			}
-			switch r.Stage {
-			case toolkit.StageDone:
-				return true, ""
-			case toolkit.StageFailed:
-				return false, "its rollout failed"
-			case toolkit.StageCancelled:
-				return false, "its rollout was cancelled"
-			case toolkit.StageProposed:
-				return false, "its rollout waits for your go-ahead"
-			}
-			return false, "its rollout is " + string(r.Stage)
-		}
-		return false, "no rollout of it has run"
-	}
-	return false, repo + " isn't in the toolkit's manifest"
+	return toolkit.RolloutDone(c.Snapshot(), repo, tag)
 }
 
 // expandHome expands a leading ~/.
