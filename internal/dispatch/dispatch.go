@@ -2208,6 +2208,68 @@ type rawSession struct {
 	Directory string `json:"directory"`
 }
 
+// decodeSessions decodes `opencode session list --format json` output from a
+// host running the given opencode major into canonical rawSession values.
+// The major comes from the version probe at the call site (majorFor, task
+// 2.1), never from the payload, so a host whose major is neither 1 nor 2
+// fails closed here instead of being parsed with a guessed decoder (design
+// D1: version-dispatched parsing, not shape sniffing).
+func decodeSessions(major int, out []byte) ([]rawSession, error) {
+	switch major {
+	case 1:
+		// v1's tags and unmarshal, exactly as listSessions has always
+		// decoded them (FR-010: v1 behaviour stays unchanged).
+		var raw []rawSession
+		if err := json.Unmarshal(out, &raw); err != nil {
+			return nil, fmt.Errorf("opencode session list: %w", err)
+		}
+		return raw, nil
+	case 2:
+		return decodeV2Sessions(out)
+	default:
+		return nil, fmt.Errorf("opencode session list: unsupported opencode major %d", major)
+	}
+}
+
+// v2RawSession mirrors one entry of a v2 session list as its own tagged
+// shape, separate from rawSession's v1 tags, so a later v2 key change moves
+// this struct without touching the v1 decoder (design D3). The five
+// canonical keys keep their v1 names and units — updated and created are
+// epoch milliseconds under both majors, which the existing
+// time.UnixMilli(r.Updated) readers rely on — so they map across unchanged;
+// projectId is v2-only and is dropped here because nothing downstream reads
+// it, and a title that v2 omits entirely when unset decodes to the zero
+// value rather than an error.
+type v2RawSession struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Updated   int64  `json:"updated"`
+	Created   int64  `json:"created"`
+	ProjectID string `json:"projectId"`
+	Directory string `json:"directory"`
+}
+
+// decodeV2Sessions decodes a v2 session list into canonical rawSession
+// values, normalizing the v2 shape so callers downstream of the listing keep
+// one canonical type across majors.
+func decodeV2Sessions(out []byte) ([]rawSession, error) {
+	var raw []v2RawSession
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, fmt.Errorf("opencode session list: %w", err)
+	}
+	sessions := make([]rawSession, len(raw))
+	for i, r := range raw {
+		sessions[i] = rawSession{
+			ID:        r.ID,
+			Title:     r.Title,
+			Updated:   r.Updated,
+			Created:   r.Created,
+			Directory: r.Directory,
+		}
+	}
+	return sessions, nil
+}
+
 // listSessions runs `opencode session list` rooted at dir on the machine.
 // opencode scopes session listings per project, so sessions in a
 // workspace are only visible when the listing runs from that workspace's
@@ -2223,11 +2285,9 @@ func listSessions(ctx context.Context, m Machine, dir string) ([]rawSession, err
 	if err != nil {
 		return nil, fmt.Errorf("opencode session list: %w", err)
 	}
-	var raw []rawSession
-	if err := json.Unmarshal([]byte(out), &raw); err != nil {
-		return nil, fmt.Errorf("opencode session list: %w", err)
-	}
-	return raw, nil
+	// v1 shape until task 2.2 wires majorFor at this call site; decodeSessions
+	// with major 1 is exactly the unmarshal this function has always done.
+	return decodeSessions(1, []byte(out))
 }
 
 // sessionScanDirs is one checkout dir per repo: opencode keys sessions
