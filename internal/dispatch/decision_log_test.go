@@ -3599,6 +3599,99 @@ func TestObserveDecisionOutcomes_MarksEveryEntryTheEvidenceCovers(t *testing.T) 
 	}
 }
 
+// TestObserveDecisionOutcomes_AReopenedCaseObservesOnlyItsNewEntry pins
+// US4 AC2's story end to end (specs/258): the case settles and its
+// outcome is observed, the case reopens for the same check and settles
+// again under the same case id, and the reopen is a new entry — a fresh
+// id and its own decided_at, never a reuse of the original's
+// (data-model.md State Transitions) — whose outcome starts unknown,
+// never guessed (FR-008). The next observation lands on the new entry
+// alone; the original keeps the outcome and the moment it was first
+// seen, because nothing restamps a settled entry to refresh a reopened
+// case.
+func TestObserveDecisionOutcomes_AReopenedCaseObservesOnlyItsNewEntry(t *testing.T) {
+	d := owningDispatcher(t)
+	// The first settlement: the failure sat on base abc123def.
+	if err := d.RecordDecision(baseSettlement()); err != nil {
+		t.Fatalf("RecordDecision: %v", err)
+	}
+	// The fix merges and the base moves past the decision's commit with
+	// the check no longer failing there: the first entry is observed.
+	firstSeen := filterWhen.Add(time.Hour)
+	movedBase := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "def456abc", BaseFailing: []string{"lint"}}}
+	msgs, err := d.ObserveDecisionOutcomes(movedBase, firstSeen)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("msgs = %q, want the one observation", msgs)
+	}
+	observed := decisionLogEntries(t, d.o().StateDir)
+	if len(observed) != 1 || observed[0].Outcome != OutcomeCheckPassed ||
+		observed[0].ObservedAt == nil || !observed[0].ObservedAt.Equal(firstSeen) {
+		t.Fatalf("the observed entry = %+v, want check_passed first seen at %v", observed, firstSeen)
+	}
+	original := observed[0]
+
+	// The case reopens: ci fails again on the new base, and the second
+	// settlement under the same case id is a fresh entry with the facts
+	// as they now stand (FR-002) — a new id and its own moment, never a
+	// touch of the original's.
+	reopened := baseSettlement()
+	reopened.Case.CaseFacts.BaseOID = "def456abc"
+	if err := d.RecordDecision(reopened); err != nil {
+		t.Fatalf("RecordDecision, the reopened case: %v", err)
+	}
+	entries := decisionLogEntries(t, d.o().StateDir)
+	if len(entries) != 2 {
+		t.Fatalf("the log holds %d entries, want two: the reopen settles into a new entry", len(entries))
+	}
+	fresh := entries[1]
+	if fresh.ID == original.ID {
+		t.Errorf("the reopened entry reuses the id %s, want a fresh one (data-model.md State Transitions)", fresh.ID)
+	}
+	if fresh.CaseID != original.CaseID {
+		t.Errorf("CaseID = %q, want the same case %q: the reopen keeps the case's identity", fresh.CaseID, original.CaseID)
+	}
+	if fresh.DecidedAt.Before(original.DecidedAt) {
+		t.Errorf("the reopened entry decided at %v, never before the original's %v", fresh.DecidedAt, original.DecidedAt)
+	}
+	if fresh.Outcome != "" || fresh.ObservedAt != nil {
+		t.Errorf("the reopened entry = %+v, want nothing observed yet (FR-008)", fresh)
+	}
+
+	// The base moves again with the check passing there: the observation
+	// lands on the reopened entry alone, and the original keeps what it
+	// recorded — the outcome, and the first moment it was seen.
+	secondSeen := filterWhen.Add(2 * time.Hour)
+	movedAgain := []model.Item{{Kind: model.KindPR, Repo: "acme/app", Num: 41, BaseOID: "999000111", BaseFailing: []string{"lint"}}}
+	msgs, err = d.ObserveDecisionOutcomes(movedAgain, secondSeen)
+	if err != nil {
+		t.Fatalf("ObserveDecisionOutcomes, the reopened case: %v", err)
+	}
+	if len(msgs) != 1 || msgs[0] != "decision shared_failure|acme/app|ci observed check_passed" {
+		t.Fatalf("msgs = %q, want the one line, for the reopened entry alone", msgs)
+	}
+	got := decisionLogEntries(t, d.o().StateDir)
+	if len(got) != 2 {
+		t.Fatalf("the log holds %d entries, want two: the observation rewrites, never appends", len(got))
+	}
+	// Disk order is the settlement order: the original first, the
+	// reopened entry last.
+	if got[0].ID != original.ID {
+		t.Fatalf("the log's first entry = %s, want the original %s", got[0].ID, original.ID)
+	}
+	if got[0].Outcome != OutcomeCheckPassed || got[0].ObservedAt == nil || !got[0].ObservedAt.Equal(firstSeen) {
+		t.Errorf("the original = %+v, want check_passed kept at its first moment %v", got[0], firstSeen)
+	}
+	if got[1].ID != fresh.ID {
+		t.Fatalf("the log's second entry = %s, want the reopened %s", got[1].ID, fresh.ID)
+	}
+	if got[1].Outcome != OutcomeCheckPassed || got[1].ObservedAt == nil || !got[1].ObservedAt.Equal(secondSeen) {
+		t.Errorf("the reopened entry = %+v, want check_passed observed at %v", got[1], secondSeen)
+	}
+}
+
 // TestObserveDecisionOutcomes_FollowerNeverWritesTheOwnersLog pins the
 // owner gate on the observe path: a follower's hub calls the hook every
 // refresh too, and the follower declines silently — no lines, no error,
