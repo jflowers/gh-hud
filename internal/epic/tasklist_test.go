@@ -29,7 +29,7 @@ func TestFromStructureAndMergeTaskList(t *testing.T) {
 	if !slices.Equal(tasks, []string{"acme/app#3", "acme/app#2"}) {
 		t.Fatalf("issues = %v", tasks)
 	}
-	p, err := FromStructure([]string{"acme/app#2"}, tasks, facts)
+	p, err := FromStructure([]string{"acme/app#2"}, tasks, "", facts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestFromStructureAndMergeTaskList(t *testing.T) {
 	if !slices.Equal(p.Sources, []string{SourceSubIssues, SourceTaskList}) {
 		t.Errorf("sources = %v", p.Sources)
 	}
-	if _, err := FromStructure(nil, nil, facts); err == nil {
+	if _, err := FromStructure(nil, nil, "", facts); err == nil {
 		t.Error("nothing to plan from, but no error")
 	}
 

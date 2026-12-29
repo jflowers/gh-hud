@@ -38,15 +38,20 @@ func TaskListIssues(refs []string, facts map[string]Fact) []string {
 // FromStructure plans an epic from its sub-issues and its task list alone,
 // with no planner: sub-issues first in GitHub's order, then the task
 // list's other issues in the body's order, none waiting on another
-// (MergeBlockedBy adds GitHub's links).
-func FromStructure(subs, tasks []string, facts map[string]Fact) (*Plan, error) {
+// (MergeBlockedBy adds GitHub's links). Its rules are the ones body writes
+// down (WrittenRules).
+func FromStructure(subs, tasks []string, body string, facts map[string]Fact) (*Plan, error) {
 	if len(subs) == 0 && len(tasks) == 0 {
 		return nil, errors.New("the epic has no sub-issues and no task list")
 	}
 	if n := len(subs) + len(tasks); n > maxNodes {
 		return nil, fmt.Errorf("the epic has %d sub-issues and task-list items, more than %d", n, maxNodes)
 	}
-	p := &Plan{}
+	rules, err := WrittenRules(body)
+	if err != nil {
+		return nil, err
+	}
+	p := &Plan{Rules: rules}
 	MergeSubIssues(p, subs, facts)
 	MergeTaskList(p, tasks, facts)
 	if len(p.Nodes) == 0 {

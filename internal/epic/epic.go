@@ -12,6 +12,8 @@
 //     body mentions nothing but its sub-issues is planned from them alone,
 //     without the planner (FromSubIssues); otherwise the planner places
 //     them and any it leaves out are added (MergeSubIssues).
+//   - rules: without the planner, the rules come from the list in the
+//     body's rules section (WrittenRules).
 //
 // Task lists are the next source to add.
 //
@@ -580,14 +582,15 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 	if len(ans.Nodes) > maxNodes {
 		return nil, fmt.Errorf("the plan has %d nodes, more than %d", len(ans.Nodes), maxNodes)
 	}
-	if len(ans.Rules) > maxRules {
-		return nil, fmt.Errorf("the plan has %d rules, more than %d", len(ans.Rules), maxRules)
+	rules, err := checkRules(ans.Rules)
+	if err != nil {
+		return nil, err
 	}
 	oc, err := parseOutcome(ans.Outcome)
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{Sources: []string{SourceProse}, Outcome: oc}
+	p := &Plan{Sources: []string{SourceProse}, Rules: rules, Outcome: oc}
 	have := map[string]bool{}
 	for _, an := range ans.Nodes {
 		ref, err := normRef(an.Ref, epicRef, allowed)
@@ -626,16 +629,6 @@ func BuildPlan(epicRef string, ans Answer, mentioned []string, facts map[string]
 			}
 		}
 		p.Nodes = append(p.Nodes, n)
-	}
-	for _, r := range ans.Rules {
-		r = strings.Join(strings.Fields(r), " ")
-		if r == "" {
-			continue
-		}
-		if len(r) > maxRuleLen {
-			return nil, fmt.Errorf("a rule is over %d characters", maxRuleLen)
-		}
-		p.Rules = append(p.Rules, r)
 	}
 	for _, s := range ans.Skipped {
 		if s.Ref != "" {
