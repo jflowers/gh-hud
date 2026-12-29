@@ -37,6 +37,7 @@ public  final class Epic extends
     replans_ = emptyProtobufList();
     approvedAdds_ = emptyProtobufList();
     waitsOn_ = "";
+    labels_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int REF_FIELD_NUMBER = 1;
@@ -2038,6 +2039,197 @@ public  final class Epic extends
   private void clearWaitingSince() {
     waitingSince_ = null;
     bitField0_ = (bitField0_ & ~0x00000200);
+  }
+
+  public static final int LABELS_FIELD_NUMBER = 31;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> labels_;
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @return A list containing the labels.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getLabelsList() {
+    return labels_;
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @return The count of labels.
+   */
+  @java.lang.Override
+  public int getLabelsCount() {
+    return labels_.size();
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param index The index of the element to return.
+   * @return The labels at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getLabels(int index) {
+    return labels_.get(index);
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the labels at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getLabelsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        labels_.get(index));
+  }
+  private void ensureLabelsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        labels_;  if (!tmp.isModifiable()) {
+      labels_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param index The index to set the value at.
+   * @param value The labels to set.
+   */
+  private void setLabels(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureLabelsIsMutable();
+    labels_.set(index, value);
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param value The labels to add.
+   */
+  private void addLabels(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureLabelsIsMutable();
+    labels_.add(value);
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param values The labels to add.
+   */
+  private void addAllLabels(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureLabelsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, labels_);
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   */
+  private void clearLabels() {
+    labels_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * labels: the epic issue's GitHub labels as of the last status check;
+   * labels_known says that check read them. [epics.labels] pipeline
+   * routing only acts on a confirmed set: an epic not checked yet, or
+   * whose check couldn't read the issue, has none, which isn't the
+   * same as unlabelled.
+   * </pre>
+   *
+   * <code>repeated string labels = 31 [json_name = "labels"];</code>
+   * @param value The bytes of the labels to add.
+   */
+  private void addLabelsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureLabelsIsMutable();
+    labels_.add(value.toStringUtf8());
+  }
+
+  public static final int LABELS_KNOWN_FIELD_NUMBER = 32;
+  private boolean labelsKnown_;
+  /**
+   * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+   * @return The labelsKnown.
+   */
+  @java.lang.Override
+  public boolean getLabelsKnown() {
+    return labelsKnown_;
+  }
+  /**
+   * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+   * @param value The labelsKnown to set.
+   */
+  private void setLabelsKnown(boolean value) {
+    
+    labelsKnown_ = value;
+  }
+  /**
+   * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+   */
+  private void clearLabelsKnown() {
+
+    labelsKnown_ = false;
   }
 
   public static io.github.jflowers.ghhud.api.v1.Epic parseFrom(
@@ -4230,6 +4422,198 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @return A list containing the labels.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getLabelsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getLabelsList());
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @return The count of labels.
+     */
+    @java.lang.Override
+    public int getLabelsCount() {
+      return instance.getLabelsCount();
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param index The index of the element to return.
+     * @return The labels at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getLabels(int index) {
+      return instance.getLabels(index);
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the labels at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getLabelsBytes(int index) {
+      return instance.getLabelsBytes(index);
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param index The index to set the value at.
+     * @param value The labels to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLabels(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setLabels(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param value The labels to add.
+     * @return This builder for chaining.
+     */
+    public Builder addLabels(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addLabels(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param values The labels to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllLabels(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllLabels(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLabels() {
+      copyOnWrite();
+      instance.clearLabels();
+      return this;
+    }
+    /**
+     * <pre>
+     * labels: the epic issue's GitHub labels as of the last status check;
+     * labels_known says that check read them. [epics.labels] pipeline
+     * routing only acts on a confirmed set: an epic not checked yet, or
+     * whose check couldn't read the issue, has none, which isn't the
+     * same as unlabelled.
+     * </pre>
+     *
+     * <code>repeated string labels = 31 [json_name = "labels"];</code>
+     * @param value The bytes of the labels to add.
+     * @return This builder for chaining.
+     */
+    public Builder addLabelsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addLabelsBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+     * @return The labelsKnown.
+     */
+    @java.lang.Override
+    public boolean getLabelsKnown() {
+      return instance.getLabelsKnown();
+    }
+    /**
+     * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+     * @param value The labelsKnown to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLabelsKnown(boolean value) {
+      copyOnWrite();
+      instance.setLabelsKnown(value);
+      return this;
+    }
+    /**
+     * <code>bool labels_known = 32 [json_name = "labelsKnown"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLabelsKnown() {
+      copyOnWrite();
+      instance.clearLabelsKnown();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Epic)
   }
   @java.lang.Override
@@ -4279,14 +4663,16 @@ public  final class Epic extends
             "piecesDone_",
             "waitsOn_",
             "waitingSince_",
+            "labels_",
+            "labelsKnown_",
           };
           java.lang.String info =
-              "\u0000\u001e\u0000\u0001\u0001\u001e\u001e\u0000\u0004\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u1009\u0000\u0005\u0208\u0006\u0208\u0007\u1009\u0001\b\u1009" +
-              "\u0002\t\u0208\n\u1009\u0003\u000b\u0208\f\u001b\r\u1009\u0004\u000e\u021a\u000f" +
-              "\u0208\u0010\u0208\u0011\u1009\u0005\u0012\u0208\u0013\u0208\u0014\u1009\u0006\u0015" +
-              "\u0208\u0016\u0208\u0017\u0002\u0018\u0002\u0019\u001b\u001a\u021a\u001b\u1009\u0007" +
-              "\u001c\u1009\b\u001d\u0208\u001e\u1009\t";
+              "\u0000 \u0000\u0001\u0001  \u0000\u0005\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u1009\u0000\u0005\u0208\u0006\u0208\u0007\u1009\u0001\b\u1009\u0002\t\u0208" +
+              "\n\u1009\u0003\u000b\u0208\f\u001b\r\u1009\u0004\u000e\u021a\u000f\u0208\u0010\u0208" +
+              "\u0011\u1009\u0005\u0012\u0208\u0013\u0208\u0014\u1009\u0006\u0015\u0208\u0016\u0208" +
+              "\u0017\u0002\u0018\u0002\u0019\u001b\u001a\u021a\u001b\u1009\u0007\u001c\u1009\b" +
+              "\u001d\u0208\u001e\u1009\t\u001f\u021a \u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

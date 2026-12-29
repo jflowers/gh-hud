@@ -1506,6 +1506,13 @@ message Epic {
   google.protobuf.Timestamp pieces_done = 28;
   string waits_on = 29;
   google.protobuf.Timestamp waiting_since = 30;
+  // labels: the epic issue's GitHub labels as of the last status check;
+  // labels_known says that check read them. [epics.labels] pipeline
+  // routing only acts on a confirmed set: an epic not checked yet, or
+  // whose check couldn't read the issue, has none, which isn't the
+  // same as unlabelled.
+  repeated string labels = 31;
+  bool labels_known = 32;
 }
 
 // EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for

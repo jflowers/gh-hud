@@ -9282,9 +9282,16 @@ type Epic struct {
 	// (the moment a release must postdate); waits_on is what it then waits
 	// on ("" once nothing does); waiting_since is when the wait was first
 	// seen, for the stall clock. Show it as "waiting on …" while set.
-	PiecesDone    *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=pieces_done,json=piecesDone,proto3" json:"pieces_done,omitempty"`
-	WaitsOn       string                 `protobuf:"bytes,29,opt,name=waits_on,json=waitsOn,proto3" json:"waits_on,omitempty"`
-	WaitingSince  *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=waiting_since,json=waitingSince,proto3" json:"waiting_since,omitempty"`
+	PiecesDone   *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=pieces_done,json=piecesDone,proto3" json:"pieces_done,omitempty"`
+	WaitsOn      string                 `protobuf:"bytes,29,opt,name=waits_on,json=waitsOn,proto3" json:"waits_on,omitempty"`
+	WaitingSince *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=waiting_since,json=waitingSince,proto3" json:"waiting_since,omitempty"`
+	// labels: the epic issue's GitHub labels as of the last status check;
+	// labels_known says that check read them. [epics.labels] pipeline
+	// routing only acts on a confirmed set: an epic not checked yet, or
+	// whose check couldn't read the issue, has none, which isn't the
+	// same as unlabelled.
+	Labels        []string `protobuf:"bytes,31,rep,name=labels,proto3" json:"labels,omitempty"`
+	LabelsKnown   bool     `protobuf:"varint,32,opt,name=labels_known,json=labelsKnown,proto3" json:"labels_known,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9527,6 +9534,20 @@ func (x *Epic) GetWaitingSince() *timestamppb.Timestamp {
 		return x.WaitingSince
 	}
 	return nil
+}
+
+func (x *Epic) GetLabels() []string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *Epic) GetLabelsKnown() bool {
+	if x != nil {
+		return x.LabelsKnown
+	}
+	return false
 }
 
 // EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for
@@ -15073,7 +15094,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x129\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xff\b\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xba\t\n" +
 	"\x04Epic\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
@@ -15110,7 +15131,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\vpieces_done\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"piecesDone\x12\x19\n" +
 	"\bwaits_on\x18\x1d \x01(\tR\awaitsOn\x12?\n" +
-	"\rwaiting_since\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\fwaitingSince\"\x83\x01\n" +
+	"\rwaiting_since\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\fwaitingSince\x12\x16\n" +
+	"\x06labels\x18\x1f \x03(\tR\x06labels\x12!\n" +
+	"\flabels_known\x18  \x01(\bR\vlabelsKnown\"\x83\x01\n" +
 	"\vEpicRelease\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x14\n" +
