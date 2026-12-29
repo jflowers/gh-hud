@@ -3638,7 +3638,7 @@ func TestObserveDecisionOutcomes_AReopenedCaseObservesOnlyItsNewEntry(t *testing
 	// as they now stand (FR-002) — a new id and its own moment, never a
 	// touch of the original's.
 	reopened := baseSettlement()
-	reopened.Case.CaseFacts.BaseOID = "def456abc"
+	reopened.Case.BaseOID = "def456abc"
 	if err := d.RecordDecision(reopened); err != nil {
 		t.Fatalf("RecordDecision, the reopened case: %v", err)
 	}
