@@ -67,7 +67,7 @@
 - [x] T020 [US1] Ensure `pruneDecisions` in `internal/dispatch/supervisor.go` and `superviseRuns` in `internal/dispatch/supervisor_run.go` do NOT delete from `decisions-log.jsonl` when dropping live cases/decisions/proposals per FR-001; add guard test that closing case removes from `cases.json` but not from log
 - [x] T021 [US1] Implement dispatcher load on startup `loadDecisionLogLocked` in `internal/dispatch/dispatch.go` (called from `New` after `loadDecisionsLocked`) reading `decisions-log.jsonl` with corruption skip and 180-day filter, so history survives restart per FR-013 and spec.md US1 AC3
 - [x] T022 [US1] Implement `Hub.ListDecisions` handler in `internal/api/server.go` mapping to `dispatch.DecisionLog.List` with filtering semantics from T013; follower serves read path (matches Snapshot follower read) per contracts/hub-api.md and research.md Decision 7
-- [ ] T023 [US1] Add client helper `ListDecisions` in `internal/api/client.go` for CLI/MCP to call hub RPC per plan.md
+- [x] T023 [US1] Add client helper `ListDecisions` in `internal/api/client.go` for CLI/MCP to call hub RPC per plan.md
 
 **Checkpoint**: User Story 1 independently testable - history durability verified via `gh-hud decisions --json` before and after restart
 
