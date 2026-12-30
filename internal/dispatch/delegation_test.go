@@ -5,7 +5,139 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
 )
+
+// TestIsDelegable_OnlyTheKindsTheOwnerListed pins the delegation gate
+// (FR-001, FR-002): IsDelegable answers exactly the membership of the
+// [supervisor] delegate set the owner configured, read through the
+// dispatcher's live options with no hub state behind it — the config
+// arrives injected the way a hub hands the dispatcher its [supervisor]
+// table. The default is the point of the feature: an absent or empty
+// list delegates nothing at all, so no council proposal auto-applies
+// until the owner opts its kind in (spec US1 #1, SC-001). Matching is
+// exact and case-sensitive (research.md R-04), and a kind Load would
+// refuse — the never-delegable release among them — is never in the
+// set, so it is as undelegable as one the owner left unlisted.
+func TestIsDelegable_OnlyTheKindsTheOwnerListed(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		delegate []string
+		kind     string
+		want     bool
+	}{
+		{
+			name:     "no delegate entry is the default and delegates nothing",
+			delegate: nil,
+			kind:     "link_fix",
+			want:     false,
+		},
+		{
+			name:     "no delegate entry leaves every kind with the owner",
+			delegate: nil,
+			kind:     "epic_plan",
+			want:     false,
+		},
+		{
+			name:     "an empty delegate list delegates nothing",
+			delegate: []string{},
+			kind:     "wrap_up",
+			want:     false,
+		},
+		{
+			name:     "a listed kind is delegable",
+			delegate: []string{"link_fix", "wrap_up"},
+			kind:     "link_fix",
+			want:     true,
+		},
+		{
+			name:     "the other listed kind is delegable",
+			delegate: []string{"link_fix", "wrap_up"},
+			kind:     "wrap_up",
+			want:     true,
+		},
+		{
+			name:     "the kind the list leaves out stays with the owner",
+			delegate: []string{"link_fix", "wrap_up"},
+			kind:     "epic_plan",
+			want:     false,
+		},
+		{
+			name:     "a list of one delegates exactly that kind",
+			delegate: []string{"epic_plan"},
+			kind:     "epic_plan",
+			want:     true,
+		},
+		{
+			name:     "a list of one delegates nothing else",
+			delegate: []string{"epic_plan"},
+			kind:     "link_fix",
+			want:     false,
+		},
+		{
+			name:     "matching is exact: a cased variant never listed never delegates",
+			delegate: []string{"link_fix"},
+			kind:     "Link_Fix",
+			want:     false,
+		},
+		{
+			name:     "a kind Load refuses is never delegable",
+			delegate: []string{"wrap_up"},
+			kind:     "release",
+			want:     false,
+		},
+		{
+			name:     "the empty kind is never delegable",
+			delegate: []string{"link_fix"},
+			kind:     "",
+			want:     false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+				DelegationConfig: config.DelegationConfig{Delegate: tc.delegate},
+			}}}
+			if got := d.IsDelegable(tc.kind); got != tc.want {
+				t.Errorf("IsDelegable(%q) over delegate %v = %t, want %t",
+					tc.kind, tc.delegate, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestIsDelegable_ReadsTheLiveOptions pins the half of the gate a
+// reload owns: supervisor settings are live-swappable (#35), so a
+// config reload that edits [supervisor] delegate must be what the next
+// proposal sees — IsDelegable reads the options as they stand, never a
+// copy taken when the dispatcher was built. Without that, an owner who
+// emptied the list would keep delegating until a restart, and FR-002's
+// "no proposal auto-applies" would hold only until the process died.
+// The swap below is what SetOptions does on a reload: options change
+// under the lock.
+func TestIsDelegable_ReadsTheLiveOptions(t *testing.T) {
+	d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+		DelegationConfig: config.DelegationConfig{Delegate: []string{"link_fix"}},
+	}}}
+	if !d.IsDelegable("link_fix") {
+		t.Fatalf("IsDelegable(link_fix) over delegate [link_fix] = false, want true")
+	}
+	d.optsMu.Lock()
+	d.opts.Supervisor.Delegate = nil
+	d.optsMu.Unlock()
+	if d.IsDelegable("link_fix") {
+		t.Errorf("IsDelegable(link_fix) after a reload cleared delegate = true, want false")
+	}
+	d.optsMu.Lock()
+	d.opts.Supervisor.Delegate = []string{"wrap_up"}
+	d.optsMu.Unlock()
+	if !d.IsDelegable("wrap_up") {
+		t.Errorf("IsDelegable(wrap_up) after a reload listed it = false, want true")
+	}
+	if d.IsDelegable("link_fix") {
+		t.Errorf("IsDelegable(link_fix) after the reload replaced the list = true, want false")
+	}
+}
 
 // TestDailyCounterJSON_PinsTheRecordShape pins the on-disk shape of the
 // per-repo daily ledger: delegation_counters.json holds
