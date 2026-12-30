@@ -21,9 +21,11 @@
 package dispatch
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -474,5 +476,283 @@ func TestV2FixtureIntegrity(t *testing.T) {
 		if _, ok := pin.Fixtures[filepath.Base(f)]; !ok {
 			t.Errorf("fixture %s has no pin.json entry", filepath.Base(f))
 		}
+	}
+}
+
+// v2ExportText returns the raw bytes of a committed v2 fixture — what
+// `opencode export` prints on a v2 host, and what judgeSession parses.
+func v2ExportText(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	return string(b)
+}
+
+// decodeExport unmarshals an export through the production decoder, for
+// tests that call the exportedSession methods directly.
+func decodeExport(t *testing.T, out string) exportedSession {
+	t.Helper()
+	var s exportedSession
+	if err := json.Unmarshal([]byte(out), &s); err != nil {
+		t.Fatalf("decode export: %v", err)
+	}
+	return s
+}
+
+// FR-009: an export that parses as JSON but matches neither decoder is
+// unknown — code nil, never ok — and sessionFailed reports it instead of
+// dereferencing a missing code.
+func TestUnknownShapeIsUnknown(t *testing.T) {
+	const want = "unknown export shape: the messages match neither the v1 nor the v2 export layout"
+	for _, c := range []struct{ name, out string }{
+		{"role outside info", `{"messages":[{"info":{},"role":"assistant"}]}`},
+		{"empty type", `{"messages":[{"type":""}]}`},
+		{"empty message object", `{"messages":[{}]}`},
+		{"mixed majors", `{"messages":[{"info":{"role":"user"}},{"type":"assistant"}]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o, err := judgeSession(c.out)
+			if err != nil {
+				t.Fatalf("judgeSession: %v", err)
+			}
+			if o.code != nil {
+				t.Errorf("code = %d, want nil (unknown)", *o.code)
+			}
+			if o.reason != want {
+				t.Errorf("reason = %q, want %q", o.reason, want)
+			}
+			if o.unreachable {
+				t.Error("unreachable = true, want false")
+			}
+		})
+	}
+	if _, err := sessionFailed(`{"messages":[{}]}`); err == nil || err.Error() != want {
+		t.Errorf("sessionFailed = %v, want error %q", err, want)
+	}
+}
+
+// judgeSession reads a v2 export through the same branches as a v1 one:
+// the decoder folds v2 into the canonical v1 view (design D3), so every
+// captured scenario lands where its v1 twin does — and the session-level
+// error on v2's terminal idle message still fails the run (FR-005).
+func TestJudgeSession_V2Exports(t *testing.T) {
+	const cancelled = "a person must decide: the non-interactive run cancelled its question"
+	for _, c := range []struct {
+		name        string
+		out         string
+		code        int
+		reason      string
+		human       bool
+		humanReason string
+		children    []string
+		drops       []string
+	}{
+		{"ok", v2ExportText(t, "opencode-v2-export-ok.json"), 0, "", false, "", nil, nil},
+		{"provider error", v2ExportText(t, "opencode-v2-export-error.json"), 1, "provider.internal: mock provider exploded", false, "", nil, nil},
+		{"subagent", v2ExportText(t, "opencode-v2-export-subagent.json"), 0, "", false, "", []string{"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd"}, nil},
+		{"cancelled question", v2ExportText(t, "opencode-v2-export-question.json"), 1, cancelled, true, cancelled, nil, nil},
+		{"child", v2ExportText(t, "opencode-v2-export-child.json"), 1, cancelled, true, cancelled, nil, nil},
+		{"invalid child id", v2ExportText(t, "opencode-v2-export-invalid-id.json"), 0, "", false, "", []string{"ses_d3c1f61b3ffe7H32KIHCLBr437"}, []string{`bad subagent session id "ses_bad-id!"`}},
+		{"idle error", `{"messages":[{"type":"user"},{"type":"assistant","finish":"stop","content":[{"type":"text","text":"done"}]},{"type":"idle","error":{"type":"api.timeout","message":"the run timed out"}}]}`, 1, "api.timeout: the run timed out", false, "", nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o, err := judgeSession(c.out)
+			if err != nil {
+				t.Fatalf("judgeSession: %v", err)
+			}
+			if o.code == nil || *o.code != c.code {
+				t.Errorf("code = %v, want %d", o.code, c.code)
+			}
+			if o.reason != c.reason {
+				t.Errorf("reason = %q, want %q", o.reason, c.reason)
+			}
+			if o.humanNeeded != c.human || o.humanReason != c.humanReason {
+				t.Errorf("human = %v (%q), want %v (%q)", o.humanNeeded, o.humanReason, c.human, c.humanReason)
+			}
+			if !slices.Equal(o.children, c.children) {
+				t.Errorf("children = %v, want %v", o.children, c.children)
+			}
+			if !slices.Equal(o.droppedChildren, c.drops) {
+				t.Errorf("droppedChildren = %v, want %v", o.droppedChildren, c.drops)
+			}
+		})
+	}
+}
+
+// childSessions collects foreground subagent ids from both majors' tool
+// spellings, in order and deduplicated, and refuses an id outside the
+// ses_ shape at extraction — reporting it, never handing it to an export
+// (FR-007).
+func TestChildSessions(t *testing.T) {
+	v1Task := func(id string, background bool) string {
+		return fmt.Sprintf(`{"type":"tool","tool":"task","state":{"metadata":{"sessionId":%q,"background":%v}}}`, id, background)
+	}
+	for _, c := range []struct {
+		name  string
+		out   string
+		ids   []string
+		drops []string
+	}{
+		{"v1 order, dedup, background skipped", `{"messages":[{"info":{"role":"assistant"},"parts":[` +
+			v1Task("ses_a", false) + "," + v1Task("ses_b", true) + "," + v1Task("ses_a", false) + "," + v1Task("ses_b", false) + `]}]}`,
+			[]string{"ses_a", "ses_b"}, nil},
+		{"v1 invalid id refused", `{"messages":[{"info":{"role":"assistant"},"parts":[` + v1Task("bad", false) + `]}]}`,
+			nil, []string{`bad subagent session id "bad"`}},
+		{"v2 capital-D metadata", v2ExportText(t, "opencode-v2-export-subagent.json"),
+			[]string{"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd"}, nil},
+		{"v2 follow-up id from state.input", `{"messages":[{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"error","input":{"sessionID":"ses_followup"}}}]}]}`,
+			[]string{"ses_followup"}, nil},
+		{"v2 invalid id refused", v2ExportText(t, "opencode-v2-export-invalid-id.json"),
+			[]string{"ses_d3c1f61b3ffe7H32KIHCLBr437"}, []string{`bad subagent session id "ses_bad-id!"`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ids, drops := decodeExport(t, c.out).childSessions()
+			if !slices.Equal(ids, c.ids) {
+				t.Errorf("ids = %v, want %v", ids, c.ids)
+			}
+			if !slices.Equal(drops, c.drops) {
+				t.Errorf("drops = %v, want %v", drops, c.drops)
+			}
+		})
+	}
+}
+
+// lastQuestion reads the needs-a-human signal from either major
+// (FR-006): the auto-question plugin's metadata — v1 today, v2 when a
+// plugin writes it into part state — or the tool.execution cancellation
+// a headless v2 run records in the question part's state.
+func TestLastQuestion(t *testing.T) {
+	meta := `{"v":1,"outcome":"gated","answered":0,"total":1,"humanGate":true,"humanNeeded":true}`
+	v1Part := `{"type":"tool","tool":"question","state":{"status":"completed","metadata":{"autoQuestion":` + meta + `}}}`
+	v2Part := func(state string) string {
+		return `{"type":"tool","name":"question","state":` + state + `}`
+	}
+	gated := &autoQuestionMeta{V: 1, Outcome: "gated", Total: 1, HumanGate: true, HumanNeeded: true}
+	for _, c := range []struct {
+		name string
+		out  string
+		want *autoQuestionMeta
+	}{
+		{"v1 plugin metadata", `{"messages":[{"info":{"role":"assistant"},"parts":[` + v1Part + `]}]}`, gated},
+		{"v2 plugin metadata in part state", `{"messages":[{"type":"assistant","content":[` +
+			v2Part(`{"status":"completed","metadata":{"autoQuestion":`+meta+`}}`) + `]}]}`, gated},
+		{"v2 cancelled", v2ExportText(t, "opencode-v2-export-question.json"), &autoQuestionMeta{V: 1, HumanNeeded: true, Cancelled: true}},
+		{"v2 cancelled in a subagent's session", v2ExportText(t, "opencode-v2-export-child.json"), &autoQuestionMeta{V: 1, HumanNeeded: true, Cancelled: true}},
+		{"v2 other tool error", `{"messages":[{"type":"assistant","content":[` +
+			v2Part(`{"status":"error","error":{"type":"tool.schema","message":"bad input"}}`) + `]}]}`, nil},
+		{"v2 clean question", `{"messages":[{"type":"assistant","content":[` +
+			v2Part(`{"status":"completed"}`) + `]}]}`, nil},
+		{"no question", v2ExportText(t, "opencode-v2-export-ok.json"), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := decodeExport(t, c.out).lastQuestion()
+			if q == nil || c.want == nil {
+				if q != nil || c.want != nil {
+					t.Fatalf("lastQuestion = %+v, want %+v", q, c.want)
+				}
+				return
+			}
+			if *q != *c.want {
+				t.Errorf("lastQuestion = %+v, want %+v", *q, *c.want)
+			}
+		})
+	}
+}
+
+// FR-008: a question cancelled inside a v2 subagent fails the parent run
+// that carried on without it — the walk reaches the child through the
+// parent's subagent part, and the reason says where the question landed.
+func TestSubagentQuestions(t *testing.T) {
+	parent := v2ExportText(t, "opencode-v2-export-subagent.json")
+	child := v2ExportText(t, "opencode-v2-export-child.json")
+	d := newTestDispatcher(t, "refuse")
+	d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
+		switch id {
+		case "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl":
+			return parent, nil
+		case "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd":
+			return child, nil
+		}
+		return "", fmt.Errorf("no session %s", id)
+	}
+	o := d.readOutcome(context.Background(), Machine{Local: true, Enabled: true}, "/w", "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl")
+	const want = "a person must decide (in a subagent): the non-interactive run cancelled its question"
+	if !o.humanNeeded || o.code == nil || *o.code != 1 {
+		t.Fatalf("human %v code %v, want a failed run needing a person", o.humanNeeded, o.code)
+	}
+	if o.humanReason != want || o.reason != want {
+		t.Errorf("reason %q / humanReason %q, want %q", o.reason, o.humanReason, want)
+	}
+}
+
+// The summary is the last non-empty assistant text — in a v2 export that
+// is the last real turn's text, after the terminal idle message is
+// dropped and synthetic background notices are skipped.
+func TestJudgeSessionSummary_V2Exports(t *testing.T) {
+	for _, c := range []struct{ name, fixture, want string }{
+		{"ok", "opencode-v2-export-ok.json", "The mock task finished: all three checks passed and nothing was left undone."},
+		{"subagent", "opencode-v2-export-subagent.json", "The background subagent reported completion and the parent run is complete."},
+		{"question", "opencode-v2-export-question.json", "The question could not be answered, so the run stops here for a person to decide."},
+		{"child", "opencode-v2-export-child.json", "Child work complete: the question was cancelled, so the child finished on its own."},
+		{"error", "opencode-v2-export-error.json", ""},
+		{"invalid id", "opencode-v2-export-invalid-id.json", "The background subagent reported completion and the parent run is complete."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o, err := judgeSession(v2ExportText(t, c.fixture))
+			if err != nil {
+				t.Fatalf("judgeSession: %v", err)
+			}
+			if o.summary != c.want {
+				t.Errorf("summary = %q, want %q", o.summary, c.want)
+			}
+		})
+	}
+}
+
+// A v2 assistant names its model in a top-level object; judgeSession reads
+// it through the same backward scan as v1's providerID/modelID (FR-005).
+func TestModel_V2Exports(t *testing.T) {
+	for _, c := range []struct {
+		name, out, want string
+	}{
+		{"fixture model", v2ExportText(t, "opencode-v2-export-ok.json"), "mock/mock-model"},
+		{"last assistant with a model", `{"messages":[{"type":"assistant","model":{"id":"old","providerID":"anthropic"},"content":[]},{"type":"user"},{"type":"assistant","finish":"stop","content":[{"type":"text","text":"done"}]},{"type":"idle"}]}`, "anthropic/old"},
+		{"no model", `{"messages":[{"type":"assistant","finish":"stop","content":[{"type":"text","text":"done"}]},{"type":"idle"}]}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o, err := judgeSession(c.out)
+			if err != nil {
+				t.Fatalf("judgeSession: %v", err)
+			}
+			if o.model != c.want {
+				t.Errorf("model = %q, want %q", o.model, c.want)
+			}
+		})
+	}
+}
+
+// sessionFailed reads a v2 export through the same branches: a clean stop
+// passes, and a provider error or a cancelled question fails the run.
+func TestSessionFailed_V2Exports(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		fixture string
+		want    bool
+	}{
+		{"ok", "opencode-v2-export-ok.json", false},
+		{"provider error", "opencode-v2-export-error.json", true},
+		{"cancelled question", "opencode-v2-export-question.json", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := sessionFailed(v2ExportText(t, c.fixture))
+			if err != nil {
+				t.Fatalf("sessionFailed: %v", err)
+			}
+			if got != c.want {
+				t.Errorf("failed = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

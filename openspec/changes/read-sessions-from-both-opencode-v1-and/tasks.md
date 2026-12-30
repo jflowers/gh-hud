@@ -73,7 +73,7 @@
       and `TestUnknownShapeIsUnknown` fails
       closed.
 
-- [ ] 3.2 Make `childSessions` accept both
+- [x] 3.2 Make `childSessions` accept both
       `task` and `subagent` tool names and
       validate extracted ids in
       `internal/dispatch/finish.go` and verify
@@ -89,7 +89,7 @@
       `task` and v2 `subagent` fixtures and
       rejects an invalid-id fixture.
 
-- [ ] 3.3 Make `lastQuestion` and
+- [x] 3.3 Make `lastQuestion` and
       `subagentQuestions` work on v2 in
       `internal/dispatch/finish.go` and verify
       — ensure `autoQuestionMeta` extraction
@@ -100,7 +100,7 @@
       passes including humanNeeded propagation
       from a v2 child.
 
-- [ ] 3.4 Ensure final message, model, and
+- [x] 3.4 Ensure final message, model, and
       session-error paths work on v2 in
       `internal/dispatch/finish.go` and verify
       — wire v2 `info.role`/`finish`/`error`
