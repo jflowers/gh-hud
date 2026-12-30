@@ -262,6 +262,40 @@ func majorOf(v string) (int, error) {
 	return n, nil
 }
 
+// majorFromProbe reduces a version probe's answer to the major a local
+// run dispatches on (design D1): a probe that failed, named no version,
+// or named no numeric major keeps major 1, the historical fallback —
+// existing installs stay green — while a named major decides the run's
+// argv and env. This is the pre-start probe's half only: it never
+// refuses, so an unsupported major travels on to supportedMajor, which
+// fails closed with the caller's own wrap.
+func majorFromProbe(out string, probeErr error) int {
+	if probeErr != nil {
+		return 1
+	}
+	v := parseOpencodeVersion(out)
+	if v == "" {
+		return 1
+	}
+	major, err := majorOf(v)
+	if err != nil {
+		return 1
+	}
+	return major
+}
+
+// supportedMajor fails closed on a major the version-dispatched paths
+// have no argv or decoder for: a fleet machine on major 3 must refuse
+// its launch and session reads with the exact reason, not run a v1 or
+// v2 shape against it (design D1: version dispatch, never guessing).
+// Its error text matches decodeSessions' so callers wrap one way.
+func supportedMajor(major int) error {
+	if major != 1 && major != 2 {
+		return fmt.Errorf("unsupported opencode major %d", major)
+	}
+	return nil
+}
+
 // versionStale reports whether the principal's opencode version should
 // be asked again (never asked, or older than ocVersionTTL).
 func (d *Dispatcher) versionStale(key string) bool {

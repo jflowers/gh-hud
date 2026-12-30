@@ -195,10 +195,20 @@ type Record struct {
 	AgentName   string // herdr agent name (herdr runner)
 	// TUI mode (see tui.go): the agent runs as an interactive TUI and
 	// completion comes from herdr state instead of a process exit.
-	Mode       string     `json:"mode,omitempty"`        // "tui"; "" = headless run
-	Worked     bool       `json:"worked,omitempty"`      // TUI seen working or blocked
-	SessionID  string     `json:"session_id,omitempty"`  // opencode session (TUI mode)
-	FinishedAt *time.Time `json:"finished_at,omitempty"` // TUI finished (outcome may be unknown)
+	Mode      string `json:"mode,omitempty"`       // "tui"; "" = headless run
+	Worked    bool   `json:"worked,omitempty"`     // TUI seen working or blocked
+	SessionID string `json:"session_id,omitempty"` // opencode session (TUI mode)
+	// Major is the opencode major the run launched as (1 or 2); zero —
+	// records that predate v2 support — reads as 1. It picks the
+	// completion semantics: a v2 run finishes only once its subagents
+	// are finished too (FR-008), a v1 run keeps its pane-idle
+	// completion (FR-009).
+	Major int `json:"major,omitempty"`
+	// OrphanBound caps how long a v2 run stays live on a subagent
+	// liveness read that cannot be made (FR-008); zero uses the
+	// default. Validated at dispatch setup, before the run starts.
+	OrphanBound time.Duration `json:"orphan_bound,omitempty"`
+	FinishedAt  *time.Time    `json:"finished_at,omitempty"` // TUI finished (outcome may be unknown)
 	// FinishError is why a finished TUI's outcome could not be read
 	// (ExitCode stays nil).
 	FinishError string `json:"finish_error,omitempty"`
@@ -495,10 +505,39 @@ type Dispatcher struct {
 	// Guarded by mu (see tui.go).
 	blockedSince map[string]time.Time // machine|pane → first seen blocked
 	tuiBusy      map[string]bool      // machine|pane → TUI goroutine in flight
+	// subagentSince/subagentBusy track v2 subagent liveness reads
+	// (FR-008, v2finish.go): a run whose pane is idle stays live while
+	// a subagent session reports work, and a read that cannot be made
+	// costs the run only until its orphan bound elapses.
+	subagentSince map[string]time.Time // machine|pane → first unreadable liveness read
+	subagentBusy  map[string]bool      // machine|pane → liveness read in flight
+	// gateSignal broadcasts gate and finish state changes so tests
+	// synchronize on it (check-then-select) instead of sleep-polling
+	// (see signalGate in v2finish.go); created by New, nil-safe to signal.
+	gateSignal chan struct{}
+	// subagentsActive reads whether any subagent session under a run's
+	// session id is still working (v2, FR-008). A nil seam falls back
+	// to the pane-idle completion — v1 semantics — so a zero-value
+	// Dispatcher behaves as before.
+	subagentsActive func(ctx context.Context, m Machine, dir, id string) (bool, error)
+	// interruptV2 stops a session on the v2 server (the cancellation a
+	// hung subagent gets at its run's orphan bound); nil skips it.
+	interruptV2 func(ctx context.Context, m Machine, dir, id string) error
+	// v2ConfinementProbe runs the confinement scenarios against one
+	// binary (FR-007); nil uses the pinned probe (probeV2Confinement).
+	v2ConfinementProbe func(ctx context.Context, bin string) (v2ConfinementVerdict, error)
+	// v2ProbeCache holds confinement verdicts by machine|binary, guarded
+	// by mu alongside the records it refuses dispatches for.
+	v2ProbeCache map[string]v2ProbeEntry
 	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
 	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
 	leanProbed   map[string]time.Time // run ID → when its last probe went out
 	leanTermed   map[string]time.Time // run ID → when a lean run past its cap, or cancelled on the hub, was first sent SIGTERM
+
+	// timing bounds the TUI dispatch waits (tui.go): zero fields resolve
+	// to the production defaults (tuiWaits), so a test shortens the
+	// refusal waits on its own dispatcher without shared mutable state.
+	timing tuiTiming
 
 	// leanStartWait is how long a remote launcher has to write its process
 	// group; leanProbeEvery is how often a remote lean run is asked
@@ -533,7 +572,9 @@ type Dispatcher struct {
 	// leanTriage reads what a lean feedback run's artifact step checks
 	// on GitHub (lean_pr.go; the zero value reads GitHub).
 	leanTriage triageGitHub
-	// export runs `opencode export` (exportSession; stubbed in tests).
+	// export returns a session's transcript export, run with the argv the
+	// principal's opencode major demands (exportSessionVersioned; stubbed
+	// in tests).
 	export func(ctx context.Context, m Machine, dir, id string) (string, error)
 	// listSessions lists a checkout's opencode sessions, decoded for the
 	// principal's opencode major (listSessionsVersioned; a hook for tests).
@@ -541,7 +582,7 @@ type Dispatcher struct {
 	// sessionListOut runs `opencode session list` and returns its raw JSON
 	// output before decoding (sessionListOut; a hook for tests, so tests
 	// drive the version-dispatched read itself).
-	sessionListOut func(ctx context.Context, m Machine, dir string) (string, error)
+	sessionListOut func(ctx context.Context, m Machine, dir string, major int) (string, error)
 	// sessionTree lists every session under a run's (sessionTree in
 	// usage.go; stubbed in tests).
 	sessionTree func(ctx context.Context, m Machine, dir, id string) ([]string, error)
@@ -959,15 +1000,17 @@ func New(opts Options) (*Dispatcher, error) {
 	}
 	opts.Dirs = dirs
 	d := &Dispatcher{
-		opts:           opts,
-		logf:           opts.Logf,
-		hubStartTime:   time.Now(),
-		local:          indexEntry{ix: opts.LocalIndex, at: time.Now()},
-		indexCache:     map[string]indexEntry{},
-		indexLoading:   map[string]bool{},
-		export:         exportSession,
-		sessionListOut: sessionListOut,
-		sessionTree:    sessionTree,
+		opts:            opts,
+		logf:            opts.Logf,
+		hubStartTime:    time.Now(),
+		local:           indexEntry{ix: opts.LocalIndex, at: time.Now()},
+		indexCache:      map[string]indexEntry{},
+		indexLoading:    map[string]bool{},
+		sessionListOut:  sessionListOut,
+		sessionTree:     sessionTree,
+		subagentsActive: subagentsActiveV2,
+		interruptV2:     interruptV2Session,
+		gateSignal:      make(chan struct{}, 1),
 		graphql: func(ctx context.Context, query string, vars map[string]any) error {
 			return gh.New().Graphql(ctx, query, vars, nil)
 		},
@@ -984,6 +1027,13 @@ func New(opts Options) (*Dispatcher, error) {
 	// lookup — fails closed on a probe or shape it can't parse instead of
 	// guessing v1. A test that needs a fixed list replaces this hook.
 	d.listSessions = d.listSessionsVersioned
+	// The transcript export is version-dispatched the same way (task
+	// 3.1, FR-005): the default hook reads the principal's opencode
+	// major and runs the argv that major demands — v2's `--standalone
+	// session export`, without which a v2 CLI waits on the background
+	// service a dispatch machine never runs. A test that needs a fixed
+	// export replaces this hook.
+	d.export = d.exportSessionVersioned
 	d.leanStartWait, d.leanProbeEvery, d.leanKillGrace = 20*time.Second, 30*time.Second, cancelGone
 	d.bgctx, d.bgcancel = context.WithCancel(context.Background())
 	d.loadState()
@@ -1496,12 +1546,34 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	if err != nil {
 		return Record{}, fmt.Errorf("create log: %w", err)
 	}
-	argv := append([]string{"run", "--agent", d.o().Agent, "--title", title, "--command", name}, args...)
+	// The version decides the run's argv and env (FR-004/FR-005), so it
+	// is probed before either is built — agentArgs dispatches on it and
+	// localEnvForMajor branches on it. A probe failure keeps major 1,
+	// the historical fallback, but a probed major this hub cannot serve
+	// refuses the launch rather than running a guessed shape (D1).
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	out, probeErr := localOpencodeVersion(ctx)
+	cancel()
+	maj := majorFromProbe(out, probeErr)
+	if err := supportedMajor(maj); err != nil {
+		f.Close()
+		return Record{}, fmt.Errorf("start opencode: %w", err)
+	}
+	// The orphan bound is validated before the run starts (FR-008): an
+	// invalid configured value refuses the dispatch naming the value.
+	// Only v2 reads it — a v1 dispatch's setup is unchanged (FR-009);
+	// localOrphanBound holds both halves.
+	bound, err := localOrphanBound(maj)
+	if err != nil {
+		f.Close()
+		return Record{}, fmt.Errorf("dispatch setup: %w", err)
+	}
+	argv := agentArgs(modeRun, maj, d.o().Agent, title, name, args, 0)
 	cmd := exec.Command(opencodeBinary(), argv...)
 	if runsAsBot(task, it) {
 		cmd = botCommand(opencodeBinary(), argv)
 	}
-	if env, err := setup.localEnv(); err != nil {
+	if env, err := setup.localEnvForMajor(maj); err != nil {
 		f.Close()
 		return Record{}, fmt.Errorf("agent setup: %w", err)
 	} else if len(env) > 0 {
@@ -1536,6 +1608,8 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 		Arm:         setup.Arm,
 		Ripwire:     setup.Ripwire,
 		LegendSeen:  setup.LegendSeen,
+		Major:       maj,
+		OrphanBound: bound,
 	}
 	d.mu.Lock()
 	d.records = append(d.records, rec)
@@ -1557,10 +1631,6 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	return rec, nil
 }
 
-// dispatchHerdr launches the agent inside a herdr-managed terminal on
-// machine m: one stable workspace per ghws workspace (created on first
-// use, never closed) and one tab per dispatch whose root pane hosts the
-// headless agent run.
 // closePane closes a dispatch's pane after the launch failed. The
 // failure is often the dispatch's own deadline, so the close gets a
 // context of its own: a pane left behind keeps its TUI running with no
@@ -1571,61 +1641,40 @@ func closePane(ctx context.Context, m Machine, paneID string) {
 	_, _ = herdrRun(cctx, m, "pane", "close", paneID)
 }
 
+// dispatchHerdr launches one agent run inside a herdr pane: it gates the
+// launch, opens the workspace and tab, prepares the pane, starts the agent,
+// and — for a TUI run — the server session, then records the run. Each step
+// that can fail before the agent is running closes the pane it made, so a
+// failed launch leaves nothing behind that would mark the checkout busy.
 func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item, m Machine, co ghws.Checkout, name string, args []string, title, stash string, auto bool, setup agentSetup) (Record, error) {
-	if err := ensureHerdrServer(ctx, m); err != nil {
-		if !m.Local {
-			return Record{}, err // already classified unreachable
-		}
-		return Record{}, fmt.Errorf("%w (%w)", errHerdrDown, err)
+	if err := herdrPreLaunchGate(ctx, m, co); err != nil {
+		return Record{}, err
 	}
-	agents, _, err := herdrAgents(ctx, m)
+	major, err := d.herdrLaunchMajor(ctx, m)
 	if err != nil {
 		return Record{}, err
 	}
-	for _, a := range agents {
-		if samePath(a.Cwd, co.Dir) {
-			return Record{}, fmt.Errorf("busy: herdr agent active in %s", co.Workspace)
-		}
-	}
-	wsID, err := herdrWorkspaceFor(ctx, m, co.Workspace, filepath.Dir(co.Dir))
+	wsID, paneID, err := herdrOpenTab(ctx, m, co, task, it)
 	if err != nil {
-		return Record{}, fmt.Errorf("herdr workspace: %w", err)
+		return Record{}, err
 	}
-	tab := fmt.Sprintf("%s %s#%d", task, shortRepo(it.Repo), it.Num)
-	paneID, err := herdrNewTab(ctx, m, wsID, co.Dir, tab)
-	if err != nil {
-		return Record{}, fmt.Errorf("herdr tab: %w", err)
-	}
-	bot := runsAsBot(task, it)
-	if err := herdrPaneReady(ctx, m, paneID, bot, setup); err != nil {
-		closePane(ctx, m, paneID)
-		if errors.Is(err, errBotToken) {
-			return Record{}, botTokenError(m, it.Ref())
-		}
-		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
+	if err := herdrPanePrepared(ctx, m, paneID, runsAsBot(task, it), setup, it.Ref()); err != nil {
+		return Record{}, err
 	}
 	mode := d.modeFor(m)
 	port := tuiPortOrDefault(d.o())
-	tail := agentArgs(mode, d.o().Agent, title, name, args, port)
-	agentName := herdrAgentName(task, it.Num)
-	if err := herdrAgentStart(ctx, m, agentName, paneID, tail); err != nil {
-		// Registration can time out even though the command was typed and
-		// ran; keep the dispatch when the agent is verifiably in the pane.
-		if !herdrAgentLaunched(ctx, m, paneID, launchMarker(mode)) {
-			closePane(ctx, m, paneID)
-			return Record{}, fmt.Errorf("herdr agent start: %w", err)
-		}
+	password, err := herdrPanePassword(ctx, m, paneID, mode, major)
+	if err != nil {
+		return Record{}, err
 	}
-	var sessionID string
-	if mode == modeTUI {
-		id, err := tuiStartCommand(ctx, m, co.Dir, paneID, port, d.o().Agent, title, name, args)
-		if err != nil {
-			// An idle TUI would read as finished later, and it holds the
-			// checkout ("busy") for every later dispatch: close it now.
-			closePane(ctx, m, paneID)
-			return Record{}, err
-		}
-		sessionID = id
+	tail := agentArgs(mode, major, d.o().Agent, title, name, args, port)
+	agentName := herdrAgentName(task, it.Num)
+	if err := herdrAgentStarted(ctx, m, agentName, paneID, tail, mode); err != nil {
+		return Record{}, err
+	}
+	sessionID, err := herdrTUISession(ctx, m, co, paneID, port, mode, major, password, d.o().Agent, title, name, args, d.tuiWaits())
+	if err != nil {
+		return Record{}, err
 	}
 	rec := Record{
 		Task:        task,
@@ -1660,6 +1709,134 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	d.mu.Unlock()
 	d.invalidateAgents()
 	return rec, nil
+}
+
+// herdrPreLaunchGate refuses a herdr dispatch before anything is made: a
+// herdr server that cannot be reached, or another herdr agent already
+// working in this checkout. A remote machine's reachability error comes
+// back already classified; a local one is wrapped as errHerdrDown.
+func herdrPreLaunchGate(ctx context.Context, m Machine, co ghws.Checkout) error {
+	if err := ensureHerdrServer(ctx, m); err != nil {
+		if !m.Local {
+			return err // already classified unreachable
+		}
+		return fmt.Errorf("%w (%w)", errHerdrDown, err)
+	}
+	agents, _, err := herdrAgents(ctx, m)
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if samePath(a.Cwd, co.Dir) {
+			return fmt.Errorf("busy: herdr agent active in %s", co.Workspace)
+		}
+	}
+	return nil
+}
+
+// herdrLaunchMajor reads the principal's opencode major and enforces the
+// pre-start gates that need it. The launch's argv and env are
+// version-dispatched (FR-005), so the principal's major is read before any
+// pane is made: a machine this hub cannot serve (major 3, say) refuses here
+// — no tab, no pane to clean up — with the exact reason, never a guessed
+// shape (D1). Confinement is a pre-start gate on v2 machines (FR-007): the
+// probe refuses the dispatch — no tab, no pane to clean up — when the
+// machine cannot confine an agent. v1 panes have no such gate; v1's
+// env-based permission export is verified in-pane.
+func (d *Dispatcher) herdrLaunchMajor(ctx context.Context, m Machine) (int, error) {
+	major, err := d.majorFor(ctx, m)
+	if err != nil {
+		return 0, err
+	}
+	if err := supportedMajor(major); err != nil {
+		return 0, fmt.Errorf("start opencode: %w", err)
+	}
+	if major == 2 {
+		if err := d.ensureV2Confinement(ctx, m); err != nil {
+			return 0, err
+		}
+	}
+	return major, nil
+}
+
+// herdrOpenTab opens the checkout's workspace and a tab in it. Both
+// failures need no cleanup: nothing pane-shaped exists yet.
+func herdrOpenTab(ctx context.Context, m Machine, co ghws.Checkout, task Task, it model.Item) (wsID, paneID string, err error) {
+	wsID, err = herdrWorkspaceFor(ctx, m, co.Workspace, filepath.Dir(co.Dir))
+	if err != nil {
+		return "", "", fmt.Errorf("herdr workspace: %w", err)
+	}
+	tab := fmt.Sprintf("%s %s#%d", task, shortRepo(it.Repo), it.Num)
+	paneID, err = herdrNewTab(ctx, m, wsID, co.Dir, tab)
+	if err != nil {
+		return "", "", fmt.Errorf("herdr tab: %w", err)
+	}
+	return wsID, paneID, nil
+}
+
+// herdrPanePrepared readies the pane for its agent, closing the pane on
+// failure: a pane left behind keeps its TUI running with no record, and its
+// agent marks the checkout busy for later dispatches. A missing bot token
+// is reported through botTokenError, naming the machine and ref.
+func herdrPanePrepared(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup, ref string) error {
+	if err := herdrPaneReady(ctx, m, paneID, bot, setup); err != nil {
+		closePane(ctx, m, paneID)
+		if errors.Is(err, errBotToken) {
+			return botTokenError(m, ref)
+		}
+		return fmt.Errorf("herdr pane ready: %w", err)
+	}
+	return nil
+}
+
+// herdrPanePassword exports the server password into a v2 TUI pane (FR-005):
+// exported into the pane before the server starts, fresh per dispatch so
+// one pane's server never accepts another's requests. Headless panes and
+// all v1 panes know no password and export nothing. The pane is closed when
+// the password cannot be made or exported.
+func herdrPanePassword(ctx context.Context, m Machine, paneID, mode string, major int) (string, error) {
+	if mode != modeTUI || major != 2 {
+		return "", nil
+	}
+	password, err := tuiPassword()
+	if err != nil {
+		closePane(ctx, m, paneID)
+		return "", err
+	}
+	if err := herdrPaneRun(ctx, m, paneID, "export OPENCODE_SERVER_PASSWORD="+shellQuote(password)); err != nil {
+		closePane(ctx, m, paneID)
+		return "", fmt.Errorf("herdr pane password: %w", err)
+	}
+	return password, nil
+}
+
+// herdrAgentStarted starts the agent in its pane. Registration can time
+// out even though the command was typed and ran; the dispatch is kept when
+// the agent is verifiably in the pane. Otherwise the pane is closed.
+func herdrAgentStarted(ctx context.Context, m Machine, name, paneID string, tail []string, mode string) error {
+	if err := herdrAgentStart(ctx, m, name, paneID, tail); err != nil {
+		if !herdrAgentLaunched(ctx, m, paneID, launchMarker(mode)) {
+			closePane(ctx, m, paneID)
+			return fmt.Errorf("herdr agent start: %w", err)
+		}
+	}
+	return nil
+}
+
+// herdrTUISession starts the TUI server session for a TUI-mode dispatch;
+// headless dispatches have no session. An idle TUI would read as finished
+// later, and it holds the checkout ("busy") for every later dispatch, so
+// the pane is closed when the session cannot be started.
+func herdrTUISession(ctx context.Context, m Machine, co ghws.Checkout, paneID string, port int, mode string, major int, password, agent, title, command string, args []string, tm tuiTiming) (string, error) {
+	if mode != modeTUI {
+		return "", nil
+	}
+	sessionID, err := tuiStartCommand(ctx, m, co.Dir, paneID, port, major, password, agent, title, command, args, tm)
+	if err != nil {
+		closePane(ctx, m, paneID)
+		return "", err
+	}
+	return sessionID, nil
 }
 
 // AutoDispatch runs one auto pass: for each item, the most urgent task
@@ -2300,12 +2477,20 @@ func decodeV2Sessions(out []byte) ([]rawSession, error) {
 // runs from that workspace's directory; an empty dir lists the current
 // directory's project only. Remotes run their own opencode through the
 // login shell.
-func sessionListOut(ctx context.Context, m Machine, dir string) (string, error) {
+//
+// The argv is version-dispatched (task 3.1): v1's is unchanged, and v2
+// prefixes --standalone — without it a v2 CLI waits on the background
+// service a dispatch machine does not run, and never returns (measured
+// against the pinned binary; same fix as v2ExportChildSession).
+func sessionListOut(ctx context.Context, m Machine, dir string, major int) (string, error) {
 	bin := "opencode"
 	if m.Local {
 		bin = opencodeBinary()
 	}
 	argv := []string{bin, "session", "list", "-n", "60", "--format", "json"}
+	if major == 2 {
+		argv = append([]string{bin, "--standalone"}, argv[1:]...)
+	}
 	out, err := m.Run(ctx, dir, argv...)
 	if err != nil {
 		return "", fmt.Errorf("opencode session list: %w", err)
@@ -2326,11 +2511,34 @@ func (d *Dispatcher) listSessionsVersioned(ctx context.Context, m Machine, dir s
 	if err != nil {
 		return nil, err
 	}
-	out, err := d.sessionListOut(ctx, m, dir)
+	// The guard fails before the listing runs: a major without an argv
+	// must not run one anyway. The wrap keeps decodeSessions' error text,
+	// so callers see one shape of refusal.
+	if err := supportedMajor(major); err != nil {
+		return nil, fmt.Errorf("opencode session list: %w", err)
+	}
+	out, err := d.sessionListOut(ctx, m, dir, major)
 	if err != nil {
 		return nil, err
 	}
 	return decodeSessions(major, []byte(out))
+}
+
+// exportSessionVersioned is the export hook's default: the version half
+// of the transcript read (task 3.1). The principal's opencode major is
+// read at the point of use and the export runs with the argv that major
+// demands (exportSession); a probe that fails, or a major neither argv
+// serves, fails closed with the exact reason instead of running a v1 or
+// v2 shape against it (design D1, FR-005).
+func (d *Dispatcher) exportSessionVersioned(ctx context.Context, m Machine, dir, id string) (string, error) {
+	major, err := d.majorFor(ctx, m)
+	if err != nil {
+		return "", fmt.Errorf("opencode export: %w", err)
+	}
+	if err := supportedMajor(major); err != nil {
+		return "", fmt.Errorf("opencode export: %w", err)
+	}
+	return exportSession(ctx, m, dir, id, major)
 }
 
 // sessionScanDirs is one checkout dir per repo: opencode keys sessions
@@ -3142,7 +3350,14 @@ var (
 	ocBin  string
 )
 
+// opencodeBinary is the hub's opencode path. GH_HUD_OPENCODE_BIN names
+// another binary outright — the v2 integration test points every local
+// run (the version probe included) at the pinned v2 binary without a
+// PATH shim and without racing the lookup cache below.
 func opencodeBinary() string {
+	if p := os.Getenv("GH_HUD_OPENCODE_BIN"); p != "" {
+		return p
+	}
 	ocOnce.Do(func() {
 		if p, err := exec.LookPath("opencode"); err == nil {
 			ocBin = p

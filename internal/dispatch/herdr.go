@@ -291,7 +291,7 @@ func herdrAgentStart(ctx context.Context, m Machine, name, paneID string, tail [
 // protocol.
 func herdrRunText(ctx context.Context, m Machine, args ...string) (string, error) {
 	argv := herdrArgv(m, args)
-	cmd := exec.CommandContext(ctx, herdrBinary(), argv...)
+	cmd := exec.CommandContext(ctx, herdrBinary(), argv...) //nolint:gosec // G702: argv reaches exec as separate strings with no shell between, so a config-derived element cannot break out of its argument
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -319,7 +319,7 @@ const dispatchPermission = `{"external_directory":{"*":"deny","/tmp/**":"allow",
 // With rules set it points opencode at the org-names rule (orgrules.go).
 func herdrPaneReady(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup) error {
 	_ = herdrPaneRun(ctx, m, paneID, paneSetup(bot, setup)) // wait-output below tells
-	raw, err := herdrRun(ctx, m, "pane", "wait-output", paneID, "--regex", "ghhud-[0-9]+-(ready|notoken)", "--timeout", "15000")
+	raw, err := herdrRun(ctx, m, "pane", "wait-output", paneID, "--regex", "ghhud-[0-9]+-(ready|notoken|noconfine)", "--timeout", "15000")
 	if err != nil {
 		return err
 	}
@@ -334,8 +334,12 @@ func paneSetupResult(raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return err
 	}
-	if strings.HasSuffix(strings.TrimSpace(res.MatchedLine), "-notoken") {
+	line := strings.TrimSpace(res.MatchedLine)
+	if strings.HasSuffix(line, "-notoken") {
 		return errBotToken
+	}
+	if strings.HasSuffix(line, "-noconfine") {
+		return errV2Confinement
 	}
 	return nil
 }

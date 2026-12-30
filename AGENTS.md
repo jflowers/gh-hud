@@ -90,8 +90,8 @@ as coverage grows; never lower it or raise a threshold to merge.
 
 ## Making a change
 
-- Branch from `main` as `fix/<name>` or `feat/<name>`. `origin` is this repo,
-  not a fork.
+- Branch from `main` as `fix/<name>`, `feat/<name>`, `opsx/<name>` or
+  `quick/<name>`. `origin` is this repo, not a fork.
 - Use conventional commits with the package as scope:
   `fix(dispatch): …`. Say why in the body.
 - Behavior changes update `README.md` and add an entry under `[Unreleased]`

@@ -842,8 +842,12 @@ func TestAutoDispatchOutOfTimeHoldsNothing(t *testing.T) {
 // the same listing through a private server on an ephemeral port that
 // dies with the command, so a test binds no port and leaves no service
 // behind. v1 has no service: the production argv stands.
-func pinnedSessionListOut(bin string, v2 bool) func(context.Context, Machine, string) (string, error) {
-	return func(ctx context.Context, m Machine, dir string) (string, error) {
+//
+// The seam's major parameter is ignored: v2 already fixes the listing
+// shape at construction, so the closure only keeps the widened
+// sessionListOut signature.
+func pinnedSessionListOut(bin string, v2 bool) func(context.Context, Machine, string, int) (string, error) {
+	return func(ctx context.Context, m Machine, dir string, _ int) (string, error) {
 		argv := []string{bin, "session", "list", "-n", "60", "--format", "json"}
 		if v2 {
 			argv = append(argv, "--standalone")

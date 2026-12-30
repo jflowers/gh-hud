@@ -1944,3 +1944,154 @@ func TestAskAgent_ClaimedReadOnlyCommandsPass(t *testing.T) {
 		t.Errorf("%d runs, want 1: in-set claims refuse nothing", n)
 	}
 }
+
+// TestRunOpencodeSupervisor covers the headless supervisor run's env and
+// argv against a fake opencode binary: the config env is dispatched on the
+// probed major (v1 keeps the legacy names, v2 uses the replacements, never
+// both), the run argv carries the supervisor agent, json format, title and
+// the optional model and session, the bot token never reaches the agent, a
+// failed probe defaults to v1, an unknown major refuses before the run
+// starts, and a run past its context deadline reports the timeout.
+// Skipped under -short: every case spawns subprocesses.
+func TestRunOpencodeSupervisor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns subprocesses")
+	}
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(fakeBin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeBin, "opencode"), []byte(`#!/bin/sh
+case "$1" in
+--version)
+	printf '%s\n' "$GHHUD_FAKE_OC_VERSION"
+	exit "${GHHUD_FAKE_OC_VERSION_RC:-0}"
+	;;
+run)
+	if [ -n "$GHHUD_FAKE_SLEEP" ]; then sleep "$GHHUD_FAKE_SLEEP" >/dev/null 2>&1; fi
+	env > "$GHHUD_SUPER_DUMP"
+	printf 'ARGV %s\n' "$*" >> "$GHHUD_SUPER_DUMP"
+	printf '%s\n' "ok"
+	;;
+*) echo "fake opencode: unexpected $*" >&2; exit 2 ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_HUD_OPENCODE_BIN", filepath.Join(fakeBin, "opencode"))
+	// HOME points at the empty temp dir so agentEnvLoad's
+	// $HOME/.config/agent-env cannot import the operator's own keys.
+	t.Setenv("HOME", dir)
+	dump := filepath.Join(dir, "dump")
+	t.Setenv("GHHUD_SUPER_DUMP", dump)
+
+	// runSpec runs spec and returns the fake's recorded env plus the error.
+	runSpec := func(ctx context.Context, spec supervisorSpec) (string, error) {
+		if err := os.Remove(dump); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		_, err := runOpencodeSupervisor(ctx, spec)
+		env := ""
+		if b, readErr := os.ReadFile(dump); readErr == nil {
+			env = string(b)
+		}
+		return env, err
+	}
+
+	t.Run("v2 exports v2 config names and no token", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
+		t.Setenv(botTokenVar, "bot-token-value")
+		t.Setenv("GH_TOKEN", "gh-token-value")
+		cfg := filepath.Join(dir, "cfg")
+		spec := supervisorSpec{Dir: dir, ConfigDir: cfg, Model: "m", Title: "t", Prompt: "hello", Session: "s"}
+		env, err := runSpec(context.Background(), spec)
+		if err != nil {
+			t.Fatalf("runOpencodeSupervisor error = %v", err)
+		}
+		for _, want := range []string{
+			"OPENCODE_CONFIG_DIR=" + cfg,
+			"OPENCODE_CONFIG_PROJECT_DISABLE=1",
+			"HUD_SUPERVISOR_MODEL=m",
+			"HUD_SUPERVISOR_TITLE=t",
+			"HUD_SUPERVISOR_SESSION=s",
+			"ARGV run --agent hud-supervisor --format json --title t --model m --session s hello",
+		} {
+			if !strings.Contains(env, want) {
+				t.Errorf("run env lacks %q; env:\n%s", want, env)
+			}
+		}
+		for _, banned := range []string{
+			"OPENCODE_DISABLE_PROJECT_CONFIG",
+			botTokenVar + "=bot-token-value",
+			"GH_TOKEN=gh-token-value",
+		} {
+			if strings.Contains(env, banned) {
+				t.Errorf("run env carries %q, which must not reach the agent; env:\n%s", banned, env)
+			}
+		}
+	})
+
+	t.Run("v1 keeps the legacy config names", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "1.14.2")
+		spec := supervisorSpec{Dir: dir, ConfigDir: "cfg", Title: "t", Prompt: "hello"}
+		env, err := runSpec(context.Background(), spec)
+		if err != nil {
+			t.Fatalf("runOpencodeSupervisor error = %v", err)
+		}
+		for _, want := range []string{
+			"OPENCODE_CONFIG_DIR=cfg",
+			"OPENCODE_DISABLE_PROJECT_CONFIG=1",
+			"HUD_SUPERVISOR_MODEL=",
+			"ARGV run --agent hud-supervisor --format json --title t hello",
+		} {
+			if !strings.Contains(env, want) {
+				t.Errorf("run env lacks %q; env:\n%s", want, env)
+			}
+		}
+		if strings.Contains(env, "OPENCODE_CONFIG_PROJECT_DISABLE") {
+			t.Errorf("v1 run env carries the v2 config name; env:\n%s", env)
+		}
+	})
+
+	t.Run("probe failure defaults to v1", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
+		t.Setenv("GHHUD_FAKE_OC_VERSION_RC", "1")
+		spec := supervisorSpec{Dir: dir, ConfigDir: "cfg", Title: "t", Prompt: "hello"}
+		env, err := runSpec(context.Background(), spec)
+		if err != nil {
+			t.Fatalf("runOpencodeSupervisor error = %v", err)
+		}
+		if !strings.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
+			t.Errorf("probe-failed run env lacks the v1 default; env:\n%s", env)
+		}
+	})
+
+	t.Run("unknown major refuses before the run", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 3.0.0")
+		spec := supervisorSpec{Dir: dir, ConfigDir: "cfg", Title: "t", Prompt: "hello"}
+		env, err := runSpec(context.Background(), spec)
+		if err == nil || err.Error() != "opencode major 3: no config export defined" {
+			t.Fatalf("runOpencodeSupervisor error = %v; want the exact major-3 refusal", err)
+		}
+		if env != "" {
+			t.Errorf("major-3 refusal ran the agent anyway; env:\n%s", env)
+		}
+	})
+
+	t.Run("context deadline reports the timeout", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
+		t.Setenv("GHHUD_FAKE_SLEEP", "5")
+		spec := supervisorSpec{Dir: dir, ConfigDir: "cfg", Title: "t", Prompt: "hello"}
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		_, err := runSpec(ctx, spec)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("runOpencodeSupervisor error = %v; want context.DeadlineExceeded", err)
+		}
+		if !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("timeout error = %v; want the timed-out wrap", err)
+		}
+	})
+}

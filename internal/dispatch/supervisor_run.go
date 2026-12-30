@@ -1194,6 +1194,29 @@ type supervisorSpec struct {
 	Session   string // continue this opencode session (a retry); "" starts one
 }
 
+// supervisorEnvForMajor branches supervisor config env on major (design D4, FR-004).
+// v1 keeps OPENCODE_CONFIG_DIR and OPENCODE_DISABLE_PROJECT_CONFIG byte-for-byte;
+// v2 uses the v2 equivalents (OPENCODE_CONFIG_PROJECT_DISABLE). Unknown majors
+// fail closed without leaking absolute host paths.
+func supervisorEnvForMajor(major int, cfgDir string) ([]string, error) {
+	switch major {
+	case 1:
+		return []string{
+			"OPENCODE_CONFIG_DIR=" + cfgDir,
+			"OPENCODE_DISABLE_PROJECT_CONFIG=1",
+		}, nil
+	case 2:
+		// FR-004: when v2 honours both legacy and replacement, v2 mechanism takes
+		// precedence and legacy MUST NOT be exported alongside it.
+		return []string{
+			"OPENCODE_CONFIG_DIR=" + cfgDir,
+			"OPENCODE_CONFIG_PROJECT_DISABLE=1",
+		}, nil
+	default:
+		return nil, fmt.Errorf("opencode major %d: no config export defined", major)
+	}
+}
+
 // claudeAllowed is the FR-009 Anthropic allowlist gate: a Claude
 // supervisor run may only read a repo [agents.claude] Covers. The repo
 // is the part of ref before "#" — call sites pass owner/repo#N refs and
@@ -1242,9 +1265,18 @@ exec opencode run "$@" "$prompt"
 func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", supervisorShell, "sh", spec.Prompt) //nolint:gosec // fixed script; the prompt is an argument
 	cmd.Dir = spec.Dir
-	cmd.Env = append(os.Environ(),
-		"OPENCODE_CONFIG_DIR="+spec.ConfigDir,
-		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
+	// Branch supervisor config env on detected major (design D4, FR-004).
+	// v1 keeps legacy env byte-for-byte; v2 uses v2 equivalents. Probe failure
+	// defaults to v1 so existing installs stay green; unknown majors fail closed
+	// with a redacted reason (FR-007).
+	probeOut, probeErr := localOpencodeVersion(ctx)
+	maj := majorFromProbe(probeOut, probeErr)
+	cfgEnv, err := supervisorEnvForMajor(maj, spec.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Env = append(os.Environ(), cfgEnv...)
+	cmd.Env = append(cmd.Env,
 		"HUD_SUPERVISOR_MODEL="+spec.Model,
 		"HUD_SUPERVISOR_TITLE="+spec.Title,
 		"HUD_SUPERVISOR_SESSION="+spec.Session,
@@ -1253,7 +1285,7 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		err = fmt.Errorf("timed out: %w", ctx.Err())
 	}

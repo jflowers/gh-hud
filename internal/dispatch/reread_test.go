@@ -140,7 +140,7 @@ func TestFinishMarksUnread(t *testing.T) {
 func TestRereadUnknownSessionList(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.ocLocal = func(context.Context) (string, error) { return "2.6.7", nil }
-	d.sessionListOut = func(context.Context, Machine, string) (string, error) { return `{"sessions":[]}`, nil }
+	d.sessionListOut = func(context.Context, Machine, string, int) (string, error) { return `{"sessions":[]}`, nil }
 	exports := 0
 	d.export = func(context.Context, Machine, string, string) (string, error) {
 		exports++

@@ -353,3 +353,30 @@ func TestVersionAtUse_PinnedBinary(t *testing.T) {
 		t.Errorf("opencodeVersion = %q, want %q", v, parseOpencodeVersion(out))
 	}
 }
+
+// TestMajorFromProbe pins the pre-start probe reduction both local
+// launchers dispatch on (dispatchLocal, runOpencodeSupervisor): every
+// way a probe can fail to name a usable major keeps major 1, the
+// historical fallback, and a named major travels through unchanged.
+func TestMajorFromProbe(t *testing.T) {
+	probeErr := errors.New("probe failed")
+	cases := []struct {
+		name     string
+		out      string
+		probeErr error
+		want     int
+	}{
+		{"named v2 major", "opencode 2.6.7\n", nil, 2},
+		{"named v1 major", "1.14.2\n", nil, 1},
+		{"named v3 major travels on for supportedMajor", "opencode 3.0.0\n", nil, 3},
+		{"probe error falls back to 1", "", probeErr, 1},
+		{"no version in output falls back to 1", "opencode: command failed\n", nil, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := majorFromProbe(tc.out, tc.probeErr); got != tc.want {
+				t.Errorf("majorFromProbe(%q, %v) = %d, want %d", tc.out, tc.probeErr, got, tc.want)
+			}
+		})
+	}
+}
