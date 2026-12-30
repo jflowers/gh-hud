@@ -182,9 +182,11 @@ func clipText(s string, n int) string {
 }
 
 // RunnersDown alerts once per item, step and reason for a pipeline step
-// that didn't start because its runner can't run. It isn't seeded: the
-// dispatcher keeps these in memory, so after a restart a step that still
-// can't run fails again and alerts once more.
+// that didn't start because its runner can't run, or because its
+// pipeline couldn't be chosen (a choice that failed names no runner,
+// and none is invented). It isn't seeded: the dispatcher keeps these
+// in memory, so after a restart a step that still can't run fails
+// again and alerts once more.
 func (a *Alerter) RunnersDown(downs []dispatch.RunnerDown) []Alert {
 	seen := map[string]bool{}
 	var out []Alert
@@ -194,8 +196,14 @@ func (a *Alerter) RunnersDown(downs []dispatch.RunnerDown) []Alert {
 		if a.runnersDown[key] || !a.notify {
 			continue
 		}
+		// A choice that failed names no runner; an empty one here
+		// would read as a runner literally named "".
+		cause := r.Runner + " can't run"
+		if r.Runner == "" {
+			cause = "its pipeline can't be chosen"
+		}
 		out = append(out, Alert{Type: AlertRunnerUnavailable, Ref: r.Ref,
-			Text: fmt.Sprintf("%s: the %s step didn't start: %s can't run: %s", r.Ref, r.Step, r.Runner, clipText(r.Why, 200))})
+			Text: fmt.Sprintf("%s: the %s step didn't start: %s: %s", r.Ref, r.Step, cause, clipText(r.Why, 200))})
 	}
 	a.runnersDown = seen
 	return out
