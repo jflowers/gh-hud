@@ -507,49 +507,42 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	// First… is still the owner's to tap, the note says why the epic
 	// didn't open, and nothing settles.
 	if delegated {
-		// 259-US2 (FR-014 through FR-016): the ApplyGuard's legs, in
-		// the order the data model fixes — the re-check every delegated
-		// kind shares first (delegation.go), never a copy of the
-		// comparison here, then the per-repo daily cap, then the
-		// once-per-case cap. A release landing mid-run is the drift the
-		// re-check catches: the latest moved, so the case the council
-		// agreed over is already another case's past; the daily cap
-		// bounds the repo's spend for the day to five, so a sixth
-		// delegated apply refuses the same fail-closed way; and the
-		// case cap holds the case to one apply per facts, so the same
-		// facts never settle twice — a facts change is what re-enables
-		// one more.
-		reason := d.recheckDelegatedFacts(c.ID, dec.Facts)
-		if reason == "" {
-			reason = d.delegatedDailyCapRefusal(c.Repo)
-		}
-		if reason == "" {
-			reason = d.delegatedCaseCapRefusal(c.ID, dec.Facts)
-		}
-		if reason != "" {
-			d.mu.Lock()
-			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %s", rc.Repo, reason))
-			d.mu.Unlock()
-		} else if ref, werr := d.WrapUpRelease(ctx, c.ID); werr != nil {
-			d.mu.Lock()
-			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %v", rc.Repo, werr))
-			d.mu.Unlock()
-		} else {
-			d.mu.Lock()
-			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up opened %s", rc.Repo, ref))
-			d.recordRuleSettlementLocked(p, c, brief, &dec)
-			// 259-US2 (FR-023): the delegated wrap-up spends from the
-			// same two durable ledgers every delegated apply does,
-			// through the one helper both apply paths share — never a
-			// copy of the ledger math here. A failed persist is a
-			// warning, never an undo: the epic opened, the in-memory
-			// ledgers still bound the running hub, and the file the
-			// warning names is what a restart would miss.
-			if err := d.recordDelegatedApplyLocked(c.Repo, c.ID, dec.Facts, time.Now()); err != nil {
-				d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", c.ID, err)
+		// 259-US4 (T038): the ApplyGuard's whole sequence — the pause
+		// check, the re-check every delegated kind shares (delegation.go),
+		// never a copy of the comparison here, both caps, the wrap-up,
+		// then the ledger spend — runs through the one serialized seam,
+		// so of two applies racing in the same second the second waits
+		// and sees the first's increments instead of re-spending the
+		// last slot. A release landing mid-run is the drift the re-check
+		// catches: the latest moved, so the case the council agreed over
+		// is already another case's past; the daily cap bounds the repo's
+		// spend for the day to five, so a sixth delegated apply refuses
+		// the same fail-closed way; and the case cap holds the case to
+		// one apply per facts, so the same facts never settle twice — a
+		// facts change is what re-enables one more.
+		var opened string
+		reason, applyErr := d.applyDelegated(c.Repo, c.ID, dec.Facts, func() error {
+			ref, werr := d.WrapUpRelease(ctx, c.ID)
+			if werr != nil {
+				return werr
 			}
-			d.mu.Unlock()
+			opened = ref
+			return nil
+		})
+		d.mu.Lock()
+		switch {
+		case reason != "":
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %s", rc.Repo, reason))
+		case applyErr != nil:
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %v", rc.Repo, applyErr))
+		default:
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up opened %s", rc.Repo, opened))
+			// Success settles the council's apply into the durable log
+			// (258 FR-004, FR-007); the ledgers the seam spent already
+			// hold the spend.
+			d.recordRuleSettlementLocked(p, c, brief, &dec)
 		}
+		d.mu.Unlock()
 	}
 }
 

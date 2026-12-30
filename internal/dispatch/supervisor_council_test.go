@@ -1766,10 +1766,10 @@ func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.
 			got.SettledBy, got.Settlement, SettledByCouncil, SettlementApplied)
 	}
 	// 259-US2 (FR-023): the delegated apply spent from the two durable
-	// ledgers — the repo's daily count and the case's stamp — recorded
-	// inside the same lock the settlement took, so both files exist by
-	// the time the run settles. Delete the record call in runCase and
-	// both assertions fail.
+	// ledgers — the repo's daily count and the case's stamp — through the
+	// serialized seam that runs the apply (applyDelegated, delegation.go),
+	// so both files exist by the time the run settles. Delete the seam's
+	// record and both assertions fail.
 	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
 		"acme/r": {Day: delegationDayKey(time.Now(), zone), Count: 1},
 	})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -888,6 +889,254 @@ func TestDelegationDayKey_ReadsTheLocalCalendarDay(t *testing.T) {
 			if got := delegationDayKey(tc.at, tc.loc); got != tc.want {
 				t.Errorf("delegationDayKey(%v, %v) = %q, want %q", tc.at, tc.loc, got, tc.want)
 			}
+		})
+	}
+}
+
+// delegationSeamSetup builds the dispatcher T038's seam battery runs on: a
+// live train holding the OSV case (so the facts re-check derives real live
+// facts the way a refresh would), the clock and zone pinned so the day the
+// caps count is never the machine's (constitution VI), and the ledgers
+// seeded under mu the way a restart would have loaded them. The case's
+// live facts come back for the rows that must match them.
+func delegationSeamSetup(t *testing.T, daily map[string]DailyCounter, stamps map[string]Fingerprint, paused bool) (*Dispatcher, CaseFacts) {
+	t.Helper()
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d := supervisedDispatcher(t, "propose", &fakeSupervisor{})
+	_, _, items := osvItems("m1")
+	d.updateTrain(items)
+	live, ok := caseByID(d.Cases(), osvCase)
+	if !ok {
+		t.Fatalf("case %s missing from the raised train: %+v", osvCase, d.Cases())
+	}
+	wantLive := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
+	if !live.equal(wantLive) {
+		t.Fatalf("live facts = %+v, want %+v", live.CaseFacts, wantLive)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	d.delegationPaused = paused
+	d.delegationDaily = daily
+	d.delegationStamps = stamps
+	return d, live.CaseFacts
+}
+
+// delegationNoonDay is the pinned day the seam battery counts, derived the
+// way the cap and the record both do, so a seeded ledger and a recorded
+// tick land in the same bucket.
+func delegationNoonDay() string {
+	_, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	return delegationDayKey(noon, zone)
+}
+
+// TestApplyDelegated_RefusesInEvaluationOrder is T038's own battery over
+// the serialized seam, pinning what the legs' own batteries (which prove
+// each comparison alone) cannot: the evaluation order data-model.md fixes
+// — paused? then the facts re-check, then the per-repo daily cap, then the
+// once-per-case cap, then the apply — is the order the seam actually runs.
+// Every refusing row seeds a dispatcher where several legs would refuse;
+// the answer is the first leg's reason alone, and the apply closure never
+// ran behind a refusal (constitution VI: delete a leg from the seam and
+// its row fails with the next leg's reason). The last row is the pass
+// half: every leg holding lets the apply through, and the spend is
+// success's tail — the ledger ticks exactly once, under the clock the cap
+// reads, never the wall, and the case is stamped with the facts'
+// fingerprint. Refused rows never spend: the files a restart would load
+// stay absent.
+func TestApplyDelegated_RefusesInEvaluationOrder(t *testing.T) {
+	day := delegationNoonDay()
+	liveFacts := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
+	for _, tc := range []struct {
+		name     string
+		paused   bool
+		proposal CaseFacts
+		daily    map[string]DailyCounter
+		stamped  bool
+		want     string
+		apply    bool
+	}{
+		{
+			name:     "pause outranks moved facts, a spent day and a stamped case",
+			paused:   true,
+			proposal: CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m2"},
+			daily:    map[string]DailyCounter{"acme/r": {Day: day, Count: delegationDailyCap}},
+			stamped:  true,
+			want:     delegationPausedReason,
+		},
+		{
+			name:     "moved facts outrank both caps",
+			proposal: CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m2"},
+			daily:    map[string]DailyCounter{"acme/r": {Day: day, Count: delegationDailyCap}},
+			stamped:  true,
+			want:     factsChangedReason,
+		},
+		{
+			name:     "a spent day outranks the case cap",
+			proposal: liveFacts,
+			daily:    map[string]DailyCounter{"acme/r": {Day: day, Count: delegationDailyCap}},
+			stamped:  true,
+			want:     dailyCapReason,
+		},
+		{
+			name:     "a stamped case refuses while the day still has room",
+			proposal: liveFacts,
+			daily:    map[string]DailyCounter{"acme/r": {Day: day, Count: delegationDailyCap - 1}},
+			stamped:  true,
+			want:     caseCapReason,
+		},
+		{
+			name:     "every leg holding applies and spends once",
+			proposal: liveFacts,
+			daily:    map[string]DailyCounter{"acme/r": {Day: day, Count: delegationDailyCap - 1}},
+			want:     "",
+			apply:    true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stamps map[string]Fingerprint
+			if tc.stamped {
+				stamps = map[string]Fingerprint{osvCase: liveFacts.fingerprint()}
+			}
+			d, live := delegationSeamSetup(t, tc.daily, stamps, tc.paused)
+			ran := false
+			refusal, err := d.applyDelegated("acme/r", osvCase, tc.proposal, func() error {
+				ran = true
+				return nil
+			})
+			if refusal != tc.want {
+				t.Errorf("applyDelegated refusal = %q, want %q", refusal, tc.want)
+			}
+			if err != nil {
+				t.Errorf("applyDelegated err = %v, want none: a refusal is not a failure", err)
+			}
+			if ran != tc.apply {
+				t.Errorf("the apply closure ran = %t, want %t: a refused apply never runs", ran, tc.apply)
+			}
+			if tc.apply {
+				// The spend is the success's tail, counted on the pinned
+				// day the cap compared against: one tick, one stamp.
+				assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+					"acme/r": {Day: day, Count: delegationDailyCap},
+				})
+				assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{osvCase: live.fingerprint()})
+			} else {
+				assertNoDelegationLedgers(t, d.opts.StateDir)
+			}
+		})
+	}
+}
+
+// TestApplyDelegated_TwoRacingAppliesSeeEachOthersSpend is the race the
+// data model's edge case names (research.md R-08): two delegated applies
+// for the same repo arriving in the same second. The seam runs the whole
+// sequence — guards, apply, spend — under delegationApplyMu, so the two
+// cannot interleave: whichever wins parks mid-apply inside the shared
+// closure (the same parked handshake the wrap-up race test holds #630's
+// marker with), holding the sequence open while the other is still
+// outside. The loser cannot pass its guards until the winner's record has
+// landed, so its daily leg reads the spent count — or its case leg the
+// stamped fingerprint — and it refuses while the winner is still
+// mid-apply. The assertions hold whichever goroutine wins, because the
+// mutex makes the outcome scheduling-independent: exactly one applied,
+// exactly one refused with the leg's own reason, and the ledger holds the
+// cap exactly — never six. The TryLock probe over the held mutex — the
+// same white-box occupancy check wrapUpInFlight makes over #630's marker
+// — is the check that fails when the serialization is deleted: without
+// the mutex the parked winner holds nothing, the probe slips in, and the
+// unfixed sequence lets the loser's guards read the unspent ledgers
+// while the winner parks, so both apply (constitution VI: delete the
+// mutex and the test goes red).
+func TestApplyDelegated_TwoRacingAppliesSeeEachOthersSpend(t *testing.T) {
+	day := delegationNoonDay()
+	for _, tc := range []struct {
+		name        string
+		spent       int
+		wantRefusal string
+		wantCount   int
+	}{
+		{
+			name:        "the daily cap's last slot",
+			spent:       delegationDailyCap - 1,
+			wantRefusal: dailyCapReason,
+			wantCount:   delegationDailyCap,
+		},
+		{
+			name:        "the once-per-case stamp",
+			spent:       2,
+			wantRefusal: caseCapReason,
+			wantCount:   3,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, live := delegationSeamSetup(t,
+				map[string]DailyCounter{"acme/r": {Day: day, Count: tc.spent}}, nil, false)
+			// The once-parked closure: whichever racing apply wins the
+			// mutex runs its apply and parks mid-flight; the other
+			// caller of the closure passes the Do through.
+			var parked sync.Once
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			type outcome struct {
+				refusal string
+				err     error
+			}
+			outcomes := make(chan outcome, 2)
+			apply := func() error { //nolint:unparam // applyDelegated's contract takes func() error; this test's apply never fails
+				parked.Do(func() { close(entered); <-release })
+				return nil
+			}
+			for range 2 {
+				go func() {
+					refusal, err := d.applyDelegated("acme/r", osvCase, live, apply)
+					outcomes <- outcome{refusal, err}
+				}()
+			}
+			// The winner is mid-apply, holding the sequence open; the
+			// loser is held outside it. The probe is the check that makes
+			// deleting the serialization deterministically red: while an
+			// apply is in flight the seam holds delegationApplyMu — the
+			// same white-box occupancy check wrapUpInFlight makes over
+			// #630's marker — and TryLock is a probe here, never a gate.
+			// Letting the winner go is the only move left, and the
+			// loser's guards run strictly after the winner's spend lands.
+			<-entered
+			if d.delegationApplyMu.TryLock() {
+				d.delegationApplyMu.Unlock()
+				t.Fatal("the delegated sequence isn't held while an apply is in flight")
+			}
+			close(release)
+
+			applied, refused := 0, 0
+			for range 2 {
+				got := <-outcomes
+				switch {
+				case got.refusal == tc.wantRefusal && got.err == nil:
+					refused++
+				case got.refusal == "" && got.err == nil:
+					applied++
+				default:
+					t.Errorf("one of the racing applies: refusal %q, err %v", got.refusal, got.err)
+				}
+			}
+			if applied != 1 || refused != 1 {
+				t.Fatalf("the racing applies: %d applied, %d refused with %q, want exactly one of each",
+					applied, refused, tc.wantRefusal)
+			}
+			// Both calls have returned, so the sequence is free again.
+			if !d.delegationApplyMu.TryLock() {
+				t.Fatal("the delegated sequence is still held after both applies are done")
+			}
+			d.delegationApplyMu.Unlock()
+			// The ledger holds the cap exactly: the winner spent, the
+			// loser never did, and the stamp is the facts' one identity.
+			assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+				"acme/r": {Day: day, Count: tc.wantCount},
+			})
+			assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{osvCase: live.fingerprint()})
 		})
 	}
 }
