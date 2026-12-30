@@ -77,6 +77,7 @@ lean = "lean-build"
 also-lean = "lean-build"
 full = "agent-build"
 ghost = "nope"
+" lean-two " = "agent-build"
 `)
 	for _, tc := range []struct {
 		labels     []string
@@ -88,6 +89,9 @@ ghost = "nope"
 		{[]string{"lean"}, "jflowers/foo", "lean-build", "claude", "claude", "label:lean → lean-build", true},
 		// Case and space don't hide a match; the reason names the config key.
 		{[]string{"Lean "}, "other/foo", "lean-build", "claude", "claude", "label:lean → lean-build", true},
+		// Space on the config key's side doesn't hide a match either; the
+		// reason names the key as written.
+		{[]string{"lean-two"}, "other/foo", "agent-build", RunnerAgent, RunnerAgent, "label: lean-two  → agent-build", true},
 		// Two labels naming one pipeline are one choice; the first mapped
 		// label in sorted order goes in the reason.
 		{[]string{"lean", "also-lean"}, "jflowers/foo", "lean-build", "claude", "claude", "label:also-lean → lean-build", true},

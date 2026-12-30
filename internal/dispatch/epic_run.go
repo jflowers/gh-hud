@@ -163,8 +163,9 @@ func (d *Dispatcher) epicRows(es []epic.Epic, runs []Run, queued, skip map[strin
 			// don't matter here. The gate reads the epic's label-aware
 			// choice, the same one the start makes (FR-006), and fails
 			// closed: a piece whose choice failed isn't fullsend's
-			// either — its start says why.
-			viaFullsend := d.pieceRunsFullsend(&e, it.Repo)
+			// either — its start says why. One resolution also feeds the
+			// row's note below, so the choice isn't resolved twice.
+			pipelineName, pipelineWhy, pipelineOK, viaFullsend := d.piecePipelineChoice(&e, it.Repo)
 			row := PlanRow{Item: it, Task: TaskIssue, Epic: e.Ref, labelsUnknown: !known}
 			var last *Run
 			if len(p.runs) > 0 {
@@ -233,7 +234,7 @@ func (d *Dispatcher) epicRows(es []epic.Epic, runs []Run, queued, skip map[strin
 				claims = claims.add(n.Ref, n.Area)
 				used++ // and for this one's run
 			}
-			d.notePipeline(&row, &e, it) // rendered "pipeline (reason)" in the plan tab
+			notePipelineChoice(&row, pipelineName, pipelineWhy, pipelineOK) // rendered "pipeline (reason)" in the plan tab
 			if row.Note == "" {
 				row.Note = "epic " + e.Ref
 			}

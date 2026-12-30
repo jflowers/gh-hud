@@ -86,14 +86,28 @@ func (d *Dispatcher) epicPipeline(e *epic.Epic, repo string) (string, config.Pip
 }
 
 // pieceRunsFullsend reports whether the issue step of a piece of the
-// approved epic e in repo runs through fullsend. The fullsend gates —
-// viaFullsend, fullsendOwnsPR, pieceEpicLocked — resolve the same
-// label-aware choice the start makes (epic-pipeline-routing FR-006), so
-// a piece the gates hold is the piece the start would send there; a
-// choice that failed fails closed: not fullsend's.
+// approved epic e in repo runs through fullsend. Every fullsend gate —
+// this one, piecePipelineChoice for the plan's rows, fullsendOwnsPR,
+// pieceEpicLocked — resolves the same label-aware choice the start
+// makes (epic-pipeline-routing FR-006), so a piece the gates hold is
+// the piece the start would send there; a choice that failed fails
+// closed: not fullsend's.
 func (d *Dispatcher) pieceRunsFullsend(e *epic.Epic, repo string) bool {
 	_, p, _, ok := d.epicPipeline(e, repo)
 	return ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend
+}
+
+// piecePipelineChoice is the pipeline a piece row of the approved epic e
+// runs under in repo — epicPipeline's name, why and ok — and whether
+// that choice sends the issue step through fullsend. One resolution
+// answers both the row's fullsend gate and its pipeline note
+// (notePipelineChoice), so the plan build doesn't re-sort the
+// [epics.labels] keys twice per row: every epicPipeline call sorts them
+// (PipelineFor → labelPipeline). A choice that failed is not
+// fullsend's, and names no pipeline for the note.
+func (d *Dispatcher) piecePipelineChoice(e *epic.Epic, repo string) (name, why string, ok, viaFullsend bool) {
+	name, p, why, ok := d.epicPipeline(e, repo)
+	return name, why, ok, ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend
 }
 
 // notePipeline fills row's Pipeline and PipelineReason — rendered
@@ -102,7 +116,16 @@ func (d *Dispatcher) pieceRunsFullsend(e *epic.Epic, repo string) bool {
 // fills neither: the row's stage and the runner-unavailable alert carry
 // why, and no fallback pipeline is tried.
 func (d *Dispatcher) notePipeline(row *PlanRow, e *epic.Epic, it model.Item) {
-	if name, _, why, ok := d.epicPipeline(e, it.Repo); ok {
+	name, _, why, ok := d.epicPipeline(e, it.Repo)
+	notePipelineChoice(row, name, why, ok)
+}
+
+// notePipelineChoice notes a pipeline choice the caller already
+// resolved, so a row that reads the choice twice — the fullsend gate
+// and the note — resolves it once: every resolution re-sorts the
+// [epics.labels] keys (PipelineFor → labelPipeline).
+func notePipelineChoice(row *PlanRow, name, why string, ok bool) {
+	if ok {
 		row.Pipeline, row.PipelineReason = name, why
 	}
 }
