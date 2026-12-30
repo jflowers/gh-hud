@@ -205,18 +205,19 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 
 // outcome is what a transcript says about a run.
 type outcome struct {
-	code        *int        // 0 ok / 1 failed; nil when unreadable
-	reason      string      // failure detail, or why the outcome is unknown
-	summary     string      // last assistant text
-	unreachable bool        // unread because the machine didn't answer
-	humanNeeded bool        // auto-question handed a decision to a person
-	humanReason string      // why, when humanNeeded
-	children    []string    // subagent sessions the run started (task tool)
-	finding     *Finding    // the agent's finding line, unchecked (findings.go)
-	findingErr  error       // why its finding line doesn't parse
-	usage       *RunUsage   // what the run and its subagents spent (usage.go)
-	posted      *postedMark // what a review run posted (reviewposted.go)
-	model       string      // the model the run used; "" when unknown
+	code            *int        // 0 ok / 1 failed; nil when unreadable
+	reason          string      // failure detail, or why the outcome is unknown
+	summary         string      // last assistant text
+	unreachable     bool        // unread because the machine didn't answer
+	humanNeeded     bool        // auto-question handed a decision to a person
+	humanReason     string      // why, when humanNeeded
+	children        []string    // subagent sessions the run started (task/subagent tool)
+	droppedChildren []string    // subagent ids refused at extraction, with reasons (FR-007)
+	finding         *Finding    // the agent's finding line, unchecked (findings.go)
+	findingErr      error       // why its finding line doesn't parse
+	usage           *RunUsage   // what the run and its subagents spent (usage.go)
+	posted          *postedMark // what a review run posted (reviewposted.go)
+	model           string      // the model the run used; "" when unknown
 	// Of a lean run (lean.go, lean_pr.go): its run-result status, the PR
 	// it named, and a feedback run's thread decisions (unchecked).
 	status  string
@@ -226,31 +227,158 @@ type outcome struct {
 	round int
 }
 
-// exportedSession is the slice of `opencode export` the outcome needs.
+// errUnknownShape is an `opencode export` that parses as JSON but matches
+// neither decoder: judgeSession turns it into an unknown outcome — never
+// ok (FR-009).
+var errUnknownShape = errors.New("unknown export shape")
+
+// exportedSession is the `opencode export` payload the outcome needs, in
+// the v1 shape. A v2 export decodes through the same struct —
+// UnmarshalJSON picks the decoder and normalizeV2 folds the v2 fields
+// into the v1 view (design D3) — so judgeSession and the methods under it
+// read one shape whatever the host runs.
 type exportedSession struct {
-	Messages []struct {
-		Info struct {
-			Role   string          `json:"role"`
-			Error  json.RawMessage `json:"error"`
-			Finish string          `json:"finish"`
-			// The model an assistant message came from.
-			ProviderID string `json:"providerID"`
-			ModelID    string `json:"modelID"`
-		} `json:"info"`
-		Parts []struct {
-			Type  string `json:"type"`
-			Text  string `json:"text"`
-			Tool  string `json:"tool"`
-			State struct {
-				Metadata struct {
-					AutoQuestion *autoQuestionMeta `json:"autoQuestion"`
-					// task tool: the subagent's session.
-					SessionID  string `json:"sessionId"`
-					Background bool   `json:"background"`
-				} `json:"metadata"`
-			} `json:"state"`
-		} `json:"parts"`
-	} `json:"messages"`
+	Messages []exportedMessage `json:"messages"`
+}
+
+// exportedMessage is one message of an export. The v1 tags are canonical;
+// a v2 message carries role, finish, error and model at the top level and
+// calls its part array content — the fields after Parts are additive v2,
+// and a v1 export leaves them zero.
+type exportedMessage struct {
+	Info struct {
+		Role   string          `json:"role"`
+		Error  json.RawMessage `json:"error"`
+		Finish string          `json:"finish"`
+		// The model an assistant message came from.
+		ProviderID string `json:"providerID"`
+		ModelID    string `json:"modelID"`
+	} `json:"info"`
+	Parts []exportedPart `json:"parts"`
+	// v2: type replaces info.role; finish, error and model sit at the
+	// top level; content holds what v1 called parts.
+	Type    string          `json:"type"`
+	Finish  string          `json:"finish"`
+	Error   json.RawMessage `json:"error"`
+	Model   *exportedModel  `json:"model"`
+	Content []exportedPart  `json:"content"`
+}
+
+// exportedModel is the model a v2 message names.
+type exportedModel struct {
+	ID         string `json:"id"`
+	ProviderID string `json:"providerID"`
+}
+
+// exportedPart is one part of a message: text carries its text; a tool
+// call carries its name — v1's tool key, v2's name — and its state.
+type exportedPart struct {
+	Type  string `json:"type"`
+	Text  string `json:"text"`
+	Tool  string `json:"tool"`
+	Name  string `json:"name"`
+	State struct {
+		Status string `json:"status"`
+		// v2's follow-up subagent calls address an existing child here —
+		// a failed first call leaves its id nowhere else.
+		Input struct {
+			SessionID string `json:"sessionID"`
+		} `json:"input"`
+		Metadata struct {
+			AutoQuestion *autoQuestionMeta `json:"autoQuestion"`
+			// task/subagent tool: the child session. v1 wrote sessionId;
+			// v2 renamed it sessionID (capital D).
+			SessionID   string `json:"sessionId"`
+			SessionIDV2 string `json:"sessionID"`
+			Background  bool   `json:"background"`
+		} `json:"metadata"`
+		// v2 nests a tool error under state; v1 carried errors flat.
+		Error json.RawMessage `json:"error"`
+	} `json:"state"`
+}
+
+// UnmarshalJSON decodes an `opencode export` from v1 or v2 into the
+// canonical v1-shaped view. The majors share no message keys — v1 nests
+// role under info, v2 carries type at the top level — so those
+// discriminators pick the decoder: an export with neither, or a mix of
+// both, is errUnknownShape (FR-009), never a silently misparsed shape.
+// An empty message list stays decodable: v1 judged it an empty session
+// and still does (FR-010).
+func (s *exportedSession) UnmarshalJSON(b []byte) error {
+	var probe struct {
+		Messages []struct {
+			Info *struct {
+				Role string `json:"role"`
+			} `json:"info"`
+			Type string `json:"type"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return err
+	}
+	v1, v2 := true, true
+	for _, m := range probe.Messages {
+		v1 = v1 && m.Info != nil && m.Info.Role != ""
+		v2 = v2 && m.Type != ""
+	}
+	if !v1 && !v2 {
+		return errUnknownShape
+	}
+	var raw struct {
+		Messages []exportedMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	if !v1 { // v2: fold it into the canonical view
+		raw.Messages = normalizeV2(raw.Messages)
+	}
+	s.Messages = raw.Messages
+	return nil
+}
+
+// normalizeV2 folds a decoded v2 export into the canonical v1 view: role,
+// finish, error and model move under info, content becomes parts with the
+// tool name under tool, and metadata.sessionID (capital D) becomes the
+// canonical sessionId. v2 also ends every session with an idle
+// bookkeeping message that is no conversational turn; those are dropped
+// so the last-message logic reads the last real turn — but a session-level
+// error an idle message carries lands on the turn before it, where the
+// existing error branch fails the run (FR-005).
+func normalizeV2(msgs []exportedMessage) []exportedMessage {
+	for i := range msgs {
+		m := &msgs[i]
+		m.Info.Role = m.Type
+		m.Info.Finish = m.Finish
+		m.Info.Error = m.Error
+		if m.Model != nil {
+			m.Info.ProviderID, m.Info.ModelID = m.Model.ProviderID, m.Model.ID
+		}
+		m.Parts = m.Content
+		for j := range m.Parts {
+			p := &m.Parts[j]
+			if p.Tool == "" {
+				p.Tool = p.Name
+			}
+			if p.State.Metadata.SessionID == "" {
+				p.State.Metadata.SessionID = p.State.Metadata.SessionIDV2
+			}
+		}
+	}
+	out := msgs[:0]
+	for _, m := range msgs {
+		if m.Info.Role != "idle" {
+			out = append(out, m)
+			continue
+		}
+		if e := strings.TrimSpace(string(m.Info.Error)); e != "" && e != "null" && len(out) > 0 {
+			last := &out[len(out)-1]
+			if le := strings.TrimSpace(string(last.Info.Error)); le == "" || le == "null" {
+				last.Info.Error = m.Info.Error
+			}
+		}
+	}
+	return out
 }
 
 // autoQuestionMeta is the auto-question plugin's stable contract (v1) in a
@@ -262,34 +390,87 @@ type autoQuestionMeta struct {
 	Total       int    `json:"total"`
 	HumanGate   bool   `json:"humanGate"`
 	HumanNeeded bool   `json:"humanNeeded"`
+	// Cancelled marks v2's signal: a headless run cancelled its question
+	// (FR-006). cancelledQuestion synthesizes it; no plugin writes it.
+	Cancelled bool `json:"-"`
 }
 
-// lastQuestion is the session's last headless question result, if any.
+// lastQuestion is the session's last headless question result, if any:
+// the auto-question plugin's metadata — v1 today, v2 when a plugin writes
+// it into part state — or, the signal a v2 headless run actually produces,
+// a question part cancelled with a tool.execution error (FR-006).
 func (s exportedSession) lastQuestion() *autoQuestionMeta {
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		parts := s.Messages[i].Parts
 		for j := len(parts) - 1; j >= 0; j-- {
-			if p := parts[j]; p.Type == "tool" && p.Tool == "question" && p.State.Metadata.AutoQuestion != nil {
+			p := parts[j]
+			if p.Type != "tool" || p.Tool != "question" {
+				continue
+			}
+			if p.State.Metadata.AutoQuestion != nil {
 				return p.State.Metadata.AutoQuestion
+			}
+			if q := cancelledQuestion(p.State.Status, p.State.Error); q != nil {
+				return q
 			}
 		}
 	}
 	return nil
 }
 
+// cancelledQuestion reads v2's needs-a-human signal out of a question
+// part's state: a headless run cancels its question with a
+// tool.execution error, and no v2 plugin writes the auto-question
+// metadata. The synthesized metadata stands in for the plugin's, with V 1
+// and Cancelled set so the reason says what happened.
+func cancelledQuestion(status string, raw json.RawMessage) *autoQuestionMeta {
+	if status != "error" {
+		return nil
+	}
+	var e struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.Type != "tool.execution" {
+		return nil
+	}
+	return &autoQuestionMeta{V: 1, HumanNeeded: true, Cancelled: true}
+}
+
+// isTaskTool reports whether a tool part starts a subagent the outcome
+// reads: v1 called the tool task, v2 renames it subagent (design D4 —
+// one predicate for finish.go and the usage walk).
+func isTaskTool(tool string) bool {
+	return tool == "task" || tool == "subagent"
+}
+
 // childSessions are the sessions of the foreground subagents the session
-// started through the task tool, in order.
-func (s exportedSession) childSessions() []string {
-	var out []string
+// started, through the task (v1) or subagent (v2) tool, in order. An id
+// outside the ses_ shape is refused at extraction — reported in drops,
+// never handed to an export (FR-007).
+func (s exportedSession) childSessions() (ids, drops []string) {
 	for _, m := range s.Messages {
 		for _, p := range m.Parts {
+			if p.Type != "tool" || !isTaskTool(p.Tool) {
+				continue
+			}
 			md := p.State.Metadata
-			if p.Type == "tool" && p.Tool == "task" && md.SessionID != "" && !md.Background && !slices.Contains(out, md.SessionID) {
-				out = append(out, md.SessionID)
+			id := md.SessionID
+			if id == "" {
+				id = p.State.Input.SessionID
+			}
+			if id == "" || md.Background {
+				continue
+			}
+			if !sessionID.MatchString(id) {
+				drops = append(drops, fmt.Sprintf("bad subagent session id %q", id))
+				continue
+			}
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
 			}
 		}
 	}
-	return out
+	return ids, drops
 }
 
 // humanNeededReason is why a run whose agent handed a decision to a person
@@ -297,6 +478,9 @@ func (s exportedSession) childSessions() []string {
 func humanNeededReason(q *autoQuestionMeta) string {
 	if q.HumanGate {
 		return "a person must decide: a human gate (see the agent's comment)"
+	}
+	if q.Cancelled {
+		return "a person must decide: the non-interactive run cancelled its question"
 	}
 	return fmt.Sprintf("a person must decide: %d of %d questions unanswered (see the agent's comment)", q.Total-q.Answered, q.Total)
 }
@@ -313,6 +497,12 @@ func judgeSession(out string) (outcome, error) {
 	}
 	var s exportedSession
 	if err := json.Unmarshal([]byte(out), &s); err != nil {
+		if errors.Is(err, errUnknownShape) {
+			// Fail closed (FR-009): an export in a shape neither decoder
+			// knows is unknown — never ok, and not worth a retry — so it
+			// comes back as an outcome, not an error.
+			return outcome{reason: "unknown export shape: the messages match neither the v1 nor the v2 export layout"}, nil
+		}
 		return outcome{}, fmt.Errorf("opencode export: %w", err)
 	}
 	var o outcome
@@ -371,7 +561,7 @@ func judgeSession(out string) (outcome, error) {
 			failed, o.reason = true, o.humanReason
 		}
 	}
-	o.children = s.childSessions()
+	o.children, o.droppedChildren = s.childSessions()
 	c := 0
 	if failed {
 		c = 1
@@ -412,28 +602,43 @@ func textToolCall(text string) (string, bool) {
 	return "a " + names[len(names)-1][1], true
 }
 
-// errorText renders an opencode message error ({name, data:{message}}).
+// errorText renders an opencode message error: v1 carried
+// {name, data:{message}}; v2 nests {type, message}.
 func errorText(raw json.RawMessage) string {
-	var e struct {
+	var v1 struct {
 		Name string `json:"name"`
 		Data struct {
 			Message string `json:"message"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &e) != nil || e.Name == "" {
-		return truncateRunes(string(raw), 300)
+	if err := json.Unmarshal(raw, &v1); err == nil && v1.Name != "" {
+		if v1.Data.Message != "" {
+			return v1.Name + ": " + truncateRunes(v1.Data.Message, 300)
+		}
+		return v1.Name
 	}
-	if e.Data.Message != "" {
-		return e.Name + ": " + truncateRunes(e.Data.Message, 300)
+	var v2 struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
 	}
-	return e.Name
+	if err := json.Unmarshal(raw, &v2); err == nil && v2.Type != "" {
+		if v2.Message != "" {
+			return v2.Type + ": " + truncateRunes(v2.Message, 300)
+		}
+		return v2.Type
+	}
+	return truncateRunes(string(raw), 300)
 }
 
-// sessionFailed judges an exported session (see judgeSession).
+// sessionFailed judges an exported session (see judgeSession); an unknown
+// shape reports an error rather than guessing at a missing code.
 func sessionFailed(out string) (bool, error) {
 	o, err := judgeSession(out)
 	if err != nil {
 		return false, err
+	}
+	if o.code == nil {
+		return false, errors.New(o.reason)
 	}
 	return *o.code != 0, nil
 }

@@ -350,7 +350,8 @@ func TestJudgeSessionHumanNeeded(t *testing.T) {
 
 // A question handed to a person inside a subagent (or a subagent's
 // subagent) lands in that session; the run still needs you. Background
-// tasks, unreadable sessions and cycles are skipped.
+// tasks, unreadable sessions and cycles are skipped. The session ids
+// match the ses_ shape: childSessions refuses anything else (FR-007).
 func TestReadOutcomeSubagentHumanNeeded(t *testing.T) {
 	task := func(id string, background bool) string {
 		return fmt.Sprintf(`{"type":"tool","tool":"task","state":{"status":"completed","metadata":{"sessionId":%q,"background":%v}}}`, id, background)
@@ -365,10 +366,10 @@ func TestReadOutcomeSubagentHumanNeeded(t *testing.T) {
 		sessions map[string]string
 		human    bool
 	}{
-		{"child", map[string]string{"p": session(task("a", false), task("b", false)), "a": session(), "b": session(gated)}, true},
-		{"grandchild", map[string]string{"p": session(task("a", false)), "a": session(task("g", false)), "g": session(gated)}, true},
-		{"background", map[string]string{"p": session(task("b", true)), "b": session(gated)}, false},
-		{"unreadable and cycle", map[string]string{"p": session(task("x", false), task("a", false)), "a": session(task("p", false))}, false},
+		{"child", map[string]string{"ses_p": session(task("ses_a", false), task("ses_b", false)), "ses_a": session(), "ses_b": session(gated)}, true},
+		{"grandchild", map[string]string{"ses_p": session(task("ses_a", false)), "ses_a": session(task("ses_g", false)), "ses_g": session(gated)}, true},
+		{"background", map[string]string{"ses_p": session(task("ses_b", true)), "ses_b": session(gated)}, false},
+		{"unreadable and cycle", map[string]string{"ses_p": session(task("ses_x", false), task("ses_a", false)), "ses_a": session(task("ses_p", false))}, false},
 	} {
 		d := newTestDispatcher(t, "refuse")
 		var asked []string
@@ -379,7 +380,7 @@ func TestReadOutcomeSubagentHumanNeeded(t *testing.T) {
 			}
 			return "", fmt.Errorf("no session %s", id)
 		}
-		o := d.readOutcome(context.Background(), Machine{Local: true, Enabled: true}, "/w", "p")
+		o := d.readOutcome(context.Background(), Machine{Local: true, Enabled: true}, "/w", "ses_p")
 		want := 0
 		if c.human {
 			want = 1
