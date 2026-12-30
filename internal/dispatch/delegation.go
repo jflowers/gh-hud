@@ -29,6 +29,28 @@ import (
 // this far — config load refuses them (FR-022) before any council
 // convenes.
 
+// IsDelegable reports whether the council may settle decisions of kind
+// without the owner: whether the owner listed kind in [supervisor]
+// delegate, the per-kind allowlist that replaced all-or-nothing
+// mode = "act" (FR-001). The answer reads the live options — a config
+// reload that edits the list is what the next proposal sees — and the
+// list's default is empty: absent, null or [] delegates nothing,
+// IsDelegable is false for every kind and no council proposal
+// auto-applies; every case keeps waiting for the owner the way
+// mode = "propose" always left it (FR-002). Membership is exact and
+// case-sensitive, the shape Load's allowlist pins (research.md R-04):
+// nothing trims or normalizes a kind into one the owner never named.
+// Load has already refused every entry outside link_fix, wrap_up and
+// epic_plan, and every never-delegable kind before those (FR-003,
+// FR-004, FR-022), so the set this reads holds only kinds the owner
+// deliberately opted in — the gate answers the opt-in alone, never
+// whether the council agreed (ShouldDelegate, FR-006), whether the
+// caps permit the apply (ApplyGuard, FR-014..018) or whether pause
+// holds (FR-019).
+func (d *Dispatcher) IsDelegable(kind string) bool {
+	return slices.Contains(d.o().Supervisor.Delegate, kind)
+}
+
 // Fingerprint is a set of case facts as one comparable hash:
 // hash(sorted(prs) | on_base | base_oid | stamp), the identity
 // data-model.md fixes for ApplyGuard's Fingerprint. The PRs are sorted
