@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +14,10 @@ import (
 //
 // The [dispatch] table's scalar settings (dispatchScalars) are decoded
 // by hand into untagged fields, so the walk skips them: they're compared
-// here, as "dispatch.dewey_reindex_timeout 2h0m0s→4h0m0s".
+// here, as "dispatch.dewey_reindex_timeout 2h0m0s→4h0m0s". The [supervisor]
+// delegation keys are embedded in SupervisorConfig (so they read from
+// directly under [supervisor]); the walk skips an embedded field the same
+// way, so they're listed here too.
 func Changes(a, b *Config) []string {
 	var out []string
 	diffStruct(reflect.ValueOf(a).Elem(), reflect.ValueOf(b).Elem(), "", &out)
@@ -25,6 +29,15 @@ func Changes(a, b *Config) []string {
 	}
 	if a.LeanMaxRun != b.LeanMaxRun {
 		out = append(out, fmt.Sprintf("dispatch.lean_max_run %s→%s", a.LeanMaxRun, b.LeanMaxRun))
+	}
+	if !slices.Equal(a.Supervisor.Delegate, b.Supervisor.Delegate) {
+		out = append(out, "supervisor.delegate changed")
+	}
+	if !slices.Equal(a.Supervisor.EpicPlanRepos, b.Supervisor.EpicPlanRepos) {
+		out = append(out, "supervisor.epic_plan_repos changed")
+	}
+	if a.Supervisor.ObjectionWindow != b.Supervisor.ObjectionWindow {
+		out = append(out, fmt.Sprintf("supervisor.objection_window %s→%s", a.Supervisor.ObjectionWindow, b.Supervisor.ObjectionWindow))
 	}
 	return out
 }

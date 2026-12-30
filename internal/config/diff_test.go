@@ -41,4 +41,20 @@ func TestChanges(t *testing.T) {
 	if got := Changes(a, c); !reflect.DeepEqual(got, want) {
 		t.Errorf("Changes = %q\nwant      %q", got, want)
 	}
+
+	// The [supervisor] delegation keys are embedded (so their TOML names
+	// sit directly under [supervisor]); the walk skips the embedded
+	// field, so they're listed too, the duration as a duration.
+	d := Default()
+	d.Supervisor.Delegate = []string{"link_fix", "wrap_up"}
+	d.Supervisor.EpicPlanRepos = []string{"acme/app"}
+	d.Supervisor.ObjectionWindow = 2 * time.Hour
+	want = []string{
+		"supervisor.delegate changed",
+		"supervisor.epic_plan_repos changed",
+		"supervisor.objection_window 4h0m0s→2h0m0s",
+	}
+	if got := Changes(a, d); !reflect.DeepEqual(got, want) {
+		t.Errorf("Changes = %q\nwant      %q", got, want)
+	}
 }

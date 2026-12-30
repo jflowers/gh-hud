@@ -238,6 +238,7 @@ func Default() *Config {
 		Upkeep:              UpkeepConfig{Mode: UpkeepReport, KeepBackups: 14, KeepSessions: 14},
 		Fleet:               DefaultFleet(),
 		Hub:                 HubConfig{Listen: "127.0.0.1:0"},
+		Supervisor:          SupervisorConfig{DelegationConfig: DelegationConfig{ObjectionWindow: DefaultObjectionWindow}},
 
 		BlockedNotifySecs: 180,
 	}
@@ -267,6 +268,15 @@ type SupervisorConfig struct {
 	// llm.model when that is the supervisor's own model. Empty keeps the
 	// plugin's own settings.
 	SecondOpinionModels []string `toml:"second_opinion_models"`
+	// DelegationConfig — the council-settlement allowlist
+	// (259-delegate-decisions-by-kind, issue #1035) — is embedded, not a
+	// named field, so its keys (delegate, epic_plan_repos,
+	// objection_window) sit directly under [supervisor] in the TOML file,
+	// the shape the spec's config contract pins; a named field would
+	// demand a [supervisor.delegation] table nothing writes. Its fields
+	// read as SupervisorConfig's own: Delegate, EpicPlanRepos,
+	// ObjectionWindow.
+	DelegationConfig
 	// Kinds picks the harness and model per kind of supervisor run
 	// ([supervisor.kinds.<kind>]: case, release, epic, piece, finding,
 	// replies, summary). A kind left out of the table behaves as before:
@@ -282,6 +292,115 @@ type SupervisorConfig struct {
 	// the load: the council then runs as unset, so a delegable proposal
 	// escalates to the owner instead of applying unchecked.
 	Council CouncilConfig `toml:"-"`
+}
+
+// DelegationConfig is the [supervisor] delegation allowlist: which kinds of
+// supervisor decision the council may settle without the owner
+// (specs/259-delegate-decisions-by-kind, issue #1035). It is embedded in
+// SupervisorConfig so its keys sit directly under [supervisor]; see the
+// comment there for why. Delegation is effective only while Delegate is
+// non-empty: absent, null or [] delegates nothing, and every
+// council-agreed proposal waits for the owner the way mode = "propose"
+// always left it (FR-002).
+type DelegationConfig struct {
+	// Delegate is the kinds the council may settle without the owner:
+	// link_fix, wrap_up or epic_plan (FR-001). Empty — the default —
+	// delegates nothing (FR-002). An entry naming a never-delegable
+	// kind fails the load, naming the entry, its position and the
+	// category it would permit (FR-004; see neverDelegableKinds).
+	Delegate []string `toml:"delegate"`
+	// EpicPlanRepos are the "owner/name" repos an epic_plan may be
+	// delegated in; empty means no repo is eligible, so a delegated
+	// epic plan never opens an objection window (FR-009).
+	EpicPlanRepos []string `toml:"epic_plan_repos"`
+	// ObjectionWindow is how long an epic_plan objection window counts
+	// before the plan applies unopposed — only hours 08:00–20:00 in the
+	// owner's local timezone advance it (FR-010). A TOML duration string
+	// ("4h") that must parse or the load fails naming the key;
+	// DefaultObjectionWindow when the file leaves it unset.
+	ObjectionWindow time.Duration `toml:"objection_window"`
+}
+
+// DefaultObjectionWindow is the default [supervisor] objection_window: how
+// long an epic_plan objection window counts before the plan applies
+// unopposed (FR-010). Four hours of counted time — only 08:00–20:00 in the
+// owner's local timezone advance a window — is the value the spec pins;
+// Default sets it, and a file that names its own wins.
+const DefaultObjectionWindow = 4 * time.Hour
+
+// neverDelegableKind is one kind the system must never auto-apply —
+// data-model NeverDelegableKind, a category from epic #1029 — as
+// config-load vocabulary: the substrings a [supervisor] delegate entry
+// is refused for containing, and the phrase that says why. It is stored
+// nowhere and never reaches a council or an apply; it exists only as
+// the blocklist that makes a delegate listing fail at Load, before any
+// council convenes (FR-004, FR-022).
+type neverDelegableKind struct {
+	// substrs are the blocklist substrings that name this kind: a
+	// delegate entry containing any of them — matched
+	// case-insensitively, as a substring, so my_release_helper fails as
+	// surely as release (research.md R-03) — is refused.
+	substrs []string
+	// reason is the never-delegable explanation the Load error carries,
+	// naming the category the refused entry would have permitted.
+	reason string
+}
+
+// neverDelegableKinds is the [supervisor] delegate blocklist (FR-004):
+// the epic #1029 categories the council may never settle for the owner,
+// each with the substrings a delegate entry is refused for containing.
+// Cutting or approving a release matches release and publish; posting
+// public comments or replies, /ok-to-test included, matches comment and
+// ok-to-test; clearing a gate, changing a quality threshold, changing
+// permissions and touching credentials match themselves. The list is
+// closed — a new category is the epic's governance to add, never a
+// config's (spec Out of Scope) — and ordered, so the refusal an entry
+// draws is deterministic when more than one substring matches it.
+var neverDelegableKinds = []neverDelegableKind{
+	{substrs: []string{"release", "publish"}, reason: "cutting a release may not be delegated"},
+	{substrs: []string{"comment", "ok-to-test"}, reason: "posting public comments or replies may not be delegated"},
+	{substrs: []string{"gate"}, reason: "clearing a gate may not be delegated"},
+	{substrs: []string{"threshold"}, reason: "changing a quality threshold may not be delegated"},
+	{substrs: []string{"permission"}, reason: "changing permissions may not be delegated"},
+	{substrs: []string{"credential"}, reason: "touching credentials may not be delegated"},
+}
+
+// matchNeverDelegable returns the never-delegable kind a [supervisor]
+// delegate entry names — the first of neverDelegableKinds one of whose
+// substrings the entry contains, ignoring case — or ok false when it
+// names none. No match is not an approval: an entry this returns false
+// for may still fail the delegate allowlist (FR-003); this matcher
+// answers only FR-004's question of whether the entry names a kind that
+// is never delegable at all.
+func matchNeverDelegable(entry string) (kind neverDelegableKind, ok bool) {
+	lower := strings.ToLower(entry)
+	for _, k := range neverDelegableKinds {
+		for _, s := range k.substrs {
+			if strings.Contains(lower, s) {
+				return k, true
+			}
+		}
+	}
+	return neverDelegableKind{}, false
+}
+
+// checkSupervisorDelegate refuses a [supervisor] delegate entry that
+// names a never-delegable kind, at Load — fail closed, so a
+// misconfiguration is visible before any council convenes instead of at
+// the apply it was about to authorize (FR-022) — with an error naming
+// the entry, its position and the epic #1029 category it would permit
+// (FR-004). Entries are checked in list order, so the first forbidden
+// one is the error's. The delegable kinds themselves never match: none
+// of link_fix, wrap_up or epic_plan contains a blocklist substring.
+func checkSupervisorDelegate(s *SupervisorConfig) error {
+	for i, kind := range s.Delegate {
+		nk, forbidden := matchNeverDelegable(kind)
+		if !forbidden {
+			continue
+		}
+		return fmt.Errorf("supervisor delegate[%d] = %q: never-delegable: %s", i, kind, nk.reason)
+	}
+	return nil
 }
 
 // SupervisorKindConfig is one [supervisor.kinds.<kind>] table: the harness
@@ -1656,9 +1775,10 @@ func normalizeModeDefaults(cfg *Config) error {
 
 // normalizeSupervisorDefaults defaults the epics' and supervisor's
 // numbers, checks the second-opinion models and the supervisor kinds,
-// defaults the council's numbers, warns when the council's reviewers
-// cannot be vendor-diverse against the supervisor models the file sets,
-// and defaults the gate labels.
+// refuses a [supervisor] delegate entry that names a never-delegable
+// kind, defaults the council's numbers, warns when the council's
+// reviewers cannot be vendor-diverse against the supervisor models the
+// file sets, and defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2
@@ -1683,6 +1803,9 @@ func normalizeSupervisorDefaults(cfg *Config) error {
 		if strings.TrimSpace(m) == "" {
 			return fmt.Errorf("supervisor second_opinion_models: empty model name")
 		}
+	}
+	if err := checkSupervisorDelegate(&cfg.Supervisor); err != nil {
+		return err
 	}
 	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)
 	cfg.Warnings = append(cfg.Warnings, checkCouncilVendorDiversity(&cfg.Supervisor)...)
