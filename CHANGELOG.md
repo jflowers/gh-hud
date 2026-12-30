@@ -25,6 +25,33 @@ under [Unreleased] until a release tags them.
   chosen — label, org or default; `review` still always runs on `agent`.
   - Spec: `openspec/changes/let-an-epic-choose-its-pipeline-not-only/specs/epic-pipeline-routing/spec.md`
   - Spec: `openspec/changes/let-an-epic-choose-its-pipeline-not-only/specs/lean-epic-runner/spec.md`
+- The owner can delegate decisions by kind (#1035): `[supervisor]`'s new
+  `delegate` key names the kinds a council may settle without you —
+  `link_fix`, `wrap_up`, `epic_plan` — replacing `mode = "act"`'s
+  all-or-nothing, review-free applies. Empty is the default and keeps
+  `mode`'s meaning; once the list names kinds it governs, and a config
+  that sets `mode = "act"` alongside it loads with a warning that `mode`
+  is ignored. `link_fix` and `wrap_up` apply the moment a unanimous
+  council agrees on the proposal's own choice — `wrap_up` bounded to 1 to
+  5 PRs by `CaseAction.Validate` (#632). `epic_plan` never applies
+  outright: an agreed council opens an objection window (default `4h`,
+  counting only 08:00-20:00 in your local timezone) for a gateless plan
+  in a repo the new `epic_plan_repos` key lists, notifying you when it
+  opens; `gh-hud supervisor approve` applies at once, `object` closes
+  without applying, and an unopposed window applies when its counted
+  hours elapse. Right before any delegated apply the facts are re-checked
+  against the proposal's and a difference refuses it, and two caps hold
+  the rate: 5 council decisions per repo per day and one apply per case
+  until its facts change. `gh-hud supervisor pause` stops all delegation
+  at once — durable across restarts, the agent token can neither pull
+  nor lift it — and `gh-hud supervisor resume` restores exactly the kinds
+  `delegate` lists; `windows` joins them as the supervisor's window
+  command. Never-delegable kinds — releasing, publishing, commenting
+  (including `/ok-to-test`), gating, thresholds, permissions,
+  credentials — are refused when the config loads, before any council
+  convenes, and every delegated apply lands in the durable decision log
+  settled by the council.
+  - Spec: `specs/259-delegate-decisions-by-kind/spec.md`
 - gh-hud can convene a council of independent reviewers over a supervisor
   proposal before anything applies (have-gh-hud-convene-the-council-itself).
   For a delegable kind — a kind the epic's delegated-kinds allowlist names;
