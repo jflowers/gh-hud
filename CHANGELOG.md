@@ -23,6 +23,8 @@ under [Unreleased] until a release tags them.
   refresh confirms the labels. The Plan tab,
   `gh-hud epic list` and the run record name the pipeline and why it was
   chosen — label, org or default; `review` still always runs on `agent`.
+  - Spec: `openspec/changes/let-an-epic-choose-its-pipeline-not-only/specs/epic-pipeline-routing/spec.md`
+  - Spec: `openspec/changes/let-an-epic-choose-its-pipeline-not-only/specs/lean-epic-runner/spec.md`
 - gh-hud can convene a council of independent reviewers over a supervisor
   proposal before anything applies (have-gh-hud-convene-the-council-itself).
   For a delegable kind — a kind the epic's delegated-kinds allowlist names;
