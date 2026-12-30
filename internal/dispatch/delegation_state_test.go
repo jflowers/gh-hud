@@ -366,6 +366,83 @@ func TestLoadDelegationState_BootsFromTheOwnersLedgers(t *testing.T) {
 	}
 }
 
+// TestDelegationState_SurvivesTheRestartWhole (T049, specs/259 SC-012,
+// FR-023): every delegation ledger — the day's counters, the cases'
+// stamps, the pulled brake, the open window — is written through its
+// real act, and a dispatcher booted over the same state dir loads them
+// all back unchanged. Each ledger has its own restart test; this one
+// pins the boot pass whole, because the four ride one state dir and one
+// load: a boot that brought three back and dropped the fourth would
+// pass every single-ledger test and still lose state. The booted
+// dispatcher is the one that was left, behaving: the brake's refusal
+// holds without another pull, the window still there to answer.
+func TestDelegationState_SurvivesTheRestartWhole(t *testing.T) {
+	tz, _ := delegationTestZone()
+	// The window's clock runs UTC — what JSON round trips whole — while
+	// the ledger keeps the zone its day key counts in.
+	opened := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	opts := windowTestOptions(t, dir)
+	d1, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The order a day of delegation would leave behind: the window
+	// opens while delegation runs, an applied decision ticks the day,
+	// then the owner pulls the brake — the window freezes but stays.
+	d1.delegationClock = fixedClock{now: opened}
+	w, ok := d1.openObjectionWindow("acme/app#7",
+		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
+		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
+	if !ok {
+		t.Fatal("openObjectionWindow = _, false, want the window opened")
+	}
+	facts := CaseFacts{PRs: []int{1}, OnBase: true, BaseOID: "m1"}
+	if err := recordLedger(d1, tz, "acme/app", "shared_failure|acme/app|OSV", facts, pulled); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	d1.delegationClock = fixedClock{now: pulled}
+	if err := d1.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	d1.Close()
+
+	// The restarted dispatcher is the one that was left: every ledger
+	// back whole, in memory and on disk.
+	d2, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	d2.mu.Lock()
+	daily, stamps := maps.Clone(d2.delegationDaily), maps.Clone(d2.delegationStamps)
+	booted := slices.Clone(d2.objectionWindows)
+	paused, pausedAt := d2.delegationPaused, d2.delegationPausedAt
+	d2.mu.Unlock()
+	if want := map[string]DailyCounter{"acme/app": {Day: "2026-12-30", Count: 1}}; !maps.Equal(daily, want) {
+		t.Errorf("daily = %v, want %v: the restart keeps the day's count", daily, want)
+	}
+	if want := map[string]Fingerprint{"shared_failure|acme/app|OSV": facts.fingerprint()}; !maps.Equal(stamps, want) {
+		t.Errorf("stamps = %v, want %v: the restart keeps the case's stamp", stamps, want)
+	}
+	if !paused || !pausedAt.Equal(pulled) {
+		t.Errorf("pause = %t at %v, want the brake still pulled at %v", paused, pausedAt, pulled)
+	}
+	if !slices.Equal(booted, []ObjectionWindow{w}) {
+		t.Errorf("windows = %+v, want the open hold whole: %+v", booted, w)
+	}
+	assertDelegationCounters(t, dir, map[string]DailyCounter{"acme/app": {Day: "2026-12-30", Count: 1}})
+	assertDelegationStamps(t, dir, map[string]Fingerprint{"shared_failure|acme/app|OSV": facts.fingerprint()})
+	assertDelegationPause(t, dir, delegationPauseRecord{Paused: true, At: pulled})
+	assertDelegationWindows(t, dir, []ObjectionWindow{w})
+	// And it behaves as the one that was left: the brake's refusal
+	// holds without another pull.
+	if refusal := d2.delegatedPauseRefusal(); refusal != delegationPausedReason {
+		t.Errorf("refusal after the restart = %q, want %q", refusal, delegationPausedReason)
+	}
+}
+
 // TestLoadDelegationState_UnreadableStateWarnsAndStartsFresh pins the
 // tolerant half of the boot pass: a torn file must not block the hub's
 // whole auto pass (SC-012), so one that doesn't parse leaves its state
