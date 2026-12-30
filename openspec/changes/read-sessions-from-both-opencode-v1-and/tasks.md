@@ -61,7 +61,7 @@
 
 ## 3. Export behaviours on v2 (finish.go)
 
-- [ ] 3.1 Add v2 decoder for `exportedSession`
+- [x] 3.1 Add v2 decoder for `exportedSession`
       in `internal/dispatch/finish.go` with
       fail-closed on unknown shape and verify
       `judgeSession` — add additive v2 fields,
@@ -112,7 +112,7 @@
 
 ## 4. Usage on v2
 
-- [ ] 4.1 Add v2 support in
+- [x] 4.1 Add v2 support in
       `internal/dispatch/usage.go` and verify
       — make `usageSession` / `(*RunUsage).add`
       and `sessionTree` handle v2 token and
@@ -127,7 +127,7 @@
 
 ## 5. Integration and v1 preservation
 
-- [ ] 5.1 Add integration coverage for the
+- [x] 5.1 Add integration coverage for the
       five behaviours on v2 and verify —
       in `internal/dispatch/finish_test.go` and
       `usage_test.go` add table tests that
@@ -137,7 +137,7 @@
       `go test ./internal/dispatch -run TestV2`
       passes end-to-end.
 
-- [ ] 5.2 Guard v1 fixtures and run the full
+- [x] 5.2 Guard v1 fixtures and run the full
       suite and verify `make test` clean —
       confirm no existing file under
       `internal/dispatch/testdata/opencode-*.json`

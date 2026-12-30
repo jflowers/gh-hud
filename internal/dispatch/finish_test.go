@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -719,5 +720,189 @@ func TestFinishBadSessionID(t *testing.T) {
 				t.Errorf("session id = %q, want the record's own kept", got.SessionID)
 			}
 		})
+	}
+}
+
+// TestV2EndToEnd drives the whole read on the pinned v2 corpus (task
+// 5.1): findSession locates the dispatched session through the
+// version-aware listing, and readOutcome judges its export — code,
+// reason, summary, model — escalates a question cancelled inside a
+// subagent, and the usage walk sums parent and child. One row per
+// captured scenario, so the composed path is pinned, not each piece in
+// isolation.
+func TestV2EndToEnd(t *testing.T) {
+	sessions, err := os.ReadFile(filepath.Join("testdata", "opencode-v2-sessions.json"))
+	if err != nil {
+		t.Fatalf("read v2 session fixture: %v", err)
+	}
+	const (
+		dir       = "/tmp/opencode/env/work"
+		cancelled = "a person must decide: the non-interactive run cancelled its question"
+		inSub     = "a person must decide (in a subagent): the non-interactive run cancelled its question"
+	)
+	for _, c := range []struct {
+		name        string
+		title       string
+		started     int64
+		exports     map[string]string
+		wantID      string
+		code        int
+		reason      string
+		summary     string
+		human       bool
+		humanReason string
+		children    []string
+		drops       []string
+		usage       RunUsage
+		lastQ       *autoQuestionMeta
+	}{
+		{
+			name: "ok", title: "opencode v2 fixture ok", started: 1798582510019,
+			exports: map[string]string{"ses_d3c20de3fffeBkcDpiav7z4p1g": v2ExportText(t, "opencode-v2-export-ok.json")},
+			wantID:  "ses_d3c20de3fffeBkcDpiav7z4p1g",
+			summary: "The mock task finished: all three checks passed and nothing was left undone.",
+			usage:   RunUsage{Input: 120, Output: 30, Steps: 1, Sessions: 1},
+		},
+		{
+			name: "provider error", title: "opencode v2 fixture error", started: 1798582514521,
+			exports: map[string]string{"ses_d3c20cca8ffeRt9BGh2K2NOp2j": v2ExportText(t, "opencode-v2-export-error.json")},
+			wantID:  "ses_d3c20cca8ffeRt9BGh2K2NOp2j", code: 1,
+			reason: "provider.internal: mock provider exploded",
+			usage:  RunUsage{Steps: 1, Sessions: 1},
+		},
+		{
+			name: "cancelled question", title: "opencode v2 fixture question", started: 1798582612550,
+			exports: map[string]string{"ses_d3c1f4dbcffeJ19e6CoxbjUMtN": v2ExportText(t, "opencode-v2-export-question.json")},
+			wantID:  "ses_d3c1f4dbcffeJ19e6CoxbjUMtN", code: 1,
+			reason: cancelled, human: true, humanReason: cancelled,
+			summary: "The question could not be answered, so the run stops here for a person to decide.",
+			usage:   RunUsage{Input: 90, Output: 25, Steps: 2, ToolCalls: 1, Sessions: 1},
+			lastQ:   &autoQuestionMeta{V: 1, HumanNeeded: true, Cancelled: true},
+		},
+		{
+			name: "subagent with a cancelled question", title: "opencode v2 fixture subagent", started: 1798582602715,
+			exports: map[string]string{
+				"ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl": v2ExportText(t, "opencode-v2-export-subagent.json"),
+				"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd": v2ExportText(t, "opencode-v2-export-child.json"),
+			},
+			wantID: "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl", code: 1,
+			reason: inSub, human: true, humanReason: inSub,
+			summary:  "The background subagent reported completion and the parent run is complete.",
+			children: []string{"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd"},
+			usage:    RunUsage{Input: 300, Output: 70, Steps: 5, ToolCalls: 2, Sessions: 2},
+		},
+		{
+			name: "invalid child id", title: "opencode v2 fixture invalid id", started: 1798582607315,
+			exports:  map[string]string{"ses_d3c1f622effehxkjPS9ygPfXa6": v2ExportText(t, "opencode-v2-export-invalid-id.json")},
+			wantID:   "ses_d3c1f622effehxkjPS9ygPfXa6",
+			summary:  "The background subagent reported completion and the parent run is complete.",
+			children: []string{"ses_d3c1f61b3ffe7H32KIHCLBr437"},
+			drops:    []string{`bad subagent session id "ses_bad-id!"`},
+			usage:    RunUsage{Input: 250, Output: 57, Steps: 4, ToolCalls: 2, Sessions: 1, Partial: true},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.ocRemote = func(context.Context, Machine) (string, error) { return "OPENCODE 2.6.7\n", nil }
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+				return string(sessions), nil
+			}
+			d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
+				if out, ok := c.exports[id]; ok {
+					return out, nil
+				}
+				return "", fmt.Errorf("no session %s", id)
+			}
+			record := Record{Mode: modeRun, Dir: dir, Title: c.title, StartedAt: time.UnixMilli(c.started)}
+			id, err := d.findSession(context.Background(), remoteM("lap1", 2), record)
+			if err != nil {
+				t.Fatalf("findSession: %v", err)
+			}
+			if id != c.wantID {
+				t.Fatalf("findSession = %q, want %q", id, c.wantID)
+			}
+			o := d.readOutcome(context.Background(), remoteM("lap1", 2), dir, id)
+			if o.code == nil || *o.code != c.code {
+				t.Errorf("code = %v, want %d", o.code, c.code)
+			}
+			if o.reason != c.reason {
+				t.Errorf("reason = %q, want %q", o.reason, c.reason)
+			}
+			if o.humanNeeded != c.human || o.humanReason != c.humanReason {
+				t.Errorf("human = %v (%q), want %v (%q)", o.humanNeeded, o.humanReason, c.human, c.humanReason)
+			}
+			if o.summary != c.summary {
+				t.Errorf("summary = %q, want %q", o.summary, c.summary)
+			}
+			if o.model != "mock/mock-model" {
+				t.Errorf("model = %q, want the pinned capture's mock/mock-model", o.model)
+			}
+			if !slices.Equal(o.children, c.children) {
+				t.Errorf("children = %v, want %v", o.children, c.children)
+			}
+			if !slices.Equal(o.droppedChildren, c.drops) {
+				t.Errorf("droppedChildren = %v, want %v", o.droppedChildren, c.drops)
+			}
+			if o.usage == nil || *o.usage != c.usage {
+				t.Errorf("usage = %+v, want %+v", o.usage, c.usage)
+			}
+			q := decodeExport(t, c.exports[c.wantID]).lastQuestion()
+			if q == nil || c.lastQ == nil {
+				if q != nil || c.lastQ != nil {
+					t.Errorf("lastQuestion = %+v, want %+v", q, c.lastQ)
+				}
+			} else if *q != *c.lastQ {
+				t.Errorf("lastQuestion = %+v, want %+v", *q, *c.lastQ)
+			}
+		})
+	}
+}
+
+// TestV1Fixtures guards the v1 contract the way TestV2FixtureIntegrity
+// pins the v2 corpus (task 5.2): every testdata/opencode-*.json fixture
+// pin.json does not claim must decode through the shared decoder — the
+// one the outcome and the usage walk both read — with every message
+// nesting its role under info and no top-level type. Today no v1 fixture
+// is committed (v1 exports live inline in the tests), so an empty corpus
+// passes with a note; the guard bites the day one lands (FR-010).
+func TestV1Fixtures(t *testing.T) {
+	var pin struct {
+		Fixtures map[string]string `json:"fixtures"`
+	}
+	b, err := os.ReadFile("testdata/pin.json")
+	if err != nil {
+		t.Fatalf("read pin.json: %v", err)
+	}
+	if err := json.Unmarshal(b, &pin); err != nil {
+		t.Fatalf("parse pin.json: %v", err)
+	}
+	files, err := filepath.Glob("testdata/opencode-*.json")
+	if err != nil {
+		t.Fatalf("glob fixtures: %v", err)
+	}
+	var v1 []string
+	for _, f := range files {
+		if _, ok := pin.Fixtures[filepath.Base(f)]; ok {
+			continue // the pinned v2 corpus: TestV2FixtureIntegrity's
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Errorf("read fixture %s: %v", f, err)
+			continue
+		}
+		var s exportedSession
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		for i, m := range s.Messages {
+			if m.Info.Role == "" || m.Type != "" {
+				t.Errorf("%s: message %d folded as v2 (info.role %q, type %q), want v1", f, i, m.Info.Role, m.Type)
+			}
+		}
+		v1 = append(v1, filepath.Base(f))
+	}
+	if len(v1) == 0 {
+		t.Log("no v1 opencode-*.json fixtures committed yet; the v1 corpus lives inline in the tests")
 	}
 }

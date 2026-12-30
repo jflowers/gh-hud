@@ -232,19 +232,19 @@ type outcome struct {
 // ok (FR-009).
 var errUnknownShape = errors.New("unknown export shape")
 
-// exportedSession is the `opencode export` payload the outcome needs, in
-// the v1 shape. A v2 export decodes through the same struct —
-// UnmarshalJSON picks the decoder and normalizeV2 folds the v2 fields
-// into the v1 view (design D3) — so judgeSession and the methods under it
-// read one shape whatever the host runs.
+// exportedSession is the `opencode export` payload the outcome and the
+// usage walk need, in the v1 shape. A v2 export decodes through the same
+// struct — UnmarshalJSON picks the decoder and normalizeV2 folds the v2
+// fields into the v1 view (design D3) — so judgeSession, the methods
+// under it, and (*RunUsage).add read one shape whatever the host runs.
 type exportedSession struct {
 	Messages []exportedMessage `json:"messages"`
 }
 
 // exportedMessage is one message of an export. The v1 tags are canonical;
-// a v2 message carries role, finish, error and model at the top level and
-// calls its part array content — the fields after Parts are additive v2,
-// and a v1 export leaves them zero.
+// a v2 message carries role, finish, error, model, cost and tokens at the
+// top level and calls its part array content — the fields after Parts are
+// additive v2, and a v1 export leaves them zero.
 type exportedMessage struct {
 	Info struct {
 		Role   string          `json:"role"`
@@ -253,14 +253,21 @@ type exportedMessage struct {
 		// The model an assistant message came from.
 		ProviderID string `json:"providerID"`
 		ModelID    string `json:"modelID"`
+		// What the turn cost and spent. v1 nested both under info;
+		// normalizeV2 moves v2's top-level copy here so the usage walk
+		// sums one shape (design D3).
+		Cost   float64         `json:"cost"`
+		Tokens *exportedTokens `json:"tokens"`
 	} `json:"info"`
 	Parts []exportedPart `json:"parts"`
-	// v2: type replaces info.role; finish, error and model sit at the
-	// top level; content holds what v1 called parts.
+	// v2: type replaces info.role; finish, error, model, cost and tokens
+	// sit at the top level; content holds what v1 called parts.
 	Type    string          `json:"type"`
 	Finish  string          `json:"finish"`
 	Error   json.RawMessage `json:"error"`
 	Model   *exportedModel  `json:"model"`
+	Cost    float64         `json:"cost"`
+	Tokens  *exportedTokens `json:"tokens"`
 	Content []exportedPart  `json:"content"`
 }
 
@@ -268,6 +275,19 @@ type exportedMessage struct {
 type exportedModel struct {
 	ID         string `json:"id"`
 	ProviderID string `json:"providerID"`
+}
+
+// exportedTokens is the token accounting a message reports: v1 nested it
+// under info, v2 carries it at the top level; normalizeV2 moves v2's
+// under info so the usage walk sums one shape.
+type exportedTokens struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	Reasoning int64 `json:"reasoning"`
+	Cache     struct {
+		Read  int64 `json:"read"`
+		Write int64 `json:"write"`
+	} `json:"cache"`
 }
 
 // exportedPart is one part of a message: text carries its text; a tool
@@ -283,6 +303,9 @@ type exportedPart struct {
 		// a failed first call leaves its id nowhere else.
 		Input struct {
 			SessionID string `json:"sessionID"`
+			// The command a bash tool call ran; the usage walk counts
+			// ripwire calls from it.
+			Command string `json:"command"`
 		} `json:"input"`
 		Metadata struct {
 			AutoQuestion *autoQuestionMeta `json:"autoQuestion"`
@@ -299,27 +322,16 @@ type exportedPart struct {
 
 // UnmarshalJSON decodes an `opencode export` from v1 or v2 into the
 // canonical v1-shaped view. The majors share no message keys — v1 nests
-// role under info, v2 carries type at the top level — so those
-// discriminators pick the decoder: an export with neither, or a mix of
-// both, is errUnknownShape (FR-009), never a silently misparsed shape.
-// An empty message list stays decodable: v1 judged it an empty session
-// and still does (FR-010).
+// role under info, v2 carries type at the top level — so
+// exportDiscriminators picks the decoder: an export with neither, or a
+// mix of both, is errUnknownShape (FR-009), never a silently misparsed
+// shape. An empty message list stays decodable: v1 judged it an empty
+// session and still does (FR-010). The usage walk sums through this same
+// view (design D3): what judgeSession reads, add reads.
 func (s *exportedSession) UnmarshalJSON(b []byte) error {
-	var probe struct {
-		Messages []struct {
-			Info *struct {
-				Role string `json:"role"`
-			} `json:"info"`
-			Type string `json:"type"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(b, &probe); err != nil {
+	v1, v2, err := exportDiscriminators(b)
+	if err != nil {
 		return err
-	}
-	v1, v2 := true, true
-	for _, m := range probe.Messages {
-		v1 = v1 && m.Info != nil && m.Info.Role != ""
-		v2 = v2 && m.Type != ""
 	}
 	if !v1 && !v2 {
 		return errUnknownShape
@@ -337,10 +349,36 @@ func (s *exportedSession) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// exportDiscriminators reports whether b parses as a v1 export, a v2
+// export, or neither. The one decoder the outcome and the usage walk
+// share goes through it, so a shape is judged and summed by the same
+// rule (FR-009): v1 nests role under info, v2 carries type at the top
+// level, and an export mixing the two matches neither. An empty message
+// list matches both, and stays v1 (FR-010).
+func exportDiscriminators(b []byte) (v1, v2 bool, err error) {
+	var probe struct {
+		Messages []struct {
+			Info *struct {
+				Role string `json:"role"`
+			} `json:"info"`
+			Type string `json:"type"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return false, false, err
+	}
+	v1, v2 = true, true
+	for _, m := range probe.Messages {
+		v1 = v1 && m.Info != nil && m.Info.Role != ""
+		v2 = v2 && m.Type != ""
+	}
+	return v1, v2, nil
+}
+
 // normalizeV2 folds a decoded v2 export into the canonical v1 view: role,
-// finish, error and model move under info, content becomes parts with the
-// tool name under tool, and metadata.sessionID (capital D) becomes the
-// canonical sessionId. v2 also ends every session with an idle
+// finish, error, model, cost and tokens move under info, content becomes
+// parts with the tool name under tool, and metadata.sessionID (capital D)
+// becomes the canonical sessionId. v2 also ends every session with an idle
 // bookkeeping message that is no conversational turn; those are dropped
 // so the last-message logic reads the last real turn — but a session-level
 // error an idle message carries lands on the turn before it, where the
@@ -353,6 +391,10 @@ func normalizeV2(msgs []exportedMessage) []exportedMessage {
 		m.Info.Error = m.Error
 		if m.Model != nil {
 			m.Info.ProviderID, m.Info.ModelID = m.Model.ProviderID, m.Model.ID
+		}
+		m.Info.Cost = m.Cost
+		if m.Tokens != nil {
+			m.Info.Tokens = m.Tokens
 		}
 		m.Parts = m.Content
 		for j := range m.Parts {
