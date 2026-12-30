@@ -451,6 +451,18 @@ func TestRunnersDownAlertsOncePerReason(t *testing.T) {
 	}
 }
 
+// A pipeline choice that failed names no runner: the alert says the
+// pipeline can't be chosen instead of quoting an empty one.
+func TestRunnersDownAlert_ChoiceFailureNamesNoRunner(t *testing.T) {
+	a := NewAlerter(on())
+	down := dispatch.RunnerDown{Ref: "acme/app#2", Step: "issue", Why: "epic labels not confirmed"}
+	got := a.RunnersDown([]dispatch.RunnerDown{down})
+	want := []string{"acme/app#2: the issue step didn't start: its pipeline can't be chosen: epic labels not confirmed"}
+	if !reflect.DeepEqual(texts(got), want) {
+		t.Fatalf("alert = %q, want %q", texts(got), want)
+	}
+}
+
 // TestRunnerUnavailableAlertsOncePerKey pins supervisor-claude-backend-
 // FR-006: a case whose kind can't run alerts once, the key is
 // (item, kind, code) — never the raw detail — so a retried failure with

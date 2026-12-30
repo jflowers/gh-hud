@@ -172,23 +172,28 @@ func TestAutoPlan_LeanOnlyThroughPipelines(t *testing.T) {
 	}
 }
 
-// An invalid step errors instead of running another way.
+// An invalid step errors instead of running another way, naming the
+// runner that can't take it.
 func TestPipeline_InvalidSteps(t *testing.T) {
 	d := pipelineDispatcher(t)
 	it := model.Item{Kind: model.KindPR, Repo: "acme/app", Num: 40}
 	for _, tc := range []struct {
-		p    config.Pipeline
-		step string
-		why  string
+		p      config.Pipeline
+		step   string
+		runner string
+		why    string
 	}{
-		{config.Pipeline{"review": "claude"}, "review", "review always runs on agent"},
-		{config.Pipeline{"ci": "fullsend"}, "ci", "fullsend runs only the issue step"},
-		{config.Pipeline{"rebase": "claude"}, "rebase", "[agents.claude] doesn't take rebase"},
+		{config.Pipeline{"review": "claude"}, "review", "claude", "review always runs on agent"},
+		{config.Pipeline{"ci": "fullsend"}, "ci", "fullsend", "fullsend runs only the issue step"},
+		{config.Pipeline{"rebase": "claude"}, "rebase", "claude", "[agents.claude] doesn't take rebase"},
 	} {
 		_, err := d.stepTask("x", tc.p, "", true, tc.step, it)
 		var ru *runnerUnavailableError
-		if !errors.As(err, &ru) || ru.Why != tc.why || ru.Step != tc.step {
-			t.Errorf("%s: %v, want %q", tc.step, err, tc.why)
+		if !errors.As(err, &ru) || ru.Runner != tc.runner || ru.Why != tc.why || ru.Step != tc.step {
+			t.Fatalf("%s: %v, want %q", tc.step, err, tc.why)
+		}
+		if got, want := ru.Error(), fmt.Sprintf("the %s step's runner %q can't run: %s", tc.step, tc.runner, tc.why); got != want {
+			t.Errorf("%s: error = %q, want %q", tc.step, got, want)
 		}
 	}
 }
@@ -304,7 +309,13 @@ func TestPipelineFor(t *testing.T) {
 			}
 			run, err := d.stepTask(name, p, why, ok, config.StepIssue, it)
 			if !tc.ok {
-				want := fmt.Sprintf("the issue step's runner %q can't run: %s", name, tc.why)
+				// A choice that failed names no pipeline, so the alert
+				// says the pipeline can't be chosen; one that named a
+				// pipeline keeps the runner form.
+				want := fmt.Sprintf("the issue step's pipeline can't be chosen: %s", tc.why)
+				if name != "" {
+					want = fmt.Sprintf("the issue step's runner %q can't run: %s", name, tc.why)
+				}
 				var ru *runnerUnavailableError
 				if !errors.As(err, &ru) || ru.Error() != want {
 					t.Errorf("stepTask error = %v, want the runner-unavailable alert %q", err, want)
@@ -492,7 +503,7 @@ func TestPipelineFor_UnconfirmedLabels(t *testing.T) {
 	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
 	d.epics[0].LabelsKnown = false // a plan from before labels were read
 
-	want := `the issue step's runner "" can't run: epic labels not confirmed`
+	want := `the issue step's pipeline can't be chosen: epic labels not confirmed`
 	msgs := strings.Join(d.AutoDispatch(context.Background(), nil), "\n")
 	if !strings.Contains(msgs, "acme/app#2 didn't start") || !strings.Contains(msgs, want) {
 		t.Errorf("msgs = %s, want the reason %q", msgs, want)
@@ -588,6 +599,9 @@ func TestRunnerUnavailable_Label(t *testing.T) {
 		want := &runnerUnavailableError{Step: config.StepIssue, Why: epicNotFoundWhy}
 		if !errors.As(err, &ru) || *ru != *want {
 			t.Fatalf("startEpicPiece = %v, want %v", err, want)
+		}
+		if got := ru.Error(); got != "the issue step's pipeline can't be chosen: "+epicNotFoundWhy {
+			t.Errorf("error = %q, want the choice-failure form", got)
 		}
 		d.noteRunner(row.Item.Ref(), TaskIssue, err)
 		down := d.RunnersDown()

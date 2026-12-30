@@ -30,17 +30,26 @@ const pieceNoteMax = 4000
 // the repo, the step is invalid, or no machine can run the agent — or
 // the pipeline choice itself failed (a mapped label no
 // [pipelines.<name>] defines, two that conflict, epic labels no refresh
-// has confirmed, or an epic that can't be found).
+// has confirmed, or an epic that can't be found). Error() names the
+// runner that can't run; a choice that failed names no runner — no
+// pipeline was chosen to name — so it says the pipeline can't be
+// chosen, rather than quote an empty runner that would read as one
+// literally named "".
 type runnerUnavailableError struct {
 	Step, Runner, Why string
 }
 
 func (e *runnerUnavailableError) Error() string {
+	if e.Runner == "" {
+		return fmt.Sprintf("the %s step's pipeline can't be chosen: %s", e.Step, e.Why)
+	}
 	return fmt.Sprintf("the %s step's runner %q can't run: %s", e.Step, e.Runner, e.Why)
 }
 
 // RunnerDown is a pipeline step that didn't start because its runner
-// can't run; the hub alerts once per Ref, Step and Why.
+// can't run; the hub alerts once per Ref, Step and Why. Runner is empty
+// when the pipeline choice itself failed — no pipeline was named — and
+// the hub's alert says the choice failed rather than quote a runner "".
 type RunnerDown struct {
 	Ref, Step, Runner, Why string
 }
