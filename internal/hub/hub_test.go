@@ -82,6 +82,8 @@ type fakeDisp struct {
 	obsAt       []time.Time  // the clock each call was handed
 	obsMsgs     []string     // what the calls answer
 	obsErr      error        // what the calls answer instead, as a failure
+	evalCalls   int          // EvaluateObjectionWindows calls
+	evalMsgs    []string     // what the calls answer
 	wsReads     int
 	upkeeps     int
 	settles     int      // SettleTrial calls
@@ -158,6 +160,13 @@ func (d *fakeDisp) ObserveDecisionOutcomes(items []model.Item, now time.Time) ([
 	d.obsItems = items
 	d.obsAt = append(d.obsAt, now)
 	return d.obsMsgs, d.obsErr
+}
+
+func (d *fakeDisp) EvaluateObjectionWindows() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.evalCalls++
+	return d.evalMsgs
 }
 
 func (d *fakeDisp) AutoDispatch(context.Context, []model.Item) []string {

@@ -81,6 +81,16 @@ type Dispatcher interface {
 	// first act wins) and the sentinels each refusal answers with.
 	ApproveObjectionWindow(id, actor string) error
 	ObjectObjectionWindow(id, actor string) error
+	// EvaluateObjectionWindows is the refresh's elapse tick over the
+	// open objection windows (specs/259, FR-013): the pass that applies
+	// a window's plan once its counted time has run its duration with
+	// no objection — no timer goroutine, the hub's own refresh is the
+	// tick, so the polling budget is reused. It renders from the
+	// dispatcher's own state — no items, no new GitHub calls — and
+	// answers one line per window that elapsed, applied or refused, for
+	// the log; a follower's tick answers nothing, its windows living in
+	// the owner's process alone.
+	EvaluateObjectionWindows() []string
 	Approve(id string) error
 	Reject(id string) error
 	// ExecuteCaseAction runs one action of a case's live escalation
@@ -850,6 +860,11 @@ func (h *Hub) fetch(ctx context.Context) {
 		// pass runs. The call renders from what the fetch already
 		// returned; it cannot add a GitHub call.
 		h.observeDecisionOutcomes(res.Items)
+		// The window's elapse tick (specs/259, FR-013): the refresh is
+		// the tick, so a plan whose window elapsed unopposed applies
+		// before the auto pass below — the pass can already dispatch
+		// for it.
+		h.evaluateObjectionWindows()
 		go h.autoPass(ctx, res.Items)
 		poke(h.agentsReq)
 	}
@@ -869,6 +884,19 @@ func (h *Hub) observeDecisionOutcomes(items []model.Item) {
 		return
 	}
 	for _, line := range msgs {
+		h.opts.Logf("%s", line)
+	}
+}
+
+// evaluateObjectionWindows is fetch's half of the window's elapse tick
+// (specs/259, FR-013): every fetch that resolves the user runs the
+// dispatcher's evaluation over the open windows — no timer goroutine,
+// the refresh itself is the tick, so the polling budget is reused
+// (research.md R-07). The lines the evaluation answers are logged the
+// way the observation's are: each as an argument, never the format,
+// best-effort, because the apply a line reports already stands.
+func (h *Hub) evaluateObjectionWindows() {
+	for _, line := range h.opts.Dispatcher.EvaluateObjectionWindows() {
 		h.opts.Logf("%s", line)
 	}
 }

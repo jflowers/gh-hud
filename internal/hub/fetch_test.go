@@ -225,3 +225,43 @@ func TestHubFetch_ObservationFailureIsLoggedNotFatal(t *testing.T) {
 		return d.get(func(d *fakeDisp) int { return d.autoMerges }) >= 1
 	})
 }
+
+// TestHubFetch_EvaluatesObjectionWindows pins the wiring FR-013 (specs/259)
+// fixes: a fetch that resolves the user runs the dispatcher's window
+// evaluation — the hub's refresh is the elapse tick, no timer goroutine —
+// and the lines the evaluation answers reach the hub's log, one per
+// elapsed window, logged the way the observation's lines are. A fetch
+// that cannot resolve the user runs no tick: its refresh settled
+// nothing, and the open windows keep counting for the next one that
+// does.
+func TestHubFetch_EvaluatesObjectionWindows(t *testing.T) {
+	t.Run("a fetch that resolves the user runs the tick", func(t *testing.T) {
+		f := &fakeFetcher{res: func(int32) *model.FetchResult {
+			return &model.FetchResult{User: "me"}
+		}}
+		line := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
+		d := &fakeDisp{owner: true, evalMsgs: []string{line}}
+		h, l := fetchHub(t, f, d)
+		h.fetch(t.Context())
+		if calls := d.get(func(d *fakeDisp) int { return d.evalCalls }); calls != 1 {
+			t.Fatalf("EvaluateObjectionWindows calls = %d, want 1", calls)
+		}
+		if got := l.logged(); !slices.Equal(got, []string{line}) {
+			t.Errorf("log lines = %q, want exactly [%q]", got, line)
+		}
+	})
+	t.Run("a fetch that cannot resolve the user runs no tick", func(t *testing.T) {
+		f := &fakeFetcher{res: func(int32) *model.FetchResult {
+			return &model.FetchResult{Items: []model.Item{{Kind: model.KindPR, Repo: "acme/r", Num: 40}}}
+		}}
+		d := &fakeDisp{owner: true, evalMsgs: []string{"a line the evaluation would answer"}}
+		h, l := fetchHub(t, f, d)
+		h.fetch(t.Context())
+		if calls := d.get(func(d *fakeDisp) int { return d.evalCalls }); calls != 0 {
+			t.Errorf("EvaluateObjectionWindows calls = %d, want 0: a fetch without a user resolved nothing", calls)
+		}
+		if got := l.logged(); len(got) != 0 {
+			t.Errorf("log lines = %q, want none", got)
+		}
+	})
+}
