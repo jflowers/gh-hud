@@ -1834,6 +1834,77 @@ func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved(t *testing.T)
 	assertNoDelegationLedgers(t, d.opts.StateDir)
 }
 
+// TestSupervisorWithCouncil_DelegatedApplyRefusesWhenDailyCapSpent pins
+// FR-015 from inside the flow that owns the apply: the owner delegated
+// link_fix, the council agreed for that choice, and the repo had
+// already spent its five delegated applies on the pinned day — seeded
+// through the same record the flow itself spends from — so the sixth
+// refuses with the one reason every capped apply carries and the case
+// waits for the owner. Delete the cap call in runCase and the refusal
+// flips to applied, spending a sixth;
+// TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode is
+// the paired positive over the same fixture with the day unspent. The
+// ledgers hold the seeds untouched — counters still five for the day,
+// stamps still the five seeded cases and never this one — because a
+// refused apply spends nothing (FR-023).
+func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenDailyCapSpent(t *testing.T) {
+	// The reviewer answers agree with each other, so which parallel run
+	// pops which queued answer cannot change the outcome.
+	f := &fakeSupervisor{answers: councilUnanimousAnswers()}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	// The zone and clock are pinned, so the day the cap counts is the
+	// one this test computes — never the machine's (constitution VI) —
+	// and the five seeds land on that same day, under case ids this
+	// flow's case never wears.
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	seed := CaseFacts{}
+	for i := 0; i < delegationDailyCap; i++ {
+		if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), seed, noon); err != nil {
+			t.Fatalf("seed %d: %v", i, err)
+		}
+	}
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalRefused || p.Note != dailyCapReason {
+		t.Fatalf("proposal = %+v, want refused with %q: the repo already spent its five for the day (FR-015)", p, dailyCapReason)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix: the refusal is the guard's, not the council's", p.CouncilVerdict)
+	}
+	// Nothing applied: the case carries no live decision, the owner
+	// reads the refusal as the proposal's note, and no settlement
+	// lands in the durable log.
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision != nil {
+		t.Errorf("cases = %+v, want the one case without the decision applied", cs)
+	}
+	d.mu.Lock()
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(notes) != 1 ||
+		notes[0] != "supervisor proposal for acme/r OSV refused: "+dailyCapReason {
+		t.Errorf("notes = %q, want the refused proposal's note naming the spent cap", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a capped apply settles nothing (FR-007)", entries)
+	}
+	// 259-US2 (FR-023): a refused apply spends nothing — the ledgers
+	// hold the five seeds exactly, the counters still at five for the
+	// pinned day and the stamps never carrying this case.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/r": {Day: delegationDayKey(noon, zone), Count: delegationDailyCap},
+	})
+	stamps := map[string]Fingerprint{}
+	for i := 0; i < delegationDailyCap; i++ {
+		stamps[fmt.Sprintf("shared_failure|acme/r|deps%d", i)] = seed.fingerprint()
+	}
+	assertDelegationStamps(t, d.opts.StateDir, stamps)
+}
+
 // TestSupervisorWithCouncil_DelegateGovernsOverActMode pins R-02 from
 // the wiring: mode = "act" beside a non-empty delegate list governs
 // nothing. The owner delegated wrap_up alone, so an agreed link_fix

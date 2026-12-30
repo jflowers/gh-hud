@@ -610,6 +610,112 @@ func TestFactsRecheck_CaseGoneFromTheRefreshRefuses(t *testing.T) {
 	}
 }
 
+// TestDailyCapFivePerRepo_TheSixthForTheRepoOnTheDayRefuses is
+// quickstart §9's second command, and the cap's own battery: the flow
+// tests pin that each delegated apply runs the cap and leaves the case
+// for the owner
+// (TestSupervisorWithCouncil_DelegatedApplyRefusesWhenDailyCapSpent,
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenDailyCapSpent); these
+// rows pin the decision itself (FR-015, spec US4 #2, SC-008). The
+// clock and zone are the test's own — the day the cap counts is never
+// the machine's (constitution VI) — and the pass rows matter as much
+// as the refusals: a repo that spent four may still apply, another
+// repo's spend never counts against this one, and a ledger from
+// yesterday counts as zero, because the refusal must agree with the
+// reset the record performs when the day changes (FR-017). The
+// over-cap row fails closed: a corrupt count past five refuses rather
+// than granting a sixth.
+func TestDailyCapFivePerRepo_TheSixthForTheRepoOnTheDayRefuses(t *testing.T) {
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	day := delegationDayKey(noon, zone)
+	for _, tc := range []struct {
+		name  string
+		daily map[string]DailyCounter
+		repo  string
+		want  string
+	}{
+		{
+			name:  "no ledger at all: the first applies pass",
+			daily: nil,
+			repo:  "acme/r",
+			want:  "",
+		},
+		{
+			name:  "four spent today still apply",
+			daily: map[string]DailyCounter{"acme/r": {Day: day, Count: 4}},
+			repo:  "acme/r",
+			want:  "",
+		},
+		{
+			name:  "five spent today is the cap",
+			daily: map[string]DailyCounter{"acme/r": {Day: day, Count: 5}},
+			repo:  "acme/r",
+			want:  dailyCapReason,
+		},
+		{
+			name:  "a count past the cap fails closed",
+			daily: map[string]DailyCounter{"acme/r": {Day: day, Count: 6}},
+			repo:  "acme/r",
+			want:  dailyCapReason,
+		},
+		{
+			name:  "another repo's five never counts against this one",
+			daily: map[string]DailyCounter{"acme/other": {Day: day, Count: 5}},
+			repo:  "acme/r",
+			want:  "",
+		},
+		{
+			name:  "yesterday's five counts from zero again",
+			daily: map[string]DailyCounter{"acme/r": {Day: "2026-06-14", Count: 5}},
+			repo:  "acme/r",
+			want:  "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{
+				delegationDaily: tc.daily,
+				delegationClock: fixedClock{now: noon},
+				delegationTz:    tz,
+			}
+			if got := d.delegatedDailyCapRefusal(tc.repo); got != tc.want {
+				t.Errorf("delegatedDailyCapRefusal(%q) = %q, want %q", tc.repo, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero pins spec US4
+// #5 end to end through the ledger: five applies spent on the day the
+// clock pins refuse the sixth, and the same repo's count starts over
+// once the local calendar day rolls — an assignment to the injected
+// clock, never a sleep (constitution VI). The record is the one both
+// apply paths share (recordLedger drives it the way they do), so the
+// Day the counter holds and the day the check computes are the same
+// derivation, and the zone's local midnight — UTC-5, so not UTC
+// midnight — is the boundary the rollover crosses (research.md R-08).
+func TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero(t *testing.T) {
+	tz, zone := delegationTestZone()
+	dayOne := time.Date(2026, 6, 15, 23, 0, 0, 0, zone)
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: dayOne}
+	for i := 0; i < delegationDailyCap; i++ {
+		if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), CaseFacts{}, dayOne); err != nil {
+			t.Fatalf("seed %d: %v", i, err)
+		}
+	}
+	if got := d.delegatedDailyCapRefusal("acme/r"); got != dailyCapReason {
+		t.Fatalf("the sixth apply of the day = %q, want %q: five are already spent", got, dailyCapReason)
+	}
+	// 23:00 local plus ninety minutes is past the owner's midnight:
+	// the new day's count starts at zero, so the same repo applies.
+	d.delegationClock = fixedClock{now: time.Date(2026, 6, 16, 0, 30, 0, 0, zone)}
+	if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
+		t.Errorf("the first apply of the next day = %q, want \"\": the rolled-over day counts from zero (US4 #5)", got)
+	}
+}
+
 // TestDelegationDayKey_ReadsTheLocalCalendarDay pins FR-017's day key:
 // the YYYY-MM-DD string for the local calendar day t falls on in the
 // owner's zone, read from t.In(loc) date components — never a

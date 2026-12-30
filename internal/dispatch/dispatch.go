@@ -690,7 +690,8 @@ type Dispatcher struct {
 	// (FR-015, FR-017). Loaded from delegation_counters.json at New,
 	// kept under mu, and rewritten whole through atomicfile by
 	// recordDelegatedApplyLocked after every delegated apply records
-	// (FR-023); the cap that reads it enforces in Phase 6 (T036).
+	// (FR-023); delegatedDailyCapRefusal reads it before every
+	// delegated apply spends another (FR-015).
 	delegationDaily map[string]DailyCounter
 	// delegationStamps is the per-case last-applied ledger
 	// (delegation_state.go): the Fingerprint of the facts each case

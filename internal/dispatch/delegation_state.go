@@ -156,11 +156,13 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 // lock the apply settled under, and whole through atomicfile so a crash
 // lands either file or neither (FR-023, SC-012). A new local day starts
 // the count at one again (FR-017); the stamp is the facts' fingerprint
-// — the one identity both the re-check and the Phase 6 caps compare
+// — the one identity both the re-check and the caps compare
 // (FR-016) — folded by CaseFacts.fingerprint itself, never re-derived
-// here, so the file and the guard cannot drift apart. The caps that
-// read these ledgers enforce in Phase 6 (T036/T037); this records what
-// they will enforce against. A follower returns nil without writing
+// here, so the file and the guard cannot drift apart. The daily cap
+// reads the counter through delegatedDailyCapRefusal (FR-015); the
+// once-per-case cap that reads the stamps is still to come (T037).
+// This records what they enforce against. A follower returns nil
+// without writing
 // (coord.go): its tick never reaches a file the owner would overwrite.
 // The returned error is the persist alone, its cause kept: the apply
 // already happened, so the caller logs the warning and the in-memory
