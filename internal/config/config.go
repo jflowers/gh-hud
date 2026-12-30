@@ -322,8 +322,13 @@ type DelegationConfig struct {
 	// ObjectionWindow is how long an epic_plan objection window counts
 	// before the plan applies unopposed — only hours 08:00–20:00 in the
 	// owner's local timezone advance it (FR-010). A TOML duration string
-	// ("4h") that must parse or the load fails naming the key;
-	// DefaultObjectionWindow when the file leaves it unset.
+	// ("4h") that must parse and be over 0 or the load fails naming the
+	// key and the value as written; DefaultObjectionWindow when the file
+	// leaves it unset. A duration string only, never a bare integer: the
+	// reflection decode would read one as nanoseconds — a 4-ns window
+	// for a 4 that meant hours — so decodeSupervisorObjectionWindow
+	// refuses it before that decode runs, the shape data-model.md pins
+	// this key to.
 	ObjectionWindow time.Duration `toml:"objection_window"`
 }
 
@@ -523,6 +528,47 @@ func checkSupervisorEpicPlanRepos(s *SupervisorConfig) error {
 		if !epicPlanRepo.MatchString(repo) {
 			return fmt.Errorf("supervisor epic_plan_repos[%d] = %q: want owner/name", i, repo)
 		}
+	}
+	return nil
+}
+
+// decodeSupervisorObjectionWindow refuses a [supervisor]
+// objection_window that is not a positive duration string, before the
+// reflection decode runs (FR-010): that decode would take a bare
+// integer as nanoseconds — a 4-ns window for a 4 that meant hours —
+// and cannot see the over-0 bound, which "0s" and "-1h" parse right
+// past, so the value is probed here, where what the file wrote is
+// still visible, the way decodeSupervisorDelegate probes the delegate
+// entries. The error names the key, the value as written and what was
+// wanted. Nothing is filled in: a value that passes here is a string
+// time.ParseDuration accepts, so the reflection decode below lands it
+// as it always did. A file that cannot be parsed at all is left for
+// the main decode to report, which does it identically.
+func decodeSupervisorObjectionWindow(data string) error {
+	var raw struct {
+		Supervisor struct {
+			ObjectionWindow toml.Primitive `toml:"objection_window"`
+		} `toml:"supervisor"`
+	}
+	md, err := toml.Decode(data, &raw)
+	if err != nil {
+		return nil //nolint:nilerr // deliberate: the main decode below reports this parse error itself, identically
+	}
+	if !md.IsDefined("supervisor", "objection_window") {
+		// Absent keeps DefaultObjectionWindow; nothing is refused.
+		return nil
+	}
+	if t := md.Type("supervisor", "objection_window"); t != "String" {
+		return fmt.Errorf("supervisor objection_window = %s: want a duration string, like \"4h\"",
+			nameTomlValue(md, raw.Supervisor.ObjectionWindow, t))
+	}
+	var s string
+	if err := md.PrimitiveDecode(raw.Supervisor.ObjectionWindow, &s); err != nil {
+		return fmt.Errorf("supervisor objection_window: %w", err)
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return fmt.Errorf("supervisor objection_window = %q: want a duration over 0, like \"4h\"", s)
 	}
 	return nil
 }
@@ -1763,12 +1809,21 @@ func Load(path string) (*Config, error) {
 // that need attention, and the dispatch_instances_only notice. The
 // [supervisor] delegate entry-type check runs first: a non-string entry
 // would stop the reflection decode at the key, with an error naming
-// neither the entry nor its position.
+// neither the entry nor its position. The objection_window check runs
+// beside it: the reflection decode would take a bare integer as
+// nanoseconds and never sees the over-0 bound (FR-010).
 func decodeConfigFile(path, data string, cfg *Config) error {
 	// A non-string [supervisor] delegate entry must fail naming the
 	// entry and its position (FR-005); the reflection decode below would
 	// stop at the key instead.
 	if err := decodeSupervisorDelegate(data); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	// A [supervisor] objection_window that is not a positive duration
+	// string must fail naming the key and what the file set (FR-010);
+	// the reflection decode below would take a bare integer as
+	// nanoseconds and never sees the over-0 bound.
+	if err := decodeSupervisorObjectionWindow(data); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	md, err := toml.Decode(data, cfg)

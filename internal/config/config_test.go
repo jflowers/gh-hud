@@ -1052,6 +1052,79 @@ func TestLoadSupervisorEpicPlanRepos(t *testing.T) {
 	}
 }
 
+// FR-010's config half: a [supervisor] objection_window that is not a
+// positive duration string fails Load with the exact error naming the
+// key and the value as written — decodeSupervisorObjectionWindow probes
+// it before the reflection decode, which would take a bare integer as
+// nanoseconds (a 4-ns window for a 4 that meant hours) and cannot see
+// the over-0 bound "0s" and "-1h" parse right past. The error carries
+// the parse prefix the decode phase wraps its own in, where the
+// normalize checks go bare. A window that passes loads beside the rest
+// of the [supervisor] table, and its refusal outranks a delegate
+// refusal in the same file, decode running before the normalize pass.
+func TestLoadSupervisorObjectionWindow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ window, want string }{
+		// Not a duration at all.
+		{`"forever"`, `supervisor objection_window = "forever": want a duration over 0, like "4h"`},
+		// A unitless string parses as nothing.
+		{`"4"`, `supervisor objection_window = "4": want a duration over 0, like "4h"`},
+		// The empty string: nothing to count.
+		{`""`, `supervisor objection_window = "": want a duration over 0, like "4h"`},
+		// Whitespace is not trimmed (R-04's stray-paste rule): a padded
+		// paste is refused, not quietly read.
+		{`" 4h"`, `supervisor objection_window = " 4h": want a duration over 0, like "4h"`},
+		// Parses, but the bound refuses it (FR-010: must be >0) — a
+		// zero window is an instant elapse, a negative one already ran.
+		{`"0s"`, `supervisor objection_window = "0s": want a duration over 0, like "4h"`},
+		{`"-1h"`, `supervisor objection_window = "-1h": want a duration over 0, like "4h"`},
+		// A bare integer is nanoseconds to the reflection decode; the
+		// pre-decode probe refuses it naming what the file set, and so
+		// do the other non-strings.
+		{`4`, `supervisor objection_window = 4: want a duration string, like "4h"`},
+		{`true`, `supervisor objection_window = true: want a duration string, like "4h"`},
+		{`4.5`, `supervisor objection_window = 4.5: want a duration string, like "4h"`},
+		{`["4h"]`, `supervisor objection_window = [4h]: want a duration string, like "4h"`},
+	} {
+		want := fmt.Sprintf("parse %s: %s", path, tc.want)
+		if _, err := load("[supervisor]\nobjection_window = " + tc.window + "\n"); err == nil || err.Error() != want {
+			t.Errorf("objection_window = %s: err = %v\nwant %q", tc.window, err, want)
+		}
+	}
+	// Every positive shape loads, time.ParseDuration's whole grammar —
+	// hours, minutes, seconds, compounds — landing as the Duration the
+	// window counts; 4h among them is the contract's own example.
+	for _, tc := range []struct {
+		raw  string
+		want time.Duration
+	}{
+		{"4h", 4 * time.Hour},
+		{"90m", 90 * time.Minute},
+		{"30s", 30 * time.Second},
+		{"2h30m", 2*time.Hour + 30*time.Minute},
+	} {
+		c, err := load("[supervisor]\nobjection_window = \"" + tc.raw + "\"\n")
+		if err != nil || c.Supervisor.ObjectionWindow != tc.want {
+			t.Errorf("objection_window = %q: err %v window %s, want %s",
+				tc.raw, err, c.Supervisor.ObjectionWindow, tc.want)
+		}
+	}
+	// A window refusal outranks a delegate refusal in the same file:
+	// decode runs before the normalize pass, so the window's error is
+	// the one that surfaces.
+	want := fmt.Sprintf("parse %s: supervisor objection_window = \"0s\": want a duration over 0, like \"4h\"", path)
+	if _, err := load("[supervisor]\nobjection_window = \"0s\"\ndelegate = [\"release\"]\n"); err == nil || err.Error() != want {
+		t.Errorf("window before delegate: err %v\nwant %q", err, want)
+	}
+}
+
 // [supervisor.kinds.<kind>] picks the harness and model per kind of
 // supervisor run (supervisor-claude-backend-FR-001): a kind left unset
 // keeps today's behavior, agent must be exactly "claude" or "opencode"
