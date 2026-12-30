@@ -429,18 +429,34 @@ func parseCouncilReply(body string, options []string, lens string) (councilReply
 	}, nil
 }
 
+// The plan stances FR-005 fixes as the epic kind's reply vocabulary,
+// named so every reader shares one word for each: the reply contract
+// renders them (councilReplyContract), parseCouncilReply enforces them
+// through the slice councilPlanChoices returns, and the objection
+// window's open guard (objection_window.go) reads the approve stance off
+// a verdict — never a second literal that could drift from the
+// vocabulary a reviewer was actually shown.
+const (
+	// councilPlanChoiceApprove is the stance that says the plan is
+	// sound and gh-hud may proceed.
+	councilPlanChoiceApprove = "approve"
+	// councilPlanChoiceEscalate is the stance that says the owner must
+	// look — the dissent every choice kind already carries.
+	councilPlanChoiceEscalate = "escalate"
+)
+
 // councilPlanChoices is the reply vocabulary FR-005 fixes for the epic
 // kind (see councilPromptInput.Options): a plan proposal carries no
 // option list — its reviewers judge the plan itself — so the reply
 // contract names these two stances outright and convene passes this same
 // slice to parseCouncilReply as the options a plan reviewer's choice
-// MUST be one of. "approve" says the plan is sound and gh-hud may
-// proceed; "escalate" is the dissent every choice kind already carries —
-// the owner must look. Unanimity means what it means anywhere
+// MUST be one of. The approve stance says the plan is sound and gh-hud
+// may proceed; escalate is the dissent every choice kind already
+// carries — the owner must look. Unanimity means what it means anywhere
 // (councilVerdict): agreed only when every valid reply holds the same
 // choice.
 func councilPlanChoices() []string {
-	return []string{"approve", "escalate"}
+	return []string{councilPlanChoiceApprove, councilPlanChoiceEscalate}
 }
 
 // councilReplyContract renders the reply-contract section every reviewer

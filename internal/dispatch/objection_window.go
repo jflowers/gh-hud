@@ -2,7 +2,10 @@ package dispatch
 
 import (
 	"os"
+	"slices"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/epic"
 )
 
 // The objection window: the hold a delegated `epic_plan` sits in before
@@ -91,6 +94,70 @@ type ObjectionWindow struct {
 	// or object, with the actor and the timestamp (FR-012, FR-013).
 	// Empty while the window only counts.
 	Decision string `json:"decision,omitempty"`
+}
+
+// ShouldOpenObjectionWindow is the open gate for the epic_plan hold
+// (FR-008, FR-009, spec US3 #5): whether a council verdict over an epic
+// plan may open the objection window at all — never whether the plan
+// applies, which only the window's exits settle (FR-010..013). True
+// needs every leg to hold, and the legs are the four guards
+// data-model.md fixes for the record's opening:
+//
+//   - IsDelegable(delegatedKindEpicPlan): the owner delegated
+//     epic_plan. A kind the live delegate list leaves out never opens a
+//     window, whatever the council concluded, and the default-empty
+//     list (FR-002) opens nothing at all — the window is the most
+//     consequential act delegation performs, so it passes the same
+//     first gate every other delegated settlement does.
+//   - planGateless(plan): the plan carries no gate that still holds a
+//     piece (FR-008). A gated plan can start nothing the council could
+//     settle for the owner, so the plan stays with the owner whole.
+//   - The plan's repo is in [supervisor] epic_plan_repos — the
+//     per-kind allowlist the owner listed (FR-009), read live like
+//     every supervisor setting, so a config reload takes effect on the
+//     next convene; its default empty leaves no repo eligible.
+//   - The council agreed for the plan: verdict.Kind.delegates() and the
+//     approve stance the epic kind's reply vocabulary names
+//     (councilPlanChoices) — the same choice match ShouldDelegate runs
+//     for the applicable kinds. A council can be unanimous about
+//     escalating — an agreement, but one that says the owner must look —
+//     and a window opened on it would apply the plan after it elapsed
+//     against what the council chose.
+//
+// Any leg that fails opens no window and the plan waits for the owner
+// exactly as it does without delegation (spec US3 #5).
+func (d *Dispatcher) ShouldOpenObjectionWindow(repo string, plan *epic.Plan, verdict CouncilVerdict) bool {
+	if !d.IsDelegable(delegatedKindEpicPlan) {
+		return false
+	}
+	if !planGateless(plan) {
+		return false
+	}
+	if !slices.Contains(d.o().Supervisor.EpicPlanRepos, repo) {
+		return false
+	}
+	return verdict.Kind.delegates() && verdict.Choice == councilPlanChoiceApprove
+}
+
+// planGateless is FR-008's gate scan: whether an epic plan carries no
+// gate that still holds a piece — the "plan with no gates" bound
+// epic_plan delegation lives inside. A gate is a condition that isn't
+// an issue or a PR (epic.Node.Gate), and it holds its piece only while
+// uncleared: this is the same test epic.Refresh marks a node gated on
+// (n.Gate != "" && !n.Cleared), because Node.Cleared is the owner
+// saying the condition was met — a cleared gate no longer holds
+// anything. A nil plan is not a gateless plan: there is no plan to hold
+// a window for, so it fails closed instead of passing vacuously.
+func planGateless(plan *epic.Plan) bool {
+	if plan == nil {
+		return false
+	}
+	for _, n := range plan.Nodes {
+		if n.Gate != "" && !n.Cleared {
+			return false
+		}
+	}
+	return true
 }
 
 // Clock is the window's source of time (constitution VI: new tests
