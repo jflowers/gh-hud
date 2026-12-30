@@ -1,9 +1,11 @@
 // Tests for CaseAction: the closed kind set, the bounds data-model.md
 // sets on its fields, the per-kind required parameters, the case scope
-// its facts allow, and the tier each kind lands in (T006); the refusal
-// catalogue an emitted action's structural failures answer to, each
-// reason naming the field it refuses (T029); and the structural
-// allowlist — merge, close, branch protection — still to come (T050).
+// its facts allow, and the tier each kind lands in (T006); wrap_up's
+// own bounds — 1 to 5 PR numbers closed at both ends per #632, an
+// owner/name repo, a vX.Y.Z tag (T024, FR-007); the refusal catalogue
+// an emitted action's structural failures answer to, each reason
+// naming the field it refuses (T029); and the structural allowlist —
+// merge, close, branch protection — still to come (T050).
 
 package dispatch
 
@@ -32,6 +34,13 @@ func actionOf(kind CaseActionKind) CaseAction {
 		a.Comment = "/ok-to-test"
 	case CaseActionNoopPush:
 		a.PRNumbers = []int64{101}
+	case CaseActionWrapUp:
+		// Quickstart scenario 5's: two issues to finish before v0.9.0.
+		// They're the repo's open issues, not the case's PRs — the
+		// release flow validates a wrap_up against nil facts
+		// (release_due.go) — so they don't look like 101 above.
+		a.Tag = "v0.9.0"
+		a.PRNumbers = []int64{10, 11}
 	}
 	return a
 }
@@ -346,6 +355,76 @@ func TestValidate_NoopPushBranchRules(t *testing.T) {
 
 	taken := actionOf(CaseActionNoopPush) // one PR: branch inferred
 	checkValidate(t, taken, caseFactsOf(101), "")
+}
+
+// T024 (FR-007; #632): wrap_up's pr_numbers are required payload, so
+// their bound closes at both ends — 1 to maxActionPRs inclusive — one
+// message stating the range whichever edge an emission trips
+// (data-model.md WrapUpAction.pr_numbers). The display cap every other
+// kind answers to (TestValidate_PRNumberBounds) would answer six with
+// half the bound and zero with none; 1 and 5, the edges, pass. The
+// release flow validates a wrap_up against nil facts (release_due.go),
+// so these do too.
+func TestWrapUpBound_PRNumbersOneToFive(t *testing.T) {
+	scenario := actionOf(CaseActionWrapUp) // quickstart scenario 5: prs [10, 11], tag v0.9.0
+	checkValidate(t, scenario, nil, "")
+
+	none := actionOf(CaseActionWrapUp)
+	none.PRNumbers = nil
+	checkValidate(t, none, nil, "want 1 to 5 pr_numbers, got 0")
+
+	six := actionOf(CaseActionWrapUp)
+	six.PRNumbers = []int64{10, 11, 12, 13, 14, 15}
+	checkValidate(t, six, nil, "want 1 to 5 pr_numbers, got 6")
+
+	one := actionOf(CaseActionWrapUp)
+	one.PRNumbers = []int64{10}
+	checkValidate(t, one, nil, "")
+
+	five := actionOf(CaseActionWrapUp)
+	five.PRNumbers = []int64{10, 11, 12, 13, 14}
+	checkValidate(t, five, nil, "")
+}
+
+// T024 (FR-007): WrapUpAction.repo is owner/name at most 100
+// characters (data-model.md) — the bound every action's repo shares,
+// held here through wrap_up: not owner/name refuses, 101 characters
+// refuses naming the 100 bound, and exactly 100 passes.
+func TestWrapUpBound_RepoOwnerNameAtMost100(t *testing.T) {
+	bare := actionOf(CaseActionWrapUp)
+	bare.Repo = "acme"
+	checkValidate(t, bare, nil, `repo "acme" must be owner/name`)
+
+	over := actionOf(CaseActionWrapUp)
+	over.Repo = strings.Repeat("o", 96) + "/repo" // 101 characters
+	checkValidate(t, over, nil, "must be owner/name, at most 100 characters")
+
+	edge := actionOf(CaseActionWrapUp)
+	edge.Repo = strings.Repeat("o", 95) + "/repo" // exactly 100
+	checkValidate(t, edge, nil, "")
+}
+
+// T024 (FR-007): WrapUpAction.tag is the vX.Y.Z release the wrapped-up
+// issues lead to (data-model.md): required, and matched against
+// releaseTag — a tag that's missing, unmarked, short a part or holding
+// a non-numeric part refuses naming what it got, while a prerelease
+// suffix ship also takes passes.
+func TestWrapUpBound_ReleaseTag(t *testing.T) {
+	for _, tc := range []struct {
+		tag     string
+		wantErr string
+	}{
+		{"", `wrap_up needs the vX.Y.Z tag it leads to, not ""`},
+		{"1.2.3", `wrap_up needs the vX.Y.Z tag it leads to, not "1.2.3"`},
+		{"v1.2", `wrap_up needs the vX.Y.Z tag it leads to, not "v1.2"`},
+		{"v1.x.3", `wrap_up needs the vX.Y.Z tag it leads to, not "v1.x.3"`},
+		{"v0.9.0", ""},
+		{"v1.3.0-rc.1", ""},
+	} {
+		a := actionOf(CaseActionWrapUp)
+		a.Tag = tc.tag
+		checkValidate(t, a, nil, tc.wantErr)
+	}
 }
 
 // T006: with the case's live facts at hand, an action may only name
