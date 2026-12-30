@@ -524,7 +524,7 @@ func TestFactsRecheck_RefusesWhenAnyFactMoved(t *testing.T) {
 	// The facts the refresh derived: PRs 1 and 2 fail the required OSV
 	// check, which the base branch fails too, over base commit m1.
 	wantLive := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
-	if !live.CaseFacts.equal(wantLive) {
+	if !live.equal(wantLive) {
 		t.Fatalf("live facts = %+v, want %+v", live.CaseFacts, wantLive)
 	}
 	for _, tc := range []struct {
