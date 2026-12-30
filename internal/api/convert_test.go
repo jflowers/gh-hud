@@ -397,6 +397,66 @@ func TestConvert_Run(t *testing.T) {
 	}
 }
 
+// TestConvert_PlanRow pins the plan row's pipeline choice
+// (epic-pipeline-routing) through a real marshal: the chosen pipeline and
+// why it was chosen survive the wire, and an older hub that doesn't send
+// them reads as none.
+func TestConvert_PlanRow(t *testing.T) {
+	in := dispatch.PlanRow{
+		Task: dispatch.TaskIssue, Epic: "acme/app#100",
+		Pipeline: "lean-build", PipelineReason: "label:lean → lean-build",
+	}
+	b, err := proto.Marshal(planRowToPB(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pb.PlanRow{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		t.Fatal(err)
+	}
+	back := planRowFromPB(p)
+	if back.Task != in.Task || back.Epic != in.Epic || back.Pipeline != in.Pipeline || back.PipelineReason != in.PipelineReason {
+		t.Errorf("plan row did not survive the wire: got %q %q %q (%q), want %q %q %q (%q)",
+			back.Task, back.Epic, back.Pipeline, back.PipelineReason, in.Task, in.Epic, in.Pipeline, in.PipelineReason)
+	}
+	// An older hub sends neither: the row reads as before.
+	if r := planRowFromPB(&pb.PlanRow{}); r.Pipeline != "" || r.PipelineReason != "" {
+		t.Errorf("an older hub's plan row = %+v", r)
+	}
+}
+
+// TestConvert_Epic pins the epic's label-aware pipeline choice
+// (epic-pipeline-routing) through a real marshal: the labels, whether they
+// were read, and the pipeline chosen from them survive the wire, and an
+// older hub that doesn't send them reads as unknown labels and no choice.
+func TestConvert_Epic(t *testing.T) {
+	in := epic.Epic{
+		Ref: "acme/app#100", Labels: []string{"lean", "full"}, LabelsKnown: true,
+		Pipeline: "full-build", PipelineReason: "label:full → full-build",
+	}
+	b, err := proto.Marshal(epicToPB(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pb.Epic{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		t.Fatal(err)
+	}
+	back := epicFromPB(p)
+	if !reflect.DeepEqual(back.Labels, in.Labels) || back.LabelsKnown != in.LabelsKnown ||
+		back.Pipeline != in.Pipeline || back.PipelineReason != in.PipelineReason {
+		t.Errorf("epic did not survive the wire: got %v known=%t %q (%q), want %v known=%t %q (%q)",
+			back.Labels, back.LabelsKnown, back.Pipeline, back.PipelineReason,
+			in.Labels, in.LabelsKnown, in.Pipeline, in.PipelineReason)
+	}
+	// An older hub sends none of it: labels stay unread and no pipeline was
+	// chosen — never invented as empty-but-known, which would read as a
+	// real choice.
+	if e := epicFromPB(&pb.Epic{Ref: "acme/app#100"}); len(e.Labels) != 0 || e.LabelsKnown || e.Pipeline != "" || e.PipelineReason != "" {
+		t.Errorf("an older hub's epic = %+v", e)
+	}
+}
+
 // TestDispatchRecordKeepsPlacement checks the part of a dispatch record
 // that goes on the wire.
 func TestDispatchRecordKeepsPlacement(t *testing.T) {
