@@ -223,10 +223,10 @@ func TestStepTask_Review(t *testing.T) {
 			d.epics[0].Labels = []string{"lean"}
 
 			it := model.Item{Kind: model.KindPR, Repo: "acme/app", Num: 40, URL: "u", Author: "me"}
-			epicRef, _ := d.piecePR(it)
-			name, p, why, ok := d.pipelineFor(epicRef, it)
+			e, _ := d.piecePR(it)
+			name, p, why, ok := d.epicPipeline(e, it.Repo)
 			if !ok || name != "labelled" || why != "label:lean → labelled" {
-				t.Fatalf("pipelineFor = %q, %q, %v, want the label's pipeline", name, why, ok)
+				t.Fatalf("epicPipeline = %q, %q, %v, want the label's pipeline", name, why, ok)
 			}
 			run, err := d.stepTask(name, p, why, ok, config.StepReview, it)
 			if tc.refuse == "" {
@@ -826,5 +826,103 @@ printf '%s\n' '`+leanDone+`'
 	}
 	if strings.Contains(string(argv), epicPlanDir) {
 		t.Errorf("the prompt names a plan file:\n%s", argv)
+	}
+}
+
+// FR-006 (epic-pipeline-routing): every fullsend gate reads the epic's
+// label-aware pipeline choice, the same one the start makes. A label that
+// routes the epic's pieces to fullsend in a lean org holds a triage-held
+// piece for fullsend's answer — the auto pass starts nothing and posts
+// nothing — and fullsend keeps its coder-bot PR: the case gate opens on
+// it. The org runner alone would have said lean and let gh-hud's agents
+// at the piece.
+func TestFullsendGates_LabelToFullsendInLeanOrg(t *testing.T) {
+	d := pipelineDispatcher(t)
+	g := &commentGitHub{}
+	d.ghMutate = g.mutate
+	d.opts.Epics.Pipelines["full-build"] = config.Pipeline{"issue": "fullsend"}
+	d.opts.Epics.Labels = map[string]string{"full": "full-build"}
+	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose"}
+	held := node(2, epic.NodeReady)
+	held.Labels, held.LabelsKnown = []string{labelNeedsInfo}, true
+	held.PR = 40
+	withEpic(d, time.Now(), held)
+	d.epics[0].Labels = []string{"full"}
+
+	rows := rowsByRef(d.Plan(nil, nil))
+	r := rows["acme/app#2"]
+	want := Stage{Kind: StageNeedsYou, Task: TaskIssue,
+		Reason: "epic: " + pieceTriageHold(model.Item{Labels: []string{labelNeedsInfo}})}
+	if r.Stage != want {
+		t.Errorf("held piece stage = %+v", r.Stage)
+	}
+	if r.Pipeline != "full-build" || r.PipelineReason != "label:full → full-build" {
+		t.Errorf("held row pipeline = %q (%q)", r.Pipeline, r.PipelineReason)
+	}
+	msgs := d.AutoDispatch(context.Background(), nil)
+	if len(msgs) != 1 || !strings.HasPrefix(msgs[0], "auto stopped on acme/app#2 at issue (epic: fullsend's triage asked for information") {
+		t.Errorf("auto pass said %v", msgs)
+	}
+	if len(g.bodies) != 0 {
+		t.Errorf("posted %v", g.bodies)
+	}
+
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	cs := d.Cases()
+	if len(cs) != 1 || cs[0].Kind != CaseFullsend || cs[0].Check != "needs-human" || cs[0].PR != 40 || cs[0].Stamp != coderHead+"|needs-human" {
+		t.Fatalf("cases = %+v", cs)
+	}
+	if !d.fullsendOwnsPR(coderPR(nil)) {
+		t.Error("fullsend doesn't own its coder-bot PR on a full-labeled piece")
+	}
+	// A PR no approved epic claims answers to the org runner alone, and
+	// acme's is lean: gh-hud's agents keep it.
+	stray := coderPR(func(it *model.Item) { it.Num, it.NodeID = 99, "PR_99" })
+	if d.fullsendOwnsPR(stray) {
+		t.Error("fullsend owns a PR no epic claims in a lean org")
+	}
+}
+
+// FR-006 (epic-pipeline-routing), the other way round: a label that routes
+// an epic's pieces off fullsend frees them from fullsend's gates in a
+// fullsend org. A needs-info piece is not held for a fullsend answer, the
+// unknown-labels placement wait stands instead of being skipped, no case
+// opens on the coder-bot PR, and gh-hud's agents keep it — while a PR no
+// epic claims still answers to the org runner: fullsend's.
+func TestFullsendGates_LabelToLeanInFullsendOrg(t *testing.T) {
+	d, _ := fullsendDispatcher(t)
+	d.opts.Epics.Pipelines = map[string]config.Pipeline{"lean-build": {"issue": "claude", "ci": "claude"}}
+	d.opts.Epics.Labels = map[string]string{"lean": "lean-build"}
+	d.opts.Epics.MaxActive = 2
+	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose"}
+	d.opts.Runner = "herdr"
+	d.opts.Machines = []Machine{{Name: "lap1", Max: 2, Enabled: true, ExcludeLabels: []string{"v2"}}}
+	tri := node(2, epic.NodeReady)
+	tri.Labels, tri.LabelsKnown = []string{labelNeedsInfo}, true
+	tri.PR = 40
+	withEpic(d, time.Now(), tri, node(3, epic.NodeReady))
+	d.epics[0].Labels = []string{"lean"}
+
+	rows := rowsByRef(d.Plan(nil, nil))
+	if r := rows["acme/app#2"]; r.Stage != (Stage{Kind: StageNext, Task: TaskIssue}) {
+		t.Errorf("needs-info piece held for fullsend anyway: %+v", r.Stage)
+	} else if r.Pipeline != "lean-build" || r.PipelineReason != "label:lean → lean-build" {
+		t.Errorf("row pipeline = %q (%q)", r.Pipeline, r.PipelineReason)
+	}
+	if r := rows["acme/app#3"]; r.Stage != (Stage{Kind: StageWait, Task: TaskIssue, Reason: labelsUnknownWhy}) {
+		t.Errorf("unknown labels: %+v", r.Stage)
+	}
+	if d.fullsendOwnsPR(coderPR(nil)) {
+		t.Error("fullsend owns a PR whose epic runs lean")
+	}
+	stuck := coderPR(func(it *model.Item) { it.Labels = []string{"needs-human"}; it.Merge = "⚠️" })
+	d.updateTrain([]model.Item{stuck})
+	if cs := d.Cases(); len(cs) != 0 {
+		t.Errorf("cases = %+v", cs)
+	}
+	stray := coderPR(func(it *model.Item) { it.Num, it.NodeID = 99, "PR_99" })
+	if !d.fullsendOwnsPR(stray) {
+		t.Error("fullsend doesn't own a stray coder-bot PR in a fullsend org")
 	}
 }

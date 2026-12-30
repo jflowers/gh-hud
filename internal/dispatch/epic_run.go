@@ -168,8 +168,11 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 			other, shared := claims.overlap(n)
 			it, known := pieceItem(n, byRef)
 			// A piece fullsend runs isn't placed on a machine: its labels
-			// don't matter here.
-			viaFullsend := d.pieceRunner(it.Repo) == config.RunnerFullsend
+			// don't matter here. The gate reads the epic's label-aware
+			// choice, the same one the start makes (FR-006), and fails
+			// closed: a piece whose choice failed isn't fullsend's
+			// either — its start says why.
+			viaFullsend := d.pieceRunsFullsend(&e, it.Repo)
 			row := PlanRow{Item: it, Task: TaskIssue, Epic: e.Ref, labelsUnknown: !known}
 			var last *Run
 			if len(p.runs) > 0 {
@@ -238,7 +241,7 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 				claims = claims.add(n.Ref, n.Area)
 				used++ // and for this one's run
 			}
-			d.notePipeline(&row, e.Ref, it) // rendered "pipeline (reason)" in the plan tab
+			d.notePipeline(&row, &e, it) // rendered "pipeline (reason)" in the plan tab
 			if row.Note == "" {
 				row.Note = "epic " + e.Ref
 			}
@@ -357,7 +360,7 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 	if err != nil {
 		return Record{}, err
 	}
-	name, p, why, ok := d.pipelineFor(e.Ref, row.Item)
+	name, p, why, ok := d.epicPipeline(e, row.Item.Repo)
 	if ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend {
 		return d.startFullsendPiece(ctx, *e, node, row.Item)
 	}

@@ -51,19 +51,20 @@ type RunnerDown struct {
 // fall back to the org or the default (epic-pipeline-routing FR-006).
 const epicNotFoundWhy = "epic not found"
 
-// pipelineFor is the pipeline an item of epicRef runs under, its name,
-// and why it was chosen — "label:<label> → <pipeline>",
-// "org:<org> → <pipeline>" or "default" — or, when ok is false, why
-// the choice failed, with nothing tried instead: the epic can't be
-// found, no check has confirmed its labels (a label may have come or
-// gone unread, so [epics.labels] can't be trusted to be empty), a
-// mapped label names a pipeline no [pipelines.<name>] defines, or two
-// mapped labels name different ones. It is the one place that answers
-// "which pipeline" (design D2): a later supervisor may choose here,
-// from the epic and the piece.
-func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.Pipeline, string, bool) {
-	e, found := d.approvedEpic(epicRef)
-	if !found {
+// epicPipeline is the pipeline a piece of the approved epic e runs under
+// in repo, its name, and why it was chosen — "label:<label> →
+// <pipeline>", "org:<org> → <pipeline>" or "default" — or, when ok is
+// false, why the choice failed, with nothing tried instead: no approved
+// epic answers to the piece (e nil), no check has confirmed its labels
+// (a label may have come or gone unread, so [epics.labels] can't be
+// trusted to be empty), a mapped label names a pipeline no
+// [pipelines.<name>] defines, or two mapped labels name different ones.
+// It is the one place that answers "which pipeline" (design D2): the
+// start and the fullsend gates resolve through it, so they can't
+// disagree (epic-pipeline-routing FR-006), and a later supervisor may
+// choose here, from the epic and the piece.
+func (d *Dispatcher) epicPipeline(e *epic.Epic, repo string) (string, config.Pipeline, string, bool) {
+	if e == nil {
 		return "", nil, epicNotFoundWhy, false
 	}
 	if !e.LabelsKnown {
@@ -72,16 +73,39 @@ func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.
 		// epic's next status check instead.
 		return "", nil, "epic labels not confirmed", false
 	}
-	return d.o().Epics.PipelineFor(e.Labels, it.Repo)
+	return d.o().Epics.PipelineFor(e.Labels, repo)
+}
+
+// pipelineFor is epicPipeline for an item whose epic is known only by
+// ref: it locates the approved epic first. Callers that already hold the
+// epic — epicRows, piecePR's — pass it to epicPipeline instead, so one
+// pass doesn't resolve the same epic again per row.
+func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.Pipeline, string, bool) {
+	e, found := d.approvedEpic(epicRef)
+	if !found {
+		return "", nil, epicNotFoundWhy, false
+	}
+	return d.epicPipeline(&e, it.Repo)
+}
+
+// pieceRunsFullsend reports whether the issue step of a piece of the
+// approved epic e in repo runs through fullsend. The fullsend gates —
+// viaFullsend, fullsendOwnsPR, pieceEpicLocked — resolve the same
+// label-aware choice the start makes (epic-pipeline-routing FR-006), so
+// a piece the gates hold is the piece the start would send there; a
+// choice that failed fails closed: not fullsend's.
+func (d *Dispatcher) pieceRunsFullsend(e *epic.Epic, repo string) bool {
+	_, p, _, ok := d.epicPipeline(e, repo)
+	return ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend
 }
 
 // notePipeline fills row's Pipeline and PipelineReason — rendered
 // "pipeline (reason)" in the plan tab (epic-pipeline-routing FR-008) —
-// for a row that runs under epicRef's pipeline. A choice that failed
+// for a row that runs under e's pipeline. A choice that failed
 // fills neither: the row's stage and the runner-unavailable alert carry
 // why, and no fallback pipeline is tried.
-func (d *Dispatcher) notePipeline(row *PlanRow, epicRef string, it model.Item) {
-	if name, _, why, ok := d.pipelineFor(epicRef, it); ok {
+func (d *Dispatcher) notePipeline(row *PlanRow, e *epic.Epic, it model.Item) {
+	if name, _, why, ok := d.epicPipeline(e, it.Repo); ok {
 		row.Pipeline, row.PipelineReason = name, why
 	}
 }
@@ -90,11 +114,11 @@ func (d *Dispatcher) notePipeline(row *PlanRow, epicRef string, it model.Item) {
 // piece's PR — one whose steps run under its epic's pipeline — so its
 // plan row says which one. A plain PR's row runs no epic pipeline.
 func (d *Dispatcher) notePiecePipeline(row *PlanRow, it model.Item) {
-	epicRef, ok := d.piecePR(it)
+	e, ok := d.piecePR(it)
 	if !ok {
 		return
 	}
-	d.notePipeline(row, epicRef, it)
+	d.notePipeline(row, e, it)
 }
 
 // noteEpicPipeline fills e's Pipeline and PipelineReason — rendered
@@ -167,19 +191,22 @@ func (d *Dispatcher) leanRunnable(ctx context.Context, task Task) error {
 }
 
 // piecePR is the approved epic a PR is a piece's PR of: the PR of one of
-// its nodes, in the same repo.
-func (d *Dispatcher) piecePR(it model.Item) (string, bool) {
+// its nodes, in the same repo. The epic comes back with it, so callers
+// that go on to resolve its pipeline (startPieceStep, notePiecePipeline,
+// fullsendOwnsPR) don't look it up a second time.
+func (d *Dispatcher) piecePR(it model.Item) (*epic.Epic, bool) {
 	if it.Kind != model.KindPR {
-		return "", false
+		return nil, false
 	}
-	for _, e := range d.approvedEpics() {
-		for _, n := range e.Plan.Nodes {
+	es := d.approvedEpics()
+	for i := range es {
+		for _, n := range es[i].Plan.Nodes {
 			if repo, _, ok := epic.ParseRef(n.Ref); ok && n.PR == it.Num && strings.EqualFold(repo, it.Repo) {
-				return e.Ref, true
+				return &es[i], true
 			}
 		}
 	}
-	return "", false
+	return nil, false
 }
 
 // isPieceStep reports whether the auto pass starts task on it through
@@ -196,8 +223,8 @@ func (d *Dispatcher) isPieceStep(task Task, it model.Item) bool {
 // epic's pipeline names, and tags the run with the epic, the pipeline
 // and why it was chosen.
 func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Item) (Record, error) {
-	epicRef, _ := d.piecePR(it)
-	name, p, why, ok := d.pipelineFor(epicRef, it)
+	e, _ := d.piecePR(it)
+	name, p, why, ok := d.epicPipeline(e, it.Repo)
 	run, err := d.stepTask(name, p, why, ok, string(task), it)
 	if err != nil {
 		return Record{}, err
@@ -211,7 +238,7 @@ func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Ite
 	if err != nil {
 		return rec, err
 	}
-	return d.tagRun(rec, epicRef, name, why), nil
+	return d.tagRun(rec, e.Ref, name, why), nil
 }
 
 // startLeanPiece starts a piece's issue step as the lean task run, with
