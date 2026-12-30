@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
 )
 
 // TestObjectionWindowJSON_PinsTheRecordShape pins the on-disk shape of
@@ -196,5 +199,214 @@ func TestNewSystemTzLoader_ReadsTheOSZone(t *testing.T) {
 	}
 	if localtimePath != "/etc/localtime" {
 		t.Errorf("localtimePath = %q, want %q (research.md R-07)", localtimePath, "/etc/localtime")
+	}
+}
+
+// TestShouldOpenObjectionWindow_OnlyWhenEveryGuardHolds pins the open
+// gate (FR-008, FR-009, spec US3 #5): a council verdict over an epic
+// plan may open the objection window only when every leg holds — the
+// owner delegated epic_plan, the plan carries no gate that still holds
+// a piece, the plan's repo is in the epic_plan_repos allowlist, and
+// the council agreed for the plan, which for the epic kind means the
+// approve stance — the same choice match ShouldDelegate runs for the
+// applicable kinds. Each false row breaks exactly one leg, so deleting
+// a leg from the guard fails the row that pins it (constitution: a
+// test must fail when the line it covers is removed).
+func TestShouldOpenObjectionWindow_OnlyWhenEveryGuardHolds(t *testing.T) {
+	gateless := &epic.Plan{Nodes: []epic.Node{
+		{Ref: "acme/app#1"},
+		{Ref: "acme/app#2"},
+	}}
+	gated := &epic.Plan{Nodes: []epic.Node{
+		{Ref: "acme/app#1"},
+		{Ref: "acme/app#2", Gate: "the owner verifies the counts"},
+	}}
+	cleared := &epic.Plan{Nodes: []epic.Node{
+		{Ref: "acme/app#1", Gate: "the owner verifies the counts", Cleared: true},
+		{Ref: "acme/app#2"},
+	}}
+	approved := CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove}
+	for _, tc := range []struct {
+		name     string
+		delegate []string
+		repos    []string
+		repo     string
+		plan     *epic.Plan
+		verdict  CouncilVerdict
+		want     bool
+	}{
+		{
+			name:     "every guard holds opens the window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  approved,
+			want:     true,
+		},
+		{
+			name:     "a delegate list without epic_plan opens no window",
+			delegate: []string{"link_fix", "wrap_up"},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  approved,
+			want:     false,
+		},
+		{
+			name:    "the default-empty delegate list opens no window",
+			repos:   []string{"acme/app"},
+			repo:    "acme/app",
+			plan:    gateless,
+			verdict: approved,
+			want:    false,
+		},
+		{
+			name:     "a plan a gate still holds opens no window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gated,
+			verdict:  approved,
+			want:     false,
+		},
+		{
+			name:     "a nil plan opens no window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     nil,
+			verdict:  approved,
+			want:     false,
+		},
+		{
+			name:     "a plan whose only gate the owner cleared is gateless",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     cleared,
+			verdict:  approved,
+			want:     true,
+		},
+		{
+			name:     "a repo the allowlist leaves out opens no window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/other",
+			plan:     gateless,
+			verdict:  approved,
+			want:     false,
+		},
+		{
+			name:     "the default-empty allowlist leaves no repo eligible",
+			delegate: []string{delegatedKindEpicPlan},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  approved,
+			want:     false,
+		},
+		{
+			name:     "an escalate verdict opens no window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  CouncilVerdict{Kind: councilVerdictEscalate, Summary: "evidence: reviewer 2 chose escalate (gut)"},
+			want:     false,
+		},
+		{
+			name:     "a council unanimous about escalating agreed, but not for the plan",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceEscalate},
+			want:     false,
+		},
+		{
+			name:     "a verdict kind this build does not know opens no window",
+			delegate: []string{delegatedKindEpicPlan},
+			repos:    []string{"acme/app"},
+			repo:     "acme/app",
+			plan:     gateless,
+			verdict:  CouncilVerdict{Kind: CouncilVerdictKind("deferred"), Choice: councilPlanChoiceApprove},
+			want:     false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+				DelegationConfig: config.DelegationConfig{Delegate: tc.delegate, EpicPlanRepos: tc.repos},
+			}}}
+			if got := d.ShouldOpenObjectionWindow(tc.repo, tc.plan, tc.verdict); got != tc.want {
+				nodes := 0
+				if tc.plan != nil {
+					nodes = len(tc.plan.Nodes)
+				}
+				t.Errorf("ShouldOpenObjectionWindow(%q, %d-node plan, %q/%q) over delegate %v and repos %v = %t, want %t",
+					tc.repo, nodes, tc.verdict.Kind, tc.verdict.Choice, tc.delegate, tc.repos, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPlanGateless_OnlyWhileNoGateHolds pins FR-008's gate scan on its
+// own, apart from the guard's conjunction: "a plan with no gates" means
+// no node carries a gate that still holds its piece, which is epic's
+// own gated test (epic.Refresh marks a node gated on
+// n.Gate != "" && !n.Cleared) — so a gate the owner cleared no longer
+// holds anything, an empty gate is no gate at all, and a nil plan fails
+// closed rather than passing vacuously: there is no plan to hold a
+// window for.
+func TestPlanGateless_OnlyWhileNoGateHolds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		plan *epic.Plan
+		want bool
+	}{
+		{"a nil plan is not a gateless plan", nil, false},
+		{"a plan with no steps carries no gate", &epic.Plan{}, true},
+		{"steps with no gates", &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1"}, {Ref: "acme/app#2"}}}, true},
+		{"a gate that still holds its piece", &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1"}, {Ref: "acme/app#2", Gate: "sign-off"}}}, false},
+		{"a gate the owner cleared no longer holds", &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1", Gate: "sign-off", Cleared: true}}}, true},
+		{"a cleared gate beside a holding one still gates the plan", &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1", Gate: "cleared", Cleared: true}, {Ref: "acme/app#2", Gate: "sign-off"}}}, false},
+		{"an empty gate is no gate", &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1", Gate: ""}}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := planGateless(tc.plan); got != tc.want {
+				t.Errorf("planGateless(%+v) = %t, want %t", tc.plan, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestShouldOpenObjectionWindow_ReadsTheLiveOptions pins that the guard
+// consults the live options, never a snapshot taken at construction: a
+// config reload (#35) empties epic_plan_repos or drops epic_plan from
+// delegate, and the very next convene must see the new list — the same
+// live read IsDelegable and ShouldDelegate do through o().
+func TestShouldOpenObjectionWindow_ReadsTheLiveOptions(t *testing.T) {
+	d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+		DelegationConfig: config.DelegationConfig{
+			Delegate:      []string{delegatedKindEpicPlan},
+			EpicPlanRepos: []string{"acme/app"},
+		},
+	}}}
+	gateless := &epic.Plan{Nodes: []epic.Node{{Ref: "acme/app#1"}}}
+	approved := CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove}
+	if !d.ShouldOpenObjectionWindow("acme/app", gateless, approved) {
+		t.Fatal(`ShouldOpenObjectionWindow("acme/app", gateless, approved) = false, want true`)
+	}
+	d.optsMu.Lock()
+	d.opts.Supervisor.EpicPlanRepos = nil
+	d.optsMu.Unlock()
+	if d.ShouldOpenObjectionWindow("acme/app", gateless, approved) {
+		t.Error("ShouldOpenObjectionWindow after a reload emptied epic_plan_repos = true, want false")
+	}
+	d.optsMu.Lock()
+	d.opts.Supervisor.EpicPlanRepos = []string{"acme/app"}
+	d.opts.Supervisor.Delegate = nil
+	d.optsMu.Unlock()
+	if d.ShouldOpenObjectionWindow("acme/app", gateless, approved) {
+		t.Error("ShouldOpenObjectionWindow after a reload dropped epic_plan from delegate = true, want false")
 	}
 }
