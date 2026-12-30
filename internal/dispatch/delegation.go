@@ -20,3 +20,75 @@ package dispatch
 // the owner carrying the reason. The never-delegable kinds never reach
 // this far — config load refuses them (FR-022) before any council
 // convenes.
+
+// Fingerprint is a set of case facts as one comparable hash:
+// hash(sorted(prs) | on_base | base_oid | stamp), the identity
+// data-model.md fixes for ApplyGuard's Fingerprint. The PRs are sorted
+// before hashing so the order they were listed in never changes one —
+// a difference between fingerprints means the facts changed, never that
+// someone ordered the same PRs differently (spec edge case). The
+// per-case cap remembers one apply by it (FR-016, FR-018), and the
+// state file delegation_cases.json holds map[caseID]Fingerprint
+// (FR-023).
+type Fingerprint string
+
+// DailyCounter is one repo's ledger for the per-repo daily cap: how
+// many council decisions have already applied for the repo on Day
+// (data-model.md DailyCounter, FR-017). Count runs 0..5, the cap
+// FR-015 fixes — the sixth delegated apply for the same repo on the
+// same day refuses and the case waits for the owner — and the counter
+// resets when the local calendar day rolls over (spec US4 #5). The
+// ledgers live on ApplyGuard.DailyCount keyed by repo and persist
+// whole in delegation_counters.json (FR-023).
+type DailyCounter struct {
+	// Day is the local calendar day the counter counts for, as
+	// YYYY-MM-DD in the owner's local timezone. The day key reads
+	// t.In(loc).Format("2006-01-02"), never a Truncate(24h), which
+	// truncates absolute time and drifts across DST transitions
+	// (research.md R-08).
+	Day string `json:"day"`
+	// Count is how many delegated applies the repo has spent on Day,
+	// 0..5 per repo per day (FR-015, FR-017).
+	Count int `json:"count"`
+}
+
+// ApplyGuard bounds every delegated apply before anything moves
+// (data-model.md ApplyGuard): the pause flag, the facts re-check, the
+// per-repo daily cap and the per-case cap, evaluated in that order —
+// Paused? then LiveFacts against ProposalFacts (FR-014), then the
+// repo's DailyCounter against the five-per-day cap (FR-015), then the
+// case's Fingerprint against LastApplied (FR-016) — under the hub's
+// mutex, so of two applies racing in the same second the second sees
+// the first's increments and cannot re-spend the last slot. Any
+// refusal fails closed: the case waits for the owner carrying the
+// reason. The ledgers are durable — DailyCount persists whole in
+// delegation_counters.json, LastApplied in delegation_cases.json and
+// Paused in delegation_pause.json (FR-023), read and written by
+// delegation_state.go — while the facts pair is per-evaluation,
+// re-derived from live state beside what the proposal was built on.
+type ApplyGuard struct {
+	// LiveFacts are the case's facts re-derived from current state
+	// immediately before the apply (FR-014). Any difference from
+	// ProposalFacts means the proposal is stale, and the apply
+	// refuses.
+	LiveFacts CaseFacts
+	// ProposalFacts are the facts as they stood when the council
+	// agreed, the side of the re-check the proposal carries (FR-014).
+	ProposalFacts CaseFacts
+	// DailyCount is the per-repo daily ledger the five-per-day cap
+	// reads: repo → counter (FR-015, FR-017). Nil means no repo has
+	// spent an apply yet — a lookup counts from zero.
+	DailyCount map[string]DailyCounter
+	// LastApplied is the per-case record the
+	// once-per-case-until-facts-change cap reads: case ID → the
+	// Fingerprint of the facts the case last applied under (FR-016,
+	// FR-018). Nil means no case has applied; a fingerprint equal to
+	// the stored one refuses until the facts change.
+	LastApplied map[string]Fingerprint
+	// Paused is the emergency brake, durable until an explicit
+	// resume (FR-019, FR-020): while true every delegated kind
+	// behaves as non-delegated, council agreement applies nothing,
+	// and no open objection window advances toward apply. A restart
+	// must not clear it.
+	Paused bool
+}

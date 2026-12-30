@@ -1,5 +1,10 @@
 package dispatch
 
+import (
+	"os"
+	"time"
+)
+
 // The objection window: the hold a delegated `epic_plan` sits in before
 // it may apply (issue #1035, specs/259-delegate-decisions-by-kind). A
 // council-agreed epic_plan never applies at once; the hub opens a
@@ -15,3 +20,155 @@ package dispatch
 // so the polling budget is reused, and while delegation is paused every
 // window freezes in place. Time itself is injected — a Clock and a
 // timezone loader — so tests move the clock instead of sleeping on it.
+
+// WindowState is where an objection window stands (data-model.md
+// ObjectionWindow.state, FR-010..013): open while it counts its hours,
+// elapsed when it has counted its full duration with no objection,
+// approved when the owner approved before that, objected when the owner
+// closed it. The words are the vocabulary the state file, the
+// supervisor CLI and the hub's snapshot all share, so they are pinned
+// as written: a renamed state would orphan every operator's open
+// windows on upgrade (SC-012).
+type WindowState string
+
+const (
+	// WindowStateOpen is a window counting toward its duration: the
+	// plan has not applied, and the owner may still approve or object
+	// (FR-012). While delegation is paused an open window freezes —
+	// it stays open, the count just stops (FR-020).
+	WindowStateOpen WindowState = "open"
+	// WindowStateElapsed is a window that counted its full
+	// CountedDuration with no objection: the plan applies on the
+	// evaluation that observes it (FR-013).
+	WindowStateElapsed WindowState = "elapsed"
+	// WindowStateApproved is a window the owner approved before it
+	// elapsed: the plan applies immediately, window or not (FR-012).
+	WindowStateApproved WindowState = "approved"
+	// WindowStateObjected is a window the owner objected to: closed
+	// without applying, the plan stays with the owner (FR-013).
+	WindowStateObjected WindowState = "objected"
+)
+
+// ObjectionWindow is the time-bounded hold a delegated epic_plan sits
+// in before it may apply (data-model.md ObjectionWindow, FR-010..013).
+// It opens only when delegation includes epic_plan, the plan has no
+// gates, the repo is in the owner's epic_plan_repos allowlist and the
+// council agreed (FR-008, FR-009); otherwise no window opens and the
+// plan waits for the owner. Windows persist whole in
+// delegation_windows.json (FR-023) so a restart loses none of them,
+// and the ID is the handle `gh-hud supervisor approve` and `object`
+// take.
+type ObjectionWindow struct {
+	// ID identifies the window: epicPlan|<repo>|<planHash> — the
+	// repo the plan lives in and the hash of its content, the shape
+	// data-model.md fixes for the CLI's <window-id>.
+	ID string `json:"id"`
+	// EpicRef names the epic the plan belongs to.
+	EpicRef string `json:"epic_ref"`
+	// Repo is the owner/name repo the plan lives in; it was in the
+	// epic_plan_repos allowlist when the window opened (FR-009).
+	Repo string `json:"repo"`
+	// PlanHash is the hash of the plan content the window holds, so
+	// a plan whose content changed is not the plan this window
+	// opened for (FR-010).
+	PlanHash string `json:"plan_hash"`
+	// OpenedAt is when the window opened, wall clock.
+	OpenedAt time.Time `json:"opened_at"`
+	// CountedDuration is how much counted time the window runs
+	// before the plan applies unopposed — the config's
+	// objection_window, default 4h — and only hours 08:00–20:00 in
+	// the owner's local timezone advance it (FR-010).
+	CountedDuration time.Duration `json:"counted_duration"`
+	// State is where the window stands (see WindowState).
+	State WindowState `json:"state"`
+	// TZFallbackUTC records that the owner's timezone could not be
+	// determined and the count fell back to UTC (research.md R-07):
+	// counting proceeds — the window must not stall on a missing
+	// zone — and the fallback stays in the record so it remains
+	// auditable.
+	TZFallbackUTC bool `json:"tz_fallback_utc"`
+	// Decision records the owner's act once there was one: approve
+	// or object, with the actor and the timestamp (FR-012, FR-013).
+	// Empty while the window only counts.
+	Decision string `json:"decision,omitempty"`
+}
+
+// Clock is the window's source of time (constitution VI: new tests
+// MUST NOT depend on timing). The instant a window opens at and the
+// instant each evaluation tick lands on come from the Clock rather
+// than the wall, so a test moves the clock to the moment it is
+// pinning instead of sleeping toward it — the window code never
+// calls time.Now itself. The hub runs on the systemClock; a test
+// supplies its own.
+type Clock interface {
+	// Now is the current instant, wall clock — what OpenedAt is
+	// stamped with.
+	Now() time.Time
+	// In is the current instant in loc: the per-tick reading the
+	// 08:00–20:00 count takes (research.md R-07), whose Hour() is
+	// the local hour being counted. Go's location arithmetic
+	// carries the conversion across DST, so a fall-back hour counts
+	// once per wall hour and a spring-forward skip does not count
+	// at all.
+	In(loc *time.Location) time.Time
+}
+
+// systemClock reads the real wall clock — the Clock the hub runs on.
+// A test does not use it: it builds a Clock whose Now and In return
+// the moment the test chose, which is the whole point of the seam.
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
+
+func (systemClock) In(loc *time.Location) time.Time { return time.Now().In(loc) }
+
+var _ Clock = systemClock{}
+
+// TzLoader resolves the owner's timezone for the window's 08:00–20:00
+// count (research.md R-07): time.Local as Go resolved it from the OS —
+// deliberately no config key, the OS already knows. A machine whose
+// zone cannot be determined does not fail closed: when Go fell back to
+// UTC and the OS's /etc/localtime is absent, counting proceeds in UTC
+// and Load reports the fallback so the window can record it in
+// TZFallbackUTC and stay auditable (data-model.md
+// ObjectionWindow.tzFallbackUTC). Both probes are injected — the
+// loader is a helper around them — so tests pin the rule without
+// reading the machine they run on (constitution VI: tests run without
+// the developer's own configuration).
+type TzLoader struct {
+	// Local returns the location the OS resolved for the owner;
+	// NewSystemTzLoader sets it to time.Local.
+	Local func() *time.Location
+	// LocaltimeExists reports whether the OS's /etc/localtime is
+	// present — the half of the undetermined-zone test that tells
+	// an owner who chose UTC from a machine that never had a zone.
+	LocaltimeExists func() bool
+}
+
+// Load returns the zone the window counts in and whether that zone is
+// a UTC fallback for one that could not be determined (research.md
+// R-07). The zone is undetermined exactly when Go's local location
+// resolved to UTC and /etc/localtime is absent; any other resolution —
+// a zone Go loaded from /etc/localtime, one named by $TZ, or a UTC set
+// on purpose — is determined and returned as-is.
+func (l TzLoader) Load() (loc *time.Location, fallbackUTC bool) {
+	local := l.Local()
+	if local.String() == time.UTC.String() && !l.LocaltimeExists() {
+		return time.UTC, true
+	}
+	return local, false
+}
+
+// localtimePath is the OS timezone file R-07's undetermined-zone test
+// probes: its absence, with Go's time.Local already fallen back to
+// UTC, marks the owner's zone as undetermined.
+const localtimePath = "/etc/localtime"
+
+// NewSystemTzLoader returns the loader the hub runs with: the location
+// Go resolved from the OS, and /etc/localtime's presence.
+func NewSystemTzLoader() TzLoader {
+	return TzLoader{
+		Local:           func() *time.Location { return time.Local },
+		LocaltimeExists: func() bool { _, err := os.Stat(localtimePath); return err == nil },
+	}
+}
