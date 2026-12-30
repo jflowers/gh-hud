@@ -5,9 +5,10 @@ package main
 // time-bounded hold a delegated epic_plan sits in after a council agreed
 // to its plan; approve applies the plan at once, object closes the
 // window without applying (FR-012). windows lists the open holds — the
-// discovery path when the notification scrolled away. resume lifts the
-// delegation brake (FR-021): the owner act that ends the pause (FR-019),
-// exactly the kinds the delegate config lists coming back.
+// discovery path when the notification scrolled away. pause pulls the
+// delegation brake (FR-019): the owner's emergency stop — every
+// delegated kind waits for the owner while it holds. resume lifts it
+// (FR-021): exactly the kinds the delegate config lists coming back.
 
 import (
 	"context"
@@ -23,6 +24,7 @@ import (
 const supervisorUsage = `usage: gh-hud supervisor windows               list the open objection windows
        gh-hud supervisor approve <window-id>   apply the plan the window holds, now
        gh-hud supervisor object <window-id>    close the window without applying
+       gh-hud supervisor pause                 stop all delegation at once: every delegated kind waits for you
        gh-hud supervisor resume                lift the delegation brake: only the kinds in delegate come back
 
 The window id is what the notification named, and gh-hud supervisor windows
@@ -61,6 +63,24 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		return supervisorWindows(ctx, c, stdout, stderr)
+	}
+	// pause is the brake's pull (FR-019): the emergency stop. Like its
+	// lift it takes no id — the act names itself — so it dials straight,
+	// keeping the exits' flow (validate the id, then dial) untouched
+	// below.
+	if cmd == "pause" {
+		if len(rest) != 0 {
+			fmt.Fprintln(stderr, "gh-hud supervisor pause: takes no arguments")
+			return 2
+		}
+		c, err := dialHub(hf)
+		if err != nil {
+			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return supervisorPause(ctx, c, stdout, stderr)
 	}
 	// resume is the brake's lift (FR-021): no id to validate — the act
 	// names itself — so, like windows, it dials straight, keeping the
@@ -116,6 +136,26 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 // rather than answering from a snapshot cached earlier.
 type supervisorReader interface {
 	Fetch(ctx context.Context) (hub.Snapshot, error)
+}
+
+// supervisorPauser is what gh-hud supervisor pause needs from the hub:
+// the one act it runs — a seam shaped like supervisorReader's, so the
+// command's own test needs no hub; a fake answers.
+type supervisorPauser interface {
+	PauseDelegation(ctx context.Context) error
+}
+
+// supervisorPause pulls the delegation brake (specs/259, FR-019): the
+// owner's emergency stop. The line it prints carries what the FR
+// promises: everything stops at once — every delegated kind waits for
+// the owner — and the brake is durable, so only the resume lifts it.
+func supervisorPause(ctx context.Context, c supervisorPauser, stdout, stderr io.Writer) int {
+	if err := c.PauseDelegation(ctx); err != nil {
+		fmt.Fprintf(stderr, "gh-hud supervisor pause: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "delegation paused: every delegated kind waits for you until you resume")
+	return 0
 }
 
 // supervisorResumer is what gh-hud supervisor resume needs from the hub:

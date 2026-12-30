@@ -15,18 +15,17 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 )
 
-// gh-hud supervisor: the usage floor. The four acts this command ships
-// are the only ones it runs; anything else — including the pause act a
-// later task adds — is the usage, exit 2, until it lands. The checks
-// run before the dial, so no hub needs to answer.
+// gh-hud supervisor: the usage floor. The five acts this command ships
+// are the only ones it runs; anything else is the usage, exit 2. The
+// checks run before the dial, so no hub needs to answer.
 func TestRunSupervisorUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runSupervisor(nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud supervisor approve") {
 		t.Errorf("no acts: code %d, stderr %s", code, errb.String())
 	}
 	errb.Reset()
-	if code := runSupervisor([]string{"pause"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud supervisor object") {
-		t.Errorf("an act that hasn't landed: code %d, stderr %s", code, errb.String())
+	if code := runSupervisor([]string{"stop"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud supervisor object") {
+		t.Errorf("an act this command doesn't run: code %d, stderr %s", code, errb.String())
 	}
 	errb.Reset()
 	if code := runSupervisor([]string{"approve"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "want one window id") {
@@ -35,6 +34,10 @@ func TestRunSupervisorUsage(t *testing.T) {
 	errb.Reset()
 	if code := runSupervisor([]string{"windows", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "takes no arguments") {
 		t.Errorf("windows with an argument: code %d, stderr %s", code, errb.String())
+	}
+	errb.Reset()
+	if code := runSupervisor([]string{"pause", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "takes no arguments") {
+		t.Errorf("pause with an argument: code %d, stderr %s", code, errb.String())
 	}
 	errb.Reset()
 	if code := runSupervisor([]string{"resume", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "takes no arguments") {
@@ -132,6 +135,28 @@ func TestRunSupervisorResumeLiftsTheBrake(t *testing.T) {
 	}
 }
 
+// TestRunSupervisorPauseStopsEverything runs the pull end to end
+// (specs/259, FR-019): a hub on a temp dir's socket answers, the command
+// reaches its backend — the fake records the one act — and the line it
+// prints carries what the FR promises: every delegated kind waits for
+// the owner until the resume lifts the brake.
+func TestRunSupervisorPauseStopsEverything(t *testing.T) {
+	dir, fake := serveTestHub(t, hub.Snapshot{})
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "pause"}, &out, &errb); code != 0 {
+		t.Fatalf("pause: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+	if fake.Called("PauseDelegation") != 1 {
+		t.Errorf("backend calls = %v, want the pull", fake.Calls)
+	}
+	if got, want := out.String(), "delegation paused: every delegated kind waits for you until you resume\n"; got != want {
+		t.Errorf("pause output = %q, want %q", got, want)
+	}
+	if errb.Len() != 0 {
+		t.Errorf("stderr = %s, want quiet", errb.String())
+	}
+}
+
 // TestRunSupervisorWindowsUnreachableHub: a socket nobody answers on —
 // a hub that died — is an error that says so, exit 1; the read never
 // invents a list. The socket file is left behind on close, the state a
@@ -188,6 +213,24 @@ func TestSupervisorResumeFailure(t *testing.T) {
 	if code := supervisorResume(context.Background(), errResumer{}, &out, &errb); code != 1 ||
 		!strings.Contains(errb.String(), "gh-hud supervisor resume: hub went away") {
 		t.Errorf("failed lift: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+}
+
+// errPauser answers the pull with a failure — a hub that vanished
+// between the dial and the act.
+type errPauser struct{}
+
+func (errPauser) PauseDelegation(context.Context) error {
+	return errors.New("hub went away")
+}
+
+// TestSupervisorPauseFailure: the pull is fail-loud — an act that
+// errors says so on stderr, exit 1, never the paused line.
+func TestSupervisorPauseFailure(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := supervisorPause(context.Background(), errPauser{}, &out, &errb); code != 1 ||
+		!strings.Contains(errb.String(), "gh-hud supervisor pause: hub went away") {
+		t.Errorf("failed pull: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
 	}
 }
 

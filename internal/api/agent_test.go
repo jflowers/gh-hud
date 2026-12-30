@@ -60,6 +60,10 @@ var agentDenied = map[string]bool{
 	// plan, or to close the window on it.
 	ghhudv1connect.HubServiceApproveObjectionWindowProcedure: true,
 	ghhudv1connect.HubServiceObjectObjectionWindowProcedure:  true,
+	// It pulls the delegation brake (specs/259, FR-019): the emergency
+	// brake is the owner's hand alone — an agent that could pull it, or
+	// lift it, would hold the hub's settlements hostage with it.
+	ghhudv1connect.HubServicePauseDelegationProcedure: true,
 	// It lifts the delegation brake (specs/259, FR-021): the brake is
 	// what stops delegated agents, so the agent token can never be the
 	// one to lift it — the owner resumes.
