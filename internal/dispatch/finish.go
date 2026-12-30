@@ -1254,7 +1254,14 @@ func (m Machine) shell(ctx context.Context, script string) (string, error) {
 	if !m.Local {
 		return m.runScript(ctx, script)
 	}
-	cmd := exec.CommandContext(ctx, "bash", "-c", script)
+	// G702 is a false positive: its taint source is the smoke test's
+	// GHHUD_TUI_SMOKE_DIR env var, and the path it walks to this line
+	// crosses a call-graph edge gosec's class-hierarchy analysis invents
+	// for calls through function fields. listSessionsVersioned never
+	// calls followRename, whose script it taints; a pass over production
+	// code alone reports no flow; and the dir on the flagged path travels
+	// quoted (shellQuoteTilde), which gosec does not model as a sanitizer.
+	cmd := exec.CommandContext(ctx, "bash", "-c", script) //nolint:gosec // G702: false positive, see above
 	inGroup(cmd)
 	var out, errb strings.Builder
 	cmd.Stdout = &out
