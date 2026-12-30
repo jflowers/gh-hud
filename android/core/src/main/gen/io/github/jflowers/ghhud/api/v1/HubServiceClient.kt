@@ -496,6 +496,25 @@ public class HubServiceClient(
 
 
   /**
+   *  The delegation brake's lift (specs/259): resume ends the pause
+   *  (FR-019) — re-enabling exactly the kinds the delegate config lists
+   *  (FR-021), nothing else — and takes no id: the act names itself.
+   *  Owner-only like the window's exits: the agent token can never lift
+   *  the brake that stops it.
+   */
+  override suspend fun resumeDelegation(request: ResumeDelegationRequest, headers: Headers): ResponseMessage<ResumeDelegationResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ResumeDelegation",
+      io.github.jflowers.ghhud.api.v1.ResumeDelegationRequest::class,
+      io.github.jflowers.ghhud.api.v1.ResumeDelegationResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Viewers. They open a terminal window on the hub's machine.
    */
   override suspend fun watch(request: WatchRequest, headers: Headers): ResponseMessage<WatchResponse> = client.unary(

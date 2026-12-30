@@ -174,6 +174,14 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `objectObjectionWindow`(request: Ghhud_V1_ObjectObjectionWindowRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ObjectObjectionWindowResponse>
 
+    /// The delegation brake's lift (specs/259): resume ends the pause
+    /// (FR-019) — re-enabling exactly the kinds the delegate config lists
+    /// (FR-021), nothing else — and takes no id: the act names itself.
+    /// Owner-only like the window's exits: the agent token can never lift
+    /// the brake that stops it.
+    @available(iOS 13, *)
+    func `resumeDelegation`(request: Ghhud_V1_ResumeDelegationRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ResumeDelegationResponse>
+
     /// Viewers. They open a terminal window on the hub's machine.
     @available(iOS 13, *)
     func `watch`(request: Ghhud_V1_WatchRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_WatchResponse>
@@ -456,6 +464,11 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `resumeDelegation`(request: Ghhud_V1_ResumeDelegationRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ResumeDelegationResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ResumeDelegation", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `watch`(request: Ghhud_V1_WatchRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_WatchResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/Watch", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -588,6 +601,7 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let finishEpic = Connect.MethodSpec(name: "FinishEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let approveObjectionWindow = Connect.MethodSpec(name: "ApproveObjectionWindow", service: "ghhud.v1.HubService", type: .unary)
             public static let objectObjectionWindow = Connect.MethodSpec(name: "ObjectObjectionWindow", service: "ghhud.v1.HubService", type: .unary)
+            public static let resumeDelegation = Connect.MethodSpec(name: "ResumeDelegation", service: "ghhud.v1.HubService", type: .unary)
             public static let watch = Connect.MethodSpec(name: "Watch", service: "ghhud.v1.HubService", type: .unary)
             public static let watchRun = Connect.MethodSpec(name: "WatchRun", service: "ghhud.v1.HubService", type: .unary)
             public static let openTranscript = Connect.MethodSpec(name: "OpenTranscript", service: "ghhud.v1.HubService", type: .unary)

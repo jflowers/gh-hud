@@ -119,6 +119,11 @@ func (d *fakeDisp) ObjectObjectionWindow(id, actor string) error {
 	return nil
 }
 
+func (d *fakeDisp) ResumeDelegation() error {
+	d.record("ResumeDelegation")
+	return nil
+}
+
 func (d *fakeDisp) OpenObjectionWindows() []dispatch.ObjectionWindow {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -745,6 +750,25 @@ func TestWindowExitsNameTheCaller(t *testing.T) {
 		if !slices.Contains(d.Calls(), c) {
 			t.Errorf("no %q in %v", c, d.Calls())
 		}
+	}
+}
+
+// TestResumeDelegationIsThin holds the brake's lift at the hub (specs/259,
+// FR-021): the command reaches the dispatcher — naming no actor, the
+// record keeping only {paused, at}, the who being the handler's gate —
+// and fails with ErrNoDispatch when the hub has no dispatcher, the same
+// floor every dispatch act takes.
+func TestResumeDelegationIsThin(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	if err := h.ResumeDelegation(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if calls := d.Calls(); !slices.Contains(calls, "ResumeDelegation") {
+		t.Errorf("calls = %v, want the lift handed to the dispatcher", calls)
+	}
+	if err := withItems(t, nil).ResumeDelegation(t.Context()); !errors.Is(err, ErrNoDispatch) {
+		t.Errorf("err = %v, want ErrNoDispatch", err)
 	}
 }
 

@@ -117,6 +117,9 @@ const (
 	// HubServiceObjectObjectionWindowProcedure is the fully-qualified name of the HubService's
 	// ObjectObjectionWindow RPC.
 	HubServiceObjectObjectionWindowProcedure = "/ghhud.v1.HubService/ObjectObjectionWindow"
+	// HubServiceResumeDelegationProcedure is the fully-qualified name of the HubService's
+	// ResumeDelegation RPC.
+	HubServiceResumeDelegationProcedure = "/ghhud.v1.HubService/ResumeDelegation"
 	// HubServiceWatchProcedure is the fully-qualified name of the HubService's Watch RPC.
 	HubServiceWatchProcedure = "/ghhud.v1.HubService/Watch"
 	// HubServiceWatchRunProcedure is the fully-qualified name of the HubService's WatchRun RPC.
@@ -271,6 +274,12 @@ type HubServiceClient interface {
 	// that agreed on the plan can never be the one to apply it.
 	ApproveObjectionWindow(context.Context, *connect.Request[v1.ApproveObjectionWindowRequest]) (*connect.Response[v1.ApproveObjectionWindowResponse], error)
 	ObjectObjectionWindow(context.Context, *connect.Request[v1.ObjectObjectionWindowRequest]) (*connect.Response[v1.ObjectObjectionWindowResponse], error)
+	// The delegation brake's lift (specs/259): resume ends the pause
+	// (FR-019) — re-enabling exactly the kinds the delegate config lists
+	// (FR-021), nothing else — and takes no id: the act names itself.
+	// Owner-only like the window's exits: the agent token can never lift
+	// the brake that stops it.
+	ResumeDelegation(context.Context, *connect.Request[v1.ResumeDelegationRequest]) (*connect.Response[v1.ResumeDelegationResponse], error)
 	// Viewers. They open a terminal window on the hub's machine.
 	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.Response[v1.WatchResponse], error)
 	WatchRun(context.Context, *connect.Request[v1.WatchRunRequest]) (*connect.Response[v1.WatchRunResponse], error)
@@ -547,6 +556,12 @@ func NewHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(hubServiceMethods.ByName("ObjectObjectionWindow")),
 			connect.WithClientOptions(opts...),
 		),
+		resumeDelegation: connect.NewClient[v1.ResumeDelegationRequest, v1.ResumeDelegationResponse](
+			httpClient,
+			baseURL+HubServiceResumeDelegationProcedure,
+			connect.WithSchema(hubServiceMethods.ByName("ResumeDelegation")),
+			connect.WithClientOptions(opts...),
+		),
 		watch: connect.NewClient[v1.WatchRequest, v1.WatchResponse](
 			httpClient,
 			baseURL+HubServiceWatchProcedure,
@@ -703,6 +718,7 @@ type hubServiceClient struct {
 	finishEpic             *connect.Client[v1.FinishEpicRequest, v1.FinishEpicResponse]
 	approveObjectionWindow *connect.Client[v1.ApproveObjectionWindowRequest, v1.ApproveObjectionWindowResponse]
 	objectObjectionWindow  *connect.Client[v1.ObjectObjectionWindowRequest, v1.ObjectObjectionWindowResponse]
+	resumeDelegation       *connect.Client[v1.ResumeDelegationRequest, v1.ResumeDelegationResponse]
 	watch                  *connect.Client[v1.WatchRequest, v1.WatchResponse]
 	watchRun               *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
 	openTranscript         *connect.Client[v1.OpenTranscriptRequest, v1.OpenTranscriptResponse]
@@ -878,6 +894,11 @@ func (c *hubServiceClient) ApproveObjectionWindow(ctx context.Context, req *conn
 // ObjectObjectionWindow calls ghhud.v1.HubService.ObjectObjectionWindow.
 func (c *hubServiceClient) ObjectObjectionWindow(ctx context.Context, req *connect.Request[v1.ObjectObjectionWindowRequest]) (*connect.Response[v1.ObjectObjectionWindowResponse], error) {
 	return c.objectObjectionWindow.CallUnary(ctx, req)
+}
+
+// ResumeDelegation calls ghhud.v1.HubService.ResumeDelegation.
+func (c *hubServiceClient) ResumeDelegation(ctx context.Context, req *connect.Request[v1.ResumeDelegationRequest]) (*connect.Response[v1.ResumeDelegationResponse], error) {
+	return c.resumeDelegation.CallUnary(ctx, req)
 }
 
 // Watch calls ghhud.v1.HubService.Watch.
@@ -1083,6 +1104,12 @@ type HubServiceHandler interface {
 	// that agreed on the plan can never be the one to apply it.
 	ApproveObjectionWindow(context.Context, *connect.Request[v1.ApproveObjectionWindowRequest]) (*connect.Response[v1.ApproveObjectionWindowResponse], error)
 	ObjectObjectionWindow(context.Context, *connect.Request[v1.ObjectObjectionWindowRequest]) (*connect.Response[v1.ObjectObjectionWindowResponse], error)
+	// The delegation brake's lift (specs/259): resume ends the pause
+	// (FR-019) — re-enabling exactly the kinds the delegate config lists
+	// (FR-021), nothing else — and takes no id: the act names itself.
+	// Owner-only like the window's exits: the agent token can never lift
+	// the brake that stops it.
+	ResumeDelegation(context.Context, *connect.Request[v1.ResumeDelegationRequest]) (*connect.Response[v1.ResumeDelegationResponse], error)
 	// Viewers. They open a terminal window on the hub's machine.
 	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.Response[v1.WatchResponse], error)
 	WatchRun(context.Context, *connect.Request[v1.WatchRunRequest]) (*connect.Response[v1.WatchRunResponse], error)
@@ -1355,6 +1382,12 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(hubServiceMethods.ByName("ObjectObjectionWindow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hubServiceResumeDelegationHandler := connect.NewUnaryHandler(
+		HubServiceResumeDelegationProcedure,
+		svc.ResumeDelegation,
+		connect.WithSchema(hubServiceMethods.ByName("ResumeDelegation")),
+		connect.WithHandlerOptions(opts...),
+	)
 	hubServiceWatchHandler := connect.NewUnaryHandler(
 		HubServiceWatchProcedure,
 		svc.Watch,
@@ -1539,6 +1572,8 @@ func NewHubServiceHandler(svc HubServiceHandler, opts ...connect.HandlerOption) 
 			hubServiceApproveObjectionWindowHandler.ServeHTTP(w, r)
 		case HubServiceObjectObjectionWindowProcedure:
 			hubServiceObjectObjectionWindowHandler.ServeHTTP(w, r)
+		case HubServiceResumeDelegationProcedure:
+			hubServiceResumeDelegationHandler.ServeHTTP(w, r)
 		case HubServiceWatchProcedure:
 			hubServiceWatchHandler.ServeHTTP(w, r)
 		case HubServiceWatchRunProcedure:
@@ -1710,6 +1745,10 @@ func (UnimplementedHubServiceHandler) ApproveObjectionWindow(context.Context, *c
 
 func (UnimplementedHubServiceHandler) ObjectObjectionWindow(context.Context, *connect.Request[v1.ObjectObjectionWindowRequest]) (*connect.Response[v1.ObjectObjectionWindowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ObjectObjectionWindow is not implemented"))
+}
+
+func (UnimplementedHubServiceHandler) ResumeDelegation(context.Context, *connect.Request[v1.ResumeDelegationRequest]) (*connect.Response[v1.ResumeDelegationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ghhud.v1.HubService.ResumeDelegation is not implemented"))
 }
 
 func (UnimplementedHubServiceHandler) Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.Response[v1.WatchResponse], error) {

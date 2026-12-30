@@ -583,13 +583,13 @@ func TestObjectionWindowPersist_EveryMutationRewritesTheFile(t *testing.T) {
 		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 			t.Fatalf("lines = %q, want none while frozen", msgs)
 		}
-		// The record the owner's resume writes (FR-021; T043 lands the
-		// command): the flag lifts and the lift is stamped.
+		// The owner's resume (FR-021) through ResumeDelegation itself:
+		// the flag lifts and the lift is stamped.
 		lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
-		d.mu.Lock()
-		d.delegationPaused = false
-		d.delegationPausedAt = lifted
-		d.mu.Unlock()
+		d.delegationClock = fixedClock{now: lifted}
+		if err := d.ResumeDelegation(); err != nil {
+			t.Fatalf("resume: %v", err)
+		}
 		// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, still
 		// quiet, and the thaw is what the registry now holds.
 		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
@@ -938,6 +938,178 @@ func TestPauseDelegation_FollowerNeverPauses(t *testing.T) {
 	if _, err := os.Stat(delegationPausePath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("%s exists, want none: a follower never writes the owner's state (FR-023)", delegationPauseName)
 	}
+}
+
+// TestResumeDelegation_LiftsTheBrakeDurable is FR-021's write half: a
+// resume rewrites the brake's record with paused:false and the lift's own
+// instant, stamped off the injected Clock, whole through atomicfile at
+// mode 0600 (FR-023) — the same record the pull wrote, so the file's
+// word, never its existence, is what a restart reads. The gate reads the
+// flag live: the refusal that held every delegated kind is gone the
+// moment the lift lands. Delete the persist and the file keeps the
+// pull's word; delete the assignments and the flag never lifts.
+func TestResumeDelegation_LiftsTheBrakeDurable(t *testing.T) {
+	t.Run("a lift writes {paused, at} whole, the brake off", func(t *testing.T) {
+		pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+		d := newTestDispatcher(t, "refuse")
+		d.delegationClock = fixedClock{now: pulled}
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		if refusal := d.delegatedPauseRefusal(); refusal != delegationPausedReason {
+			t.Fatalf("refusal after the pull = %q, want %q", refusal, delegationPausedReason)
+		}
+		d.delegationClock = fixedClock{now: lifted}
+		if err := d.ResumeDelegation(); err != nil {
+			t.Fatalf("resume: %v", err)
+		}
+		assertDelegationPause(t, d.opts.StateDir, delegationPauseRecord{Paused: false, At: lifted})
+		if refusal := d.delegatedPauseRefusal(); refusal != "" {
+			t.Errorf("refusal after the lift = %q, want none", refusal)
+		}
+	})
+
+	t.Run("a second lift re-stamps the record", func(t *testing.T) {
+		first := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+		second := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+		d := newTestDispatcher(t, "refuse")
+		d.delegationClock = fixedClock{now: first}
+		if err := d.ResumeDelegation(); err != nil {
+			t.Fatalf("resume: %v", err)
+		}
+		d.delegationClock = fixedClock{now: second}
+		if err := d.ResumeDelegation(); err != nil {
+			t.Fatalf("resume again: %v", err)
+		}
+		assertDelegationPause(t, d.opts.StateDir, delegationPauseRecord{Paused: false, At: second})
+	})
+}
+
+// TestResumeDelegation_SurvivesTheRestart holds SC-012 for the lift
+// (FR-021): the restart that must not clear a pause must not lose a
+// resume either. A hub that stops resumed leaves {paused:false, at} on
+// disk and boots resumed — the refusal stays gone — the pull's record
+// overwritten by the lift's, so the next hub reads the lift. Delete the
+// lift's persist and the restarted hub boots paused: only the owner's
+// resume clears the brake, and only durably.
+func TestResumeDelegation_SurvivesTheRestart(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{Root: t.TempDir(), Dirty: "refuse", StateDir: dir}
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	d1, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1.delegationClock = fixedClock{now: pulled}
+	if err := d1.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	d1.delegationClock = fixedClock{now: lifted}
+	if err := d1.ResumeDelegation(); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	assertDelegationPause(t, dir, delegationPauseRecord{Paused: false, At: lifted})
+	d1.Close()
+
+	// The hub over the same state dir boots resumed (SC-012): the
+	// restart keeps what only the owner's resume could write.
+	d2, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2.mu.Lock()
+	paused, at := d2.delegationPaused, d2.delegationPausedAt
+	d2.mu.Unlock()
+	if paused || !at.Equal(lifted) {
+		t.Fatalf("the restarted hub = paused:%t at:%v, want resumed at %v", paused, at, lifted)
+	}
+	if refusal := d2.delegatedPauseRefusal(); refusal != "" {
+		t.Errorf("refusal after the restart = %q, want none: a restart never re-holds a lifted brake", refusal)
+	}
+	d2.Close()
+}
+
+// TestResumeDelegation_AFailedWriteStillLiftsAndReports pins the lift's
+// failure stance (SC-012's discipline, the record's stance): when
+// delegation_pause.json cannot be written, the hub still runs resumed —
+// the flag was cleared before the write and is never re-set — and the
+// error comes back naming the file with its cause, so the owner learns a
+// restart would boot paused again. Only the restart loses what the file
+// never got.
+func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	d := newTestDispatcher(t, "refuse")
+	d.delegationClock = fixedClock{now: pulled}
+	if err := d.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	// A directory where the pause file was makes its rewrite fail (the
+	// rename lands on a directory) — the same blockage the pause failure
+	// test uses, moved into place after a successful pull so the lift
+	// has a held brake to fail on.
+	if err := os.Remove(delegationPausePath(d.opts.StateDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(delegationPausePath(d.opts.StateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.delegationClock = fixedClock{now: lifted}
+	err := d.ResumeDelegation()
+	if err == nil {
+		t.Fatalf("resume = nil, want the write to fail")
+	}
+	if !strings.Contains(err.Error(), delegationPauseName) {
+		t.Errorf("error = %v, want it to name %s", err, delegationPauseName)
+	}
+	if refusal := d.delegatedPauseRefusal(); refusal != "" {
+		t.Errorf("refusal after the failed write = %q, want none: the hub runs resumed whatever the disk did", refusal)
+	}
+}
+
+// TestResumeDelegation_FollowerNeverResumes pins the ownership half of
+// the lift (FR-023's "when hub owns dispatch"): a second gh-hud on the
+// same state dir never took the lock, so its resume answers errFollower,
+// clears no flag in its own memory, and writes nothing — a follower must
+// not lift a brake the owner holds, nor reach a file the owner would
+// overwrite. Delete the guard and the follower's resume rewrites the
+// owner's record.
+func TestResumeDelegation_FollowerNeverResumes(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{Root: t.TempDir(), Dirty: "refuse", StateDir: dir}
+	owner, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := owner.Owner(); !ok {
+		t.Fatal("the first dispatcher does not own dispatch")
+	}
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	owner.delegationClock = fixedClock{now: pulled}
+	if err := owner.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	assertDelegationPause(t, dir, delegationPauseRecord{Paused: true, At: pulled})
+	lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	follower, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	follower.delegationClock = fixedClock{now: lifted}
+	if err := follower.ResumeDelegation(); !errors.Is(err, errFollower) {
+		t.Fatalf("resume = %v, want errFollower: a follower never lifts the owner's brake", err)
+	}
+	follower.mu.Lock()
+	paused := follower.delegationPaused
+	follower.mu.Unlock()
+	if !paused {
+		t.Error("the follower's flag = false, want held: a refused resume clears nothing")
+	}
+	// The owner's record still says the brake is held at the pull's
+	// instant: the follower's refused resume reached no file (FR-023).
+	assertDelegationPause(t, dir, delegationPauseRecord{Paused: true, At: pulled})
 }
 
 // TestParseDelegationPause_OnlyAPlainRecordLiftsTheBrake pins the parse's

@@ -5,7 +5,9 @@ package main
 // time-bounded hold a delegated epic_plan sits in after a council agreed
 // to its plan; approve applies the plan at once, object closes the
 // window without applying (FR-012). windows lists the open holds — the
-// discovery path when the notification scrolled away.
+// discovery path when the notification scrolled away. resume lifts the
+// delegation brake (FR-021): the owner act that ends the pause (FR-019),
+// exactly the kinds the delegate config lists coming back.
 
 import (
 	"context"
@@ -21,6 +23,7 @@ import (
 const supervisorUsage = `usage: gh-hud supervisor windows               list the open objection windows
        gh-hud supervisor approve <window-id>   apply the plan the window holds, now
        gh-hud supervisor object <window-id>    close the window without applying
+       gh-hud supervisor resume                lift the delegation brake: only the kinds in delegate come back
 
 The window id is what the notification named, and gh-hud supervisor windows
 lists the open ones: epicPlan|<repo>|<planHash>.
@@ -59,6 +62,23 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		defer cancel()
 		return supervisorWindows(ctx, c, stdout, stderr)
 	}
+	// resume is the brake's lift (FR-021): no id to validate — the act
+	// names itself — so, like windows, it dials straight, keeping the
+	// exits' flow (validate the id, then dial) untouched below.
+	if cmd == "resume" {
+		if len(rest) != 0 {
+			fmt.Fprintln(stderr, "gh-hud supervisor resume: takes no arguments")
+			return 2
+		}
+		c, err := dialHub(hf)
+		if err != nil {
+			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return supervisorResume(ctx, c, stdout, stderr)
+	}
 	if cmd != "approve" && cmd != "object" {
 		fs.Usage()
 		return 2
@@ -96,6 +116,27 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 // rather than answering from a snapshot cached earlier.
 type supervisorReader interface {
 	Fetch(ctx context.Context) (hub.Snapshot, error)
+}
+
+// supervisorResumer is what gh-hud supervisor resume needs from the hub:
+// the one act it runs — a seam shaped like supervisorReader's, so the
+// command's own test needs no hub; a fake answers.
+type supervisorResumer interface {
+	ResumeDelegation(ctx context.Context) error
+}
+
+// supervisorResume lifts the delegation brake (specs/259, FR-021): the
+// owner act that ends the pause (FR-019). The line it prints carries the
+// boundedness the FR promises: what comes back is never the whole
+// delegation the pause stopped, but exactly the kinds the delegate
+// config lists — the config's word, not the resume's memory.
+func supervisorResume(ctx context.Context, c supervisorResumer, stdout, stderr io.Writer) int {
+	if err := c.ResumeDelegation(ctx); err != nil {
+		fmt.Fprintf(stderr, "gh-hud supervisor resume: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "delegation resumed: only the kinds in delegate run again")
+	return 0
 }
 
 // supervisorWindows lists the open objection windows (specs/259, T033):

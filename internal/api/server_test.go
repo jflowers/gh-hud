@@ -650,3 +650,69 @@ func TestWindowExits_ReachTheHubOverTheSocket(t *testing.T) {
 		}
 	}
 }
+
+// TestResumeDelegation_RunOnlyAsTheVouchedOwner holds the brake's lift
+// to its owner (specs/259, FR-021): the agent token is denied twice
+// over — the listener's partition and this gate, the brake being what
+// stops delegated agents — and a caller no listener vouched for is
+// denied too, so a refused call never reaches the backend.
+func TestResumeDelegation_RunOnlyAsTheVouchedOwner(t *testing.T) {
+	for _, tc := range []struct {
+		who  string
+		code connect.Code // 0: the call goes through
+	}{
+		{hub.CallerOwner, 0},
+		{hub.CallerAgent, connect.CodePermissionDenied},
+		{"", connect.CodePermissionDenied},
+	} {
+		fake := &hubtest.Fake{}
+		s := &Server{b: fake}
+		_, err := s.ResumeDelegation(callAs(t.Context(), tc.who), connect.NewRequest(&pb.ResumeDelegationRequest{}))
+		if tc.code == 0 {
+			if err != nil {
+				t.Fatalf("owner: %v", err)
+			}
+			if fake.Called("ResumeDelegation") != 1 {
+				t.Errorf("owner: backend calls = %v", fake.Calls)
+			}
+			continue
+		}
+		if got := connect.CodeOf(err); got != tc.code {
+			t.Errorf("caller %q: code %v, want %v (%v)", tc.who, got, tc.code, err)
+		}
+		if fake.Called("ResumeDelegation") != 0 {
+			t.Errorf("caller %q: the denied call reached the hub: %v", tc.who, fake.Calls)
+		}
+	}
+}
+
+// TestResumeDelegation_KeepsTheHubsErrorWords pins the judgment the lift
+// keeps: unlike the window's sentinel floor, the brake's refusals — a
+// follower's, a persist that failed — ride Unknown with the hub's own
+// sentence, so a client can only show it, never branch on it.
+func TestResumeDelegation_KeepsTheHubsErrorWords(t *testing.T) {
+	follower := errors.New("another gh-hud owns dispatch (pid 4242): dispatch from that one")
+	fake := &hubtest.Fake{Err: follower}
+	s := &Server{b: fake}
+	_, err := s.ResumeDelegation(callAs(t.Context(), hub.CallerOwner), connect.NewRequest(&pb.ResumeDelegationRequest{}))
+	if got := connect.CodeOf(err); got != connect.CodeUnknown {
+		t.Errorf("code = %v, want Unknown keeping the hub's words (%v)", got, err)
+	}
+	if !strings.Contains(err.Error(), "another gh-hud owns dispatch") {
+		t.Errorf("error = %v, want the hub's own sentence kept", err)
+	}
+}
+
+// TestResumeDelegation_ReachTheHubOverTheSocket covers the hub's own
+// front door: the socket vouches the owner, the lift reaches the backend
+// whole, and the client method carries it (client.go).
+func TestResumeDelegation_ReachTheHubOverTheSocket(t *testing.T) {
+	fake := &hubtest.Fake{}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	if err := c.ResumeDelegation(t.Context()); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if fake.Called("ResumeDelegation") != 1 {
+		t.Errorf("no %q in %v", "ResumeDelegation", fake.Calls)
+	}
+}

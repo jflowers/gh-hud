@@ -591,6 +591,25 @@ func (h *Hub) ObjectObjectionWindow(ctx context.Context, id string) error {
 	return h.windowCmd(ctx, func(d Dispatcher, who string) error { return d.ObjectObjectionWindow(id, who) })
 }
 
+// ResumeDelegation is FR-021's lift of the emergency brake: the owner act
+// that ends the pause PauseDelegation set. Thin by design (AP-002) — the
+// dispatcher owns the flag, the record, the guards and the window's thaw;
+// the hub owns the publish, uniform with every act that moves dispatch
+// state, though the brake is not in the snapshot yet — T046 adds that
+// field, FR-024 keeping proto changes additive. The context rides unused:
+// no actor names the lift, the record keeping only {paused, at}.
+func (h *Hub) ResumeDelegation(_ context.Context) error {
+	d, err := h.disp()
+	if err != nil {
+		return err
+	}
+	if err := d.ResumeDelegation(); err != nil {
+		return err
+	}
+	h.publish()
+	return nil
+}
+
 // Unqueue removes a task from your queue.
 func (h *Hub) Unqueue(_ context.Context, task dispatch.Task, ref string) error {
 	d, err := h.disp()

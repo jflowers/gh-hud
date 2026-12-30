@@ -182,6 +182,15 @@ public interface HubServiceClientInterface {
   public suspend fun objectObjectionWindow(request: ObjectObjectionWindowRequest, headers: Headers = emptyMap()): ResponseMessage<ObjectObjectionWindowResponse>
 
   /**
+   *  The delegation brake's lift (specs/259): resume ends the pause
+   *  (FR-019) — re-enabling exactly the kinds the delegate config lists
+   *  (FR-021), nothing else — and takes no id: the act names itself.
+   *  Owner-only like the window's exits: the agent token can never lift
+   *  the brake that stops it.
+   */
+  public suspend fun resumeDelegation(request: ResumeDelegationRequest, headers: Headers = emptyMap()): ResponseMessage<ResumeDelegationResponse>
+
+  /**
    *  Viewers. They open a terminal window on the hub's machine.
    */
   public suspend fun watch(request: WatchRequest, headers: Headers = emptyMap()): ResponseMessage<WatchResponse>
