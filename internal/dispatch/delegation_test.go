@@ -280,6 +280,67 @@ func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
 	}
 }
 
+// TestShouldDelegate_ThePausedBrakeHoldsEveryKind pins FR-019's gate leg:
+// while the emergency brake holds, no verdict settles anything, so the
+// strongest grant the owner can give — every delegable kind listed, the
+// council unanimous for the proposal's own choice — waits for the owner
+// exactly as a kind the list leaves out does. That is what "every
+// delegated kind behaves as non-delegated" means at the gate (spec
+// US5 #1): the council may still convene and its agreement may still be
+// recorded, but ShouldDelegate answers false, so the apply never routes
+// (FR-020's first half). The brake is read live under its mutex — the
+// same flag PauseDelegation pulls and a restart reloads — and the
+// control row proves the hold is the brake alone: the same grant
+// settles the moment it lifts. Delete the leg and every paused row
+// answers true.
+func TestShouldDelegate_ThePausedBrakeHoldsEveryKind(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		paused bool
+		kind   string
+		want   bool
+	}{
+		{
+			name:   "the brake holds the strongest link_fix grant",
+			paused: true,
+			kind:   "link_fix",
+			want:   false,
+		},
+		{
+			name:   "the brake holds the strongest wrap_up grant",
+			paused: true,
+			kind:   "wrap_up",
+			want:   false,
+		},
+		{
+			name:   "the brake holds the strongest epic_plan grant",
+			paused: true,
+			kind:   "epic_plan",
+			want:   false,
+		},
+		{
+			name:   "the same grant settles once the brake lifts",
+			paused: false,
+			kind:   "link_fix",
+			want:   true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+				DelegationConfig: config.DelegationConfig{Delegate: []string{"link_fix", "wrap_up", "epic_plan"}},
+			}}}
+			d.mu.Lock()
+			d.delegationPaused = tc.paused
+			d.mu.Unlock()
+			got := d.ShouldDelegate(tc.kind, councilVerdictAgreed, tc.kind)
+			if got != tc.want {
+				t.Errorf("ShouldDelegate(%q, agreed, %q) while paused=%t = %t, want %t",
+					tc.kind, tc.kind, tc.paused, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestDelegateSupKinds_MapsTheOwnersList pins the translation the convene
 // gate runs on: every name the config vocabulary allows maps onto the
 // supervisor kind whose run settles its decisions, and nothing else does —
@@ -1517,6 +1578,105 @@ func TestDelegatedEscalateStaysWithOwner(t *testing.T) {
 		}
 		if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 			t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+		}
+	})
+}
+
+// TestPauseStopsAll is quickstart §10, US5 #4's acceptance scenario over
+// both delegated kinds at the values the spec names, with the brake
+// pulled through the production path (PauseDelegation) before the run
+// and the council unanimous for the proposal's own choice — the
+// strongest grant the owner can give, held by the brake. While it
+// holds, the gate answers false, so every delegated kind behaves as
+// non-delegated (FR-019): the link_fix case waits for the owner with
+// the exact fix ref in front of them — pending, the agreement recorded,
+// nothing settled, nothing spent — and the wrap-up epic never opens
+// while Wrap Up First… stays the owner's to tap, the filing note alone
+// in the feed. An agreement is not authority while paused: the verdict
+// rides the proposal and causes no apply (FR-020's first half). Delete
+// the gate's brake leg and both arms flip: the link_fix proposal comes
+// back refused carrying the pause reason, and the wrap-up feed grows
+// the didn't-open note.
+func TestPauseStopsAll(t *testing.T) {
+	t.Run("a paused unanimous link_fix council leaves acme/app#42 with the owner", func(t *testing.T) {
+		// The reviewer answers agree with each other, so which parallel
+		// run pops which queued answer cannot change the outcome.
+		f := &fakeSupervisor{answers: [][]byte{
+			answer(map[string]any{"case": appCase, "kind": "link_fix", "fix_pr": 42, "summary": "#42 bumps the dependency; its OSV run passes"}),
+			answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:42"}}),
+			answer(map[string]any{"choice": "link_fix", "reason": "no declarative source, no in-flight work", "evidence": []string{"issue:1"}}),
+		}}
+		d := councilRunSetup(t, "propose", f.run)
+		delegate(t, d, string(DecideLinkFix))
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		a, _, items := specLinkFixItems()
+		d.AutoMerge(context.Background(), items)
+		p := settled(t, d)
+		if p.Status != ProposalPending {
+			t.Fatalf("proposal = %+v, want pending: an agreement the brake holds behaves as a non-delegated kind and never applies (US5 #1, #4)", p)
+		}
+		if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+			t.Fatalf("council verdict = %+v, want the agreement recorded on the proposal", p.CouncilVerdict)
+		}
+		if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "approve: fix in #42?" {
+			t.Errorf("stage = %+v, want the owner asked", st)
+		}
+		if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+			t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+		}
+		assertNoDelegationLedgers(t, d.opts.StateDir)
+	})
+	t.Run("a paused unanimous wrap_up council leaves the epic unopened", func(t *testing.T) {
+		f := &fakeSupervisor{answers: [][]byte{
+			answer(map[string]any{"kind": "wrap_up", "issues": []int{10, 11}, "summary": "they finish what v0.9.0 needs"}),
+			answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:10"}}),
+			answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:11"}}),
+		}}
+		d, g, c, rc := specReleaseSetup(t, f.run)
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		d.runReleaseCase(c, rc)
+
+		d.mu.Lock()
+		ps := append([]Proposal(nil), d.proposals...)
+		notes := append([]string(nil), d.supNotes...)
+		d.mu.Unlock()
+		if len(ps) != 1 || ps[0].Status != ProposalApplied {
+			t.Fatalf("proposals = %+v, want the one wrap-up proposal filed as release proposals always are", ps)
+		}
+		p := ps[0]
+		if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != string(CaseActionWrapUp) {
+			t.Fatalf("council verdict = %+v, want the agreement recorded on the proposal", p.CouncilVerdict)
+		}
+		// Nothing applied: no epic, no posts, nothing spent, nothing
+		// settled, and the wrap-up action still stands for the owner
+		// to tap.
+		if e := d.Epics(); len(e) != 0 {
+			t.Errorf("epics = %+v, want none: the held wrap-up opened nothing", e)
+		}
+		if len(g.posts) != 0 {
+			t.Errorf("posts = %q, want none: the held wrap-up posted nothing", g.posts)
+		}
+		if len(p.Decision.Actions) != 2 {
+			t.Fatalf("decision = %+v, want the wrap-up and release actions still standing", p.Decision)
+		}
+		if act := p.Decision.Actions[0]; act.Kind != CaseActionWrapUp ||
+			!slices.Equal(act.PRNumbers, []int64{10, 11}) || act.Tag != "v0.9.0" {
+			t.Errorf("wrap-up action = %+v, want Wrap Up First… still the owner's to tap", act)
+		}
+		if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+			t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+		}
+		assertNoDelegationLedgers(t, d.opts.StateDir)
+		// The feed says the filing alone: the didn't-open note a
+		// refused apply appends is what the gate's brake leg prevents,
+		// so one note is the brake holding at the gate.
+		if len(notes) != 1 ||
+			notes[0] != "release due for acme/app: Wrap up #10, #11 first, then release: they finish what v0.9.0 needs" {
+			t.Errorf("notes = %q, want the filing alone: the brake held the apply at the gate", notes)
 		}
 	})
 }

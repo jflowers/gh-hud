@@ -17,9 +17,10 @@ import (
 // never applies at once but opens the objection window
 // (objection_window.go) instead, and a kind not listed stays with the
 // owner whatever the verdict says. This file holds the gate —
-// IsDelegable over the configured set, ShouldDelegate over the verdict
-// and choice — and the ApplyGuard that bounds every delegated apply
-// before anything moves: the pause check first, then the live-facts
+// IsDelegable over the configured set, ShouldDelegate over the brake,
+// the verdict and the choice — and the ApplyGuard that bounds every
+// delegated apply before anything moves: the pause check first, then the
+// live-facts
 // re-check against the facts the proposal was built on, then the
 // per-repo daily cap (five applies per calendar day) and the
 // once-per-case-until-facts-change cap, evaluated in that order under
@@ -46,7 +47,7 @@ import (
 // deliberately opted in — the gate answers the opt-in alone, never
 // whether the council agreed (ShouldDelegate, FR-006), whether the
 // caps permit the apply (ApplyGuard, FR-014..018) or whether pause
-// holds (FR-019).
+// holds (ShouldDelegate and the ApplyGuard, FR-019).
 func (d *Dispatcher) IsDelegable(kind string) bool {
 	return slices.Contains(d.o().Supervisor.Delegate, kind)
 }
@@ -54,8 +55,21 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 // ShouldDelegate is FR-006's gate: whether this one council verdict may
 // settle this one proposal without the owner — the verdict half of
 // delegation, on top of the IsDelegable opt-in, which answers the owner's
-// list alone. True needs every leg to hold. The owner listed kind in
-// delegate (IsDelegable, FR-001): a kind the list leaves out escalates
+// list alone. True needs every leg to hold, and the emergency brake comes
+// first (FR-019, spec US5): while the brake holds, no verdict settles
+// anything — every delegated kind behaves as non-delegated, so the
+// strongest grant the owner can give, a listed kind over a council
+// unanimous for the proposal's own choice, waits for the owner exactly
+// as a kind the list leaves out does, and an agreement reached while
+// paused stays the proposal's recorded verdict alone (FR-020's first
+// half: council agreement causes no apply). The brake is read live
+// through the same predicate the guard runs (delegationPausedNow),
+// under the mutex a pull or a restart-load writes it under, so a pull
+// between two proposals holds the second — and the guard still runs the
+// same check first in its own order, because a brake pulled between
+// this gate and the apply must hold the apply too. Then the owner listed
+// kind in delegate (IsDelegable, FR-001): a kind the list leaves out
+// escalates
 // whatever the verdict says — the spec's edge case about a case of a
 // new kind arriving over a full delegate list — so even a council that
 // agreed on it settles nothing (FR-002). The verdict is agreed: an
@@ -74,14 +88,15 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 // fail closed: another kind's name, or the never-delegable release
 // action a wrap_up proposal carries beside it. Admitting a verdict is
 // not the apply: the ApplyGuard still bounds every delegated apply
-// before anything moves (FR-014..018) and pause still stops everything
-// (FR-019), while epic_plan — whose reviewers hold plan stances
+// before anything moves (FR-014..018), while epic_plan — whose
+// reviewers hold plan stances
 // (councilPlanChoices), never their kind's name — routes through the
 // objection window (FR-010, objection_window.go) instead of this
 // immediate gate. The kinds this gate routes are the applicable ones
-// FR-006 names: link_fix and wrap_up.
+// FR-006 names: link_fix and wrap_up. The caller holds no locks; the
+// brake read takes its own.
 func (d *Dispatcher) ShouldDelegate(kind string, verdict CouncilVerdictKind, choice string) bool {
-	return d.IsDelegable(kind) && verdict.delegates() && choice == kind
+	return !d.delegationPausedNow() && d.IsDelegable(kind) && verdict.delegates() && choice == kind
 }
 
 // delegatedKindEpicPlan is the third name in the owner's [supervisor]
@@ -258,15 +273,21 @@ type ApplyGuard struct {
 // every delegated kind waits for the owner until the owner resumes — so
 // the note on a refused proposal says who is holding the apply and what
 // has to happen before delegation settles anything again. Pause outranks
-// every other condition: it is the first leg the serialized seam runs,
-// exactly as the data model's evaluation order fixes.
+// every other condition: it is the first leg both the gate and the
+// serialized seam run, exactly as the data model's evaluation order
+// fixes.
 const delegationPausedReason = "delegation is paused (every delegated kind waits for the owner until the owner resumes)"
 
 // delegatedPauseRefusal is FR-019's emergency brake, the first leg of the
 // ApplyGuard every delegated apply runs before anything else: while the
-// pause flag is set, every delegated kind behaves as non-delegated —
-// council agreement applies nothing — and the case waits for the owner
-// carrying the reason. It returns "" when delegation is running and
+// brake holds, every delegated kind behaves as non-delegated — council
+// agreement applies nothing — and the case waits for the owner carrying
+// the reason. Most paused applies never reach it: ShouldDelegate reads
+// the same flag through the same predicate and refuses the gate first,
+// so this leg is the catch for the one race the gate cannot close — a
+// brake pulled between the gate's read and the apply — and leg one of
+// the order the data model fixes stays leg one whatever reaches the
+// seam. It returns "" when delegation is running and
 // delegationPausedReason when it isn't. The flag is durable until an
 // explicit resume (FR-020, delegation_pause.json), so a restart never
 // clears it; the file's own wiring is the pause subsystem's
@@ -274,12 +295,25 @@ const delegationPausedReason = "delegation is paused (every delegated kind waits
 // the resume that lifts it is FR-021's). The caller holds no locks; the
 // flag read takes its own.
 func (d *Dispatcher) delegatedPauseRefusal() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.delegationPaused {
+	if d.delegationPausedNow() {
 		return delegationPausedReason
 	}
 	return ""
+}
+
+// delegationPausedNow is the brake's one line of truth: whether the
+// emergency brake holds right now (FR-019), read under the mutex the
+// pull and the restart-load write it under. Both of the brake's readers
+// go through it — ShouldDelegate's first leg, which makes every
+// delegated kind behave as non-delegated while it holds, and
+// delegatedPauseRefusal, the ApplyGuard's first leg, which refuses the
+// applies that raced past the gate — so the gate and the guard can never
+// disagree about whether delegation is running. The caller holds no
+// locks.
+func (d *Dispatcher) delegationPausedNow() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.delegationPaused
 }
 
 // factsChangedReason is the refusal a moved-facts apply carries
