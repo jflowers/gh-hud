@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -1152,5 +1153,281 @@ func TestOpenObjectionWindow_NoHookLogsTheWarning(t *testing.T) {
 	want := "dispatch: objection window epicPlan|acme/app|1a2b3c4d opened with no notification path wired: the owner was not told it opened"
 	if len(logs) != 1 || logs[0] != want {
 		t.Errorf("logs = %q, want the one warning:\n%s", logs, want)
+	}
+}
+
+// The exits (FR-012): what the fixtures every exit test builds on look
+// like — an enrolled epic whose plan waits for approval, a window over
+// that plan in the state the test names — and the live copies the
+// assertions read back. No epic is reading and no clock is moving: the
+// seeds go straight in under the dispatcher's mutex, so nothing here
+// waits on time.
+
+// withWindowAndEpic seeds what the exits act on: an enrolled epic whose
+// plan waits for approval (StatePlanned — nothing applied yet), and a
+// window over that plan in the state the test names. The window is the
+// pinned example every window test shares (epicPlan|acme/app|1a2b3c4d);
+// planHash names the plan the epic actually carries, so a test that
+// wants the two apart — a plan that changed underneath the window —
+// passes a different hash than the window holds.
+func withWindowAndEpic(d *Dispatcher, state WindowState, planHash string) ObjectionWindow {
+	w := ObjectionWindow{
+		ID:              objectionWindowID("acme/app", "1a2b3c4d"),
+		EpicRef:         "acme/app#7",
+		Repo:            "acme/app",
+		PlanHash:        "1a2b3c4d",
+		OpenedAt:        time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC),
+		CountedDuration: 4 * time.Hour,
+		State:           state,
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.epics = append(d.epics, epic.Epic{
+		Ref:       w.EpicRef,
+		Title:     "The epic",
+		State:     epic.StatePlanned,
+		CheckedAt: time.Now(),
+		Plan:      &epic.Plan{ID: planHash, Nodes: []epic.Node{node(1, epic.NodeReady)}},
+	})
+	d.objectionWindows = append(d.objectionWindows, w)
+	return w
+}
+
+// windowInStore returns the registered window's live copy.
+func windowInStore(d *Dispatcher, id string) (ObjectionWindow, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, w := range d.objectionWindows {
+		if w.ID == id {
+			return w, true
+		}
+	}
+	return ObjectionWindow{}, false
+}
+
+// epicInStore returns the enrolled epic's live copy, without waiting on
+// a read: the window tests seed epics directly, so none are reading.
+func epicInStore(d *Dispatcher, ref string) (epic.Epic, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, e := range d.epics {
+		if e.Ref == ref {
+			return e, true
+		}
+	}
+	return epic.Epic{}, false
+}
+
+// TestWindowDecision_RendersTheOwnersAct pins the Decision field's
+// shape (data-model.md ObjectionWindow.decision): "<verb> by <actor>
+// at <RFC3339 UTC>" — the act, who did it, and when, in the one form
+// every reader of the record parses. The moment is the example the JSON
+// round-trip test carries, so builder and round-trip agree on the same
+// string, and a zone off UTC still records the same instant in UTC.
+func TestWindowDecision_RendersTheOwnersAct(t *testing.T) {
+	at := time.Date(2026, 12, 30, 8, 15, 0, 0, time.UTC)
+	if got := windowDecision("object", "jflowers", at); got != "object by jflowers at 2026-12-30T08:15:00Z" {
+		t.Errorf("windowDecision = %q, want %q", got, "object by jflowers at 2026-12-30T08:15:00Z")
+	}
+	if got := windowDecision("approve", "owner", at.In(time.FixedZone("behind", -5*3600))); got != "approve by owner at 2026-12-30T08:15:00Z" {
+		t.Errorf("windowDecision in a zone = %q, want the UTC rendering %q", got, "approve by owner at 2026-12-30T08:15:00Z")
+	}
+}
+
+// TestApproveObjectionWindow_AppliesThePlanAtOnce holds FR-012's first
+// exit whole: an open window the owner approves applies its plan
+// immediately — counted hours or not — and every record the act touches
+// says so, in one motion. The epic is the apply's target (ApproveEpic's
+// own path: the plan approved, the epic set going); the window is the
+// hold being lifted (state approved, the act recorded with who and
+// when); the settlement is the 258 entry the apply owes — the council
+// settled it, as an applied, on the case the window's plan names, with
+// the applied decision carrying the delegated kind — and all three
+// commit together. Delete the apply, the flip or the settlement and a
+// check fails.
+func TestApproveObjectionWindow_AppliesThePlanAtOnce(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	at := time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: at}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+
+	if err := d.ApproveObjectionWindow(w.ID, "owner"); err != nil {
+		t.Fatalf("approve %s: %v", w.ID, err)
+	}
+	got, ok := windowInStore(d, w.ID)
+	if !ok || got.State != WindowStateApproved {
+		t.Fatalf("window = %+v, want approved", got)
+	}
+	if want := "approve by owner at " + at.Format(time.RFC3339); got.Decision != want {
+		t.Errorf("Decision = %q, want %q", got.Decision, want)
+	}
+	e, ok := epicInStore(d, w.EpicRef)
+	if !ok || e.Approved == nil || e.ApprovedPlan != w.PlanHash || e.State != epic.StateApproved {
+		t.Errorf("epic = %+v, want plan %s approved", e, w.PlanHash)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the window's settlement: %+v", len(entries), entries)
+	}
+	e0 := entries[0]
+	if want := caseID(CaseKind(delegatedKindEpicPlan), w.Repo, w.PlanHash); e0.CaseID != want || e0.Kind != CaseKind(delegatedKindEpicPlan) {
+		t.Errorf("entry case = %s (%s), want %s: the window's plan under the delegated kind, not the window's own id", e0.CaseID, e0.Kind, want)
+	}
+	if e0.SettledBy != SettledByCouncil || e0.Settlement != SettlementApplied {
+		t.Errorf("entry = settled by %s as %s, want %s as %s", e0.SettledBy, e0.Settlement, SettledByCouncil, SettlementApplied)
+	}
+	if e0.Proposal != nil {
+		t.Errorf("entry proposal = %+v, want none: no proposal framed the window", e0.Proposal)
+	}
+	if e0.Applied == nil || e0.Applied.Kind != DecisionKind(delegatedKindEpicPlan) || e0.Applied.Case != e0.CaseID {
+		t.Errorf("applied = %+v, want the %s decision on %s", e0.Applied, delegatedKindEpicPlan, e0.CaseID)
+	}
+	if e0.Applied != nil && !e0.Applied.Decided.Equal(at) {
+		t.Errorf("applied decided at %s, want the clock's %s", e0.Applied.Decided, at)
+	}
+}
+
+// TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen holds the
+// approve's fail-closed half: the apply is ApproveEpic's own, and a
+// guard that refuses — here a plan that changed underneath the window —
+// settles nothing. The window stays open with no decision recorded, the
+// epic stays unapproved and the log stays empty, so the owner can
+// reread, retry or object; nothing half-applied.
+func TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
+	w := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
+
+	err := d.ApproveObjectionWindow(w.ID, "owner")
+	if err == nil || !strings.Contains(err.Error(), "plan changed") {
+		t.Fatalf("approve over a changed plan: %v, want the refusal", err)
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" {
+		t.Errorf("window = %+v, want still open with no decision", got)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the refused approve applied anyway: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the refused approve settled something: %+v", entries)
+	}
+}
+
+// TestWindowExits_GuardsRefuseClean holds the guard floor both exits
+// run before anything settles: the id's bounds first — a malformed id
+// never reads a record — then the window's existence, then its open
+// state, each refusal with its own sentinel, and none of them touching
+// the window, the epic or the log. A window past its exits answers its
+// state — first act wins, the same rule a case action's claim takes.
+func TestWindowExits_GuardsRefuseClean(t *testing.T) {
+	for _, act := range []struct {
+		name string
+		run  func(d *Dispatcher, id string) error
+	}{
+		{"approve", func(d *Dispatcher, id string) error { return d.ApproveObjectionWindow(id, "owner") }},
+		{"object", func(d *Dispatcher, id string) error { return d.ObjectObjectionWindow(id, "owner") }},
+	} {
+		t.Run(act.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				id    string
+				state WindowState // the seeded window's state; "" is open
+				want  error
+			}{
+				{"empty id", "", "", ErrBadWindowID},
+				{"an epic ref, not a window id", "acme/app#7", "", ErrBadWindowID},
+				{"the kind's case id, not the window id", "epic_plan|acme/app|1a2b3c4d", "", ErrBadWindowID},
+				{"the prefix lower-cased", "epicplan|acme/app|1a2b3c4d", "", ErrBadWindowID},
+				{"missing the plan hash", "epicPlan|acme/app|", "", ErrBadWindowID},
+				{"a control character in it", "epicPlan|acme/app|1a2b\n3c4d", "", ErrBadWindowID},
+				{"a window this hub never opened", "epicPlan|acme/other|ffff", "", ErrUnknownWindow},
+				{"already objected", "epicPlan|acme/app|1a2b3c4d", WindowStateObjected, ErrWindowNotOpen},
+				{"already approved", "epicPlan|acme/app|1a2b3c4d", WindowStateApproved, ErrWindowNotOpen},
+				{"already elapsed", "epicPlan|acme/app|1a2b3c4d", WindowStateElapsed, ErrWindowNotOpen},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					d := newTestDispatcher(t, "refuse")
+					state := tc.state
+					if state == "" {
+						state = WindowStateOpen
+					}
+					w := withWindowAndEpic(d, state, "1a2b3c4d")
+					if err := act.run(d, tc.id); !errors.Is(err, tc.want) {
+						t.Fatalf("%s %q: %v, want %v", act.name, tc.id, err, tc.want)
+					}
+					if got, ok := windowInStore(d, w.ID); !ok || got != w {
+						t.Errorf("the refusal touched the window: %+v, want %+v", got, w)
+					}
+					if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+						t.Errorf("the refusal applied the plan anyway: %+v", e)
+					}
+					if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+						t.Errorf("the refusal settled something: %+v", entries)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestObjectObjectionWindow_ClosesWithoutApplying holds FR-012's second
+// exit whole: the owner objects, and the window closes with nothing
+// applied — FR-013's promise kept on the owner's side of it. The act is
+// the window's own record (who objected, when), the epic never hears
+// about it (the plan still waits), and the decision log stays empty: an
+// object settles nothing (T034).
+func TestObjectObjectionWindow_ClosesWithoutApplying(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	at := time.Date(2026, 12, 31, 8, 15, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: at}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+
+	if err := d.ObjectObjectionWindow(w.ID, "jflowers"); err != nil {
+		t.Fatalf("object %s: %v", w.ID, err)
+	}
+	got, ok := windowInStore(d, w.ID)
+	if !ok || got.State != WindowStateObjected {
+		t.Fatalf("window = %+v, want objected", got)
+	}
+	if want := "object by jflowers at " + at.Format(time.RFC3339); got.Decision != want {
+		t.Errorf("Decision = %q, want %q", got.Decision, want)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil || e.State == epic.StateApproved {
+		t.Errorf("the object applied something: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the log holds %+v, want nothing: an object settles nothing", entries)
+	}
+}
+
+// TestWindowExits_FollowerRefuses holds the ownership half of the
+// exits: a gh-hud that doesn't own dispatch never settles a window,
+// whatever id it's handed — the refusal names the owner, and nothing
+// the follower holds moves. The windows live in the owner's process
+// alone, so a follower's act can only ever be a refusal.
+func TestWindowExits_FollowerRefuses(t *testing.T) {
+	dir := t.TempDir()
+	owner, err := New(Options{Root: t.TempDir(), StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := owner.Owner(); !ok {
+		t.Fatal("the first dispatcher does not own dispatch")
+	}
+	follower, err := New(Options{Root: t.TempDir(), StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := withWindowAndEpic(follower, WindowStateOpen, "1a2b3c4d")
+	for name, run := range map[string]func(string) error{
+		"approve": func(id string) error { return follower.ApproveObjectionWindow(id, "owner") },
+		"object":  func(id string) error { return follower.ObjectObjectionWindow(id, "owner") },
+	} {
+		if err := run(w.ID); !errors.Is(err, errFollower) {
+			t.Errorf("follower %s: %v, want the follower refusal", name, err)
+		}
+	}
+	if got, _ := windowInStore(follower, w.ID); got != w {
+		t.Errorf("the follower's window moved: %+v, want %+v", got, w)
 	}
 }

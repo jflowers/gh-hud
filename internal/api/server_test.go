@@ -541,3 +541,112 @@ func TestListDecisions_MapsTheBoundsRefusalToItsCode(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowExits_RunOnlyAsTheVouchedOwner holds the gate both window
+// exits owe (specs/259, FR-012): the owner's verdict decides first —
+// the agent token that read the hub can never settle a window, and a
+// caller no listener vouched for is denied too — so a refused call
+// never reaches the backend. First act wins the same floor the case
+// actions gate on (FR-018).
+func TestWindowExits_RunOnlyAsTheVouchedOwner(t *testing.T) {
+	const id = "epicPlan|acme/r|p1"
+	for _, act := range []struct {
+		name string
+		call string // the line the Fake records
+		run  func(*Server, context.Context) error
+	}{
+		{"approve", "ApproveObjectionWindow", func(s *Server, ctx context.Context) error {
+			_, err := s.ApproveObjectionWindow(ctx, connect.NewRequest(&pb.ApproveObjectionWindowRequest{Id: id}))
+			return err
+		}},
+		{"object", "ObjectObjectionWindow", func(s *Server, ctx context.Context) error {
+			_, err := s.ObjectObjectionWindow(ctx, connect.NewRequest(&pb.ObjectObjectionWindowRequest{Id: id}))
+			return err
+		}},
+	} {
+		for _, tc := range []struct {
+			who  string
+			code connect.Code // 0: the call goes through
+		}{
+			{hub.CallerOwner, 0},
+			{hub.CallerAgent, connect.CodePermissionDenied},
+			{"", connect.CodePermissionDenied},
+		} {
+			fake := &hubtest.Fake{}
+			s := &Server{b: fake}
+			err := act.run(s, callAs(t.Context(), tc.who))
+			if tc.code == 0 {
+				if err != nil {
+					t.Fatalf("%s owner: %v", act.name, err)
+				}
+				if fake.Called(act.call+" "+id) != 1 {
+					t.Errorf("%s owner: backend calls = %v", act.name, fake.Calls)
+				}
+				continue
+			}
+			if got := connect.CodeOf(err); got != tc.code {
+				t.Errorf("%s caller %q: code %v, want %v (%v)", act.name, tc.who, got, tc.code, err)
+			}
+			if fake.Called(act.call) != 0 {
+				t.Errorf("%s caller %q: the denied call reached the hub: %v", act.name, tc.who, fake.Calls)
+			}
+		}
+	}
+}
+
+// TestWindowExits_MapEachGuardToItsCode holds the floor each window
+// sentinel takes (contracts/hub-api.md, specs/259): a malformed id
+// INVALID_ARGUMENT, an unknown window NOT_FOUND, a window past its
+// exits FAILED_PRECONDITION — and the apply's own refusal keeps the
+// dispatcher's words under the Unknown a client can only show.
+func TestWindowExits_MapEachGuardToItsCode(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code connect.Code
+	}{
+		{fmt.Errorf("%w: want epicPlan|<repo>|<planHash> (id: \"acme/app#7\")", dispatch.ErrBadWindowID), connect.CodeInvalidArgument},
+		{dispatch.ErrUnknownWindow, connect.CodeNotFound},
+		{fmt.Errorf("%w: it's objected", dispatch.ErrWindowNotOpen), connect.CodeFailedPrecondition},
+		{errors.New("acme/app#7's plan changed (now deadbeef): look at it again"), connect.CodeUnknown},
+	} {
+		fake := &hubtest.Fake{Err: tc.err}
+		s := &Server{b: fake}
+		for _, act := range []struct {
+			name string
+			run  func(context.Context) error
+		}{
+			{"approve", func(ctx context.Context) error {
+				_, err := s.ApproveObjectionWindow(ctx, connect.NewRequest(&pb.ApproveObjectionWindowRequest{Id: "epicPlan|acme/r|p1"}))
+				return err
+			}},
+			{"object", func(ctx context.Context) error {
+				_, err := s.ObjectObjectionWindow(ctx, connect.NewRequest(&pb.ObjectObjectionWindowRequest{Id: "epicPlan|acme/r|p1"}))
+				return err
+			}},
+		} {
+			if err := act.run(callAs(t.Context(), hub.CallerOwner)); connect.CodeOf(err) != tc.code {
+				t.Errorf("%s %v: code %v, want %v", act.name, err, connect.CodeOf(err), tc.code)
+			}
+		}
+	}
+}
+
+// TestWindowExits_ReachTheHubOverTheSocket covers the hub's own front
+// door: the socket vouches the owner, both acts reach the backend
+// whole, and the client methods carry them (client.go).
+func TestWindowExits_ReachTheHubOverTheSocket(t *testing.T) {
+	fake := &hubtest.Fake{}
+	c, _ := serve(t, sockPath(t), fake, WithOwnerCaller())
+	const id = "epicPlan|acme/r|p1"
+	if err := c.ApproveObjectionWindow(t.Context(), id); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if err := c.ObjectObjectionWindow(t.Context(), id); err != nil {
+		t.Fatalf("object: %v", err)
+	}
+	for _, want := range []string{"ApproveObjectionWindow " + id, "ObjectObjectionWindow " + id} {
+		if fake.Called(want) != 1 {
+			t.Errorf("no %q in %v", want, fake.Calls)
+		}
+	}
+}
