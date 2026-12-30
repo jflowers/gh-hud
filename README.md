@@ -1828,7 +1828,9 @@ What happens to an answer:
   `▸you: ci approve: fix in #1031?`. The Plan tab lists the case with the
   evidence, and `Y` approves or `N` rejects it. Other clients use the hub's
   `ApproveProposal` and `RejectProposal` calls. In `act` mode it applies as
-  soon as it passes gh-hud's check.
+  soon as it passes gh-hud's check — unless
+  [`delegate`](#delegating-decisions-by-kind) names kinds, in which case
+  the list governs and `mode` is ignored.
 
 While a run is going, the PRs show `▸ci supervisor looking`. A case gets
 one run per set of facts. An approved, rejected or applied proposal holds
@@ -1919,7 +1921,8 @@ gh-hud can check a supervisor proposal with a council: independent
 reviewers that read the facts through one lens each, blinded to the
 supervisor's answer, with the verdict computed in gh-hud code — never by a
 model. Only a unanimous council lets a proposal apply without you, and only
-in `act` mode; every other outcome fails closed and waits for you. The
+in `act` mode or for a kind [`delegate`](#delegating-decisions-by-kind)
+lists; every other outcome fails closed and waits for you. The
 council answers one question: asked independently, do other models reach
 the same conclusion?
 
@@ -2009,9 +2012,11 @@ retry, and its log lands beside the supervisor's, `-council-<lens>` in the
 name.
 
 **The verdict is code, and it fails closed.** A unanimous choice from at
-least `min_reviewers` valid replies is `agreed`, and applies only for a
-delegable kind while `mode = "act"`; agreement with act mode off waits for
-you like any other proposal. Everything else — dissent, a timeout, an
+least `min_reviewers` valid replies is `agreed`, and applies without you
+for a delegable kind while `mode = "act"`, or for a kind the
+[`delegate`](#delegating-decisions-by-kind) list names, through that
+section's re-checks and caps; every other agreement waits for you like any
+other proposal. Everything else — dissent, a timeout, an
 invalid reply, a short council, a same-vendor council, a harness that
 cannot be prepared — is `escalate`: the case waits for you, the proposal
 carrying a one-line summary naming who dissented and why, sanitized the way
@@ -2020,6 +2025,100 @@ secret-shaped values redact, the line clips to 300 characters. The verdict
 rides the proposal and the case record as `council_verdict` — `kind`,
 `choice`, `summary` — on state and the hub API, and files written before
 the field load unchanged.
+
+### Delegating decisions by kind
+
+`mode = "act"` was all or nothing, and it skipped review. `[supervisor]`'s
+`delegate` replaces it with a per-kind list: the kinds a council may settle
+without you, once it agrees. Empty is the default and means `mode` keeps
+its meaning — nothing is delegated. Once the list names kinds, it governs:
+a listed kind settles when a unanimous council agrees on the proposal's
+own choice, whatever `mode` says, and a config that sets `mode = "act"`
+alongside a non-empty `delegate` loads with a warning that `mode` is
+ignored.
+
+```toml
+[supervisor]
+delegate = ["link_fix", "wrap_up", "epic_plan"]
+epic_plan_repos = ["acme/app"]  # the repos epic_plan may touch; empty means none
+objection_window = "4h"         # counted hours an epic plan waits out
+```
+
+| Key | What it sets |
+| --- | --- |
+| `delegate` | the kinds the council may settle: `link_fix`, `wrap_up`, `epic_plan` |
+| `epic_plan_repos` | `owner/name` repos `epic_plan` may run in; empty means no repo is eligible |
+| `objection_window` | how long an epic plan's window counts, `4h` by default; above zero |
+
+Only three values are delegable; a config naming anything else fails the
+load naming the value and its position. A value that names what a council
+must never do fails it first:
+
+| Delegable | Never delegable — refused at load, any entry containing one |
+| --- | --- |
+| `link_fix` | cutting or approving a release |
+| `wrap_up` | posting public comments or replies, including `/ok-to-test` |
+| `epic_plan` | clearing a gate |
+| | changing a quality threshold |
+| | changing permissions |
+| | touching credentials |
+
+The never-delegable check reads spellings case-insensitively — `release`,
+`publish`, `comment`, `ok-to-test`, `gate`, `threshold`, `permission`,
+`credential` — and runs before the allowlist, so `release` fails with the
+never-delegable error, not an unknown-kind one. An entry that is empty,
+duplicated, or not a string fails the load naming the entry. All of it
+happens at load, before any council convenes.
+
+**How a kind settles.** `link_fix` and `wrap_up` apply the moment a
+unanimous council agrees on the proposal's choice — `wrap_up` only with
+1 to 5 PRs to finish (issue #632), the bound `CaseAction.Validate`
+states. `epic_plan` never applies outright: an agreed council opens an
+objection window instead, and the plan applies only when the window
+elapses with no objection.
+
+**The objection window.** A window opens only for a gateless plan in a
+repo `epic_plan_repos` lists, after the council agreed. You're notified
+when it opens — the alert names the epic, the plan and how to answer;
+a notification that fails logs a warning and the window keeps counting.
+Approve at any time (`gh-hud supervisor approve <window-id>`) and the
+plan applies at once; object (`gh-hud supervisor object <window-id>`)
+and the window closes without applying. An unopposed window elapses
+after `objection_window`'s counted hours and applies the plan. Only
+hours between 08:00 and 20:00 in your local timezone count, so a window
+opened at 19:00 with four hours to count finishes them the next
+morning.
+
+**Every apply earns its keep.** Right before any delegated apply, the
+facts are re-derived and compared with the proposal's — the PRs, the
+base commit, the state stamp — and any difference refuses the apply: the
+case waits for you. Two caps hold the rest: at most 5 council decisions
+per repo per day, and one apply per case until its facts change. The
+daily count resets at your local midnight; a facts change re-enables one
+more apply for the case.
+
+**The brake.** `gh-hud supervisor pause` stops all delegation at once:
+while it holds, every delegated kind behaves as non-delegated — a
+council may still convene and agree, but nothing applies, and open
+windows freeze instead of counting. The pause is durable: a restart
+never lifts it, and it is yours alone — the agent token can neither pull
+nor lift it. `gh-hud supervisor resume` does the lifting, and it
+restores exactly the kinds `delegate` lists. The five supervisor
+commands:
+
+| Command | What it does |
+| --- | --- |
+| `gh-hud supervisor windows` | list the open objection windows |
+| `gh-hud supervisor approve <window-id>` | apply the window's plan now |
+| `gh-hud supervisor object <window-id>` | close the window without applying |
+| `gh-hud supervisor pause` | stop all delegation at once |
+| `gh-hud supervisor resume` | lift the brake; only `delegate`'s kinds come back |
+
+Every delegated apply — an agreed `link_fix` or `wrap_up`, an elapsed or
+approved `epic_plan` — lands in the durable decision log
+([Supervisor cases and decisions](#supervisor-cases-and-decisions))
+settled by the council, so what was settled without you stays visible
+beside everything the supervisor settled.
 
 ### What a ci run found
 
