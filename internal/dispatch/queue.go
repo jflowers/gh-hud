@@ -395,6 +395,10 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 	if tp := d.trainSnapshot(); tp != nil {
 		prio = tp.prio
 	}
+	// One resolved pass of the approved epics serves the auto rows'
+	// pipeline notes and the epic rows: resolving per PR row would
+	// deep-clone the whole epic state once per row.
+	es := d.approvedEpics()
 	for _, it := range trainOrderPrio(items, prio) {
 		ref := it.Ref()
 		if ref == "" || queued[ref] || seen[ref] {
@@ -406,10 +410,10 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 		}
 		seen[ref] = true
 		row := PlanRow{Item: it, Task: st.Task, Stage: st}
-		d.notePiecePipeline(&row, it) // a piece's PR runs under its epic's pipeline
+		d.notePiecePipeline(&row, it, es) // a piece's PR runs under its epic's pipeline
 		auto = append(auto, row)
 	}
-	auto = append(auto, d.epicRows(runs, queued, seen, byRef)...)
+	auto = append(auto, d.epicRows(es, runs, queued, seen, byRef)...)
 	auto = append(auto, d.liveRows(runs, queued, auto)...)
 	slices.SortStableFunc(auto, func(a, b PlanRow) int { return order[a.Stage.Kind] - order[b.Stage.Kind] })
 	rows = append(rows, auto...)

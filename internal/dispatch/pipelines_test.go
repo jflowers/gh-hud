@@ -391,6 +391,55 @@ func TestPlan_PipelineReason(t *testing.T) {
 	}
 }
 
+// A plan build resolves the approved epics once and threads that one pass
+// through every auto row, so each piece's PR still finds its own epic —
+// across several enrolled epics — and a plain PR's row carries no
+// pipeline. The epics pick their pipelines by label, so a row that
+// resolved the wrong epic would name the wrong one.
+func TestPlan_PiecePRRowsAcrossEpics(t *testing.T) {
+	d := pipelineDispatcher(t)
+	ci := d.opts.Tasks[string(TaskCI)]
+	ci.Auto, ci.Orgs = true, []string{"acme", "other"}
+	d.opts.Tasks[string(TaskCI)] = ci
+	d.opts.Epics.Pipeline = nil // the labels are the only chooser
+	d.opts.Epics.Pipelines["full-build"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+	d.opts.Epics.Labels = map[string]string{"lean": "lean-build", "full": "full-build"}
+
+	approved := time.Now().Add(-time.Minute)
+	acmePiece := node(2, epic.NodeReady)
+	acmePiece.PR = 40
+	withEpic(d, approved, acmePiece)
+	d.epics[0].Labels = []string{"lean"}
+	otherPiece := epic.Node{Ref: epic.Ref("other/org", 5), Title: "piece other", State: epic.NodeReady}
+	otherPiece.PR = 60
+	d.mu.Lock()
+	d.epics = append(d.epics, epic.Epic{Ref: "other/org#200", Title: "The other epic", State: epic.StateApproved,
+		Approved: &approved, ApprovedPlan: "p1", CheckedAt: time.Now(), LabelsKnown: true, Labels: []string{"full"},
+		Plan: &epic.Plan{ID: "p1", Nodes: []epic.Node{otherPiece}}})
+	d.mu.Unlock()
+
+	red := func(repo string, num int) model.Item {
+		return model.Item{Kind: model.KindPR, Repo: repo, Num: num, URL: "u", CI: model.CIFail, Cats: model.CatMy, Author: "me"}
+	}
+	rows := rowsByRef(d.Plan([]model.Item{red("acme/app", 40), red("other/org", 60), red("acme/app", 41)}, nil))
+	for ref, want := range map[string][2]string{
+		"acme/app#40":  {"lean-build", "label:lean → lean-build"},
+		"other/org#60": {"full-build", "label:full → full-build"},
+	} {
+		r, ok := rows[ref]
+		if !ok {
+			t.Errorf("%s has no plan row", ref)
+			continue
+		}
+		if r.Pipeline != want[0] || r.PipelineReason != want[1] {
+			t.Errorf("%s's row = %q (%q), want %q (%q)", ref, r.Pipeline, r.PipelineReason, want[0], want[1])
+		}
+	}
+	if r := rows["acme/app#41"]; r.Pipeline != "" || r.PipelineReason != "" {
+		t.Errorf("plain PR row = %q (%q), want neither field", r.Pipeline, r.PipelineReason)
+	}
+}
+
 // FR-008 (epic-pipeline-routing): the snapshot's epics carry the
 // pipeline their pieces run under and why it was chosen — "label:…",
 // "org:…" or "default" — rendered "pipeline (reason)" in gh-hud epic

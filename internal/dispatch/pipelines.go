@@ -112,9 +112,11 @@ func (d *Dispatcher) notePipeline(row *PlanRow, e *epic.Epic, it model.Item) {
 
 // notePiecePipeline fills row's Pipeline and PipelineReason when it is a
 // piece's PR — one whose steps run under its epic's pipeline — so its
-// plan row says which one. A plain PR's row runs no epic pipeline.
-func (d *Dispatcher) notePiecePipeline(row *PlanRow, it model.Item) {
-	e, ok := d.piecePR(it)
+// plan row says which one. es are the approved epics the plan build
+// resolved once for all its rows. A plain PR's row runs no epic
+// pipeline.
+func (d *Dispatcher) notePiecePipeline(row *PlanRow, it model.Item, es []epic.Epic) {
+	e, ok := piecePRIn(it, es)
 	if !ok {
 		return
 	}
@@ -192,13 +194,22 @@ func (d *Dispatcher) leanRunnable(ctx context.Context, task Task) error {
 
 // piecePR is the approved epic a PR is a piece's PR of: the PR of one of
 // its nodes, in the same repo. The epic comes back with it, so callers
-// that go on to resolve its pipeline (startPieceStep, notePiecePipeline,
-// fullsendOwnsPR) don't look it up a second time.
+// that go on to resolve its pipeline (startPieceStep, fullsendOwnsPR)
+// don't look it up a second time. It resolves the approved epics per
+// call, which suits a once-per-event caller; a pass that asks per row
+// (Plan) resolves them once and scans with piecePRIn.
 func (d *Dispatcher) piecePR(it model.Item) (*epic.Epic, bool) {
+	return piecePRIn(it, d.approvedEpics())
+}
+
+// piecePRIn is piecePR against approved epics the caller already
+// resolved, so one plan build scans every row against one pass instead
+// of deep-cloning the epic state per row. The epics are deep clones
+// (Epics clones), and every caller only reads the one it gets back.
+func piecePRIn(it model.Item, es []epic.Epic) (*epic.Epic, bool) {
 	if it.Kind != model.KindPR {
 		return nil, false
 	}
-	es := d.approvedEpics()
 	for i := range es {
 		for _, n := range es[i].Plan.Nodes {
 			if repo, _, ok := epic.ParseRef(n.Ref); ok && n.PR == it.Num && strings.EqualFold(repo, it.Repo) {
