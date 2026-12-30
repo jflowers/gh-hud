@@ -119,6 +119,11 @@ func (d *fakeDisp) ObjectObjectionWindow(id, actor string) error {
 	return nil
 }
 
+func (d *fakeDisp) PauseDelegation() error {
+	d.record("PauseDelegation")
+	return nil
+}
+
 func (d *fakeDisp) ResumeDelegation() error {
 	d.record("ResumeDelegation")
 	return nil
@@ -750,6 +755,25 @@ func TestWindowExitsNameTheCaller(t *testing.T) {
 		if !slices.Contains(d.Calls(), c) {
 			t.Errorf("no %q in %v", c, d.Calls())
 		}
+	}
+}
+
+// TestPauseDelegationIsThin holds the brake's pull at the hub (specs/259,
+// FR-019): the command reaches the dispatcher — naming no actor, the
+// record keeping only {paused, at}, the who being the handler's gate —
+// and fails with ErrNoDispatch when the hub has no dispatcher, the same
+// floor every dispatch act takes.
+func TestPauseDelegationIsThin(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	if err := h.PauseDelegation(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if calls := d.Calls(); !slices.Contains(calls, "PauseDelegation") {
+		t.Errorf("calls = %v, want the pull handed to the dispatcher", calls)
+	}
+	if err := withItems(t, nil).PauseDelegation(t.Context()); !errors.Is(err, ErrNoDispatch) {
+		t.Errorf("err = %v, want ErrNoDispatch", err)
 	}
 }
 

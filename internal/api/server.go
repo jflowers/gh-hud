@@ -419,6 +419,22 @@ func (s *Server) ObjectObjectionWindow(ctx context.Context, req *connect.Request
 	return replyWindow(&pb.ObjectObjectionWindowResponse{}, s.b.ObjectObjectionWindow(ctx, req.Msg.GetId()))
 }
 
+// PauseDelegation pulls the delegation brake (specs/259, FR-019): gated
+// like its lift — the agent token can never touch the brake in either
+// direction, and a caller no listener vouched for can't either. Thin
+// past the gate (AP-002): the dispatcher owns the flag, the record and
+// the guards, the freeze the pull stamps included (FR-020). The errors
+// keep toConnect's judgment — a follower's refusal and a failed persist
+// are the hub's own words, the same floor the lift takes.
+func (s *Server) PauseDelegation(ctx context.Context, _ *connect.Request[pb.PauseDelegationRequest]) (*connect.Response[pb.PauseDelegationResponse], error) {
+	if err := requireOwnerFor(ctx,
+		"the agent token can't pull the delegation brake: the brake pulls as you — the owner pauses",
+		"no caller this hub verified: only the owner may pull the delegation brake"); err != nil {
+		return nil, err
+	}
+	return reply(&pb.PauseDelegationResponse{}, s.b.PauseDelegation(ctx))
+}
+
 // ResumeDelegation lifts the delegation brake (specs/259, FR-021): gated
 // like the window's exits — the agent token can never lift the brake that
 // stops it, and a caller no listener vouched for can't either. Thin past

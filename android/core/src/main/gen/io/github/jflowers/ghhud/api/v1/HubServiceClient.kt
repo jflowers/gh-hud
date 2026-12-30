@@ -496,6 +496,27 @@ public class HubServiceClient(
 
 
   /**
+   *  The delegation brake (specs/259): pause stops all delegation at once
+   *  (FR-019) — while it holds, every delegated kind behaves as
+   *  non-delegated, a council's agreed verdict applies nothing, and an
+   *  open objection window freezes instead of advancing (FR-020). It
+   *  takes no id: the act names itself. Durable past restart (FR-023);
+   *  only resume lifts it. Owner-only like the window's exits: the brake
+   *  is the owner's hand alone.
+   */
+  override suspend fun pauseDelegation(request: PauseDelegationRequest, headers: Headers): ResponseMessage<PauseDelegationResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/PauseDelegation",
+      io.github.jflowers.ghhud.api.v1.PauseDelegationRequest::class,
+      io.github.jflowers.ghhud.api.v1.PauseDelegationResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  The delegation brake's lift (specs/259): resume ends the pause
    *  (FR-019) — re-enabling exactly the kinds the delegate config lists
    *  (FR-021), nothing else — and takes no id: the act names itself.

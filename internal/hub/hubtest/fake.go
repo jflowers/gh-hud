@@ -263,6 +263,10 @@ func (f *Fake) ObjectObjectionWindow(_ context.Context, id string) error {
 	return f.call("ObjectObjectionWindow %s", id)
 }
 
+func (f *Fake) PauseDelegation(_ context.Context) error {
+	return f.call("PauseDelegation")
+}
+
 func (f *Fake) ResumeDelegation(_ context.Context) error {
 	return f.call("ResumeDelegation")
 }

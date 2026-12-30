@@ -514,6 +514,16 @@ func (c *Client) ObjectObjectionWindow(ctx context.Context, id string) error {
 	return fromConnect(err)
 }
 
+// PauseDelegation pulls the delegation brake (specs/259, FR-019): the
+// owner act that stops all delegation at once — every delegated kind
+// waits for the owner until the resume lifts it.
+func (c *Client) PauseDelegation(ctx context.Context) error {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	_, err := c.rpc.PauseDelegation(ctx, connect.NewRequest(&pb.PauseDelegationRequest{}))
+	return fromConnect(err)
+}
+
 // ResumeDelegation lifts the delegation brake (specs/259, FR-021): the
 // owner act that ends the pause, re-enabling exactly the kinds the
 // delegate config lists — and nothing else.
