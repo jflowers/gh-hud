@@ -167,7 +167,12 @@ func (a CaseAction) Validate(caseFacts *CaseFacts) error {
 	if !validActionRepo(a.Repo) {
 		return fmt.Errorf("repo %q must be owner/name, at most %d characters", a.Repo, maxActionRepo)
 	}
-	if len(a.PRNumbers) > maxActionPRs {
+	// wrap_up alone sits outside the display cap: its PR numbers are
+	// required payload, and their bound closes at both ends — 1 to
+	// maxActionPRs inclusive, #632 (FR-007) — a range validateKindParams
+	// states whole for either edge. This cap would answer six with half
+	// the bound and zero with none.
+	if a.Kind != CaseActionWrapUp && len(a.PRNumbers) > maxActionPRs {
 		return fmt.Errorf("pr_numbers holds %d PRs, over the %d allowed", len(a.PRNumbers), maxActionPRs)
 	}
 	for _, n := range a.PRNumbers {
@@ -283,8 +288,11 @@ func (a CaseAction) validateKindParams() error {
 		if !releaseTag.MatchString(a.Tag) {
 			return fmt.Errorf("wrap_up needs the vX.Y.Z tag it leads to, not %q", a.Tag)
 		}
-		if len(a.PRNumbers) == 0 {
-			return errors.New("wrap_up needs the issues to finish")
+		// #632 (FR-007): one to maxActionPRs PR numbers, closed at both
+		// ends — zero is as wrong as six — one message stating the range
+		// whichever edge an emission trips.
+		if n := len(a.PRNumbers); n < 1 || n > maxActionPRs {
+			return fmt.Errorf("want 1 to %d pr_numbers, got %d", maxActionPRs, n)
 		}
 	}
 	return nil
