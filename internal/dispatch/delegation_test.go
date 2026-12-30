@@ -500,6 +500,116 @@ func TestFingerprint_EveryFactFlipsTheHash(t *testing.T) {
 	}
 }
 
+// TestFactsRecheck_RefusesWhenAnyFactMoved is quickstart §9's first
+// command, and the seam's own battery: the flow tests pin that each
+// delegated apply runs the re-check and leaves the case for the owner
+// (TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved,
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved); these rows
+// pin the comparison itself (FR-014, spec US4 #1, SC-007). The live
+// facts come from a raised train — the same re-derivation a refresh
+// performs — so every row runs through caseByID(d.Cases(), …) the way
+// the apply paths do. The pass rows matter as much as the refusals:
+// the reorder row pins that the compare is the sorted Fingerprint,
+// never CaseFacts.equal — a re-derived group can list the same PRs
+// either way, and the spec's edge case says that is the same facts,
+// not a refusal.
+func TestFactsRecheck_RefusesWhenAnyFactMoved(t *testing.T) {
+	d := supervisedDispatcher(t, "propose", &fakeSupervisor{})
+	_, _, items := osvItems("m1")
+	d.updateTrain(items)
+	live, ok := caseByID(d.Cases(), osvCase)
+	if !ok {
+		t.Fatalf("case %s missing from the raised train: %+v", osvCase, d.Cases())
+	}
+	// The facts the refresh derived: PRs 1 and 2 fail the required OSV
+	// check, which the base branch fails too, over base commit m1.
+	wantLive := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
+	if !live.CaseFacts.equal(wantLive) {
+		t.Fatalf("live facts = %+v, want %+v", live.CaseFacts, wantLive)
+	}
+	for _, tc := range []struct {
+		name     string
+		proposal CaseFacts
+		want     string
+	}{
+		{
+			name:     "the facts as the case holds them pass",
+			proposal: live.CaseFacts,
+			want:     "",
+		},
+		{
+			name:     "the same PRs listed the other way pass: the compare sorts",
+			proposal: CaseFacts{PRs: []int{2, 1}, OnBase: true, BaseOID: "m1"},
+			want:     "",
+		},
+		{
+			name:     "a proposal that adds a PR refuses",
+			proposal: CaseFacts{PRs: []int{1, 2, 3}, OnBase: true, BaseOID: "m1"},
+			want:     factsChangedReason,
+		},
+		{
+			name:     "a proposal that loses a PR refuses",
+			proposal: CaseFacts{PRs: []int{1}, OnBase: true, BaseOID: "m1"},
+			want:     factsChangedReason,
+		},
+		{
+			name:     "a proposal over the other base state refuses",
+			proposal: CaseFacts{PRs: []int{1, 2}, OnBase: false, BaseOID: "m1"},
+			want:     factsChangedReason,
+		},
+		{
+			name:     "a proposal over a moved base commit refuses",
+			proposal: CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m2"},
+			want:     factsChangedReason,
+		},
+		{
+			name:     "a proposal over a moved stamp refuses",
+			proposal: CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1", Stamp: "s2"},
+			want:     factsChangedReason,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := d.recheckDelegatedFacts(osvCase, tc.proposal); got != tc.want {
+				t.Errorf("recheckDelegatedFacts(%q, %+v) = %q, want %q", osvCase, tc.proposal, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFactsRecheck_CaseGoneFromTheRefreshRefuses pins the fail-closed
+// half of the re-check: a proposal can never apply over facts the
+// refresh no longer shows, and the sharpest form is the case itself
+// gone — the fix merged, the group dissolved, so the next refresh
+// derives no case at all. The missing-case branch refuses before any
+// facts compare; delete it and the lookup falls through to the zero
+// Case's facts, which an empty proposal would fingerprint-match, so
+// the empty-facts row is the one that fails (constitution VI: every
+// early return gets a test that fails without it). The real-facts row
+// pins the semantics for a proposal carrying the case's own facts; the
+// wrap-up flow test walks the same refusal end-to-end over a release
+// whose latest moved.
+func TestFactsRecheck_CaseGoneFromTheRefreshRefuses(t *testing.T) {
+	d := supervisedDispatcher(t, "propose", &fakeSupervisor{})
+	_, _, items := osvItems("m1")
+	d.updateTrain(items)
+	live, ok := caseByID(d.Cases(), osvCase)
+	if !ok {
+		t.Fatalf("case %s missing from the raised train", osvCase)
+	}
+	if got := d.recheckDelegatedFacts(osvCase, live.CaseFacts); got != "" {
+		t.Fatalf("recheck with the facts holding = %q, want \"\"", got)
+	}
+	// The refresh lands with nothing failing: the case the proposal
+	// was built on is gone from it.
+	d.updateTrain(nil)
+	if got := d.recheckDelegatedFacts(osvCase, CaseFacts{}); got != factsChangedReason {
+		t.Errorf("recheck over a case the refresh no longer shows, empty facts = %q, want %q", got, factsChangedReason)
+	}
+	if got := d.recheckDelegatedFacts(osvCase, live.CaseFacts); got != factsChangedReason {
+		t.Errorf("recheck over a case the refresh no longer shows, the case's own facts = %q, want %q", got, factsChangedReason)
+	}
+}
+
 // TestDelegationDayKey_ReadsTheLocalCalendarDay pins FR-017's day key:
 // the YYYY-MM-DD string for the local calendar day t falls on in the
 // owner's zone, read from t.In(loc) date components — never a
