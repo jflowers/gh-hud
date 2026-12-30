@@ -61,7 +61,10 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 // agreed on it settles nothing (FR-002). The verdict is agreed: an
 // escalate is every failure a council can carry — dissent, a timed-out
 // or invalid reviewer, a short council — and spec US2 #4 leaves those
-// with the owner. And the choice that agreement carried is the
+// with the owner; the leg reads CouncilVerdictKind.delegates, the
+// vocabulary's own rule (supervisor_council.go), so a verdict kind this
+// gate has never seen fails closed alongside the ones it has. And the
+// choice that agreement carried is the
 // proposal's own kind: an agreed verdict names what the council
 // unanimously picked from the options it was shown, and a case council
 // is shown link_fix beside escalate (runCase), so a council can be
@@ -78,7 +81,7 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 // immediate gate. The kinds this gate routes are the applicable ones
 // FR-006 names: link_fix and wrap_up.
 func (d *Dispatcher) ShouldDelegate(kind string, verdict CouncilVerdictKind, choice string) bool {
-	return d.IsDelegable(kind) && verdict == councilVerdictAgreed && choice == kind
+	return d.IsDelegable(kind) && verdict.delegates() && choice == kind
 }
 
 // delegatedKindEpicPlan is the third name in the owner's [supervisor]
