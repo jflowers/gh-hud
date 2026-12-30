@@ -231,6 +231,89 @@ func (d *Dispatcher) newObjectionWindow(epicRef string, plan *epic.Plan) (Object
 	}, true
 }
 
+// SetObjectionWindowNotifier wires the window-opened notification
+// (FR-011): fn is the hub's alert post, handed the window the moment it
+// registers so the owner learns it opened — a line naming the epic, the
+// plan and the commands that answer it (hub.ObjectionWindowNotify). It
+// is a field rather than an Options entry because the hub is built
+// after the dispatcher — cmd/gh-hud wires it once the hub exists — and
+// a config reload (SetOptions) swaps options whole, so a path that
+// lived there would not survive one. The hook runs after the window
+// registered, outside the dispatch mutex, and must not call back into
+// the dispatcher (the reviewFiled contract): the window's fate never
+// depends on it. An error return reports a delivery that failed; the
+// open path logs that as a warning and the window counts anyway (spec
+// edge case). Nil — tests, and any caller without a hub — leaves every
+// open logging that the owner was not told.
+func (d *Dispatcher) SetObjectionWindowNotifier(fn func(ObjectionWindow) error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.delegationNotify = fn
+}
+
+// openObjectionWindow is the whole open path a delegated epic_plan
+// takes (FR-008..011): the guards run, the record is built, the window
+// registers, and the owner is notified it opened — one function, so no
+// caller can open a window that skips a leg. The repo is read off the
+// epic ref, never passed in beside it, so the record cannot hold a repo
+// the epic isn't in; the guards then read it off the same parse. A
+// window already registered under the ID — whatever its state — opens
+// no second: the ID names the one hold a plan content can sit in, and
+// the state's exits are one-way (data-model.md), so a re-agreement over
+// the same plan either meets the hold that already counts or the
+// settlement that already happened — and either way the owner was
+// notified when it opened, so this call stays quiet. The returned
+// window is the one holding the plan when one is; opened says this call
+// opened it, the only case that notifies.
+//
+// The notification is the last leg and never undoes the open (spec edge
+// case): the window registers first, then the hook runs outside the
+// mutex, and a failure — or no hook wired at all — only logs a warning,
+// because the hold is the delegation's promise to wait for the owner's
+// objection, not a courtesy the notification could revoke: the window
+// stays open and keeps counting.
+func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdict CouncilVerdict) (ObjectionWindow, bool) { //nolint:unparam // the epic_plan delegation wiring is the production caller this seam waits for; until it lands, the tests' shared acme/app fixture reads as one constant ref
+	repo, _, ok := epic.ParseRef(epicRef)
+	if !ok {
+		return ObjectionWindow{}, false
+	}
+	if !d.ShouldOpenObjectionWindow(repo, plan, verdict) {
+		return ObjectionWindow{}, false
+	}
+	w, ok := d.newObjectionWindow(epicRef, plan)
+	if !ok {
+		return ObjectionWindow{}, false
+	}
+	d.mu.Lock()
+	if i := slices.IndexFunc(d.objectionWindows, func(o ObjectionWindow) bool { return o.ID == w.ID }); i >= 0 {
+		existing := d.objectionWindows[i]
+		d.mu.Unlock()
+		return existing, false
+	}
+	d.objectionWindows = append(d.objectionWindows, w)
+	hook := d.delegationNotify
+	d.mu.Unlock()
+	d.notifyObjectionWindow(w, hook)
+	return w, true
+}
+
+// notifyObjectionWindow delivers the window-opened notification
+// (FR-011) and owns the edge case's answer: a delivery that fails — or
+// a dispatcher no path was wired into — logs a warning and nothing
+// more, because the window is already registered and counting; the hold
+// does not depend on the owner hearing about it (spec edge case). The
+// hook runs outside the dispatch mutex — it must not call back into d —
+// and its error is the delivery's own report, kept whole.
+func (d *Dispatcher) notifyObjectionWindow(w ObjectionWindow, hook func(ObjectionWindow) error) {
+	if hook == nil {
+		d.logger()("dispatch: objection window %s opened with no notification path wired: the owner was not told it opened", w.ID)
+		return
+	}
+	if err := hook(w); err != nil {
+		d.logger()("dispatch: telling the owner that objection window %s opened failed: %v; the window stays open and counts", w.ID, err)
+	}
+}
+
 // countedHourStart and countedHourEnd are the wall-clock hours the window
 // counts between — R-07's 08:00–20:00 (FR-010). The day's counting span
 // opens at hour 8, inclusive, and closes at hour 20, exclusive, so the

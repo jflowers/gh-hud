@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -933,5 +935,222 @@ func TestWindowZone_TheSystemLoaderStandsInForADispatcherBuiltWithoutOne(t *test
 	}
 	if got := d.delegationZone(); got != time.UTC {
 		t.Errorf("delegationZone() = %v, want the same zone the window counts in", got)
+	}
+}
+
+// TestOpenObjectionWindow_OpensRegistersAndNotifies pins the open path
+// whole (FR-008..011): every guard holding, one call opens the window,
+// registers it, and hands the notification the exact record — the same
+// one the registry holds and the caller gets back. Delete the
+// registration and the registry assert fails; delete the notify call
+// and the hook assert fails; delete any guard leg and the open never
+// happens.
+func TestOpenObjectionWindow_OpensRegistersAndNotifies(t *testing.T) {
+	opened := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	var notified []ObjectionWindow
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{
+				Delegate:        []string{delegatedKindEpicPlan},
+				EpicPlanRepos:   []string{"acme/app"},
+				ObjectionWindow: 4 * time.Hour,
+			},
+		}},
+		delegationClock: fixedClock{now: opened},
+		delegationNotify: func(w ObjectionWindow) error {
+			notified = append(notified, w)
+			return nil
+		},
+	}
+	w, ok := d.openObjectionWindow("acme/app#7",
+		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
+		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
+	if !ok {
+		t.Fatal(`openObjectionWindow("acme/app#7", gateless, agreed) = _, false, want the window opened`)
+	}
+	want := ObjectionWindow{
+		ID:              "epicPlan|acme/app|1a2b3c4d",
+		EpicRef:         "acme/app#7",
+		Repo:            "acme/app",
+		PlanHash:        "1a2b3c4d",
+		OpenedAt:        opened,
+		CountedDuration: 4 * time.Hour,
+		State:           WindowStateOpen,
+	}
+	if w != want {
+		t.Errorf("openObjectionWindow = %+v, want %+v", w, want)
+	}
+	if len(notified) != 1 || notified[0] != want {
+		t.Errorf("the notification carried %+v, want the exact window once", notified)
+	}
+	if len(d.objectionWindows) != 1 || d.objectionWindows[0] != want {
+		t.Errorf("the registry holds %+v, want the window registered once", d.objectionWindows)
+	}
+}
+
+// TestOpenObjectionWindow_NoWindowWhenTheGuardsRefuse pins the seam's
+// own guard pass-through (FR-008, FR-009, spec US3 #5): an open the
+// guards refuse leaves no window, no registration and no notification —
+// the plan waits for the owner exactly as it does without delegation.
+// Each row removes one leg the open needs; delete the guard call and
+// the first row's window opens.
+func TestOpenObjectionWindow_NoWindowWhenTheGuardsRefuse(t *testing.T) {
+	gateless := &epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}}
+	gated := &epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1", Gate: "ci green"}}}
+	approved := CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove}
+	for _, tc := range []struct {
+		name     string
+		delegate []string
+		repos    []string
+		plan     *epic.Plan
+		verdict  CouncilVerdict
+	}{
+		{"a kind the owner never delegated", nil, []string{"acme/app"}, gateless, approved},
+		{"a repo the owner never listed", []string{delegatedKindEpicPlan}, nil, gateless, approved},
+		{"a plan still holding a gate", []string{delegatedKindEpicPlan}, []string{"acme/app"}, gated, approved},
+		{"a council that escalates", []string{delegatedKindEpicPlan}, []string{"acme/app"}, gateless,
+			CouncilVerdict{Kind: councilVerdictEscalate}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var notified int
+			d := &Dispatcher{
+				opts: Options{Supervisor: config.SupervisorConfig{
+					DelegationConfig: config.DelegationConfig{Delegate: tc.delegate, EpicPlanRepos: tc.repos},
+				}},
+				delegationClock:  fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+				delegationNotify: func(ObjectionWindow) error { notified++; return nil },
+			}
+			if w, ok := d.openObjectionWindow("acme/app#7", tc.plan, tc.verdict); ok {
+				t.Fatalf("openObjectionWindow = (%+v, true), want no window", w)
+			}
+			if notified != 0 {
+				t.Errorf("the hook ran %d times, want 0: a refused open notifies nobody", notified)
+			}
+			if len(d.objectionWindows) != 0 {
+				t.Errorf("the registry holds %+v, want nothing", d.objectionWindows)
+			}
+		})
+	}
+}
+
+// TestOpenObjectionWindow_OneWindowPerPlan pins the dedup the ID buys
+// (FR-010, data-model.md ObjectionWindow.id): a second agreement over
+// the same plan meets the hold the first opened — the same record back,
+// no second registration, no second notification — because the ID names
+// the one hold that plan content can sit in and the state's exits are
+// one-way. Delete the dedup leg and the second call registers and
+// notifies again, failing both asserts.
+func TestOpenObjectionWindow_OneWindowPerPlan(t *testing.T) {
+	var notified []ObjectionWindow
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{
+				Delegate:      []string{delegatedKindEpicPlan},
+				EpicPlanRepos: []string{"acme/app"},
+			},
+		}},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+		delegationNotify: func(w ObjectionWindow) error {
+			notified = append(notified, w)
+			return nil
+		},
+	}
+	plan := &epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}}
+	approved := CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove}
+	first, opened := d.openObjectionWindow("acme/app#7", plan, approved)
+	if !opened {
+		t.Fatal("the first open = _, false, want it to open")
+	}
+	second, reopened := d.openObjectionWindow("acme/app#7", plan, approved)
+	if reopened {
+		t.Error("the second open = _, true, want the hold the first opened to answer it")
+	}
+	if second != first {
+		t.Errorf("the second open returned %+v, want the hold it met: %+v", second, first)
+	}
+	if len(notified) != 1 {
+		t.Errorf("the hook ran %d times, want 1: the owner was told when the window opened, once (FR-011)", len(notified))
+	}
+	if len(d.objectionWindows) != 1 {
+		t.Errorf("the registry holds %d windows, want the one", len(d.objectionWindows))
+	}
+}
+
+// TestOpenObjectionWindow_NotifyFailureKeepsTheWindowCounting pins the
+// spec's edge case whole: a window whose notification failed to deliver
+// still opened, still registered, still counts — the warning is logged,
+// and nothing else changes, because the hold is the delegation's
+// promise to wait, not a courtesy the delivery could revoke. The
+// morning tick after a 19:00 open reads 3h counted (SC-006's span), so
+// delete the warning and the log assert fails; make the failure cancel
+// the open and the state and count asserts fail.
+func TestOpenObjectionWindow_NotifyFailureKeepsTheWindowCounting(t *testing.T) {
+	zone := time.FixedZone("window-test", -5*3600)
+	var logs []string
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{
+				Delegate:      []string{delegatedKindEpicPlan},
+				EpicPlanRepos: []string{"acme/app"},
+			},
+		}},
+		delegationTz:    TzLoader{Local: func() *time.Location { return zone }, LocaltimeExists: func() bool { return true }},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 19, 0, 0, 0, zone)},
+		logf:            func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
+		delegationNotify: func(ObjectionWindow) error {
+			return errors.New("the desktop channel is down")
+		},
+	}
+	w, ok := d.openObjectionWindow("acme/app#7",
+		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
+		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
+	if !ok {
+		t.Fatal("openObjectionWindow = _, false, want the window opened despite the failed delivery")
+	}
+	if w.State != WindowStateOpen || len(d.objectionWindows) != 1 {
+		t.Errorf("state = %q, registry = %+v, want the window open and registered", w.State, d.objectionWindows)
+	}
+	want := "dispatch: telling the owner that objection window epicPlan|acme/app|1a2b3c4d opened failed: the desktop channel is down; the window stays open and counts"
+	if len(logs) != 1 || logs[0] != want {
+		t.Errorf("logs = %q, want the one warning:\n%s", logs, want)
+	}
+	// The count ran on: opened 19:00, the tick at the next morning's
+	// 10:00 has counted the evening hour plus the morning's two.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, zone)}
+	if got := d.countedElapsed(&d.objectionWindows[0]); got != 3*time.Hour {
+		t.Errorf("countedElapsed after the failed delivery = %s, want 3h: the window kept counting (spec edge case)", got)
+	}
+}
+
+// TestOpenObjectionWindow_NoHookLogsTheWarning pins the other half of
+// the edge case: a dispatcher nobody wired a notification path into
+// still opens the window — the hold never depends on the delivery —
+// and logs exactly that, so an unwired hub says so instead of staying
+// quiet about FR-011 going unmet. Delete the nil leg and the call
+// panics; delete the warning and the log assert fails.
+func TestOpenObjectionWindow_NoHookLogsTheWarning(t *testing.T) {
+	var logs []string
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{
+				Delegate:      []string{delegatedKindEpicPlan},
+				EpicPlanRepos: []string{"acme/app"},
+			},
+		}},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+		logf:            func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
+	}
+	w, ok := d.openObjectionWindow("acme/app#7",
+		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
+		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
+	if !ok {
+		t.Fatal("openObjectionWindow = _, false, want the window to open without a path too")
+	}
+	if w.ID != "epicPlan|acme/app|1a2b3c4d" || len(d.objectionWindows) != 1 {
+		t.Errorf("window = %+v, registry = %+v, want the open registered", w, d.objectionWindows)
+	}
+	want := "dispatch: objection window epicPlan|acme/app|1a2b3c4d opened with no notification path wired: the owner was not told it opened"
+	if len(logs) != 1 || logs[0] != want {
+		t.Errorf("logs = %q, want the one warning:\n%s", logs, want)
 	}
 }

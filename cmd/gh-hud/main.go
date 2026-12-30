@@ -589,6 +589,21 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	}
 	wireRollouts(disp, toolkitNow)
 	h = hub.New(hopts)
+	// The window-opened notification (259 FR-011): the dispatcher owns
+	// the objection window, the hub owns the alert, and this is where
+	// they meet — the dispatcher is built first, so the path is a setter
+	// rather than an option, and a config reload can't drop it. The
+	// closure's nil is the hub's own truth: its post cannot fail
+	// delivery (the notifier is fire-and-forget, the events in-memory),
+	// so there is no error to report; the dispatcher's hook still
+	// carries one, and its warning path is what a failing channel would
+	// ride (spec edge case).
+	if disp != nil {
+		disp.SetObjectionWindowNotifier(func(w dispatch.ObjectionWindow) error {
+			h.ObjectionWindowNotify(w)
+			return nil
+		})
+	}
 	quiet = func(ctx context.Context) {
 		for fleetCoord != nil && fleetCoord.Busy() {
 			select {

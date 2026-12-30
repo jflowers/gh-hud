@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -1018,6 +1019,43 @@ func (h *Hub) ToolkitNotify(title, body string) {
 		text += ": " + body
 	}
 	h.post([]Alert{{Type: AlertToolkit, Text: text}})
+}
+
+// ObjectionWindowNotify posts the notification that an objection window
+// opened (specs/259 FR-011, dispatch.SetObjectionWindowNotifier): the
+// dispatcher hands the window over as it registers it, and the alert —
+// the epic, the plan, and the commands that answer it — reaches the
+// apps and a native client's mute covers it like any other alert. The
+// dispatcher treats delivery as fire-and-forget: a window never depends
+// on this post (spec edge case), so there is no failure to report back.
+func (h *Hub) ObjectionWindowNotify(w dispatch.ObjectionWindow) {
+	h.post([]Alert{{Type: AlertObjectionWindow, Ref: w.EpicRef, Text: objectionWindowText(w)}})
+}
+
+// objectionWindowText renders FR-011's one line: the epic, the plan, and
+// how to approve or object — the supervisor CLI's two commands with the
+// window's own ID as the handle they take — plus what silence means: the
+// plan applies once the window's counted hours elapse. The counted span
+// rides along because a window's duration is counted 08:00-20:00 time,
+// never wall time.
+func objectionWindowText(w dispatch.ObjectionWindow) string {
+	return fmt.Sprintf("An objection window opened on %s's plan %s (%s): approve with gh-hud supervisor approve %s, object with gh-hud supervisor object %s; unopposed it applies after %s of 08:00-20:00 counted time",
+		w.EpicRef, w.PlanHash, w.Repo, w.ID, w.ID, objectionWindowCount(w.CountedDuration))
+}
+
+// objectionWindowCount renders how long the owner has to object — the
+// window's CountedDuration in the words a notification reads, "4h",
+// "1h30m" — never Go's "4h0m0s" with its trailing zero seconds. Every
+// config value is whole minutes (objection_window parses as a Go
+// duration and the default is 4h), so rounding to the minute loses
+// nothing; a hand-built dispatcher's stranger remainder rounds the same
+// way.
+func objectionWindowCount(d time.Duration) string {
+	d = d.Round(time.Minute)
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return strings.TrimSuffix(d.String(), "0s")
 }
 
 // post sends alerts to the notifier and, as events, to subscribers.

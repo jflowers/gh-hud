@@ -99,6 +99,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>
    */
   ALERT_TYPE_RUNNER_UNAVAILABLE(11),
+  /**
+   * <pre>
+   * a delegated epic_plan opened its objection window; object before its counted hours elapse or the plan applies (ref is the epic's owner/repo#N)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_OBJECTION_WINDOW = 12;</code>
+   */
+  ALERT_TYPE_OBJECTION_WINDOW(12),
   UNRECOGNIZED(-1),
   ;
 
@@ -190,6 +198,14 @@ public enum AlertType
    * <code>ALERT_TYPE_RUNNER_UNAVAILABLE = 11;</code>
    */
   public static final int ALERT_TYPE_RUNNER_UNAVAILABLE_VALUE = 11;
+  /**
+   * <pre>
+   * a delegated epic_plan opened its objection window; object before its counted hours elapse or the plan applies (ref is the epic's owner/repo#N)
+   * </pre>
+   *
+   * <code>ALERT_TYPE_OBJECTION_WINDOW = 12;</code>
+   */
+  public static final int ALERT_TYPE_OBJECTION_WINDOW_VALUE = 12;
 
 
   @java.lang.Override
@@ -224,6 +240,7 @@ public enum AlertType
       case 9: return ALERT_TYPE_TOOLKIT;
       case 10: return ALERT_TYPE_RELEASE_WAITING;
       case 11: return ALERT_TYPE_RUNNER_UNAVAILABLE;
+      case 12: return ALERT_TYPE_OBJECTION_WINDOW;
       default: return null;
     }
   }

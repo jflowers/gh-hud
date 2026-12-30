@@ -517,6 +517,9 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
 
   /// a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
   case runnerUnavailable // = 11
+
+  /// a delegated epic_plan opened its objection window; object before its counted hours elapse or the plan applies (ref is the epic's owner/repo#N)
+  case objectionWindow // = 12
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -537,6 +540,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case 9: self = .toolkit
     case 10: self = .releaseWaiting
     case 11: self = .runnerUnavailable
+    case 12: self = .objectionWindow
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -555,6 +559,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     case .toolkit: return 9
     case .releaseWaiting: return 10
     case .runnerUnavailable: return 11
+    case .objectionWindow: return 12
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -573,6 +578,7 @@ public nonisolated enum Ghhud_V1_AlertType: SwiftProtobuf.Enum, Swift.CaseIterab
     .toolkit,
     .releaseWaiting,
     .runnerUnavailable,
+    .objectionWindow,
   ]
 
 }
@@ -6768,7 +6774,7 @@ nonisolated extension Ghhud_V1_EventKind: SwiftProtobuf._ProtoNameProviding {
 }
 
 nonisolated extension Ghhud_V1_AlertType: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0\u{1}ALERT_TYPE_TOOLKIT\0\u{1}ALERT_TYPE_RELEASE_WAITING\0\u{1}ALERT_TYPE_RUNNER_UNAVAILABLE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ALERT_TYPE_UNSPECIFIED\0\u{1}ALERT_TYPE_READY\0\u{1}ALERT_TYPE_BLOCKED\0\u{1}ALERT_TYPE_RUN_FINISHED\0\u{1}ALERT_TYPE_TOOL_RELEASE\0\u{1}ALERT_TYPE_TOOLKIT_TARGET\0\u{1}ALERT_TYPE_REINDEX_FAILED\0\u{1}ALERT_TYPE_UPKEEP_FAILED\0\u{1}ALERT_TYPE_RELEASE_DUE\0\u{1}ALERT_TYPE_TOOLKIT\0\u{1}ALERT_TYPE_RELEASE_WAITING\0\u{1}ALERT_TYPE_RUNNER_UNAVAILABLE\0\u{1}ALERT_TYPE_OBJECTION_WINDOW\0")
 }
 
 nonisolated extension Ghhud_V1_GetSnapshotRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

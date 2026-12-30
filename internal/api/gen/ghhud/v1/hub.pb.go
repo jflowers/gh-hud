@@ -517,6 +517,7 @@ const (
 	AlertType_ALERT_TYPE_TOOLKIT            AlertType = 9  // a tool rollout moved on: pin PR opened or merged, a step failed, done, or scaffold drift
 	AlertType_ALERT_TYPE_RELEASE_WAITING    AlertType = 10 // a release run waits on your deployment review (ref is owner/repo)
 	AlertType_ALERT_TYPE_RUNNER_UNAVAILABLE AlertType = 11 // a runner can't run: a pipeline step's, so the step didn't start (ref is the item's owner/repo#N), or a case's supervisor kind (the Claude harness failed) and the case waits on you (ref is owner/repo check or owner/repo#N)
+	AlertType_ALERT_TYPE_OBJECTION_WINDOW   AlertType = 12 // a delegated epic_plan opened its objection window; object before its counted hours elapse or the plan applies (ref is the epic's owner/repo#N)
 )
 
 // Enum value maps for AlertType.
@@ -534,6 +535,7 @@ var (
 		9:  "ALERT_TYPE_TOOLKIT",
 		10: "ALERT_TYPE_RELEASE_WAITING",
 		11: "ALERT_TYPE_RUNNER_UNAVAILABLE",
+		12: "ALERT_TYPE_OBJECTION_WINDOW",
 	}
 	AlertType_value = map[string]int32{
 		"ALERT_TYPE_UNSPECIFIED":        0,
@@ -548,6 +550,7 @@ var (
 		"ALERT_TYPE_TOOLKIT":            9,
 		"ALERT_TYPE_RELEASE_WAITING":    10,
 		"ALERT_TYPE_RUNNER_UNAVAILABLE": 11,
+		"ALERT_TYPE_OBJECTION_WINDOW":   12,
 	}
 )
 
@@ -15717,7 +15720,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11EVENT_KIND_NOTICE\x10\x01\x12\x14\n" +
-	"\x10EVENT_KIND_ALERT\x10\x02*\xe2\x02\n" +
+	"\x10EVENT_KIND_ALERT\x10\x02*\x83\x03\n" +
 	"\tAlertType\x12\x1a\n" +
 	"\x16ALERT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ALERT_TYPE_READY\x10\x01\x12\x16\n" +
@@ -15731,7 +15734,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x12ALERT_TYPE_TOOLKIT\x10\t\x12\x1e\n" +
 	"\x1aALERT_TYPE_RELEASE_WAITING\x10\n" +
 	"\x12!\n" +
-	"\x1dALERT_TYPE_RUNNER_UNAVAILABLE\x10\v2\xac\x1d\n" +
+	"\x1dALERT_TYPE_RUNNER_UNAVAILABLE\x10\v\x12\x1f\n" +
+	"\x1bALERT_TYPE_OBJECTION_WINDOW\x10\f2\xac\x1d\n" +
 	"\n" +
 	"HubService\x12J\n" +
 	"\vGetSnapshot\x12\x1c.ghhud.v1.GetSnapshotRequest\x1a\x1d.ghhud.v1.GetSnapshotResponse\x12F\n" +

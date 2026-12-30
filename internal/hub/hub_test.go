@@ -876,6 +876,63 @@ func TestToolkitNotifyIsAnAlert(t *testing.T) {
 	}
 }
 
+// The objection window's opening is an alert like any other (259
+// FR-011): the dispatcher hands the window over as it registers it, and
+// the line the owner gets names the epic, the plan, and both supervisor
+// commands with the window's own ID as their handle — the exact text
+// pinned, down to the counted duration each window carries — while a
+// native client's mute keeps the hub from posting it too.
+func TestObjectionWindowNotifyIsAnAlert(t *testing.T) {
+	fourHours := "An objection window opened on acme/epic#7's plan 1a2b3c4d (acme/app): approve with gh-hud supervisor approve epicPlan|acme/app|1a2b3c4d, object with gh-hud supervisor object epicPlan|acme/app|1a2b3c4d; unopposed it applies after 4h of 08:00-20:00 counted time"
+	ninetyMinutes := "An objection window opened on acme/epic#2's plan abcd0123 (acme/r): approve with gh-hud supervisor approve epicPlan|acme/r|abcd0123, object with gh-hud supervisor object epicPlan|acme/r|abcd0123; unopposed it applies after 1h30m of 08:00-20:00 counted time"
+	var posted []string
+	var mu sync.Mutex
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Notifier: notify.Func(func(title, body string) {
+			mu.Lock()
+			defer mu.Unlock()
+			posted = append(posted, title+"|"+body)
+		})})
+	_, events := h.Subscribe(t.Context())
+
+	h.ObjectionWindowNotify(dispatch.ObjectionWindow{
+		ID:              "epicPlan|acme/app|1a2b3c4d",
+		EpicRef:         "acme/epic#7",
+		Repo:            "acme/app",
+		PlanHash:        "1a2b3c4d",
+		OpenedAt:        time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC),
+		CountedDuration: 4 * time.Hour,
+		State:           dispatch.WindowStateOpen,
+	})
+	release := h.MuteNotifier()
+	h.ObjectionWindowNotify(dispatch.ObjectionWindow{
+		ID:              "epicPlan|acme/r|abcd0123",
+		EpicRef:         "acme/epic#2",
+		Repo:            "acme/r",
+		PlanHash:        "abcd0123",
+		OpenedAt:        time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC),
+		CountedDuration: 90 * time.Minute,
+		State:           dispatch.WindowStateOpen,
+	})
+	release()
+
+	mu.Lock()
+	want := []string{AlertTitle + "|" + fourHours}
+	if !reflect.DeepEqual(posted, want) {
+		t.Errorf("posted %q, want %q", posted, want)
+	}
+	mu.Unlock()
+	for _, tc := range []struct{ ref, text string }{
+		{"acme/epic#7", fourHours},
+		{"acme/epic#2", ninetyMinutes},
+	} {
+		e := <-events
+		if e.Kind != EventAlert || e.Alert.Type != AlertObjectionWindow || e.Alert.Ref != tc.ref || e.Alert.Text != tc.text {
+			t.Errorf("event = %+v (%+v), want an objection-window alert on %s: %q", e, e.Alert, tc.ref, tc.text)
+		}
+	}
+}
+
 // supervisor-claude-backend-FR-006: the epic, piece and finding items a
 // Claude failure left waiting ride with a publish's alerts only. The hub
 // owns dispatch, so ownedAlerts sees the synthesized waits and alerts
