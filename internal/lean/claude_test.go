@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,7 @@ import (
 // carrying the schema the caller passes (FR-002).
 func TestSupervisorArgs_SchemaBeforePrompt(t *testing.T) {
 	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
-	got, err := SupervisorArgs(cfg, "s", "t", "Rules.", "/state/supervisor/claude/schema.json", "the brief")
+	got, err := SupervisorArgs(cfg, "s", "t", "Rules.", `{"type":"object"}`, "the brief")
 	if err != nil {
 		t.Fatalf("SupervisorArgs: %v", err)
 	}
@@ -30,7 +29,7 @@ func TestSupervisorArgs_SchemaBeforePrompt(t *testing.T) {
 		"--strict-mcp-config",
 		"--session-id", "s", "--name", "t",
 		"--append-system-prompt", Boundary + "\n\nRules.",
-		"--json-schema", "/state/supervisor/claude/schema.json",
+		"--json-schema", `{"type":"object"}`,
 		"the brief",
 	}
 	if !slices.Equal(got, want) {
@@ -46,7 +45,7 @@ func TestSupervisorArgs_SchemaBeforePrompt(t *testing.T) {
 // the caller (FR-008).
 func TestSupervisorArgs_BoundaryWithoutRules(t *testing.T) {
 	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
-	got, err := SupervisorArgs(cfg, "s", "t", "", "/state/supervisor/claude/schema.json", "the brief")
+	got, err := SupervisorArgs(cfg, "s", "t", "", `{"type":"object"}`, "the brief")
 	if err != nil {
 		t.Fatalf("SupervisorArgs: %v", err)
 	}
@@ -215,98 +214,6 @@ func TestSupervisorConfigDir_Isolated(t *testing.T) {
 	t.Run("no state dir", func(t *testing.T) {
 		if _, err := SupervisorConfigDir(""); err == nil {
 			t.Error("SupervisorConfigDir(\"\") succeeded, want a refusal")
-		}
-	})
-}
-
-// Files in the config dir land 0600, atomically: a temp file beside the
-// destination, created refusing to follow a planted link, then a rename
-// that replaces whatever stood at the name — a planted symlink included
-// — without following it or touching its target (FR-002). A temp a
-// crash left behind is a plain file, removed for one retry, so one
-// crashed write can't refuse every later one; anything else planted at
-// the temp name still refuses.
-func TestWriteSupervisorFile(t *testing.T) {
-	t.Run("lands whole at 0600", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := WriteSupervisorFile(dir, "settings.json", []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-		if err != nil || string(b) != "{}" {
-			t.Errorf("file = %q %v, want {}", b, err)
-		}
-		fi, err := os.Lstat(filepath.Join(dir, "settings.json"))
-		if err != nil || fi.Mode().Perm() != 0o600 {
-			t.Errorf("mode = %+v %v, want 0600", fi, err)
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "settings.json.tmp")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("temp file left behind: %v", err)
-		}
-	})
-	t.Run("replaces a planted symlink", func(t *testing.T) {
-		dir := t.TempDir()
-		target := filepath.Join(t.TempDir(), "target")
-		if err := os.WriteFile(target, []byte("evil"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(target, filepath.Join(dir, "settings.json")); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteSupervisorFile(dir, "settings.json", []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		fi, err := os.Lstat(filepath.Join(dir, "settings.json"))
-		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-			t.Errorf("destination = %+v %v, want a regular file", fi, err)
-		}
-		if b, err := os.ReadFile(target); err != nil || string(b) != "evil" {
-			t.Errorf("the link's target was touched: %q %v", b, err)
-		}
-	})
-	t.Run("refuses a link at the temp name", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.Symlink(t.TempDir(), filepath.Join(dir, "settings.json.tmp")); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteSupervisorFile(dir, "settings.json", []byte("{}")); err == nil {
-			t.Error("WriteSupervisorFile followed a link at the temp name, want a refusal")
-		}
-	})
-	t.Run("recovers a crashed temp file", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "settings.json.tmp"), []byte("left over by a crash"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteSupervisorFile(dir, "settings.json", []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-		if err != nil || string(b) != "{}" {
-			t.Errorf("file = %q %v, want {}", b, err)
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "settings.json.tmp")); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("temp file left behind: %v", err)
-		}
-	})
-	t.Run("refuses a directory at the temp name", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, "settings.json.tmp"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteSupervisorFile(dir, "settings.json", []byte("{}")); err == nil {
-			t.Error("WriteSupervisorFile removed a directory at the temp name, want a refusal")
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "settings.json.tmp")); err != nil {
-			t.Errorf("the directory was removed: %v", err)
-		}
-	})
-	t.Run("refuses a name that leaves the dir", func(t *testing.T) {
-		dir := t.TempDir()
-		for _, name := range []string{"../evil", "sub/file", "", ".", ".."} {
-			if err := WriteSupervisorFile(dir, name, nil); err == nil {
-				t.Errorf("WriteSupervisorFile(%q) succeeded, want a refusal", name)
-			}
 		}
 	})
 }

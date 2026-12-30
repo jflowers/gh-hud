@@ -58,9 +58,10 @@ var supervisorAgentMD []byte
 
 // supervisorSchemaJSON is the supervisor answer's shape
 // (supervisor.schema.json), shared by both harnesses (design D11): the
-// Claude harness hands its path to --json-schema so the CLI validates
-// its own reply, and validateAnswerSchema runs the same validation on
-// every answer gh-hud parses, from either harness. Keeping one file the
+// Claude harness hands its text to --json-schema (the flag takes the
+// schema itself, not a path) so the CLI validates its own reply, and
+// validateAnswerSchema holds every answer gh-hud parses, from either
+// harness, to the same fields plus what each kind requires. Keeping one file the
 // single source is the point — two harnesses each inventing an answer
 // format is the drift this change exists to prevent.
 //
@@ -1689,8 +1690,10 @@ var schemaActionKinds = []string{
 // including fields Decision defines but the taught answer doesn't
 // carry, are refused — plus the enum and required checks a JSON decode
 // alone can't say. It is the one validation both harnesses run: the
-// Claude CLI checks its reply against the same file through
-// --json-schema before it ever returns, and this catches what a CLI
+// Claude CLI checks its reply against the same schema through
+// --json-schema before it ever returns, but that schema can't say what
+// each kind requires (it allows no top-level oneOf), so those rules are
+// enforced only here. This also catches what a CLI
 // that skips or botches its own validation would let through, and what
 // an opencode answer drifts into. The count bounds the schema states
 // (maxItems) stay checkDecision's to enforce, as they always were: the

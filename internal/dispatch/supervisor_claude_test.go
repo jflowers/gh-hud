@@ -449,51 +449,35 @@ func TestSupervisorSchemaMatchesGoMirror(t *testing.T) {
 	if err := json.Unmarshal(supervisorSchemaJSON, &schema); err != nil {
 		t.Fatalf("the embedded schema isn't JSON: %v", err)
 	}
-	if got, want := schema["$schema"], "https://json-schema.org/draft/2020-12/schema"; got != want {
-		t.Errorf("$schema = %v, want %q", got, want)
-	}
-	variants, ok := schema["oneOf"].([]any)
-	if !ok || len(variants) != 2 {
-		t.Fatalf("oneOf = %v, want the two kind variants", schema["oneOf"])
-	}
 	defs := schemaObject(t, schema, "$defs")
 
-	// The two variants, in DecisionKind order. Each carries the mirror's
-	// property set less what its kind doesn't take — link_fix has no
-	// options or actions, escalate has no fix_pr — the same per-branch
-	// sets validateAnswerSchema enforces.
-	answerProps := jsonTagNames(reflect.TypeOf(schemaAnswer{}))
-	linkFixProps := slices.DeleteFunc(slices.Clone(answerProps),
-		func(s string) bool { return s == "options" || s == "actions" })
-	escalateProps := slices.DeleteFunc(slices.Clone(answerProps),
-		func(s string) bool { return s == "fix_pr" })
-	wantKinds := []string{string(DecideLinkFix), string(DecideEscalate)}
-	wantProps := [][]string{linkFixProps, escalateProps}
-	for i, raw := range variants {
-		variant, ok := raw.(map[string]any)
-		if !ok {
-			t.Fatalf("variant %d isn't an object", i)
+	// The CLI turns the schema into a tool's input schema. A $schema line
+	// it doesn't know, a missing top-level type or a combinator at the top
+	// level fails every case run before the model answers.
+	if schema["type"] != "object" {
+		t.Errorf("top-level type = %v, want object", schema["type"])
+	}
+	for _, key := range []string{"$schema", "oneOf", "anyOf", "allOf"} {
+		if v, ok := schema[key]; ok {
+			t.Errorf("the schema has a top-level %s (%v), which the claude CLI refuses", key, v)
 		}
-		if got := propertyNames(t, variant); !slices.Equal(got, wantProps[i]) {
-			t.Errorf("variant %d (%s) properties = %v, want %v", i, wantKinds[i], got, wantProps[i])
-		}
-		if additional, _ := variant["additionalProperties"].(bool); additional {
-			t.Errorf("variant %d allows additional properties", i)
-		}
-		wantRequired := []string{"case", "kind"}
-		if i == 0 {
-			wantRequired = append(wantRequired, "fix_pr")
-		} else {
-			wantRequired = append(wantRequired, "summary")
-		}
-		slices.Sort(wantRequired)
-		if got := schemaRequired(t, variant); !slices.Equal(got, wantRequired) {
-			t.Errorf("variant %d required = %v, want %v", i, got, wantRequired)
-		}
-		kindEnum, ok := schemaObject(t, schemaObject(t, variant, "properties"), "kind")["enum"].([]any)
-		if !ok || len(kindEnum) != 1 || kindEnum[0] != wantKinds[i] {
-			t.Errorf("variant %d kind enum = %v, want [%q]", i, kindEnum, wantKinds[i])
-		}
+	}
+
+	// One object with the mirror's fields. What each kind requires beyond
+	// case and kind is validateAnswerSchema's to enforce.
+	if got, want := propertyNames(t, schema), jsonTagNames(reflect.TypeOf(schemaAnswer{})); !slices.Equal(got, want) {
+		t.Errorf("properties = %v, want schemaAnswer's %v", got, want)
+	}
+	if additional, ok := schema["additionalProperties"].(bool); !ok || additional {
+		t.Errorf("additionalProperties = %v, want false", schema["additionalProperties"])
+	}
+	if got, want := schemaRequired(t, schema), []string{"case", "kind"}; !slices.Equal(got, want) {
+		t.Errorf("required = %v, want %v", got, want)
+	}
+	answer := schemaObject(t, schema, "properties")
+	answerKinds, _ := schemaObject(t, answer, "kind")["enum"].([]any)
+	if want := []any{string(DecideLinkFix), string(DecideEscalate)}; !slices.Equal(answerKinds, want) {
+		t.Errorf("kind enum = %v, want %v", answerKinds, want)
 	}
 
 	// The action def: the six taught kinds in CaseActionKind order,
@@ -549,22 +533,20 @@ func TestSupervisorSchemaMatchesGoMirror(t *testing.T) {
 
 	// The count bounds the schema states are the ones checkDecision
 	// enforces, so the two can't drift apart.
-	escalate, _ := variants[1].(map[string]any)
-	escProps := schemaObject(t, escalate, "properties")
-	if got, want := schemaInt(t, schemaObject(t, escProps, "options"), "maxItems"), maxDecisionOptions; got != want {
+	if got, want := schemaInt(t, schemaObject(t, answer, "options"), "maxItems"), maxDecisionOptions; got != want {
 		t.Errorf("options maxItems = %d, want maxDecisionOptions %d", got, want)
 	}
-	if got, want := schemaInt(t, schemaObject(t, escProps, "actions"), "maxItems"), maxDecisionActions; got != want {
+	if got, want := schemaInt(t, schemaObject(t, answer, "actions"), "maxItems"), maxDecisionActions; got != want {
 		t.Errorf("actions maxItems = %d, want maxDecisionActions %d", got, want)
 	}
-	if got := schemaInt(t, schemaObject(t, escProps, "summary"), "minLength"); got != 1 {
+	if got := schemaInt(t, schemaObject(t, answer, "summary"), "minLength"); got != 1 {
 		t.Errorf("summary minLength = %d, want 1", got)
 	}
 	if got := schemaInt(t, schemaObject(t, defs, "case"), "minLength"); got != 1 {
 		t.Errorf("case minLength = %d, want 1", got)
 	}
-	if got := schemaInt(t, schemaObject(t, defs, "pr_number"), "minimum"); got != 1 {
-		t.Errorf("pr_number minimum = %d, want 1", got)
+	if got := schemaInt(t, schemaObject(t, answer, "fix_pr"), "minimum"); got != 1 {
+		t.Errorf("fix_pr minimum = %d, want 1", got)
 	}
 }
 
@@ -801,14 +783,9 @@ func TestSupervisorRun_ClaudeKindRunsOnClaude(t *testing.T) {
 	if spec.Session == "" {
 		t.Errorf("the run carries no session id")
 	}
-	// The schema the spec points --json-schema at exists and is this
-	// build's embedded schema.
-	got, err := os.ReadFile(spec.Schema)
-	if err != nil {
-		t.Fatalf("read the materialized schema: %v", err)
-	}
-	if !bytes.Equal(got, supervisorSchemaJSON) {
-		t.Errorf("the materialized schema differs from the embedded one")
+	// --json-schema takes the schema's text, not a path to it.
+	if spec.Schema != string(supervisorSchemaJSON) {
+		t.Errorf("schema = %q, want the embedded schema's text", spec.Schema)
 	}
 	if !strings.Contains(spec.Prompt, "The case id is: "+osvCase) {
 		t.Errorf("the brief lacks the case id:\n%s", spec.Prompt)
@@ -1410,7 +1387,7 @@ func TestRunClaudeSupervisor(t *testing.T) {
 --version) echo "2.1.400 (Claude Code)"; exit 0;;
 esac
 env > "$FAKE_CLAUDE_ENV"
-printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
+printf '%s\0' "$@" > "$FAKE_CLAUDE_OUT"
 `)
 	// The wrapper sources the token from agent-env under a fake HOME; a
 	// model key there must not reach the CLI.
@@ -1435,9 +1412,6 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lean.WriteSupervisorFile(cfgDir, "schema.json", supervisorSchemaJSON); err != nil {
-		t.Fatal(err)
-	}
 	work := filepath.Join(state, "supervisor", "work")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		t.Fatal(err)
@@ -1448,7 +1422,7 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 		Model:           "anthropic/claude-sonnet-4",
 		Title:           "gh-hud supervisor: acme/r OSV",
 		Prompt:          "the brief",
-		Schema:          filepath.Join(cfgDir, "schema.json"),
+		Schema:          string(supervisorSchemaJSON),
 		Session:         "sess-1",
 		AllowUnverified: true, // the fake ships no checksum beside it
 	}
@@ -1463,7 +1437,7 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 	if err != nil {
 		t.Fatalf("the fake never ran: %v", err)
 	}
-	argv := strings.Split(strings.TrimSpace(string(argvB)), "\n")
+	argv := strings.Split(strings.TrimSuffix(string(argvB), "\x00"), "\x00")
 	for _, want := range []string{"-p", "--strict-mcp-config", "--model", "anthropic/claude-sonnet-4",
 		"--session-id", "sess-1", "--name", "gh-hud supervisor: acme/r OSV"} {
 		if !slices.Contains(argv, want) {
@@ -1471,7 +1445,7 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 		}
 	}
 	if i := slices.Index(argv, "--json-schema"); i < 0 || argv[i+1] != spec.Schema {
-		t.Errorf("--json-schema = %v, want the schema's path %q", argv, spec.Schema)
+		t.Errorf("--json-schema = %v, want the schema's text %q", argv, spec.Schema)
 	}
 	if last := argv[len(argv)-1]; last != "the brief" {
 		t.Errorf("argv ends with %q, want the prompt", last)

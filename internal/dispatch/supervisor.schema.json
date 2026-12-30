@@ -1,54 +1,42 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "gh-hud supervisor answer",
-  "description": "The Decision one supervisor run returns for one case: a link to the fixing PR, or an escalation handing the case to the owner with optional typed actions. Both harnesses parse answers against this shape (design D11): the Claude CLI validates its reply against it through --json-schema, and gh-hud runs the same validation on every answer, from either harness. gh-hud's own fields (by, facts, decided) are accepted but ignored - gh-hud sets them when the owner accepts. The answers other supervisor kinds return (release, epic, replies) have their own shapes and do not use this schema.",
-  "oneOf": [
-    {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["case", "kind", "fix_pr"],
-      "properties": {
-        "case": { "$ref": "#/$defs/case" },
-        "kind": { "enum": ["link_fix"] },
-        "fix_pr": { "$ref": "#/$defs/pr_number" },
-        "summary": { "type": "string" },
-        "by": { "type": "string" },
-        "facts": { "$ref": "#/$defs/facts" },
-        "decided": { "$ref": "#/$defs/decided" }
-      }
+  "description": "The Decision one supervisor run returns for one case: a link to the fixing PR, or an escalation handing the case to the owner with optional typed actions. The Claude CLI validates its reply against this through --json-schema. It makes the schema a tool's input schema, which must be one object with no oneOf, anyOf or allOf at the top level, and it refuses a $schema line it doesn't know; so what each kind requires is in the descriptions here and enforced by gh-hud on every answer, from either harness. gh-hud's own fields (by, facts, decided) are accepted but ignored - gh-hud sets them when the owner accepts. The answers other supervisor kinds return (release, epic, replies) have their own shapes and do not use this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case", "kind"],
+  "properties": {
+    "case": { "$ref": "#/$defs/case" },
+    "kind": { "enum": ["link_fix", "escalate"] },
+    "fix_pr": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number of the PR that fixes the case. Required for link_fix; leave it out for escalate."
     },
-    {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["case", "kind", "summary"],
-      "properties": {
-        "case": { "$ref": "#/$defs/case" },
-        "kind": { "enum": ["escalate"] },
-        "summary": { "type": "string", "minLength": 1 },
-        "options": {
-          "type": "array",
-          "items": { "type": "string" },
-          "maxItems": 5
-        },
-        "actions": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/action" },
-          "maxItems": 9
-        },
-        "by": { "type": "string" },
-        "facts": { "$ref": "#/$defs/facts" },
-        "decided": { "$ref": "#/$defs/decided" }
-      }
-    }
-  ],
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Required for escalate."
+    },
+    "options": {
+      "type": "array",
+      "items": { "type": "string" },
+      "maxItems": 5,
+      "description": "escalate only."
+    },
+    "actions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/action" },
+      "maxItems": 9,
+      "description": "escalate only."
+    },
+    "by": { "type": "string" },
+    "facts": { "$ref": "#/$defs/facts" },
+    "decided": { "$ref": "#/$defs/decided" }
+  },
   "$defs": {
     "case": {
       "type": "string",
       "minLength": 1
-    },
-    "pr_number": {
-      "type": "integer",
-      "minimum": 1
     },
     "decided": {
       "type": "string",

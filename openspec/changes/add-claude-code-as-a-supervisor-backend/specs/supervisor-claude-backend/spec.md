@@ -113,10 +113,12 @@ A Claude supervisor run MUST use `-p` with
 `internal/dispatch/supervisor.go` (shared between
 harnesses, JSON schema at
 `internal/dispatch/supervisor.schema.json`:
-required `action` enum `link_fix`/`escalate` plus
-per-kind variants, required/optional fields as
-per schema, unknown fields or missing required
-fields MUST be rejected) — MUST reuse
+one object with a `kind` enum
+`link_fix`/`escalate`; the CLI accepts no top-level
+`oneOf`, so gh-hud's own validation MUST enforce
+what each kind requires; unknown fields or missing
+required fields MUST be rejected), which the flag
+MUST carry as JSON text, not a path — MUST reuse
 `internal/lean`'s environment scrubbing,
 and MUST load no user settings, plugins or
 MCP servers. `--strict-mcp-config` MUST be
@@ -137,11 +139,9 @@ wrapper uses — and MUST unset every other
 credential reaches the run by implicit
 inheritance. The supervisor's
 `CLAUDE_CONFIG_DIR` MUST be created readable
-only by the owner (0700 directory, 0600
-files) within `StateDir/supervisor`, with
-symlink traversal refused via `Lstat` +
-`EvalSymlinks` prefix check plus `O_NOFOLLOW` on
-create and atomic `temp file then rename 0600`.
+only by the owner (0700 directory) within
+`StateDir/supervisor`, with symlink traversal
+refused via `Lstat` + `EvalSymlinks` prefix check.
 The run's answer is
 untrusted agent
 output: it MUST be validated against the
