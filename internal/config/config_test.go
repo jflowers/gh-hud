@@ -891,12 +891,67 @@ func TestLoadSupervisorDelegate_EmptyOrDuplicate(t *testing.T) {
 		}
 	}
 	// Case variants are not duplicates: the contract keeps them apart
-	// from exact repeats and leaves refusing Link_Fix to the allowlist
-	// (FR-003) as an unknown value — so both load today, and that check
-	// flips this case when it lands.
-	c, err := load("[supervisor]\ndelegate = [\"link_fix\", \"Link_Fix\"]\n")
-	if err != nil || !slices.Equal(c.Supervisor.Delegate, []string{"link_fix", "Link_Fix"}) {
-		t.Errorf("case variants: err %v delegate %v", err, c.Supervisor.Delegate)
+	// from exact repeats, and refusing Link_Fix is the allowlist's job
+	// (FR-003) — its match is exact and case-sensitive (research.md
+	// R-04), so the second entry fails as an unknown value, not as a
+	// repeat of the first.
+	want := `supervisor delegate[1] = "Link_Fix": want one of link_fix, wrap_up, epic_plan`
+	if _, err := load("[supervisor]\ndelegate = [\"link_fix\", \"Link_Fix\"]\n"); err == nil || err.Error() != want {
+		t.Errorf("case variants: err %v\nwant %q", err, want)
+	}
+}
+
+// FR-003's allowlist, the check that closes delegate to exactly the
+// delegable kinds: a value outside link_fix, wrap_up, epic_plan fails
+// Load with the exact contract error naming the value, its position and
+// the allowed kinds — the contract's auto_merge example, past a good
+// entry, so the position is named. Matching is exact and case-sensitive
+// (research.md R-04): Link_Fix and EPIC_PLAN are unknown values, not
+// the kinds they resemble, and nothing trims or normalizes an entry
+// into a delegation the owner didn't name. Within one entry the FR-004
+// blocklist outranks this check — release is both unknown and forbidden
+// and fails never-delegable — and entries are checked in list order,
+// each against every rule before the next, so an unknown entry at the
+// head is refused before a forbidden one later in the list is read.
+func TestLoadSupervisorDelegate_Allowlist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ delegate, want string }{
+		// The contract's Allowed values example: a real kind that is
+		// not delegable, past a good entry, so the position is named.
+		{"[\"link_fix\", \"auto_merge\"]", `supervisor delegate[1] = "auto_merge": want one of link_fix, wrap_up, epic_plan`},
+		// Case is part of the name (R-04).
+		{"[\"Link_Fix\"]", `supervisor delegate[0] = "Link_Fix": want one of link_fix, wrap_up, epic_plan`},
+		{"[\"EPIC_PLAN\"]", `supervisor delegate[0] = "EPIC_PLAN": want one of link_fix, wrap_up, epic_plan`},
+		// Whitespace is not trimmed either: a padded entry names
+		// nothing, and refusing it keeps a stray paste from silently
+		// delegating less than it looks (R-04).
+		{"[\" link_fix\"]", `supervisor delegate[0] = " link_fix": want one of link_fix, wrap_up, epic_plan`},
+		// The blocklist outranks the allowlist for a single entry:
+		// release is both unknown and forbidden, and fails with the
+		// error that says why (FR-004 before FR-003).
+		{"[\"release\", \"auto_merge\"]", `supervisor delegate[0] = "release": never-delegable: cutting a release may not be delegated`},
+		// List order first: the unknown at the head is refused before
+		// the forbidden entry later is ever read.
+		{"[\"auto_merge\", \"release\"]", `supervisor delegate[0] = "auto_merge": want one of link_fix, wrap_up, epic_plan`},
+	} {
+		if _, err := load("[supervisor]\ndelegate = " + tc.delegate + "\n"); err == nil || err.Error() != tc.want {
+			t.Errorf("delegate = %s: err = %v\nwant %q", tc.delegate, err, tc.want)
+		}
+	}
+	// Every delegable kind loads clean alone: the allowlist accepts
+	// each on its own, not only in the combinations other tests load.
+	for _, kind := range delegableKinds {
+		c, err := load("[supervisor]\ndelegate = [\"" + kind + "\"]\n")
+		if err != nil || !slices.Equal(c.Supervisor.Delegate, []string{kind}) {
+			t.Errorf("delegable %s: err %v delegate %v", kind, err, c.Supervisor.Delegate)
+		}
 	}
 }
 
