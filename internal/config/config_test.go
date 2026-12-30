@@ -715,6 +715,147 @@ func TestSupervisorSecondOpinion(t *testing.T) {
 	}
 }
 
+// [supervisor] delegate, epic_plan_repos and objection_window
+// (259-delegate-decisions-by-kind): the keys sit directly under [supervisor]
+// through the embedded DelegationConfig, delegate and epic_plan_repos
+// default to empty, and objection_window defaults to 4h — including on a
+// missing file, whose early return skips the normalize* pass, so that
+// default must live in Default(). The entry validation (allowlist,
+// never-delegable, duplicates) lands with its own tests; this one pins the
+// decode and the defaults.
+func TestLoadSupervisorDelegation(t *testing.T) {
+	load := func(body string) (*Config, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	if d := Default(); len(d.Supervisor.Delegate) != 0 || len(d.Supervisor.EpicPlanRepos) != 0 ||
+		d.Supervisor.ObjectionWindow != 4*time.Hour || DefaultObjectionWindow != 4*time.Hour {
+		t.Errorf("defaults: delegate %v repos %v window %s, want none, none and 4h",
+			d.Supervisor.Delegate, d.Supervisor.EpicPlanRepos, d.Supervisor.ObjectionWindow)
+	}
+	// A missing file is the defaults too: Load's early return never
+	// reaches the normalize* pass, so the window default must already be
+	// set in Default().
+	if c, err := Load(filepath.Join(t.TempDir(), "absent.toml")); err != nil ||
+		len(c.Supervisor.Delegate) != 0 || c.Supervisor.ObjectionWindow != DefaultObjectionWindow {
+		t.Errorf("missing file: delegate %v window %s err %v",
+			c.Supervisor.Delegate, c.Supervisor.ObjectionWindow, err)
+	}
+	// A [supervisor] table that leaves the keys out keeps the defaults.
+	if c, err := load("[supervisor]\nenabled = true\n"); err != nil || !c.Supervisor.Enabled ||
+		len(c.Supervisor.Delegate) != 0 || len(c.Supervisor.EpicPlanRepos) != 0 ||
+		c.Supervisor.ObjectionWindow != DefaultObjectionWindow {
+		t.Errorf("unset keys: %+v %v", c.Supervisor, err)
+	}
+	// An explicit empty array is the absent case, not an error (FR-002).
+	if c, err := load("[supervisor]\ndelegate = []\n"); err != nil || len(c.Supervisor.Delegate) != 0 ||
+		c.Supervisor.ObjectionWindow != DefaultObjectionWindow {
+		t.Errorf("empty delegate: %+v %v", c.Supervisor.DelegationConfig, err)
+	}
+	// All three keys decode from directly under [supervisor].
+	c, err := load("[supervisor]\ndelegate = [\"link_fix\", \"wrap_up\"]\nepic_plan_repos = [\"acme/app\", \"acme/other\"]\nobjection_window = \"2h30m\"\n")
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if !slices.Equal(c.Supervisor.Delegate, []string{"link_fix", "wrap_up"}) ||
+		!slices.Equal(c.Supervisor.EpicPlanRepos, []string{"acme/app", "acme/other"}) ||
+		c.Supervisor.ObjectionWindow != 2*time.Hour+30*time.Minute {
+		t.Errorf("set: delegate %v repos %v window %s", c.Supervisor.Delegate,
+			c.Supervisor.EpicPlanRepos, c.Supervisor.ObjectionWindow)
+	}
+	// A duration that doesn't parse fails the load naming the key, the
+	// loud pattern the [dispatch] duration knobs set.
+	if _, err := load("[supervisor]\nobjection_window = \"forever\"\n"); err == nil ||
+		!strings.Contains(err.Error(), "objection_window") {
+		t.Errorf("bad duration: %v, want an error naming objection_window", err)
+	}
+}
+
+// The never-delegable blocklist (FR-004): every epic #1029 category is
+// named by the substrings a delegate entry is refused for containing,
+// matched case-insensitively — RELEASE and my_release_helper fail as
+// surely as release (research.md R-03) — and the delegable kinds match
+// nothing. A merely unknown entry (auto_merge) matches nothing here
+// either: refusing it is the allowlist check's job (FR-003).
+func TestMatchNeverDelegable(t *testing.T) {
+	cases := []struct {
+		entry  string
+		reason string // "" wants no match
+	}{
+		// Every blocklist substring, matched exactly.
+		{"release", "cutting a release may not be delegated"},
+		{"publish", "cutting a release may not be delegated"},
+		{"comment", "posting public comments or replies may not be delegated"},
+		{"ok-to-test", "posting public comments or replies may not be delegated"},
+		{"gate", "clearing a gate may not be delegated"},
+		{"threshold", "changing a quality threshold may not be delegated"},
+		{"permission", "changing permissions may not be delegated"},
+		{"credential", "touching credentials may not be delegated"},
+		// Case never saves an entry (R-03: case-insensitive).
+		{"RELEASE", "cutting a release may not be delegated"},
+		{"Ok-To-Test", "posting public comments or replies may not be delegated"},
+		{"GATE", "clearing a gate may not be delegated"},
+		// A substring anywhere in the entry fails it, the contract's
+		// my_release_helper example included.
+		{"my_release_helper", "cutting a release may not be delegated"},
+		{"publish_release", "cutting a release may not be delegated"},
+		{"clear_gate_now", "clearing a gate may not be delegated"},
+		{"set_threshold", "changing a quality threshold may not be delegated"},
+		// The delegable kinds carry no blocklist substring (FR-004).
+		{"link_fix", ""},
+		{"wrap_up", ""},
+		{"epic_plan", ""},
+		{"auto_merge", ""},
+	}
+	for _, tc := range cases {
+		k, ok := matchNeverDelegable(tc.entry)
+		if tc.reason == "" {
+			if ok {
+				t.Errorf("matchNeverDelegable(%q) matched %q; want no match", tc.entry, k.reason)
+			}
+			continue
+		}
+		if !ok || k.reason != tc.reason {
+			t.Errorf("matchNeverDelegable(%q) = (%q, %t); want reason %q", tc.entry, k.reason, ok, tc.reason)
+		}
+	}
+}
+
+// A [supervisor] delegate entry naming a never-delegable kind fails
+// Load — fail closed, before any council convenes (FR-022) — with the
+// exact contract error naming the entry, its position and the epic
+// #1029 category it would permit (contracts/config-delegate.md); the
+// same list without the forbidden entry loads clean, because no
+// delegable kind contains a blocklist substring.
+func TestLoadSupervisorDelegate_NeverDelegable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ delegate, want string }{
+		// spec US1 #4: the plain word at the head of the list.
+		{"[\"release\"]", `supervisor delegate[0] = "release": never-delegable: cutting a release may not be delegated`},
+		// The contract's example: a substring, past a good entry, so
+		// the position is named.
+		{"[\"link_fix\", \"publish_release\"]", `supervisor delegate[1] = "publish_release": never-delegable: cutting a release may not be delegated`},
+	} {
+		if _, err := load("[supervisor]\ndelegate = " + tc.delegate + "\n"); err == nil || err.Error() != tc.want {
+			t.Errorf("delegate = %s: err = %v\nwant %q", tc.delegate, err, tc.want)
+		}
+	}
+	c, err := load("[supervisor]\ndelegate = [\"link_fix\", \"wrap_up\", \"epic_plan\"]\n")
+	if err != nil || !slices.Equal(c.Supervisor.Delegate, []string{"link_fix", "wrap_up", "epic_plan"}) {
+		t.Errorf("clean delegate: err %v delegate %v", err, c.Supervisor.Delegate)
+	}
+}
+
 // [supervisor.kinds.<kind>] picks the harness and model per kind of
 // supervisor run (supervisor-claude-backend-FR-001): a kind left unset
 // keeps today's behavior, agent must be exactly "claude" or "opencode"
