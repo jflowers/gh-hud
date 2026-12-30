@@ -272,9 +272,11 @@ const factsChangedReason = "facts changed (prs base_oid stamp)"
 // It returns "" when the facts hold and the refusal reason when they
 // don't; the comparison lives here alone, the single source of truth
 // the apply paths invoke — never a copy of the Fingerprint logic beside
-// a call site — and the full guard evaluation (the pause check, the
-// caps, FR-015 through FR-019) grows around this seam in T035. The
-// caller holds no locks; the snapshot read takes its own.
+// a call site. The rest of the guard — the pause check, the per-repo
+// daily cap, the once-per-case cap (FR-015 through FR-019) — grows
+// around this seam under the hub's mutex, so two applies racing in the
+// same second cannot both spend the last slot. The caller holds no
+// locks; the snapshot read takes its own.
 func (d *Dispatcher) recheckDelegatedFacts(id string, proposalFacts CaseFacts) string {
 	live, ok := caseByID(d.Cases(), id)
 	if !ok {
