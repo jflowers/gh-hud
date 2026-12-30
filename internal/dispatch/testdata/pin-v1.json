@@ -1,0 +1,7 @@
+{
+  "version": "1.14.51",
+  "source": "Official opencode-ai v1.14.51 npm tarball (opencode-ai-1.14.51.tgz, SHA256 cecf35c6914c8c42e1d1d0bf7c5b4c819dcd30bba60cd3e0a0f55d058b1d5423, computed from the downloaded tarball and cross-checked against the npm registry's dist shasum and integrity). 1.14.51 is the latest 1.14.x release on npm — the minor line the fleet's polled v1 belongs to; the design's 1.14.2 is illustrative and was never published, and nothing in the repo records the fleet's live version, so the latest patch of that line is the defensible pin — bump via a normal PR when the fleet moves. Platform binaries ship as same-version optionalDependencies (for example opencode-linux-x64@1.14.51) from the same registry host. No v1 fixtures are committed yet (v1 exports live inline in the tests); the map fills when a v1 capture lands.",
+  "url": "https://registry.npmjs.org/opencode-ai/-/opencode-ai-1.14.51.tgz",
+  "checksum": "cecf35c6914c8c42e1d1d0bf7c5b4c819dcd30bba60cd3e0a0f55d058b1d5423",
+  "fixtures": {}
+}

@@ -87,6 +87,30 @@ under [Unreleased] until a release tags them.
     when a committed fixture drifts from the pin, and a drifted fixture
     is re-captured from the pinned binary, never edited by hand.
   - Spec: `openspec/changes/read-sessions-from-both-opencode-v1-and/specs/dispatch-opencode-compat/spec.md`
+- CI runs the dispatch session, export and permission tests against real,
+  pinned opencode binaries (#1104). A `dispatch-opencode` matrix job runs
+  `go test -race -shuffle=on ./internal/dispatch` per leg: v1 from
+  `internal/dispatch/testdata/pin-v1.json` (1.14.51, the npm tarball) and
+  v2 from `internal/dispatch/testdata/pin.json` (2.6.7, the GitHub
+  release tarball). Each leg works under its own temp `HOME` and `XDG_*`
+  dirs, fails closed on a version, URL or SHA that isn't the pin's shape
+  before anything is fetched, then SHA-verifies the download. Tests that
+  start a server take per-test free ports, never opencode's 4096 default;
+  pinned v2 subprocesses run `--standalone`, away from the fixed-port
+  managed server. The real-binary test paths run only when the leg exports
+  `OPENCODE_BIN`, and skip without it, so the plain test job is unchanged.
+  - `CI OK` gates on the v1 leg now. A failing v2 leg keeps its own failed
+    check on the PR, and `CI OK` warns instead — naming the leg, the
+    failing tests and why — until `.github/dispatch-v2-required` exists on
+    the default branch; a follow-up PR adds that file, once #1102 and
+    #1103 have merged, and flips the gate with no workflow edit.
+  - Bumping a pin is a normal PR: a change to `pin.json` or `pin-v1.json`
+    counts as code, so the matrix runs, and CI verifies the new SHA before
+    the leg does. `TestPinFixtureIntegrity` — `TestV2FixtureIntegrity`
+    grown to cover both pins — fails closed when a pin file breaks its
+    contract or a fixture drifts from its SHA, and in a matrix leg, when
+    the tarball doesn't hash to the pin's checksum.
+  - Spec: `openspec/changes/test-dispatch-against-a-pinned-opencode/specs/dispatch-opencode-ci/spec.md`
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the
   council, or overridden with a different choice — is appended to

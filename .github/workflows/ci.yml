@@ -152,6 +152,229 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The dispatch session, export and permission tests against the pinned
+  # OpenCode binaries. Each matrix leg (v1: testdata/pin-v1.json from
+  # registry.npmjs.org, v2: testdata/pin.json from
+  # github.com/anomalyco/opencode) downloads and checksum-verifies its own
+  # pin, failing closed on a bad version, URL or SHA before anything is
+  # fetched (FR-001), then runs the tests with XDG_CONFIG_HOME,
+  # XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME pointed at temp dirs
+  # under an isolated HOME (design D3: HOME is the leg's parent temp dir),
+  # so opencode state never touches the runner's real home and the two
+  # legs never share state. See
+  # openspec/changes/test-dispatch-against-a-pinned-opencode.
+  dispatch-opencode:
+    name: dispatch-opencode (${{ matrix.opencode }})
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    # One curl attempt can take up to its 5-minute cap, and a cold Go
+    # cache still means fetching and race-building the module graph
+    # from scratch.
+    timeout-minutes: 20
+    strategy:
+      # A failed leg must not cancel the other: each leg's own conclusion
+      # has to stay visible (FR-003).
+      fail-fast: false
+      matrix:
+        include:
+          - opencode: v1
+            pin: internal/dispatch/testdata/pin-v1.json
+            origin: registry.npmjs.org
+          - opencode: v2
+            pin: internal/dispatch/testdata/pin.json
+            origin: github.com/anomalyco/opencode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The isolation step below relocates HOME and XDG_CACHE_HOME into a
+      # throwaway root; Go's caches carry no opencode state, so pin them
+      # outside it in RUNNER_TEMP before setup-go, whose cache restore
+      # and save follow them (job-level env cannot reference runner.temp).
+      - name: Pin Go caches outside the isolated root
+        run: |
+          echo "GOMODCACHE=$RUNNER_TEMP/gomodcache" >> "$GITHUB_ENV"
+          echo "GOCACHE=$RUNNER_TEMP/gocache" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Isolated XDG state for this leg
+        run: |
+          LEG_HOME="$(mktemp -d)"
+          mkdir -p "$LEG_HOME/config" "$LEG_HOME/data" "$LEG_HOME/cache" "$LEG_HOME/state"
+          {
+            echo "HOME=$LEG_HOME"
+            echo "XDG_CONFIG_HOME=$LEG_HOME/config"
+            echo "XDG_DATA_HOME=$LEG_HOME/data"
+            echo "XDG_CACHE_HOME=$LEG_HOME/cache"
+            echo "XDG_STATE_HOME=$LEG_HOME/state"
+          } >> "$GITHUB_ENV"
+      - name: Download and verify the pinned opencode
+        env:
+          PIN: ${{ matrix.pin }}
+          ORIGIN: ${{ matrix.origin }}
+        run: |
+          # dispatch-opencode download/verify steps — task 1.3 of
+          # openspec/changes/test-dispatch-against-a-pinned-opencode (gh-hud#1104).
+          #
+          # Embed this script body under a `run: |` step in the dispatch-opencode
+          # job (task 2.1). Env inputs, set by the matrix leg:
+          #   PIN    - repo-relative pin file (testdata/pin.json or
+          #            testdata/pin-v1.json)
+          #   ORIGIN - the ONE allowlisted official origin this pin's url must use
+          #            exactly: "github.com/anomalyco/opencode" (v2) or
+          #            "registry.npmjs.org" (v1)
+          # Exposes for later steps:
+          #   PATH             - $RUNNER_TEMP/opencode-<version>/bin prepended
+          #   OPENCODE_TARBALL - the verified download, for TestPinFixtureIntegrity's
+          #                      tarball subtest (mirrors the Go check)
+          #   OPENCODE_BIN     - the pinned binary itself. The session, export and
+          #                      permission tests run their real-binary paths only
+          #                      when it is set (task 3.3); production code never
+          #                      reads it.
+          # The URL validation mirrors pinURLError in
+          # internal/dispatch/opencodev2_test.go — keep the two in sync.
+          set -euo pipefail
+          fail() { echo "::error::dispatch-opencode: $*" >&2; exit 1; }
+
+          PIN_FILE="${PIN:?PIN (pin file path) must be set}"
+          ORIGIN="${ORIGIN:?ORIGIN (allowlisted origin) must be set}"
+          RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
+          [ -f "$PIN_FILE" ] || fail "pin file $PIN_FILE not found"
+
+          # 1. Read the pin.
+          VERSION="$(jq -r .version "$PIN_FILE")"
+          URL="$(jq -r .url "$PIN_FILE")"
+          CHECKSUM="$(jq -r .checksum "$PIN_FILE")"
+
+          # 2. Version: dotted numeric triple only — fail closed before the value
+          #    reaches any path or command.
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
+            fail "pin version '$VERSION' is not a dotted numeric triple"
+
+          # 3. URL: fail closed before download. The allowlist is an explicit
+          #    constant — never derived from the pin; changing it is a normal PR.
+          ALLOWLIST="github.com/anomalyco/opencode registry.npmjs.org"
+          case " $ALLOWLIST " in
+            *" $ORIGIN "*) ;;
+            *) fail "origin '$ORIGIN' is not in the allowlist '$ALLOWLIST'" ;;
+          esac
+          python3 - "$URL" "$ORIGIN" <<'PY'
+          import sys
+          import urllib.parse as up
+
+          url, origin = sys.argv[1], sys.argv[2]
+
+          def fail(msg):
+              print(f"::error::dispatch-opencode: url rejected: {msg}", file=sys.stderr)
+              sys.exit(1)
+
+          u = up.urlsplit(url)
+          if u.scheme != "https":
+              fail(f"scheme {u.scheme!r} is not https")
+          if u.username or u.password:
+              fail("userinfo is not allowed")
+          try:
+              port = u.port
+          except ValueError:
+              fail("port is malformed")
+          if port not in (None, 443):
+              fail(f"port {port!r} is not empty or the https default")
+          if u.query:
+              fail(f"query {u.query!r} is not allowed")
+          if u.fragment:
+              fail(f"fragment {u.fragment!r} is not allowed")
+          host, _, repo = origin.partition("/")
+          if u.hostname != host:
+              fail(f"host {u.hostname!r} is not the allowlisted origin host {host!r} "
+                   "(exact match, no suffix or subdomain)")
+          if repo:
+              p = u.path or "/"
+              if p != f"/{repo}" and not p.startswith(f"/{repo}/"):
+                  fail(f"path {p!r} is not under the allowlisted origin {origin!r}")
+          PY
+
+          # 4. Every SHA256 field — the checksum and each fixture SHA — must be a
+          #    lowercase hex digest before download runs.
+          [[ "$CHECKSUM" =~ ^[a-f0-9]{64}$ ]] || \
+            fail "pin checksum '$CHECKSUM' is not a lowercase sha256 hex digest"
+          while IFS=$'\t' read -r name sha; do
+            [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || \
+              fail "fixture '$name' sha '$sha' is not a lowercase sha256 hex digest"
+          done < <(jq -r '.fixtures | to_entries[] | "\(.key)\t\(.value)"' "$PIN_FILE")
+
+          # 5. Fetch ONCE: --fail (non-2xx fails), --location (GitHub's
+          #    release-assets.githubusercontent.com CDN hop is host-controlled and
+          #    expected), --max-time 300. No automatic retry. Any failure removes
+          #    the partial file so no later step can checksum a truncated artifact.
+          TARBALL="$RUNNER_TEMP/opencode-$(basename "$URL")"
+          rm -f "$TARBALL" "$TARBALL.partial"
+          if ! curl --fail --location --max-time 300 --silent --show-error \
+               --output "$TARBALL.partial" "$URL"; then
+            rm -f "$TARBALL.partial"
+            fail "download of $URL failed (single curl --fail --location " \
+                 "--max-time 300 attempt; partial removed)"
+          fi
+          mv "$TARBALL.partial" "$TARBALL"
+
+          # 6. Verify the tarball against the pin's checksum.
+          echo "$CHECKSUM  $TARBALL" | sha256sum -c - || \
+            fail "tarball checksum mismatch: $PIN_FILE says $CHECKSUM"
+
+          # 7. Make the pinned binary runnable under $RUNNER_TEMP/opencode-<v>/bin.
+          BINDIR="$RUNNER_TEMP/opencode-$VERSION/bin"
+          mkdir -p "$BINDIR"
+          case "$ORIGIN" in
+            registry.npmjs.org)
+              # v1: the tgz wraps a Node shim; the platform binary arrives as a
+              # same-version optionalDependency that npm integrity-checks against
+              # the registry's SRI. Installing the verified local tarball into a
+              # temp prefix keeps the runner's global state untouched.
+              npm install -g --prefix "$RUNNER_TEMP/opencode-$VERSION" "$TARBALL"
+              ;;
+            *)
+              # v2: the tarball holds the binary itself. Python's tarfile 'data'
+              # filter fails closed on absolute paths, '..' components, and
+              # symlinks or hardlinks escaping the extraction root.
+              python3 - "$TARBALL" "$BINDIR" <<'PY'
+          import sys
+          import tarfile
+
+          tarball, dest = sys.argv[1], sys.argv[2]
+          try:
+              with tarfile.open(tarball) as t:
+                  t.extractall(dest, filter="data")
+          except Exception as e:
+              print(f"::error::dispatch-opencode: extraction failed closed: {e}",
+                    file=sys.stderr)
+              sys.exit(1)
+          PY
+              chmod +x "$BINDIR/opencode"
+              ;;
+          esac
+
+          # 8. Prepend to PATH and prove the pinned version answers.
+          export PATH="$BINDIR:$PATH"
+          [ -n "${GITHUB_PATH:-}" ] && echo "$BINDIR" >> "$GITHUB_PATH" || true
+          GOT="$(opencode --version 2>/dev/null | head -n 1)"
+          echo "$GOT" | grep -qF "$VERSION" || \
+            fail "opencode --version printed '$GOT', expected the pinned $VERSION"
+          [ -n "${GITHUB_ENV:-}" ] && {
+            echo "OPENCODE_TARBALL=$TARBALL" >> "$GITHUB_ENV"
+            echo "OPENCODE_BIN=$BINDIR/opencode" >> "$GITHUB_ENV"
+          } || true
+          echo "dispatch-opencode: pinned opencode $VERSION ready at $BINDIR (tarball $TARBALL)"
+      # The whole package, not a -run filter: every test that spawns opencode
+      # is wired to this leg's pinned binary through OPENCODE_BIN (task 4.x),
+      # so this is the phase-4 checkpoint verbatim — go test -race -shuffle=on
+      # ./internal/dispatch under both pins. Real-binary tests skip when
+      # OPENCODE_BIN is unset; the rest run as they do in the plain test job.
+      - name: Test dispatch
+        run: go test -race -shuffle=on ./internal/dispatch
+
   vuln:
     name: Vulnerabilities
     needs: scope
@@ -250,14 +473,25 @@ jobs:
   # capacity runs short) counts as skipped, with a warning. A macOS leg
   # that ran and failed, or was cancelled while running, still fails, and
   # so does any Linux leg that didn't pass.
+  #
+  # dispatch-opencode is the one job that does not share the single want:
+  # its v1 leg must pass on code PRs today, while its v2 leg is advisory
+  # until .github/dispatch-v2-required exists on the default branch — a
+  # follow-up PR adds it after #1102 and #1103 merge (FR-003), and no
+  # workflow edit is needed to flip the gate. Until then a failing v2 leg
+  # keeps its own failed check on the PR (fail-fast: false above) and this
+  # job warns instead of failing; once the flag is there, v2 must pass like
+  # any other leg.
   ci-ok:
     name: CI OK
-    needs: [scope, lint, test, vuln, base-coverage, gaze-gate, structural-gate]
+    needs: [scope, lint, test, vuln, dispatch-opencode, base-coverage, gaze-gate, structural-gate]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
+      # contents: read is for the .github/dispatch-v2-required flag lookup.
+      contents: read
     steps:
       - name: Verify scope passed and the jobs it chose ran
         env:
@@ -266,6 +500,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           VULN: ${{ needs.vuln.result }}
+          DISPATCH: ${{ needs.dispatch-opencode.result }}
           BASE_COVERAGE: ${{ needs.base-coverage.result }}
           GAZE: ${{ needs.gaze-gate.result }}
           STRUCTURE: ${{ needs.structural-gate.result }}
@@ -300,6 +535,27 @@ jobs:
             done <<<"$legs"
             echo "$result"
           }
+
+          # dispatch_legs prints one "name|id|conclusion|failed-steps" line
+          # per dispatch-opencode matrix leg, like test_legs does for the
+          # test matrix but keyed on each leg's own check name.
+          dispatch_legs() {
+            gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+              -q '.jobs[] | select(.name | startswith("dispatch-opencode (")) | [.name, (.id | tostring), (.conclusion // .status), ([.steps[]? | select(.conclusion == "failure") | .name] | join(","))] | join("|")' || {
+              echo "::error::couldn't read the dispatch-opencode legs" >&2
+              return 1
+            }
+          }
+
+          # failed_tests prints the Go test names that failed in job $1's
+          # logs ("--- FAIL: TestName"), or nothing when the logs can't be
+          # read; callers fall back to the failed step name.
+          failed_tests() {
+            gh api "repos/$REPO/actions/jobs/$1/logs" 2>/dev/null |
+              grep -o -- '--- FAIL: [A-Za-z0-9_./]*' |
+              sort -u | sed 's/^--- FAIL: //' | head -30 | paste -sd, - || true
+          }
+
           [ "$SCOPE" = success ] || { echo "::error::scope: $SCOPE"; exit 1; }
           case "$CODE" in
             true) want=success ;;
@@ -315,6 +571,70 @@ jobs:
               exit 1
             fi
           done
+          # dispatch-opencode: v1 gates now; v2 is advisory until
+          # .github/dispatch-v2-required lands on the default branch
+          # (FR-003). A failing v2 leg keeps its own failed check on the
+          # PR; here it warns instead of failing until the flag exists,
+          # then gates.
+          if [ "$want" = skipped ]; then
+            if [ "$DISPATCH" != skipped ]; then
+              echo "::error::dispatch-opencode is $DISPATCH, expected skipped (code=$CODE)"
+              exit 1
+            fi
+          elif [ "$DISPATCH" != success ]; then
+            if [ "$DISPATCH" = skipped ]; then
+              echo "::error::dispatch-opencode is skipped, expected success (code=$CODE)"
+              exit 1
+            fi
+            legs=$(dispatch_legs) || exit 1
+            v1="" v2="" v1_id="" v2_id="" v1_steps="" v2_steps=""
+            while IFS='|' read -r name id conclusion steps; do
+              [ -n "$name" ] || continue
+              case "$name" in
+                *" (v1)") v1="$conclusion" v1_id="$id" v1_steps="$steps" ;;
+                *" (v2)") v2="$conclusion" v2_id="$id" v2_steps="$steps" ;;
+              esac
+            done <<<"$legs"
+            if [ -z "$v1" ] || [ -z "$v2" ]; then
+              echo "::error::dispatch-opencode is $DISPATCH but its legs did not report (v1: ${v1:-missing}, v2: ${v2:-missing})"
+              exit 1
+            fi
+            if [ "$v1" = success ] && [ "$v2" = success ]; then
+              echo "::error::dispatch-opencode is $DISPATCH but both legs succeeded; rerun CI"
+              exit 1
+            fi
+            bad=""
+            if [ "$v1" != success ]; then
+              v1_tests=$(failed_tests "$v1_id")
+              echo "::error::dispatch-opencode (v1) is $v1${v1_tests:+; failing tests: $v1_tests}${v1_steps:+ (failed step: $v1_steps)}"
+              bad=1
+            fi
+            if [ "$v2" != success ]; then
+              # gh api -i exits 1 on a 404 while still printing the status
+              # line, so -e would abort here before the case could read the
+              # 404 as advisory; a flag gh can't read at all leaves flag
+              # empty, and the case below fails closed on that.
+              flag="$(gh api -i "repos/$REPO/contents/.github/dispatch-v2-required" 2>/dev/null | head -n 1)" || true
+              case "$flag" in
+                *" 200"*) v2_required=true ;;
+                *" 404"*) v2_required=false ;;
+                *)
+                  echo "::error::couldn't read .github/dispatch-v2-required on the default branch (got '${flag:-nothing}'); failing closed"
+                  exit 1
+                  ;;
+              esac
+              v2_tests=$(failed_tests "$v2_id")
+              if [ "$v2_required" = true ]; then
+                echo "::error::dispatch-opencode (v2) is $v2, required by .github/dispatch-v2-required on the default branch${v2_tests:+; failing tests: $v2_tests}${v2_steps:+ (failed step: $v2_steps)}"
+                bad=1
+              else
+                echo "::warning::dispatch-opencode (v2) is $v2${v2_tests:+; failing tests: $v2_tests}${v2_steps:+ (failed step: $v2_steps)}: advisory, not blocking, because .github/dispatch-v2-required is absent from the default branch (#1102 and #1103 not yet merged); the leg's own check on the PR carries the failure"
+              fi
+            fi
+            if [ -n "$bad" ]; then
+              exit 1
+            fi
+          fi
           # The quality gates run on pull requests only.
           gates=skipped
           [ "$EVENT" != pull_request ] || gates=$want

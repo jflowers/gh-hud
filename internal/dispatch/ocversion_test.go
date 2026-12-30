@@ -13,10 +13,14 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/dispatch/testutil"
 )
 
 // backdateVersion caches v for m with a timestamp past the TTL, the
@@ -237,6 +241,35 @@ func TestVersionAtUse_LocalProbesThroughHook(t *testing.T) {
 	}
 }
 
+// TestVersionAtUse_LocalProbesThroughInjectedBinary is task 3.3's
+// verification: the injection surface is the ocLocal hook, and a
+// probe built from an actual executable — the same testutil helper
+// the pinned-binary tests will point at $OPENCODE_BIN — reports
+// through it. Unlike the hook-closure test above, this probe really
+// executes a process the way the pinned binary will in CI:
+// versionAtUse runs it, parses its --version line, caches it, and
+// the display read serves the same answer.
+func TestVersionAtUse_LocalProbesThroughInjectedBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns a subprocess")
+	}
+	d := newTestDispatcher(t, "refuse")
+	bin := filepath.Join(t.TempDir(), "opencode")
+	script := "#!/bin/sh\nprintf 'opencode 9.9.7\\n'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.ocLocal = testutil.VersionProbe(bin)
+	local := d.localMachine()
+	got, err := d.majorFor(context.Background(), local)
+	if err != nil || got != 9 {
+		t.Fatalf("majorFor(local) = %d, %v; want 9, nil", got, err)
+	}
+	if v := d.opencodeVersion(local); v != "9.9.7" {
+		t.Errorf("opencodeVersion(local) = %q, want the injected binary's 9.9.7", v)
+	}
+}
+
 // TestMajorOf pins the version→major reduction: a semver's major is
 // returned as-is — a major the decoders don't know fail-closes in
 // decodeSessions, keeping its reason exact — and a version without a
@@ -263,5 +296,60 @@ func TestMajorOf(t *testing.T) {
 		if got != tc.major {
 			t.Errorf("majorOf(%q) = %d, want %d", tc.v, got, tc.major)
 		}
+	}
+}
+
+// TestVersionAtUse_PinnedBinary proves the point-of-use read against the
+// real pinned binary (task 4.1): the probe output — bare "1.14.51" from
+// v1, "opencode v2.6.7" from v2 — parses to the major that binary names,
+// the fresh answer is served from the cache without a second probe, and
+// the display read serves the same entry. A leg pinned to a major neither
+// decoder knows fails here first, before its session tests report
+// confusing decode errors.
+func TestVersionAtUse_PinnedBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns the pinned opencode binary")
+	}
+	bin, ok := testutil.PinnedBinary()
+	if !ok {
+		t.Skip("OPENCODE_BIN not set: no pinned binary to probe")
+	}
+	defer testutil.IsolatedXDG(t)()
+	d := newTestDispatcher(t, "refuse")
+	local := d.localMachine()
+	probes := 0
+	d.ocLocal = func(ctx context.Context) (string, error) {
+		probes++
+		return testutil.VersionProbe(bin)(ctx)
+	}
+	ctx := context.Background()
+	got, err := d.majorFor(ctx, local)
+	if err != nil {
+		t.Fatalf("majorFor: %v", err)
+	}
+	// The binary names its own major: the same probe output, parsed by
+	// the same production reader, is the expected answer — and a major
+	// no decoder knows is a mispinned leg, not a test to run.
+	out, err := testutil.VersionProbe(bin)(ctx)
+	if err != nil {
+		t.Fatalf("probe the pinned binary: %v", err)
+	}
+	want, err := majorOf(parseOpencodeVersion(out))
+	if err != nil {
+		t.Fatalf("major of probe output %q: %v", strings.TrimSpace(out), err)
+	}
+	if want != 1 && want != 2 {
+		t.Fatalf("pinned binary reports %q, major %d; the decoders support 1 and 2", strings.TrimSpace(out), want)
+	}
+	if got != want {
+		t.Errorf("majorFor = %d, want %d", got, want)
+	}
+	// Fresh: the second read serves the cache — no second probe — and
+	// the display read names the full version from the same entry.
+	if got, err = d.majorFor(ctx, local); err != nil || got != want || probes != 1 {
+		t.Fatalf("cached read = (%d, %v) after %d probes; want (%d, nil) after 1", got, err, probes, want)
+	}
+	if v := d.opencodeVersion(local); v != parseOpencodeVersion(out) {
+		t.Errorf("opencodeVersion = %q, want %q", v, parseOpencodeVersion(out))
 	}
 }

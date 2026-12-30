@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/dispatch/testutil"
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
@@ -614,6 +615,244 @@ func TestFindSession_FailClosed(t *testing.T) {
 	}
 }
 
+// TestFindSession_PinnedBinary runs the whole lookup against the real
+// pinned binary (task 4.1, FR-001): findSession reads the major at the
+// point of use, lists through the pinned binary in an isolated XDG state,
+// and matches the imported session by directory and title. v1's empty
+// listing fails closed (FR-010), so its lookup reports the unknown
+// listing — never "no session found" invented from a list that never
+// parsed.
+func TestFindSession_PinnedBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns the pinned opencode binary")
+	}
+	bin, ok := testutil.PinnedBinary()
+	if !ok {
+		t.Skip("OPENCODE_BIN not set: no pinned binary to find sessions with")
+	}
+	defer testutil.IsolatedXDG(t)()
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	local := d.localMachine()
+	d.ocLocal = testutil.VersionProbe(bin)
+	major, err := d.majorFor(context.Background(), local)
+	if err != nil {
+		t.Fatalf("majorFor: %v", err)
+	}
+	d.sessionListOut = pinnedSessionListOut(bin, major == 2)
+	ctx := context.Background()
+	if major == 1 {
+		_, err := d.findSession(ctx, local, Record{Dir: work, Mode: modeRun, Title: "unused", StartedAt: time.Now()})
+		if err == nil || !strings.Contains(err.Error(), "unexpected end of JSON input") {
+			t.Fatalf("v1 findSession on an empty state = %v; want the fail-closed listing error", err)
+		}
+		return
+	}
+	if major != 2 {
+		t.Fatalf("pinned binary reports major %d, want 1 or 2", major)
+	}
+	importPinnedSession(t, bin, work, filepath.Join("testdata", "opencode-v2-export-ok.json"))
+	rs, err := d.listSessions(ctx, local, work)
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("listing after import = (%d sessions, %v); want 1, nil", len(rs), err)
+	}
+	// The dispatch's record — started when the session was created, with
+	// the title the run carried, the fixture's, as a dispatch record
+	// holds it from dispatch time — is the match findSession must make
+	// against the listing the real binary produced.
+	r := Record{Dir: work, Mode: modeRun, Title: "opencode v2 fixture ok", StartedAt: time.UnixMilli(rs[0].Created)}
+	id, err := d.findSession(ctx, local, r)
+	if err != nil {
+		t.Fatalf("findSession: %v", err)
+	}
+	if id != rs[0].ID {
+		t.Errorf("findSession = %q, want %q", id, rs[0].ID)
+	}
+	// A title no session carries finds none: no id, no error — the
+	// lookup miss, distinct from a listing that could not be read.
+	id, err = d.findSession(ctx, local, Record{Dir: work, Mode: modeRun, Title: "no such dispatch title", StartedAt: r.StartedAt})
+	if id != "" || err != nil {
+		t.Errorf("findSession with a wrong title = (%q, %v); want none, nil", id, err)
+	}
+}
+
+// TestJudgeSession_PinnedBinary runs the export read against the real
+// pinned binary (task 4.2, FR-001): production's judge path — export
+// through the seam, the discriminators, judgeSession, the usage walk —
+// over sessions the pinned binary itself exported from isolated state.
+// The v2 leg imports each captured scenario, exports it for real, and
+// judges the live bytes against the same absolute values the fixture
+// tests pin for the corpus's decode — one canonical view both read — so
+// a change the fixtures cannot see — a renamed command, a moved flag, a
+// changed state layout — fails here instead of at dispatch time. v1
+// 1.14.51 has no session import, so the corpus cannot enter its state;
+// its leg pins the contract production's argv actually meets there: the
+// export of an id the state never held fails closed with the binary's own
+// not-found error, never bytes a parser might guess at.
+func TestJudgeSession_PinnedBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns the pinned opencode binary")
+	}
+	bin, ok := testutil.PinnedBinary()
+	if !ok {
+		t.Skip("OPENCODE_BIN not set: no pinned binary to export sessions with")
+	}
+	defer testutil.IsolatedXDG(t)()
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	local := d.localMachine()
+	d.ocLocal = testutil.VersionProbe(bin)
+	major, err := d.majorFor(context.Background(), local)
+	if err != nil {
+		t.Fatalf("majorFor: %v", err)
+	}
+	if major != 1 && major != 2 {
+		t.Fatalf("pinned binary reports major %d, want 1 or 2", major)
+	}
+	d.export = pinnedExportOut(bin, major == 2)
+	ctx := context.Background()
+	const okID = "ses_d3c20de3fffeBkcDpiav7z4p1g" // the ok fixture's session
+	if major == 1 {
+		out, err := d.export(ctx, local, work, okID)
+		if err == nil || !strings.Contains(err.Error(), "opencode export:") ||
+			!strings.Contains(err.Error(), "Session not found: "+okID) {
+			t.Fatalf("v1 export of an id its state never held = (%d bytes, %v); want the fail-closed not-found error", len(out), err)
+		}
+		if out != "" {
+			t.Errorf("v1 export returned %d bytes alongside its error; a refused export carries none", len(out))
+		}
+		return
+	}
+	const cancelled = "a person must decide: the non-interactive run cancelled its question"
+	for _, c := range []struct {
+		name        string
+		fixture     string
+		code        int
+		reason      string
+		summary     string
+		human       bool
+		humanReason string
+		children    []string
+		drops       []string
+		usage       RunUsage
+	}{
+		{
+			name: "ok", fixture: "opencode-v2-export-ok.json", code: 0,
+			summary: "The mock task finished: all three checks passed and nothing was left undone.",
+			usage:   RunUsage{Input: 120, Output: 30, Steps: 1, Sessions: 1},
+		},
+		{
+			name: "provider error", fixture: "opencode-v2-export-error.json", code: 1,
+			reason: "provider.internal: mock provider exploded",
+			usage:  RunUsage{Steps: 1, Sessions: 1},
+		},
+		{
+			name: "cancelled question", fixture: "opencode-v2-export-question.json", code: 1,
+			reason: cancelled, human: true, humanReason: cancelled,
+			summary: "The question could not be answered, so the run stops here for a person to decide.",
+			usage:   RunUsage{Input: 90, Output: 25, Steps: 2, ToolCalls: 1, Sessions: 1},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			importPinnedSession(t, bin, work, filepath.Join("testdata", c.fixture))
+			id := loadV2Export(t, c.fixture).Info.ID
+			out, err := d.export(ctx, local, work, id)
+			if err != nil {
+				t.Fatalf("export the imported %s: %v", c.fixture, err)
+			}
+			// Live bytes, not the fixture's: the binary exported with its
+			// working directory at work, so its session says so — the
+			// committed fixture's captured directory can never equal this
+			// test's temp checkout, so a stub that replayed fixture bytes
+			// would fail right here.
+			var live v2Export
+			if err := json.Unmarshal([]byte(out), &live); err != nil {
+				t.Fatalf("decode the real export: %v", err)
+			}
+			if live.Info.Location.Directory != work {
+				t.Errorf("export says its directory is %q, want the work dir %q the binary ran in", live.Info.Location.Directory, work)
+			}
+			// Parse level on live bytes: the real export is v2 at the
+			// wire, never v1 and never unknown (FR-009's discriminators).
+			isV1, isV2, derr := exportDiscriminators([]byte(out))
+			if derr != nil || isV1 || !isV2 {
+				t.Errorf("discriminators on the real export = (v1 %v, v2 %v, err %v); want v2 only", isV1, isV2, derr)
+			}
+			o, err := judgeSession(out)
+			if err != nil {
+				t.Fatalf("judgeSession(real export): %v", err)
+			}
+			// The absolute values TestJudgeSession_V2Exports and its kin
+			// pin for the fixture's decode — so the real export judging
+			// to them is the fixture still decoding to exactly what the
+			// binary produces, and a decoder regression cannot hide
+			// behind a fixture that moved with it.
+			if o.code == nil || *o.code != c.code {
+				t.Errorf("code = %v, want %d", o.code, c.code)
+			}
+			if o.reason != c.reason {
+				t.Errorf("reason = %q, want %q", o.reason, c.reason)
+			}
+			if o.summary != c.summary {
+				t.Errorf("summary = %q, want %q", o.summary, c.summary)
+			}
+			if o.humanNeeded != c.human || o.humanReason != c.humanReason {
+				t.Errorf("human = %v (%q), want %v (%q)", o.humanNeeded, o.humanReason, c.human, c.humanReason)
+			}
+			if o.model != "mock/mock-model" {
+				t.Errorf("model = %q, want the pinned capture's mock/mock-model", o.model)
+			}
+			if !slices.Equal(o.children, c.children) {
+				t.Errorf("children = %v, want %v", o.children, c.children)
+			}
+			if !slices.Equal(o.droppedChildren, c.drops) {
+				t.Errorf("droppedChildren = %v, want %v", o.droppedChildren, c.drops)
+			}
+			// The usage walk sums live bytes exactly as
+			// TestUsageSession_V2Exports sums the fixture.
+			u := &RunUsage{}
+			if _, _, err := u.add(out); err != nil {
+				t.Fatalf("usage add(real export): %v", err)
+			}
+			if *u != c.usage {
+				t.Errorf("usage = %+v, want %+v", *u, c.usage)
+			}
+		})
+	}
+	// The composed read on live state: the subagent fixture's export names
+	// its child, and the walk must export that child from the pinned
+	// binary's state too — escalate its cancelled question (FR-008) and sum
+	// both sessions — exactly as TestV2EndToEnd's stubbed row pins it.
+	t.Run("subagent walk", func(t *testing.T) {
+		importPinnedSession(t, bin, work, filepath.Join("testdata", "opencode-v2-export-subagent.json"))
+		importPinnedSession(t, bin, work, filepath.Join("testdata", "opencode-v2-export-child.json"))
+		o := d.readOutcome(ctx, local, work, "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl")
+		const inSub = "a person must decide (in a subagent): the non-interactive run cancelled its question"
+		if o.code == nil || *o.code != 1 || !o.humanNeeded {
+			t.Fatalf("outcome = code %v human %v; want a failed run needing a person", o.code, o.humanNeeded)
+		}
+		if o.reason != inSub || o.humanReason != inSub {
+			t.Errorf("reason %q / humanReason %q, want %q", o.reason, o.humanReason, inSub)
+		}
+		if o.summary != "The background subagent reported completion and the parent run is complete." {
+			t.Errorf("summary = %q", o.summary)
+		}
+		if o.model != "mock/mock-model" {
+			t.Errorf("model = %q, want the pinned capture's mock/mock-model", o.model)
+		}
+		if want := []string{"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd"}; !slices.Equal(o.children, want) {
+			t.Errorf("children = %v, want %v", o.children, want)
+		}
+		if len(o.droppedChildren) != 0 {
+			t.Errorf("droppedChildren = %v, want none", o.droppedChildren)
+		}
+		wantUsage := RunUsage{Input: 300, Output: 70, Steps: 5, ToolCalls: 2, Sessions: 2}
+		if o.usage == nil || *o.usage != wantUsage {
+			t.Errorf("usage = %+v, want %+v", o.usage, wantUsage)
+		}
+	})
+}
+
 // TestFinishUnknownSessionList is FR-002's run-level read: when a run's
 // session listing cannot be read — the machine's version probe failed, or
 // the list came back in a shape the decoder doesn't know — the run records
@@ -858,7 +1097,7 @@ func TestV2EndToEnd(t *testing.T) {
 	}
 }
 
-// TestV1Fixtures guards the v1 contract the way TestV2FixtureIntegrity
+// TestV1Fixtures guards the v1 contract the way TestPinFixtureIntegrity
 // pins the v2 corpus (task 5.2): every testdata/opencode-*.json fixture
 // pin.json does not claim must be v1 at the wire — every message nesting
 // its role under info and carrying no top-level type — and must decode
@@ -886,7 +1125,7 @@ func TestV1Fixtures(t *testing.T) {
 	var v1 []string
 	for _, f := range files {
 		if _, ok := pin.Fixtures[filepath.Base(f)]; ok {
-			continue // the pinned v2 corpus: TestV2FixtureIntegrity's
+			continue // the pinned v2 corpus: TestPinFixtureIntegrity's
 		}
 		b, err := os.ReadFile(f)
 		if err != nil {
