@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -314,7 +315,9 @@ type DelegationConfig struct {
 	Delegate []string `toml:"delegate"`
 	// EpicPlanRepos are the "owner/name" repos an epic_plan may be
 	// delegated in; empty means no repo is eligible, so a delegated
-	// epic plan never opens an objection window (FR-009).
+	// epic plan never opens an objection window (FR-009). An entry
+	// that isn't owner/name fails the load naming the entry and its
+	// position; see checkSupervisorEpicPlanRepos.
 	EpicPlanRepos []string `toml:"epic_plan_repos"`
 	// ObjectionWindow is how long an epic_plan objection window counts
 	// before the plan applies unopposed — only hours 08:00–20:00 in the
@@ -484,6 +487,42 @@ func decodeSupervisorDelegate(data string) error {
 			continue
 		}
 		return fmt.Errorf("supervisor delegate[%d] = %s: want string", i, sanitizeValue(fmt.Sprintf("%v", e)))
+	}
+	return nil
+}
+
+// epicPlanRepo is the shape of a repo a [supervisor] epic_plan_repos
+// entry names: owner and name in the GitHub charset, cut by a slash. It
+// is dispatch's actionRepo (internal/dispatch/supervisor_action.go),
+// the shape data-model.md pins the key to
+// (specs/259-delegate-decisions-by-kind, FR-009), mirrored here the
+// way supervisorKinds mirrors the supKind constants: dispatch imports
+// this package, so the regex cannot be shared, and dispatch's
+// TestEpicPlanRepoShape_MatchActionRepo pins the pair together, so a
+// shape only one side accepts fails a test, never a load that
+// silently never matches. Not releases.ValidRepo, the codebase's one
+// REST-path repo check: that shape answers traversal — stricter
+// owners, length bounds — and would refuse a dot-carrying owner
+// actionRepo takes, where the spec pins this key to the action-repo
+// shape.
+var epicPlanRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// checkSupervisorEpicPlanRepos refuses a [supervisor] epic_plan_repos
+// entry that is not an "owner/name" repo — fail closed, beside
+// checkSupervisorDelegate, so a typo'd allowlist is visible before any
+// council convenes, not discovered when a window silently never opens —
+// with an error naming the entry and its position. The shape is
+// epicPlanRepo's and nothing more: an entry may name a repo that
+// doesn't exist yet (the owner lists one ahead of its first plan), and
+// a duplicate is harmless set notation, unlike the duplicate delegate
+// kind FR-005 refuses. Empty is valid — the default — and means no
+// repo is eligible (FR-009). A non-string entry never reaches this
+// check: the reflection decode refuses it first, at the key.
+func checkSupervisorEpicPlanRepos(s *SupervisorConfig) error {
+	for i, repo := range s.EpicPlanRepos {
+		if !epicPlanRepo.MatchString(repo) {
+			return fmt.Errorf("supervisor epic_plan_repos[%d] = %q: want owner/name", i, repo)
+		}
 	}
 	return nil
 }
@@ -1870,10 +1909,10 @@ func normalizeModeDefaults(cfg *Config) error {
 // normalizeSupervisorDefaults defaults the epics' and supervisor's
 // numbers, checks the second-opinion models and the supervisor kinds,
 // refuses a [supervisor] delegate entry that is empty, duplicated,
-// never-delegable or outside the delegable kinds, defaults the
-// council's numbers, warns when the council's reviewers cannot be
-// vendor-diverse against the supervisor models the file sets, and
-// defaults the gate labels.
+// never-delegable or outside the delegable kinds and an epic_plan_repos
+// entry that is not an owner/name repo, defaults the council's numbers,
+// warns when the council's reviewers cannot be vendor-diverse against
+// the supervisor models the file sets, and defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2
@@ -1900,6 +1939,9 @@ func normalizeSupervisorDefaults(cfg *Config) error {
 		}
 	}
 	if err := checkSupervisorDelegate(&cfg.Supervisor); err != nil {
+		return err
+	}
+	if err := checkSupervisorEpicPlanRepos(&cfg.Supervisor); err != nil {
 		return err
 	}
 	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)

@@ -1825,6 +1825,34 @@ func TestSupervisorKindNames_MatchConfig(t *testing.T) {
 	}
 }
 
+// [supervisor] epic_plan_repos must take exactly the repo shapes
+// actionRepo gives a case action's repo: internal/config mirrors that
+// regex as its own (dispatch imports config, so config cannot reach
+// this one), and this pin — the config side is
+// TestLoadSupervisorEpicPlanRepos — keeps the pair from drifting
+// apart, the way TestSupervisorKindNames_MatchConfig guards the kind
+// names (259-delegate-decisions-by-kind FR-009). A shape only one side
+// accepts fails here, never a load that silently never matches; the
+// pin is against the pattern alone because the length bound
+// validActionRepo adds is the action's, a concern the key doesn't
+// share.
+func TestEpicPlanRepoShape_MatchActionRepo(t *testing.T) {
+	for _, repo := range []string{
+		"acme/app", "Acme_Inc/app-1.x", "0-x/a_b.c", // the charset's whole range
+		"app", "", "/app", "app/", "acme/app/extra", " acme/app", "acme/app ", "acme/app!",
+		strings.Repeat("a", 120) + "/app", // unbounded: no action length cap to share
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte("[supervisor]\nepic_plan_repos = [\""+repo+"\"]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := config.Load(path)
+		if got, want := err == nil, actionRepo.MatchString(repo); got != want {
+			t.Errorf("epic_plan_repos %q: config.Load err = %v; actionRepo accepts = %t", repo, err, want)
+		}
+	}
+}
+
 // The resolver is live on the run path, not just in isolation: a case kind
 // configured with its own model runs on that model — not [supervisor]'s —
 // and the model reaches the opencode spec askAgent builds. Point askAgent
