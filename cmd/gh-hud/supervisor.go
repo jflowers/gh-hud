@@ -4,20 +4,26 @@ package main
 // (specs/259-delegate-decisions-by-kind). An objection window is the
 // time-bounded hold a delegated epic_plan sits in after a council agreed
 // to its plan; approve applies the plan at once, object closes the
-// window without applying (FR-012).
+// window without applying (FR-012). windows lists the open holds — the
+// discovery path when the notification scrolled away.
 
 import (
 	"context"
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/hub"
 )
 
-const supervisorUsage = `usage: gh-hud supervisor approve <window-id>   apply the plan the window holds, now
+const supervisorUsage = `usage: gh-hud supervisor windows               list the open objection windows
+       gh-hud supervisor approve <window-id>   apply the plan the window holds, now
        gh-hud supervisor object <window-id>    close the window without applying
 
-The window id is what the notification named: epicPlan|<repo>|<planHash>.
+The window id is what the notification named, and gh-hud supervisor windows
+lists the open ones: epicPlan|<repo>|<planHash>.
 
 -hub/-token-file reach a hub on another machine (see gh-hud status -h).
 `
@@ -36,6 +42,23 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	cmd, rest := args[0], args[1:]
+	// windows is the read: the open holds, no window id to validate, so it
+	// goes straight to the hub — its own dial, keeping the exits' flow
+	// (validate the id, then dial) untouched below.
+	if cmd == "windows" {
+		if len(rest) != 0 {
+			fmt.Fprintln(stderr, "gh-hud supervisor windows: takes no arguments")
+			return 2
+		}
+		c, err := dialHub(hf)
+		if err != nil {
+			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return supervisorWindows(ctx, c, stdout, stderr)
+	}
 	if cmd != "approve" && cmd != "object" {
 		fs.Usage()
 		return 2
@@ -66,4 +89,61 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s: closed without applying\n", rest[0])
 	}
 	return 0
+}
+
+// supervisorReader is what gh-hud supervisor windows needs from the hub:
+// the one read the act runs, fail-loud — an unreachable hub says so
+// rather than answering from a snapshot cached earlier.
+type supervisorReader interface {
+	Fetch(ctx context.Context) (hub.Snapshot, error)
+}
+
+// supervisorWindows lists the open objection windows (specs/259, T033):
+// the discovery path when the notification scrolled away — one line per
+// open hold, oldest opened first (the snapshot's order), carrying the id
+// approve and object take plus what makes the line readable: the epic,
+// when it opened, how long it runs, and — when the count fell back to
+// UTC because the zone could not be determined — that it did. An empty
+// list says so on stderr and exits 0, the shape `gh-hud decisions`'s
+// empty page set (specs/258): the owner needs nothing, and a script
+// piping the list still reads a quiet stdout.
+func supervisorWindows(ctx context.Context, c supervisorReader, stdout, stderr io.Writer) int {
+	snap, err := c.Fetch(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "gh-hud supervisor windows: %v\n", err)
+		return 1
+	}
+	ws := snap.ObjectionWindows
+	if len(ws) == 0 {
+		fmt.Fprintln(stderr, "no open windows")
+		return 0
+	}
+	for _, w := range ws {
+		line := fmt.Sprintf("%s  %s  opened %s, runs %s counted",
+			w.ID, w.EpicRef, w.OpenedAt.Local().Format(windowOpenedDisplay), windowCount(w.CountedDuration))
+		if w.TZFallbackUTC {
+			line += " [UTC fallback]"
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	return 0
+}
+
+// windowOpenedDisplay stamps a window's line the way the decisions page
+// stamps its entries: the local clock, to the minute.
+const windowOpenedDisplay = "2006-01-02 15:04"
+
+// windowCount renders a window's CountedDuration in the words the
+// window-opened notification already taught — "4h", "1h30m", never Go's
+// "4h0m0s" with its trailing zero seconds. It is the CLI's twin of the
+// hub's objectionWindowCount (hub.go), pinned by test so the two cannot
+// drift: every config value is whole minutes, so the rounding loses
+// nothing, and a hand-built hub's stranger remainder rounds the same
+// way there.
+func windowCount(d time.Duration) string {
+	d = d.Round(time.Minute)
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return strings.TrimSuffix(d.String(), "0s")
 }

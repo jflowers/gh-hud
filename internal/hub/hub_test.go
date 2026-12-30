@@ -67,9 +67,10 @@ type fakeDisp struct {
 	runs        []dispatch.Run
 	history     []dispatch.CheckoutEvent
 	runnersDown []dispatch.RunnerDown
-	cases       []dispatch.Case // what Cases() serves (the train's open cases)
-	supWaits    []dispatch.Case // what SupervisorWaits serves (a Claude failure's item waits)
-	snoozes     []time.Duration // the durations SnoozeRelease was handed
+	cases       []dispatch.Case            // what Cases() serves (the train's open cases)
+	supWaits    []dispatch.Case            // what SupervisorWaits serves (a Claude failure's item waits)
+	openWindows []dispatch.ObjectionWindow // what OpenObjectionWindows serves (specs/259's open holds)
+	snoozes     []time.Duration            // the durations SnoozeRelease was handed
 	autoMerges  int
 	autoDispat  int
 	autoGate    chan struct{}
@@ -661,6 +662,39 @@ func TestSubscribeDeliversCaseDecisionActions(t *testing.T) {
 	}
 	if a := dec.Actions[1]; a.Kind != dispatch.CaseActionPostComment || a.Comment != "/ok-to-test" {
 		t.Errorf("subscriber's action 2 = %+v", a)
+	}
+}
+
+// TestSnapshotCarriesOpenObjectionWindows (specs/259, T033): the open
+// holds ride the snapshot at every publish — GetSnapshot and Subscribe
+// both, because the apps are streaming clients — so `gh-hud supervisor
+// windows` and any client read them without another ask. The hub passes
+// the dispatcher's answer through; which windows ride (open, oldest
+// first) is the dispatcher's own contract.
+func TestSnapshotCarriesOpenObjectionWindows(t *testing.T) {
+	w := dispatch.ObjectionWindow{
+		ID: "epicPlan|acme/app|1a2b3c4d", EpicRef: "acme/app#104", Repo: "acme/app", PlanHash: "1a2b3c4d",
+		OpenedAt: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC), CountedDuration: 4 * time.Hour,
+		State: dispatch.WindowStateOpen, TZFallbackUTC: true,
+	}
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, openWindows: []dispatch.ObjectionWindow{w}}})
+	if s := h.Snapshot(); s.ObjectionWindows != nil {
+		t.Fatalf("windows before publish = %+v, want none", s.ObjectionWindows)
+	}
+	snaps, _ := h.Subscribe(t.Context())
+	<-snaps // the initial snapshot, before any publish
+	h.publish()
+	got := h.Snapshot().ObjectionWindows
+	if len(got) != 1 || got[0] != w {
+		t.Errorf("windows = %+v, want the one open hold whole", got)
+	}
+	if s := <-snaps; len(s.ObjectionWindows) != 1 || s.ObjectionWindows[0].ID != w.ID {
+		t.Errorf("subscriber's windows = %+v, want the hold streaming clients see", s.ObjectionWindows)
+	}
+	// A hub without a dispatcher never carries one.
+	if s := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).Snapshot(); s.ObjectionWindows != nil {
+		t.Errorf("windows without a dispatcher = %+v, want none", s.ObjectionWindows)
 	}
 }
 

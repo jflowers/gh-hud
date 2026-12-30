@@ -1678,7 +1678,134 @@ public object SnapshotKt {
 @kotlin.jvm.JvmName("setWrappingUpRepos")
     public fun com.google.protobuf.kotlin.DslList<kotlin.String, WrappingUpReposProxy>.clear() {
       _builder.clearWrappingUpRepos()
-    }}
+    }
+    /**
+     * An uninstantiable, behaviorless type to represent the field in
+     * generics.
+     */
+    @kotlin.OptIn(com.google.protobuf.kotlin.OnlyForUseByGeneratedProtoCode::class)
+    public class ObjectionWindowsProxy private constructor() : com.google.protobuf.kotlin.DslProxy()
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     */
+     public val objectionWindows: com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>
+      @kotlin.jvm.JvmSynthetic
+  get() = com.google.protobuf.kotlin.DslList(
+        _builder.objectionWindowsList
+      )
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     * @param value The objectionWindows to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addObjectionWindows")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.add(value: io.github.jflowers.ghhud.api.v1.ObjectionWindow) {
+      _builder.addObjectionWindows(value)
+    }
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     * @param value The objectionWindows to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignObjectionWindows")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.plusAssign(value: io.github.jflowers.ghhud.api.v1.ObjectionWindow) {
+      add(value)
+    }
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     * @param values The objectionWindows to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("addAllObjectionWindows")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.addAll(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ObjectionWindow>) {
+      _builder.addAllObjectionWindows(values)
+    }
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     * @param values The objectionWindows to add.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("plusAssignAllObjectionWindows")
+    @Suppress("NOTHING_TO_INLINE")
+    public inline operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.plusAssign(values: kotlin.collections.Iterable<io.github.jflowers.ghhud.api.v1.ObjectionWindow>) {
+      addAll(values)
+    }
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     * @param index The index to set the value at.
+     * @param value The objectionWindows to set.
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("setObjectionWindows")
+    public operator fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.set(index: kotlin.Int, value: io.github.jflowers.ghhud.api.v1.ObjectionWindow) {
+      _builder.setObjectionWindows(index, value)
+    }
+    /**
+     * ```
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * ```
+     *
+     * `repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];`
+     */
+    @kotlin.jvm.JvmSynthetic
+@kotlin.jvm.JvmName("clearObjectionWindows")
+    public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.clear() {
+      _builder.clearObjectionWindows()
+    }
+  }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =
   `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl._create(this.toBuilder()).apply { block() }._build()

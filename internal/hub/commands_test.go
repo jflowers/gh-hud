@@ -119,6 +119,12 @@ func (d *fakeDisp) ObjectObjectionWindow(id, actor string) error {
 	return nil
 }
 
+func (d *fakeDisp) OpenObjectionWindows() []dispatch.ObjectionWindow {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.openWindows
+}
+
 func (d *fakeDisp) Approve(id string) error { d.record("Approve %s", id); return nil }
 
 func (d *fakeDisp) Reject(id string) error { d.record("Reject %s", id); return nil }

@@ -33,6 +33,7 @@ public  final class Snapshot extends
     checkoutHistory_ = emptyProtobufList();
     commentHistory_ = emptyProtobufList();
     wrappingUpRepos_ = emptyProtobufList();
+    objectionWindows_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -2456,6 +2457,188 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
     checkByteStringIsUtf8(value);
     ensureWrappingUpReposIsMutable();
     wrappingUpRepos_.add(value.toStringUtf8());
+  }
+
+  public static final int OBJECTION_WINDOWS_FIELD_NUMBER = 28;
+  private com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ObjectionWindow> objectionWindows_;
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.jflowers.ghhud.api.v1.ObjectionWindow> getObjectionWindowsList() {
+    return objectionWindows_;
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  public java.util.List<? extends io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder> 
+      getObjectionWindowsOrBuilderList() {
+    return objectionWindows_;
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  @java.lang.Override
+  public int getObjectionWindowsCount() {
+    return objectionWindows_.size();
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  @java.lang.Override
+  public io.github.jflowers.ghhud.api.v1.ObjectionWindow getObjectionWindows(int index) {
+    return objectionWindows_.get(index);
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  public io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder getObjectionWindowsOrBuilder(
+      int index) {
+    return objectionWindows_.get(index);
+  }
+  private void ensureObjectionWindowsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.jflowers.ghhud.api.v1.ObjectionWindow> tmp = objectionWindows_;
+    if (!tmp.isModifiable()) {
+      objectionWindows_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void setObjectionWindows(
+      int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+    java.util.Objects.requireNonNull(value);
+    ensureObjectionWindowsIsMutable();
+    objectionWindows_.set(index, value);
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void addObjectionWindows(io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+    java.util.Objects.requireNonNull(value);
+    ensureObjectionWindowsIsMutable();
+    objectionWindows_.add(value);
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void addObjectionWindows(
+      int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+    java.util.Objects.requireNonNull(value);
+    ensureObjectionWindowsIsMutable();
+    objectionWindows_.add(index, value);
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void addAllObjectionWindows(
+      java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ObjectionWindow> values) {
+    ensureObjectionWindowsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, objectionWindows_);
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void clearObjectionWindows() {
+    objectionWindows_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * objection_windows are the open holds (specs/259): one per delegated
+   * epic_plan waiting out its counted hours, oldest opened first. Only
+   * open windows ride — what still needs your answer; a settled window
+   * is the decision log's (#1032) and the hub state's story. Older hubs
+   * never send it; older clients ignore it.
+   * </pre>
+   *
+   * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+   */
+  private void removeObjectionWindows(int index) {
+    ensureObjectionWindowsIsMutable();
+    objectionWindows_.remove(index);
   }
 
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
@@ -5133,6 +5316,204 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.jflowers.ghhud.api.v1.ObjectionWindow> getObjectionWindowsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getObjectionWindowsList());
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    @java.lang.Override
+    public int getObjectionWindowsCount() {
+      return instance.getObjectionWindowsCount();
+    }/**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    @java.lang.Override
+    public io.github.jflowers.ghhud.api.v1.ObjectionWindow getObjectionWindows(int index) {
+      return instance.getObjectionWindows(index);
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder setObjectionWindows(
+        int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+      copyOnWrite();
+      instance.setObjectionWindows(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder setObjectionWindows(
+        int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow.Builder builderForValue) {
+      copyOnWrite();
+      instance.setObjectionWindows(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder addObjectionWindows(io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+      copyOnWrite();
+      instance.addObjectionWindows(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder addObjectionWindows(
+        int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow value) {
+      copyOnWrite();
+      instance.addObjectionWindows(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder addObjectionWindows(
+        io.github.jflowers.ghhud.api.v1.ObjectionWindow.Builder builderForValue) {
+      copyOnWrite();
+      instance.addObjectionWindows(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder addObjectionWindows(
+        int index, io.github.jflowers.ghhud.api.v1.ObjectionWindow.Builder builderForValue) {
+      copyOnWrite();
+      instance.addObjectionWindows(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder addAllObjectionWindows(
+        java.lang.Iterable<? extends io.github.jflowers.ghhud.api.v1.ObjectionWindow> values) {
+      copyOnWrite();
+      instance.addAllObjectionWindows(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder clearObjectionWindows() {
+      copyOnWrite();
+      instance.clearObjectionWindows();
+      return this;
+    }
+    /**
+     * <pre>
+     * objection_windows are the open holds (specs/259): one per delegated
+     * epic_plan waiting out its counted hours, oldest opened first. Only
+     * open windows ride — what still needs your answer; a settled window
+     * is the decision log's (#1032) and the hub state's story. Older hubs
+     * never send it; older clients ignore it.
+     * </pre>
+     *
+     * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
+     */
+    public Builder removeObjectionWindows(int index) {
+      copyOnWrite();
+      instance.removeObjectionWindows(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -5188,13 +5569,16 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             io.github.jflowers.ghhud.api.v1.CommentEvent.class,
             "nudge_",
             "wrappingUpRepos_",
+            "objectionWindows_",
+            io.github.jflowers.ghhud.api.v1.ObjectionWindow.class,
           };
           java.lang.String info =
-              "\u0000\u001b\u0000\u0001\u0001\u001b\u001b\u0001\f\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u001c\u0000\u0001\u0001\u001c\u001c\u0001\r\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
-              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007\u001b\u021a";
+              "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007\u001b\u021a\u001c\u001b" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

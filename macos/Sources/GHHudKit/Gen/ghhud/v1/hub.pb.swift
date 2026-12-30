@@ -1819,6 +1819,69 @@ public nonisolated struct Ghhud_V1_ObjectObjectionWindowResponse: Sendable {
   public init() {}
 }
 
+/// ObjectionWindow is the wire form of dispatch.ObjectionWindow (specs/259):
+/// the hold a delegated epic_plan sits in before it may apply. The record
+/// rides whole — the same one the hub's state file keeps — so the state
+/// words (dispatch.WindowState) and the id `gh-hud supervisor approve` and
+/// `object` take cross unrenamed. The snapshot carries open windows alone;
+/// a settled window's story is the decision log's (#1032).
+public nonisolated struct Ghhud_V1_ObjectionWindow: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// epicPlan|<repo>|<planHash>
+  public var id: String = String()
+
+  /// owner/repo#N
+  public var epicRef: String = String()
+
+  /// owner/name
+  public var repo: String = String()
+
+  public var planHash: String = String()
+
+  public var openedAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_openedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_openedAt = newValue}
+  }
+  /// Returns true if `openedAt` has been explicitly set.
+  public var hasOpenedAt: Bool {self._openedAt != nil}
+  /// Clears the value of `openedAt`. Subsequent reads from it will return its default value.
+  public mutating func clearOpenedAt() {self._openedAt = nil}
+
+  /// counted_duration is how long the window runs before the plan applies
+  /// unopposed — the config's objection_window, default 4h — counted
+  /// 08:00-20:00 in the owner's zone.
+  public var countedDuration: SwiftProtobuf.Google_Protobuf_Duration {
+    get {_countedDuration ?? SwiftProtobuf.Google_Protobuf_Duration()}
+    set {_countedDuration = newValue}
+  }
+  /// Returns true if `countedDuration` has been explicitly set.
+  public var hasCountedDuration: Bool {self._countedDuration != nil}
+  /// Clears the value of `countedDuration`. Subsequent reads from it will return its default value.
+  public mutating func clearCountedDuration() {self._countedDuration = nil}
+
+  /// state is open while it rides the snapshot: the words the state file
+  /// and the supervisor CLI share (dispatch.WindowState).
+  public var state: String = String()
+
+  /// tz_fallback_utc records that the count runs in UTC because the
+  /// owner's zone could not be determined.
+  public var tzFallbackUtc: Bool = false
+
+  /// decision records the owner's act once there was one; empty while the
+  /// window only counts.
+  public var decision: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _openedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _countedDuration: SwiftProtobuf.Google_Protobuf_Duration? = nil
+}
+
 public nonisolated struct Ghhud_V1_WatchRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2389,6 +2452,16 @@ public nonisolated struct Ghhud_V1_Snapshot: @unchecked Sendable {
   public var wrappingUpRepos: [String] {
     get {_storage._wrappingUpRepos}
     set {_uniqueStorage()._wrappingUpRepos = newValue}
+  }
+
+  /// objection_windows are the open holds (specs/259): one per delegated
+  /// epic_plan waiting out its counted hours, oldest opened first. Only
+  /// open windows ride — what still needs your answer; a settled window
+  /// is the decision log's (#1032) and the hub state's story. Older hubs
+  /// never send it; older clients ignore it.
+  public var objectionWindows: [Ghhud_V1_ObjectionWindow] {
+    get {_storage._objectionWindows}
+    set {_uniqueStorage()._objectionWindows = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -9284,6 +9357,80 @@ nonisolated extension Ghhud_V1_ObjectObjectionWindowResponse: SwiftProtobuf.Mess
   }
 }
 
+nonisolated extension Ghhud_V1_ObjectionWindow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ObjectionWindow"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}epic_ref\0\u{1}repo\0\u{3}plan_hash\0\u{3}opened_at\0\u{3}counted_duration\0\u{1}state\0\u{3}tz_fallback_utc\0\u{1}decision\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.epicRef) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.repo) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.planHash) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._openedAt) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._countedDuration) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.tzFallbackUtc) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.decision) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.epicRef.isEmpty {
+      try visitor.visitSingularStringField(value: self.epicRef, fieldNumber: 2)
+    }
+    if !self.repo.isEmpty {
+      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 3)
+    }
+    if !self.planHash.isEmpty {
+      try visitor.visitSingularStringField(value: self.planHash, fieldNumber: 4)
+    }
+    try { if let v = self._openedAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._countedDuration {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 7)
+    }
+    if self.tzFallbackUtc != false {
+      try visitor.visitSingularBoolField(value: self.tzFallbackUtc, fieldNumber: 8)
+    }
+    if !self.decision.isEmpty {
+      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Ghhud_V1_ObjectionWindow, rhs: Ghhud_V1_ObjectionWindow) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.epicRef != rhs.epicRef {return false}
+    if lhs.repo != rhs.repo {return false}
+    if lhs.planHash != rhs.planHash {return false}
+    if lhs._openedAt != rhs._openedAt {return false}
+    if lhs._countedDuration != rhs._countedDuration {return false}
+    if lhs.state != rhs.state {return false}
+    if lhs.tzFallbackUtc != rhs.tzFallbackUtc {return false}
+    if lhs.decision != rhs.decision {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Ghhud_V1_WatchRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WatchRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0")
@@ -10084,7 +10231,7 @@ nonisolated extension Ghhud_V1_ToolkitFixDriftResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0\u{3}wrapping_up_repos\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0\u{3}wrapping_up_repos\0\u{3}objection_windows\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -10114,6 +10261,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
     var _commentHistory: [Ghhud_V1_CommentEvent] = []
     var _nudge: Bool = false
     var _wrappingUpRepos: [String] = []
+    var _objectionWindows: [Ghhud_V1_ObjectionWindow] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10151,6 +10299,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       _commentHistory = source._commentHistory
       _nudge = source._nudge
       _wrappingUpRepos = source._wrappingUpRepos
+      _objectionWindows = source._objectionWindows
     }
   }
 
@@ -10196,6 +10345,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         case 25: try { try decoder.decodeRepeatedMessageField(value: &_storage._commentHistory) }()
         case 26: try { try decoder.decodeSingularBoolField(value: &_storage._nudge) }()
         case 27: try { try decoder.decodeRepeatedStringField(value: &_storage._wrappingUpRepos) }()
+        case 28: try { try decoder.decodeRepeatedMessageField(value: &_storage._objectionWindows) }()
         default: break
         }
       }
@@ -10289,6 +10439,9 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       if !_storage._wrappingUpRepos.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._wrappingUpRepos, fieldNumber: 27)
       }
+      if !_storage._objectionWindows.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._objectionWindows, fieldNumber: 28)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10325,6 +10478,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._commentHistory != rhs_storage._commentHistory {return false}
         if _storage._nudge != rhs_storage._nudge {return false}
         if _storage._wrappingUpRepos != rhs_storage._wrappingUpRepos {return false}
+        if _storage._objectionWindows != rhs_storage._objectionWindows {return false}
         return true
       }
       if !storagesAreEqual {return false}

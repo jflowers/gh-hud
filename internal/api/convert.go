@@ -122,6 +122,7 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		CheckoutHistory:   mapSlice(s.CheckoutHistory, checkoutEventToPB),
 		CommentHistory:    mapSlice(s.CommentHistory, CommentEventToPB),
 		WrappingUpRepos:   s.WrappingUp,
+		ObjectionWindows:  mapSlice(s.ObjectionWindows, objectionWindowToPB),
 	}
 	if s.Res != nil {
 		out.Result = fetchResultToPB(s.Res)
@@ -169,6 +170,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		CheckoutHistory:   mapSlice(p.GetCheckoutHistory(), checkoutEventFromPB),
 		CommentHistory:    mapSlice(p.GetCommentHistory(), CommentEventFromPB),
 		WrappingUp:        p.GetWrappingUpRepos(),
+		ObjectionWindows:  mapSlice(p.GetObjectionWindows(), objectionWindowFromPB),
 	}
 	if p.GetResult() != nil {
 		s.Res = fetchResultFromPB(p.GetResult())
@@ -192,6 +194,40 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		s.Fleet = &f
 	}
 	return s
+}
+
+// objectionWindowToPB and objectionWindowFromPB carry the open hold whole
+// (specs/259): every field the record keeps, so the id the supervisor CLI
+// takes and the state words the state file pins survive the wire. Only
+// open windows ride the snapshot — the conversion maps what it is handed
+// and filters nothing, keeping it the same mapping a future surface can
+// reuse for the settled records.
+func objectionWindowToPB(w dispatch.ObjectionWindow) *pb.ObjectionWindow {
+	return &pb.ObjectionWindow{
+		Id:              w.ID,
+		EpicRef:         w.EpicRef,
+		Repo:            w.Repo,
+		PlanHash:        w.PlanHash,
+		OpenedAt:        ts(w.OpenedAt),
+		CountedDuration: dur(w.CountedDuration),
+		State:           string(w.State),
+		TzFallbackUtc:   w.TZFallbackUTC,
+		Decision:        w.Decision,
+	}
+}
+
+func objectionWindowFromPB(p *pb.ObjectionWindow) dispatch.ObjectionWindow {
+	return dispatch.ObjectionWindow{
+		ID:              p.GetId(),
+		EpicRef:         p.GetEpicRef(),
+		Repo:            p.GetRepo(),
+		PlanHash:        p.GetPlanHash(),
+		OpenedAt:        fromTS(p.GetOpenedAt()),
+		CountedDuration: fromDur(p.GetCountedDuration()),
+		State:           dispatch.WindowState(p.GetState()),
+		TZFallbackUTC:   p.GetTzFallbackUtc(),
+		Decision:        p.GetDecision(),
+	}
 }
 
 func fetchResultToPB(r *model.FetchResult) *pb.FetchResult {
