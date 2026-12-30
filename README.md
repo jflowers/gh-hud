@@ -1099,6 +1099,36 @@ it reaches subagents the dispatched agent starts (review-council reviewers
 don't inherit the autonomy agent's rules) and an outside path is an error
 rather than a prompt; sessions you start yourself keep the config's `ask`.
 
+On opencode v2 the same confinement is proven before it is trusted. Before
+a v2 dispatch starts, gh-hud runs a confinement probe against the pinned
+opencode v2 binary (v2.6.7; the checksum is verified first and anything
+else refuses to execute) and must watch the primary agent, and a subagent
+it starts, get denied a path outside the checkout — a direct outside path,
+`..` traversal, and a checkout symlink that resolves outside — while an
+in-checkout read still works. A probe that cannot run, or a denial that
+never happens, refuses the dispatch before the agent starts, with a reason
+that names the failing step and nothing about the host: no absolute paths,
+home directories or hostnames. A proven verdict is reused for 5 minutes;
+anything else probes again on the next dispatch.
+
+A v2 pane carries the deny list in the checkout's `opencode.json` (and
+`.opencode/opencode.json`), written atomically 0600 and verified in-pane
+before the agent starts; every opencode session in the project reads it,
+so it reaches subagents the way `OPENCODE_PERMISSION` does on v1. Each of
+v2's new tools — session, worktree, `opencode_api` and `execute` — is
+explicitly denied in that payload, and a tool with no decision on record,
+including one a later v2 minor introduces, is denied too. The pane's
+instructions follow the config-file route: instead of
+`OPENCODE_CONFIG_CONTENT` they go to a 0600 file `OPENCODE_CONFIG` points
+at, verified before the agent starts, and `OPENCODE_DISABLE_PROJECT_CONFIG`
+maps to `OPENCODE_CONFIG_PROJECT_DISABLE` — supervisor runs included, v1
+panes unchanged. A v2 run also counts as finished only when its subagents
+are (herdrdev/herdr#4511): an idle pane with a live background subagent
+stays live, and one that stops reporting is reaped after an orphan bound
+(`GH_HUD_DISPATCH_ORPHAN_BOUND` on the hub: default 30 minutes, capped at
+24 hours; an invalid value refuses the dispatch), keeping the primary
+agent's recorded work.
+
 ### Never naming gh-hud in the bot orgs
 
 gh-hud is never named in the `unbound-force` or `zero-dot-force` orgs:

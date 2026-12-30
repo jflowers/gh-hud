@@ -113,6 +113,34 @@ under [Unreleased] until a release tags them.
     (`OPENCODE_PIN` names the pin the `OPENCODE_TARBALL` download belongs
     to, so a leg never checks the other pin's tarball).
   - Spec: `openspec/changes/test-dispatch-against-a-pinned-opencode/specs/dispatch-opencode-ci/spec.md`
+- Dispatch on a machine with OpenCode v2 is confined before it starts
+  (start-and-confine-agents-on-opencode-v2, epic #1105): a confinement
+  probe runs the pinned v2 binary — the checksum is verified first and
+  anything else refuses to execute — and must watch the primary agent, and
+  a subagent it starts, get denied a path outside the checkout, `..`
+  traversal and a checkout symlink that resolves outside included, while
+  an in-checkout read still works. Confinement that cannot be set up
+  refuses the dispatch before any pane starts, with a typed error carrying
+  the probe's reason, redacted: no absolute host paths, home directories
+  or hostnames. Each of v2's new tools — session, worktree, `opencode_api`
+  and `execute` — gets an explicit allow-or-deny decision in the v2
+  permission payload (all four denied), and a tool without a recorded
+  decision fails closed. The config env maps to its v2 equivalents for
+  dispatch panes and supervisor runs: `OPENCODE_CONFIG_CONTENT`'s payload
+  goes to a config file `OPENCODE_CONFIG` points at (written atomically
+  0600 and verified before the agent starts), `OPENCODE_CONFIG_DIR`
+  carries over, and `OPENCODE_DISABLE_PROJECT_CONFIG` becomes
+  `OPENCODE_CONFIG_PROJECT_DISABLE`; v1 setup is unchanged. A v2 run
+  counts as finished only when its subagents are (herdrdev/herdr#4511):
+  an idle pane with a live background subagent stays live, and one that
+  stops reporting is reaped after an orphan bound (default 30 minutes,
+  capped at 24 hours) that preserves the primary agent's recorded work.
+  - The pin has its own provenance file for this change,
+    `internal/dispatch/testdata/pin-v2-confinement.json` — the v2 judging
+    change keeps `pin.json` — recording the same opencode v2.6.7 release
+    artifact, and a fetched binary whose checksum doesn't match never
+    executes.
+  - Spec: `openspec/changes/start-and-confine-agents-on-opencode-v2/specs/dispatch-v2-confinement/spec.md`
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the
   council, or overridden with a different choice — is appended to

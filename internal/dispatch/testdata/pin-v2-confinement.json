@@ -1,0 +1,10 @@
+{
+  "version": "2.6.7",
+  "commit": "e78283a2217c8c7501c5b45a4687ab1781f8e8c2",
+  "source": "Official opencode v2.6.7 linux-x64 release tarball (github.com/anomalyco/opencode, tag v2.6.7, opencode-linux-x64.tar.gz, SHA256 528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217, verified against the release SHA256SUMS; the extracted binary's SHA256 e92f7128630d206bd32ae5a8e9adfed106b1c97082ffdc591e742ae6a396d34f was checked before any execution). The same artifact the sibling dispatch-opencode-compat change pins in testdata/pin.json. Fixtures are raw, unedited output of this checksum-verified binary, captured in an isolated HOME/XDG environment; no fixture is edited by hand. The first is the binary's `opencode --version` stdout; confinement-probe captures from later tasks register here as they land.",
+  "checksum": "e92f7128630d206bd32ae5a8e9adfed106b1c97082ffdc591e742ae6a396d34f",
+  "tarball_checksum": "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217",
+  "fixtures": {
+    "v2-confinement-version.txt": "730079fe24e31de86f3064a2fd5d310547166f5eaa983b9e3851136a34027371"
+  }
+}

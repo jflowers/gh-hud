@@ -16,20 +16,40 @@ import (
 )
 
 func TestAgentArgs(t *testing.T) {
-	got := agentArgs(modeRun, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
+	got := agentArgs(modeRun, 1, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
 	if want := "run --agent autonomy --title t --command uf.rebase-pr 846"; strings.Join(got, " ") != want {
 		t.Errorf("run argv = %q, want %q", strings.Join(got, " "), want)
 	}
 
 	// TUI: no --prompt (it reached the model as plain text); the command
 	// goes through the server on port (tuiStartCommand).
-	got = agentArgs(modeTUI, "autonomy", "t", "uf.run-pipeline-plan", []string{"#12", "x"}, 41234)
+	got = agentArgs(modeTUI, 1, "autonomy", "t", "uf.run-pipeline-plan", []string{"#12", "x"}, 41234)
 	want := []string{"--agent", "autonomy", "--port", "41234"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("tui argv = %q, want %q", got, want)
 	}
 	if p := tuiPort(); p < tuiPortMin || p >= tuiPortMin+tuiPortSpan {
 		t.Errorf("tuiPort = %d, out of range", p)
+	}
+
+	// v2 headless: --standalone so the confinement env applies, and the
+	// command travels as the positional message (no --command flag).
+	got = agentArgs(modeRun, 2, "autonomy", "t", "uf.rebase-pr", []string{"846", "--draft"}, 0)
+	if want := "run --standalone --agent autonomy --title t /uf.rebase-pr 846 --draft"; strings.Join(got, " ") != want {
+		t.Errorf("v2 run argv = %q, want %q", strings.Join(got, " "), want)
+	}
+	// No args: the message is just the command.
+	got = agentArgs(modeRun, 2, "autonomy", "t", "uf.rebase-pr", nil, 0)
+	if want := "run --standalone --agent autonomy --title t /uf.rebase-pr"; strings.Join(got, " ") != want {
+		t.Errorf("v2 run argv without args = %q, want %q", strings.Join(got, " "), want)
+	}
+
+	// v2 TUI: the pane hosts the server on loopback; the agent is set
+	// per session at create time, not on the command line.
+	got = agentArgs(modeTUI, 2, "autonomy", "t", "uf.run-pipeline-plan", nil, 41234)
+	want = []string{"serve", "--hostname", "127.0.0.1", "--port", "41234"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("v2 tui argv = %q, want %q", got, want)
 	}
 }
 
@@ -69,7 +89,7 @@ func TestProductionPortDefaults(t *testing.T) {
 		// TestAgentArgs pins the exact run argv; this is the 4096
 		// half of the default: no --port token is passed, so
 		// opencode's embedded server (4096) decides its own port.
-		args := agentArgs(modeRun, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
+		args := agentArgs(modeRun, 1, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
 		if strings.Contains(strings.Join(args, " "), "--port") {
 			t.Errorf("run argv %q carries a port; want opencode's own default to govern", args)
 		}
@@ -85,14 +105,26 @@ func TestProductionPortDefaults(t *testing.T) {
 
 func TestTUIServerDir(t *testing.T) {
 	ok := `{"home":"/h","worktree":"/w/repo","directory":"/w/repo"}`
-	if err := tuiServerDir(ok, "/w/repo"); err != nil {
+	if err := tuiServerDir(ok, "/w/repo", 1); err != nil {
 		t.Errorf("same dir: %v", err)
 	}
-	if err := tuiServerDir(ok, "/w/other"); err == nil {
+	if err := tuiServerDir(ok, "/w/other", 1); err == nil {
 		t.Error("another server on the port: want error")
 	}
-	if err := tuiServerDir("<html>", "/w/repo"); err == nil {
+	if err := tuiServerDir("<html>", "/w/repo", 1); err == nil {
 		t.Error("not opencode: want error")
+	}
+
+	// v2 reports its directory inside /api/command's location.
+	v2 := `{"location":{"directory":"/w/repo"}}`
+	if err := tuiServerDir(v2, "/w/repo", 2); err != nil {
+		t.Errorf("v2 same dir: %v", err)
+	}
+	if err := tuiServerDir(v2, "/w/other", 2); err == nil {
+		t.Error("v2 another server on the port: want error")
+	}
+	if err := tuiServerDir(`{"location":{}}`, "/w/repo", 2); err == nil {
+		t.Error("v2 missing directory: want error")
 	}
 }
 
@@ -109,7 +141,7 @@ func TestTUICommandResult(t *testing.T) {
 		{"", true},
 	}
 	for _, c := range cases {
-		if err := tuiCommandResult(c.out); (err != nil) != c.wantErr {
+		if err := tuiCommandResult(c.out, defaultTUITiming().startedSecs); (err != nil) != c.wantErr {
 			t.Errorf("%q: err = %v, wantErr %v", c.out, err, c.wantErr)
 		}
 	}
@@ -141,12 +173,12 @@ func TestTUIScripts(t *testing.T) {
 	defer srv.Close()
 	m := Machine{Local: true}
 	ctx := context.Background()
-	out, err := m.Run(ctx, "", "sh", "-c", tuiReadyScript(srv.URL))
-	if err != nil || tuiServerDir(out, "/w/repo") != nil {
+	out, err := m.Run(ctx, "", "sh", "-c", tuiReadyScript(srv.URL, 1, "", defaultTUITiming().readySecs))
+	if err != nil || tuiServerDir(out, "/w/repo", 1) != nil {
 		t.Fatalf("ready: %q %v", out, err)
 	}
-	out, err = m.Run(ctx, "", "sh", "-c", tuiCommandScript(srv.URL, "ses_1", `{"command":"c","arguments":"a b"}`))
-	if err != nil || tuiCommandResult(out) != nil {
+	out, err = m.Run(ctx, "", "sh", "-c", tuiCommandScript(srv.URL, "ses_1", `{"command":"c","arguments":"a b"}`, 1, "", defaultTUITiming().startedSecs))
+	if err != nil || tuiCommandResult(out, defaultTUITiming().startedSecs) != nil {
 		t.Fatalf("command: %q %v", out, err)
 	}
 	mu.Lock()
@@ -398,7 +430,7 @@ func TestResolveTUISession_FailClosed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
 			d.ocLocal = func(context.Context) (string, error) { return "2.6.7", c.probeErr }
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) { return c.list, nil }
 			d.records = []Record{rec}
 			k := paneKey(rec.Machine, rec.PaneID)
 			d.tuiBusy = map[string]bool{k: true}
@@ -433,14 +465,14 @@ func TestTUIHasCommand(t *testing.T) {
 	defer srv.Close()
 	m := Machine{Local: true}
 	ctx := context.Background()
-	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.review-pr"); err != nil {
+	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.review-pr", 1, "", defaultTUITiming().commandWait); err != nil {
 		t.Errorf("listed command: %v", err)
 	}
 	dir := filepath.Join(t.TempDir(), "homebrew-tap")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := tuiHasCommand(ctx, m, dir, srv.URL, "uf.unleash")
+	err := tuiHasCommand(ctx, m, dir, srv.URL, "uf.unleash", 1, "", defaultTUITiming().commandWait)
 	if err == nil || !strings.Contains(err.Error(), "/uf.unleash") || !strings.Contains(err.Error(), "homebrew-tap") {
 		t.Errorf("missing command: err = %v", err)
 	}
@@ -448,10 +480,10 @@ func TestTUIHasCommand(t *testing.T) {
 	mu.Lock()
 	list = "oops"
 	mu.Unlock()
-	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.unleash"); err != nil {
+	if err := tuiHasCommand(ctx, m, "", srv.URL, "uf.unleash", 1, "", defaultTUITiming().commandWait); err != nil {
 		t.Errorf("unreadable list: %v", err)
 	}
-	if err := tuiHasCommand(ctx, m, "", srv.URL+"/nowhere", "uf.unleash"); err != nil {
+	if err := tuiHasCommand(ctx, m, "", srv.URL+"/nowhere", "uf.unleash", 1, "", defaultTUITiming().commandWait); err != nil {
 		t.Errorf("no list: %v", err)
 	}
 }

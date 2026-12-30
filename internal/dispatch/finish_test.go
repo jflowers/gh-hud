@@ -530,7 +530,7 @@ func TestFindSession(t *testing.T) {
 				probes++
 				return c.probe, nil
 			}
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) {
 				return c.list, nil
 			}
 			got, err := d.findSession(context.Background(), remoteM("lap1", 2), c.record)
@@ -603,7 +603,7 @@ func TestFindSession_FailClosed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
 			d.ocRemote = c.probe
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) { return c.list, nil }
 			got, err := d.findSession(context.Background(), remoteM("lap1", 2), c.record)
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 				t.Fatalf("findSession = %q, %v; want an error containing %q", got, err, c.wantErr)
@@ -882,7 +882,7 @@ func TestFinishUnknownSessionList(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
 			d.ocLocal = c.probe
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) { return c.list, nil }
 			exports := 0
 			d.export = func(context.Context, Machine, string, string) (string, error) {
 				exports++
@@ -932,7 +932,7 @@ func TestFinishBadSessionID(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) {
 				t.Error("listing ran: the record already names its session")
 				return "[]", nil
 			}
@@ -1043,7 +1043,7 @@ func TestV2EndToEnd(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
 			d.ocRemote = func(context.Context, Machine) (string, error) { return "OPENCODE 2.6.7\n", nil }
-			d.sessionListOut = func(context.Context, Machine, string) (string, error) {
+			d.sessionListOut = func(context.Context, Machine, string, int) (string, error) {
 				return string(sessions), nil
 			}
 			d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {

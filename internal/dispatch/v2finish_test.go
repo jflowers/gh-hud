@@ -1,0 +1,570 @@
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseOrphanBound(t *testing.T) {
+	t.Run("unset or empty uses the default", func(t *testing.T) {
+		for _, v := range []string{"", "   "} {
+			b, err := parseOrphanBound(v)
+			if err != nil || b != defaultOrphanBound {
+				t.Errorf("parseOrphanBound(%q) = %v, %v; want the default %s", v, b, err, defaultOrphanBound)
+			}
+		}
+	})
+	t.Run("valid values parse", func(t *testing.T) {
+		for v, want := range map[string]time.Duration{
+			"45m":   45 * time.Minute,
+			"1h30m": 90 * time.Minute,
+			"30s":   30 * time.Second,
+			"24h":   maxOrphanBound, // the cap itself is allowed
+		} {
+			b, err := parseOrphanBound(v)
+			if err != nil || b != want {
+				t.Errorf("parseOrphanBound(%q) = %v, %v; want %s", v, b, err, want)
+			}
+		}
+	})
+	t.Run("zero and negative refuse naming the value", func(t *testing.T) {
+		for _, v := range []string{"0s", "0", "-5m", "-1ns"} {
+			b, err := parseOrphanBound(v)
+			if err == nil || b != 0 || !strings.Contains(err.Error(), v) {
+				t.Errorf("parseOrphanBound(%q) = %v, %v; want a refusal naming %q", v, b, err, v)
+			}
+		}
+	})
+	t.Run("over the cap refuses naming the value and the cap", func(t *testing.T) {
+		for _, v := range []string{"25h", "86400h"} {
+			b, err := parseOrphanBound(v)
+			if err == nil || b != 0 || !strings.Contains(err.Error(), v) || !strings.Contains(err.Error(), "24h") {
+				t.Errorf("parseOrphanBound(%q) = %v, %v; want a refusal naming %q and the cap", v, b, err, v)
+			}
+		}
+	})
+	t.Run("non-numeric and overflow values refuse", func(t *testing.T) {
+		for _, v := range []string{"garbage", "1.5x", "9999999999999999999h"} {
+			if b, err := parseOrphanBound(v); err == nil || b != 0 {
+				t.Errorf("parseOrphanBound(%q) = %v, %v; want a refusal", v, b, err)
+			}
+		}
+	})
+	t.Run("environment wiring: unset uses the default, invalid refuses", func(t *testing.T) {
+		if b, err := orphanBoundFromEnv(func(string) string { return "" }); err != nil || b != defaultOrphanBound {
+			t.Errorf("orphanBoundFromEnv(unset) = %v, %v; want the default", b, err)
+		}
+		if b, err := orphanBoundFromEnv(func(string) string { return "45m" }); err != nil || b != 45*time.Minute {
+			t.Errorf("orphanBoundFromEnv(45m) = %v, %v; want 45m", b, err)
+		}
+		if b, err := orphanBoundFromEnv(func(string) string { return "-1s" }); err == nil || b != 0 {
+			t.Errorf("orphanBoundFromEnv(-1s) = %v, %v; want a refusal", b, err)
+		}
+	})
+}
+
+// v2FinishFixture is one v2 herdr record whose pane has gone idle, with
+// a transcript seam so a finisher that runs reads an outcome
+// hermetically. The liveness seam is per-subtest. It returns the
+// dispatcher and an idle snapshot for its pane.
+func v2FinishFixture(t *testing.T) (*Dispatcher, map[string]agentSnapshot) {
+	t.Helper()
+	d, err := New(Options{Root: "/tmp/ghws", StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.export = func(context.Context, Machine, string, string) (string, error) {
+		return `{"messages":[{"info":{"role":"assistant","error":null,"finish":"stop"},"parts":[{"type":"text","text":"all done"}]}]}`, nil
+	}
+	_, work := setupClone(t)
+	old := time.Now().UTC().Add(-5 * time.Minute)
+	d.records = []Record{{
+		Runner: "herdr", Machine: "lap1", PaneID: "w1:p1", StartedAt: old,
+		SessionID: "ses_1", Dir: work, Major: 2, OrphanBound: time.Minute,
+	}}
+	// The pane reports idle: no agent occupies it, and the run's start
+	// is past every grace period.
+	idle := map[string]agentSnapshot{"lap1": {ok: true, agents: []herdrAgent{}}}
+	return d, idle
+}
+
+// waitGateSettled blocks until no liveness read is in flight for the
+// fixture's pane. It synchronizes on the dispatcher's gate signal —
+// the production code signals when a read settles — with a deadline
+// only as a failure bound.
+func waitGateSettled(t *testing.T, d *Dispatcher) {
+	t.Helper()
+	k := paneKey("lap1", "w1:p1")
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
+	for {
+		d.mu.Lock()
+		busy := d.subagentBusy[k]
+		d.mu.Unlock()
+		if !busy {
+			return
+		}
+		select {
+		case <-d.gateSignal:
+		case <-deadline.C:
+			t.Fatal("subagent liveness read never settled")
+		}
+	}
+}
+
+// waitFinished blocks until the fixture's record finishes, returning
+// it. Like waitGateSettled it waits on the gate signal, deadline-bound.
+func waitFinished(t *testing.T, d *Dispatcher) Record {
+	t.Helper()
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
+	for {
+		recs := d.snapshot()
+		if finished(recs[0]) {
+			return recs[0]
+		}
+		select {
+		case <-d.gateSignal:
+		case <-deadline.C:
+			t.Fatal("run never finished")
+		}
+	}
+}
+
+func TestV2RunFinishesWithSubagents(t *testing.T) {
+	t.Run("idle pane stays live while its subagent runs", func(t *testing.T) {
+		d, idle := v2FinishFixture(t)
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return true, nil
+		}
+		for i := 0; i < 2; i++ {
+			d.observeAgents(idle)
+			<-reads
+			waitGateSettled(t, d)
+		}
+		recs := d.snapshot()
+		if finished(recs[0]) {
+			t.Error("run finished while its subagent still runs; an idle pane must not finish a v2 run (FR-008)")
+		}
+		// A reporting subagent resets the bound's clock: no sighting is
+		// pending against the pane.
+		d.mu.Lock()
+		_, clocked := d.subagentSince[paneKey("lap1", "w1:p1")]
+		d.mu.Unlock()
+		if clocked {
+			t.Error("healthy subagent left the orphan clock running")
+		}
+	})
+
+	t.Run("run finishes after its subagents are terminal", func(t *testing.T) {
+		d, idle := v2FinishFixture(t)
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, nil
+		}
+		d.observeAgents(idle)
+		<-reads
+		rec := waitFinished(t, d)
+		if rec.Summary != "all done" {
+			t.Errorf("summary = %q, want the transcript's own words (work preserved)", rec.Summary)
+		}
+	})
+
+	t.Run("hung subagent is orphaned once the bound elapses", func(t *testing.T) {
+		d, idle := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].OrphanBound = 20 * time.Millisecond
+		d.mu.Unlock()
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, errors.New("server unreachable")
+		}
+		interrupted := make(chan string, 5)
+		d.interruptV2 = func(_ context.Context, _ Machine, _, id string) error {
+			interrupted <- id
+			return nil
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitGateSettled(t, d)
+		// The first unreadable read started the clock; rewind it past
+		// the bound so the next snapshot's read sees the orphan
+		// elapsed — deterministically, without sleeping the bound away.
+		d.mu.Lock()
+		d.subagentSince[paneKey("lap1", "w1:p1")] = time.Now().Add(-time.Hour)
+		d.mu.Unlock()
+		d.observeAgents(idle)
+		<-reads
+		select {
+		case id := <-interrupted:
+			if id != "ses_1" {
+				t.Errorf("interrupted %q, want the run's session", id)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the orphaned subagent was never cancelled")
+		}
+		rec := waitFinished(t, d)
+		// The primary agent's recorded work is preserved: the run
+		// finished with its transcript, not as a cancelled discard.
+		if rec.Cancelled {
+			t.Error("run recorded as cancelled; the orphan bound must not discard the primary agent's work")
+		}
+		if rec.Summary != "all done" {
+			t.Errorf("summary = %q, want the transcript's own words (work preserved)", rec.Summary)
+		}
+	})
+
+	t.Run("v1 run never consults subagents", func(t *testing.T) {
+		d, idle := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].Major = 0 // predates the field: reads as v1
+		d.mu.Unlock()
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			t.Error("v1 completion must not read subagent liveness (FR-009)")
+			return false, nil
+		}
+		d.observeAgents(idle)
+		rec := waitFinished(t, d)
+		if rec.Summary != "all done" {
+			t.Errorf("summary = %q, want the transcript's own words", rec.Summary)
+		}
+	})
+
+	t.Run("TUI pane gates the same way", func(t *testing.T) {
+		d, _ := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].Mode = modeTUI
+		d.records[0].Worked = true
+		d.mu.Unlock()
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return true, nil
+		}
+		// The TUI's agent reports done: the pane would finish, but the
+		// subagent still runs.
+		done := map[string]agentSnapshot{"lap1": {ok: true, agents: []herdrAgent{{PaneID: "w1:p1", Status: "done"}}}}
+		for i := 0; i < 2; i++ {
+			d.observeAgents(done)
+			<-reads
+			waitGateSettled(t, d)
+		}
+		recs := d.snapshot()
+		if finished(recs[0]) {
+			t.Error("TUI run finished while its subagent still runs (FR-008)")
+		}
+	})
+}
+
+func TestV2DescendantsAndPrompts(t *testing.T) {
+	t.Run("descendants at any depth, cycles are safe", func(t *testing.T) {
+		listing := `{"data":[
+			{"id":"ses_a","parentID":"ses_root"},
+			{"id":"ses_b","parentID":"ses_a"},
+			{"id":"ses_c","parentID":"ses_b"},
+			{"id":"ses_other","parentID":"ses_none"},
+			{"id":"ses_loop","parentID":"ses_c"}
+		]}`
+		// A malformed cycle: c → loop, loop → c would only appear if
+		// the listing said so; the walker's seen set bounds it.
+		got, err := v2Descendants(listing, "ses_root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"ses_a", "ses_b", "ses_c", "ses_loop"}
+		if len(got) != len(want) {
+			t.Fatalf("descendants = %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("descendants = %v, want %v", got, want)
+			}
+		}
+	})
+	t.Run("bare array listing reads too", func(t *testing.T) {
+		got, err := v2Descendants(`[{"id":"ses_a","parentID":"ses_root"}]`, "ses_root")
+		if err != nil || len(got) != 1 || got[0] != "ses_a" {
+			t.Fatalf("v2Descendants(bare) = %v, %v", got, err)
+		}
+	})
+	t.Run("no listing is no descendants", func(t *testing.T) {
+		got, err := v2Descendants("", "ses_root")
+		if err != nil || got != nil {
+			t.Fatalf("v2Descendants(empty) = %v, %v", got, err)
+		}
+	})
+	t.Run("garbage listing refuses", func(t *testing.T) {
+		if _, err := v2Descendants("not json", "ses_root"); err == nil {
+			t.Fatal("v2Descendants(garbage) = nil error, want a refusal")
+		}
+	})
+	t.Run("prompt states: running is active, rest points are not", func(t *testing.T) {
+		for listing, want := range map[string]bool{
+			``:                            false,
+			`{"data":[]}`:                 false,
+			`{"data":[{"state":"idle"}]}`: false,
+			`{"data":[{"state":"completed"},{"state":"idle"}]}`: false,
+			`{"data":[{"state":"running"}]}`:                    true,
+			`{"data":[{"state":"pending"},{"state":"idle"}]}`:   true,
+			`[{"state":"running"}]`:                             true,
+		} {
+			got, err := v2PromptsActive(listing)
+			if err != nil || got != want {
+				t.Errorf("v2PromptsActive(%q) = %v, %v; want %v", listing, got, err, want)
+			}
+		}
+	})
+	t.Run("garbage prompt listing refuses, not a clean inactive", func(t *testing.T) {
+		if active, err := v2PromptsActive("not json"); err == nil || active {
+			t.Fatal("v2PromptsActive(garbage) = clean result, want a fail-closed error")
+		}
+	})
+}
+
+// fakeV2API is the injected runner for the v2 session-API cores: it
+// records every argv it was given and answers each API path from the
+// test's fixtures, so the liveness and interrupt contracts are testable
+// without a server and without a real opencode.
+type fakeV2API struct {
+	calls [][]string
+	out   map[string]string
+	errs  map[string]error
+}
+
+func (f *fakeV2API) run(_ context.Context, _ string, argv ...string) (string, error) {
+	f.calls = append(f.calls, argv)
+	path := argv[3]
+	if err, ok := f.errs[path]; ok {
+		return "", err
+	}
+	if out, ok := f.out[path]; ok {
+		return out, nil
+	}
+	return "", errors.New("unexpected api path " + path)
+}
+
+// TestV2SessionLiveness is the subagent-liveness contract (FR-008):
+// a descendant with a prompt in flight keeps the run live, every
+// descendant at rest finishes it, and every unreadable observation is
+// an error — never a clean "inactive" — so the run stays live until its
+// orphan bound decides. Session ids are validated before they reach an
+// API path (FR-007).
+func TestV2SessionLiveness(t *testing.T) {
+	t.Run("active descendant keeps the run live", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session":                  `{"data":[{"id":"ses_run","parentID":""},{"id":"ses_child","parentID":"ses_run"}]}`,
+			"/api/session/ses_child/prompt": `{"data":[{"state":"running"}]}`,
+		}}
+		active, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err != nil {
+			t.Fatalf("v2SessionLiveness: %v", err)
+		}
+		if !active {
+			t.Error("active = false; a subagent with a running prompt must keep the run live")
+		}
+		want := [][]string{
+			{"opencode", "api", "GET", "/api/session"},
+			{"opencode", "api", "GET", "/api/session/ses_child/prompt"},
+		}
+		if len(api.calls) != len(want) {
+			t.Fatalf("calls = %v; want %v", api.calls, want)
+		}
+		for i, c := range want {
+			if !equalStrings(api.calls[i], c) {
+				t.Errorf("call %d = %v; want %v", i, api.calls[i], c)
+			}
+		}
+	})
+	t.Run("every descendant at rest finishes the run", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session":                  `{"data":[{"id":"ses_child","parentID":"ses_run"},{"id":"ses_grand","parentID":"ses_child"}]}`,
+			"/api/session/ses_child/prompt": `{"data":[{"state":"idle"}]}`,
+			"/api/session/ses_grand/prompt": `{"data":[{"state":"completed"}]}`,
+		}}
+		active, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err != nil {
+			t.Fatalf("v2SessionLiveness: %v", err)
+		}
+		if active {
+			t.Error("active = true; every descendant at rest must finish the run")
+		}
+	})
+	t.Run("no descendants finish the run without a prompt read", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session": `{"data":[{"id":"ses_run","parentID":""}]}`,
+		}}
+		active, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err != nil {
+			t.Fatalf("v2SessionLiveness: %v", err)
+		}
+		if active {
+			t.Error("active = true; a run with no subagents must finish")
+		}
+		if len(api.calls) != 1 {
+			t.Errorf("calls = %v; only the session listing was needed", api.calls)
+		}
+	})
+	t.Run("invalid run session id refuses without any call", func(t *testing.T) {
+		api := &fakeV2API{}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "not-a-session")
+		if err == nil {
+			t.Fatal("v2SessionLiveness accepted an invalid session id; want a refusal (FR-007)")
+		}
+		if !strings.Contains(err.Error(), "bad session id") {
+			t.Errorf("refusal = %q; want it to name the bad id", err)
+		}
+		if len(api.calls) != 0 {
+			t.Errorf("calls = %v; an invalid id must not reach an API path", api.calls)
+		}
+	})
+	t.Run("invalid descendant id refuses", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session": `{"data":[{"id":"bad!","parentID":"ses_run"}]}`,
+		}}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err == nil {
+			t.Fatal("v2SessionLiveness accepted an invalid descendant id; want a refusal (FR-007)")
+		}
+		if !strings.Contains(err.Error(), "bad subagent session id") {
+			t.Errorf("refusal = %q; want it to name the bad descendant id", err)
+		}
+	})
+	t.Run("failed session listing refuses", func(t *testing.T) {
+		api := &fakeV2API{errs: map[string]error{
+			"/api/session": errors.New("server unreachable"),
+		}}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err == nil || !strings.Contains(err.Error(), "list sessions") {
+			t.Errorf("err = %v; want a list-sessions refusal", err)
+		}
+	})
+	t.Run("unparseable session listing refuses", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session": `{"data":`,
+		}}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err == nil || !strings.Contains(err.Error(), "list sessions") {
+			t.Errorf("err = %v; want a list-sessions refusal", err)
+		}
+	})
+	t.Run("failed prompt listing refuses", func(t *testing.T) {
+		api := &fakeV2API{
+			out:  map[string]string{"/api/session": `{"data":[{"id":"ses_child","parentID":"ses_run"}]}`},
+			errs: map[string]error{"/api/session/ses_child/prompt": errors.New("server unreachable")},
+		}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err == nil || !strings.Contains(err.Error(), "subagent prompts") {
+			t.Errorf("err = %v; want a subagent-prompts refusal", err)
+		}
+	})
+	t.Run("unparseable prompt listing refuses", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{
+			"/api/session":                  `{"data":[{"id":"ses_child","parentID":"ses_run"}]}`,
+			"/api/session/ses_child/prompt": `not json`,
+		}}
+		_, err := v2SessionLiveness(context.Background(), api.run, "opencode", "/work", "ses_run")
+		if err == nil || !strings.Contains(err.Error(), "subagent prompts") {
+			t.Errorf("err = %v; want a subagent-prompts refusal, never a clean inactive (FR-008)", err)
+		}
+	})
+}
+
+// TestV2InterruptSession is the cancellation contract: the interrupt
+// POSTs the server's endpoint for exactly the validated session id, and
+// both an invalid id and a failed POST refuse.
+func TestV2InterruptSession(t *testing.T) {
+	t.Run("posts the interrupt for the session", func(t *testing.T) {
+		api := &fakeV2API{out: map[string]string{"/api/session/ses_1/interrupt": "{}"}}
+		if err := v2InterruptSession(context.Background(), api.run, "opencode", "/work", "ses_1"); err != nil {
+			t.Fatalf("v2InterruptSession: %v", err)
+		}
+		want := []string{"opencode", "api", "POST", "/api/session/ses_1/interrupt"}
+		if len(api.calls) != 1 || !equalStrings(api.calls[0], want) {
+			t.Errorf("calls = %v; want %v", api.calls, want)
+		}
+	})
+	t.Run("invalid session id refuses without a call", func(t *testing.T) {
+		api := &fakeV2API{}
+		err := v2InterruptSession(context.Background(), api.run, "opencode", "/work", "nope!")
+		if err == nil {
+			t.Fatal("v2InterruptSession accepted an invalid session id; want a refusal (FR-007)")
+		}
+		if !strings.Contains(err.Error(), "bad session id") {
+			t.Errorf("refusal = %q; want it to name the bad id", err)
+		}
+		if len(api.calls) != 0 {
+			t.Errorf("calls = %v; an invalid id must not reach an API path", api.calls)
+		}
+	})
+	t.Run("failed POST refuses", func(t *testing.T) {
+		api := &fakeV2API{errs: map[string]error{
+			"/api/session/ses_1/interrupt": errors.New("server unreachable"),
+		}}
+		err := v2InterruptSession(context.Background(), api.run, "opencode", "/work", "ses_1")
+		if err == nil || !strings.Contains(err.Error(), "interrupt subagent") {
+			t.Errorf("err = %v; want an interrupt refusal", err)
+		}
+	})
+}
+
+// TestV2SessionAPIWrappers runs subagentsActiveV2 and
+// interruptV2Session against a local machine whose opencode is a stub
+// script, so the bin-selection and Machine.Run wiring is covered end to
+// end (the cores above cover the contracts hermetically).
+func TestV2SessionAPIWrappers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a subprocess opencode stub; skipped in -short mode")
+	}
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "opencode-stub")
+	script := `#!/bin/sh
+case "$3" in
+  /api/session) printf '%s' '{"data":[{"id":"ses_child","parentID":"ses_run"}]}' ;;
+  /api/session/ses_child/prompt) printf '%s' '{"data":[{"state":"running"}]}' ;;
+  /api/session/ses_1/interrupt) exit 0 ;;
+  *) echo "unexpected api path $3" >&2; exit 9 ;;
+esac
+`
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+	t.Setenv("GH_HUD_OPENCODE_BIN", stub)
+	m := Machine{Local: true}
+
+	t.Run("subagentsActiveV2 reads liveness through the machine", func(t *testing.T) {
+		active, err := subagentsActiveV2(context.Background(), m, dir, "ses_run")
+		if err != nil {
+			t.Fatalf("subagentsActiveV2: %v", err)
+		}
+		if !active {
+			t.Error("active = false; the stub reports the subagent running")
+		}
+	})
+	t.Run("interruptV2Session posts through the machine", func(t *testing.T) {
+		if err := interruptV2Session(context.Background(), m, dir, "ses_1"); err != nil {
+			t.Fatalf("interruptV2Session: %v", err)
+		}
+	})
+}
+
+// equalStrings reports whether two string slices are equal.
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
