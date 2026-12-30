@@ -269,10 +269,10 @@ const delegationPausedReason = "delegation is paused (every delegated kind waits
 // carrying the reason. It returns "" when delegation is running and
 // delegationPausedReason when it isn't. The flag is durable until an
 // explicit resume (FR-020, delegation_pause.json), so a restart never
-// clears it; the wiring that reads and writes the file is the pause
-// subsystem's own (T040), and until it lands the leg still runs — the
-// evaluation order the seam pins has pause first. The caller holds no
-// locks; the flag read takes its own.
+// clears it; the file's own wiring is the pause subsystem's
+// (delegation_state.go: New loads the flag, PauseDelegation pulls it, and
+// the resume that lifts it is FR-021's). The caller holds no locks; the
+// flag read takes its own.
 func (d *Dispatcher) delegatedPauseRefusal() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -138,7 +138,7 @@ description: "Task list for delegate-decisions-by-kind"
 
 ### Implementation for User Story 5
 
-- [ ] T040 [US5] Persist pause durably in `internal/dispatch/delegation_state.go` — `supervisor pause` writes `delegation_pause.json {paused:true, at: time}` via `atomicfile.Write` mode 0600 under `d.mu`; hub load reads it; restart MUST NOT clear pause per data-model.md Storage Layout `delegation_pause.json` and `ApplyGuard.paused` (FR-019, spec Assumptions)
+- [x] T040 [US5] Persist pause durably in `internal/dispatch/delegation_state.go` — `supervisor pause` writes `delegation_pause.json {paused:true, at: time}` via `atomicfile.Write` mode 0600 under `d.mu`; hub load reads it; restart MUST NOT clear pause per data-model.md Storage Layout `delegation_pause.json` and `ApplyGuard.paused` (FR-019, spec Assumptions)
 - [ ] T041 [US5] Enforce pause blocks all applies in `internal/dispatch/delegation.go` — while `paused==true` every delegated kind behaves as non-delegated per data-model.md `ApplyGuard.paused` (FR-019); council `agreed` MUST NOT cause apply (FR-020 first half, spec US5 #4)
 - [ ] T042 [US5] Freeze open objection windows while paused in `internal/dispatch/objection_window.go` — `countedElapsed` MUST NOT advance, state stays `open` frozen, `resume` continues where left off per data-model.md `ObjectionWindow.state` paused transition (FR-020 second half, spec edge case)
 - [ ] T043 [US5] Implement `resume` in `cmd/gh-hud/main.go` and `internal/dispatch/delegation_state.go` — `gh-hud supervisor resume` (or config reload clearing pause) writes `paused:false`, re-enables delegation only for kinds currently in `delegate` per contracts/config-delegate.md CLI (FR-021, spec US5 #2)

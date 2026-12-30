@@ -704,11 +704,19 @@ type Dispatcher struct {
 	// FR-020): while set, every delegated kind behaves as non-delegated —
 	// delegatedPauseRefusal (delegation.go) refuses every delegated apply
 	// before any other leg runs, so council agreement applies nothing and
-	// the case waits for the owner. Kept under mu; the durable half —
-	// delegation_pause.json and the supervisor resume that clears it — is
-	// the pause subsystem's own wiring (T040), so until it lands only a
-	// test sets the flag. A restart must not clear it.
+	// the case waits for the owner. Kept under mu; the durable half is the
+	// pause subsystem's own (delegation_state.go): New loads the flag from
+	// delegation_pause.json — a restart never clears it, and a record that
+	// cannot be read holds the brake (spec Assumptions) — and
+	// PauseDelegation pulls it. The explicit resume that lifts it (FR-021)
+	// is still the pause subsystem's to come.
 	delegationPaused bool
+	// delegationPausedAt is when the brake was pulled — the at half of
+	// delegation_pause.json's {paused, at} (data-model.md Storage Layout,
+	// FR-023): stamped off the injected Clock when PauseDelegation pulls,
+	// and loaded back whole at New, so the record a restart boots from is
+	// the record the pull wrote (SC-012). Zero while no pause is held.
+	delegationPausedAt time.Time
 	// delegationApplyMu serializes the delegated apply's whole sequence —
 	// the pause check, the facts re-check, both caps, the apply and the
 	// ledger spend (applyDelegated, delegation.go) — so of two applies
