@@ -10,6 +10,11 @@ import (
 	"testing"
 	"time"
 
+	// The DST rows load America/New_York from the tz database Go embeds,
+	// so they read the same transitions on a host with no zoneinfo of its
+	// own (constitution VI) — FixedZone cannot draw a transition to pin.
+	_ "time/tzdata"
+
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/model"
@@ -715,6 +720,125 @@ func TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero(t *testing.T) {
 	if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
 		t.Errorf("the first apply of the next day = %q, want \"\": the rolled-over day counts from zero (US4 #5)", got)
 	}
+}
+
+// TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar pins the spec's edge
+// case — the per-repo daily counter crossing a daylight-saving transition
+// (FR-015, FR-017, research.md R-08): the day the cap counts is the owner's
+// local calendar day, read per tick through In(loc) the same way R-07's
+// window count reads its hours, so a transition inside the day never shifts
+// the budget's boundaries. Fall back (America/New_York, 2026-11-01, the
+// 25-hour day): the 01:00 wall hour happens twice — once EDT, once EST —
+// and both passes are one calendar day, so applies in each spend the one
+// day's budget; the sixth still refuses at 23:30 local, an instant past
+// UTC midnight that a Truncate(24h) day key would already call tomorrow,
+// and the budget rolls over only at the owner's local midnight. Spring
+// forward (2026-03-08, the 23-hour day): the 02:00 wall hour never happens
+// — no tick lands in it, it creates no day and moves no boundary — so
+// applies before and after the skip spend the same day's budget, and the
+// rollover still lands on local midnight, never an absolute 24-hour step
+// past it. The transitions come off the tz database Go embeds — FixedZone
+// cannot draw one — pinned the same way the window's DST rows are
+// (objection_window_test.go).
+func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	tz := TzLoader{
+		Local:           func() *time.Location { return ny },
+		LocaltimeExists: func() bool { return true },
+	}
+
+	t.Run("fall back: the hour that repeats spends one budget", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		// Five applies across the 25-hour local day 2026-11-01, one in
+		// each pass of the repeated 01:00 wall hour: 05:30 UTC is 01:30
+		// EDT, the hour's first pass, and 06:30 UTC is 01:30 EST, its
+		// second — the same wall hour twice, one calendar day.
+		for i, at := range []time.Time{
+			time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC),
+			time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC),
+			time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+			time.Date(2026, 11, 1, 18, 0, 0, 0, time.UTC),
+			time.Date(2026, 11, 1, 22, 0, 0, 0, time.UTC),
+		} {
+			if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), CaseFacts{}, at); err != nil {
+				t.Fatalf("seed %d: %v", i, err)
+			}
+		}
+		assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+			"acme/r": {Day: "2026-11-01", Count: 5},
+		})
+		// The sixth, at 23:30 local — 04:30 UTC on the 2nd, so a day key
+		// sliced at absolute 24-hour boundaries would already call it
+		// tomorrow. The calendar day hasn't rolled: the fall-back day is
+		// 25 hours long, and the whole of it is one day's budget (spec
+		// US4 #2, SC-008).
+		d.delegationClock = fixedClock{now: time.Date(2026, 11, 2, 4, 30, 0, 0, time.UTC)}
+		if got := d.delegatedDailyCapRefusal("acme/r"); got != dailyCapReason {
+			t.Fatalf("the sixth apply of the fall-back day = %q, want %q: the local day is 25 hours long and all of it is one budget", got, dailyCapReason)
+		}
+		// Local midnight crossed — 00:30 EST on the 2nd — and the count
+		// starts over (spec US4 #5), the reset the record performs
+		// agreeing with the refusal above (FR-017).
+		nextDay := time.Date(2026, 11, 2, 5, 30, 0, 0, time.UTC)
+		d.delegationClock = fixedClock{now: nextDay}
+		if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
+			t.Fatalf("the first apply of the next day = %q, want \"\": the rolled-over day counts from zero across the transition", got)
+		}
+		if err := recordLedger(d, tz, "acme/r", "shared_failure|acme/r|fresh", CaseFacts{}, nextDay); err != nil {
+			t.Fatalf("record the next day's apply: %v", err)
+		}
+		assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+			"acme/r": {Day: "2026-11-02", Count: 1},
+		})
+	})
+
+	t.Run("spring forward: the hour that never happened moves no boundary", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		// Five applies across the 23-hour local day 2026-03-08,
+		// bracketing the skip: 06:30 UTC is 01:30 EST, before it, and
+		// 07:30 UTC is 03:30 EDT, after it — the 02:30 between them never
+		// happened on the wall. The last seed sits past UTC midnight:
+		// 01:00 UTC on the 9th is still 21:00 EDT on the 8th.
+		for i, at := range []time.Time{
+			time.Date(2026, 3, 8, 6, 30, 0, 0, time.UTC),
+			time.Date(2026, 3, 8, 7, 30, 0, 0, time.UTC),
+			time.Date(2026, 3, 8, 16, 0, 0, 0, time.UTC),
+			time.Date(2026, 3, 8, 22, 0, 0, 0, time.UTC),
+			time.Date(2026, 3, 9, 1, 0, 0, 0, time.UTC),
+		} {
+			if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), CaseFacts{}, at); err != nil {
+				t.Fatalf("seed %d: %v", i, err)
+			}
+		}
+		assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+			"acme/r": {Day: "2026-03-08", Count: 5},
+		})
+		// The sixth at 22:30 EDT — 02:30 UTC on the 9th, still the local
+		// day — refuses: the skipped hour didn't split the day or grant a
+		// fresh budget for the tail of it.
+		d.delegationClock = fixedClock{now: time.Date(2026, 3, 9, 2, 30, 0, 0, time.UTC)}
+		if got := d.delegatedDailyCapRefusal("acme/r"); got != dailyCapReason {
+			t.Fatalf("the sixth apply of the spring-forward day = %q, want %q: the local day is 23 hours long and the skip split nothing", got, dailyCapReason)
+		}
+		// And the rollover still lands on local midnight: 00:30 EDT on
+		// the 9th — 04:30 UTC, 23.5 absolute hours after the day began —
+		// is the next day, never a continuation of the one the skip
+		// shortened (FR-017).
+		nextDay := time.Date(2026, 3, 9, 4, 30, 0, 0, time.UTC)
+		d.delegationClock = fixedClock{now: nextDay}
+		if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
+			t.Fatalf("the first apply after the spring-forward rollover = %q, want \"\": the shortened day still ends at local midnight", got)
+		}
+		if err := recordLedger(d, tz, "acme/r", "shared_failure|acme/r|fresh", CaseFacts{}, nextDay); err != nil {
+			t.Fatalf("record the next day's apply: %v", err)
+		}
+		assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+			"acme/r": {Day: "2026-03-09", Count: 1},
+		})
+	})
 }
 
 // TestPerCaseOnceUntilFactsChange_TheSameFactsSecondApplyRefuses is
