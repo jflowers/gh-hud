@@ -34,7 +34,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -173,17 +172,24 @@ func (d *Dispatcher) postCommand(ctx context.Context, it model.Item, name, body 
 }
 
 // pieceEpicLocked is the approved epic whose fullsend piece the PR works
-// on, or "". mu held.
+// on, or "". mu held. The runner gate reads that epic's own label-aware
+// pipeline choice — the same one the start made (epic-pipeline-routing
+// FR-006) — and fails closed: a PR whose choice can't be made isn't
+// fullsend's here either.
 func (d *Dispatcher) pieceEpicLocked(it model.Item) string {
-	if it.Kind != model.KindPR || d.pieceRunner(it.Repo) != config.RunnerFullsend {
+	if it.Kind != model.KindPR {
 		return ""
 	}
-	for _, e := range d.epics {
+	for i := range d.epics {
+		e := &d.epics[i]
 		if e.State != epic.StateApproved || e.Plan == nil {
 			continue
 		}
 		for _, n := range e.Plan.Nodes {
 			if repo, _, _ := epic.ParseRef(n.Ref); n.PR == it.Num && repo == it.Repo {
+				if !d.pieceRunsFullsend(e, it.Repo) {
+					return ""
+				}
 				return e.Ref
 			}
 		}
@@ -225,7 +231,11 @@ func (d *Dispatcher) fullsendCasesLocked(items []model.Item) map[string]fullsend
 	out := map[string]fullsendCase{}
 	sup := d.o().Supervisor.Enabled
 	for _, it := range items {
-		if !d.fullsendOwnsPR(it) {
+		// The bot check is fullsendOwnsPR's cheap arm, not its call:
+		// it resolves the runner through piecePR, which would re-lock
+		// the mu this holds. The runner gate is pieceEpicLocked's
+		// label-aware one (FR-006).
+		if !coderBotPR(it) {
 			continue
 		}
 		ep := d.pieceEpicLocked(it)

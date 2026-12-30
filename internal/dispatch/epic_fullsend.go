@@ -111,7 +111,10 @@ func (f fullsendRun) run() Run {
 		Reason: f.Reason, Summary: f.Summary}
 }
 
-// pieceRunner is who works pieces in repo.
+// pieceRunner is who works pieces in repo by the org's choice alone —
+// the epic's labels aren't in play. Only fullsendOwnsPR still uses it,
+// as the fallback for a PR no approved epic answers to; a piece's own
+// gates and start are label-aware (epic-pipeline-routing FR-006).
 func (d *Dispatcher) pieceRunner(repo string) string {
 	return d.o().Epics.PieceRunner(repo)
 }
@@ -416,13 +419,34 @@ func (d *Dispatcher) issueComments(ctx context.Context, ref string) ([]issueComm
 // ---------------------------------------------------------------------------
 // coder-bot PRs
 
+// coderBotPR is the cheap front half of fullsendOwnsPR: whether the item
+// is a PR fullsend's coder bot wrote. fullsendCasesLocked asks this
+// itself — fullsendOwnsPR would re-lock the mu it holds — before its own
+// label-aware runner gate.
+func coderBotPR(it model.Item) bool {
+	return it.Kind == model.KindPR && isLogin(it.Author, fullsendBot(it.Repo, "coder"))
+}
+
 // fullsendOwnsPR reports whether fullsend, not gh-hud's agents, keeps a PR
-// going: a PR by fullsend's coder bot in an org whose epic pieces run
-// through fullsend. Its code agent won't push over anyone else's commits,
-// and its fix agent answers its review.
+// going: a PR by fullsend's coder bot for a piece whose epic's pipeline
+// runs the issue step through fullsend. Its code agent won't push over
+// anyone else's commits, and its fix agent answers its review.
+//
+// The piece's epic resolves that choice label-aware, the same way the
+// start did (epic-pipeline-routing FR-006), and fails closed when it
+// can't be made. A PR no approved epic answers to — not a piece's PR, or
+// its epic mid-reread — falls back to the org's, so a coder-bot PR an
+// org-fullsend epic opened stays fullsend's. The cheap checks come
+// first: stage asks this of every item, most aren't the bot's.
 func (d *Dispatcher) fullsendOwnsPR(it model.Item) bool {
-	return it.Kind == model.KindPR && d.pieceRunner(it.Repo) == config.RunnerFullsend &&
-		isLogin(it.Author, fullsendBot(it.Repo, "coder"))
+	if !coderBotPR(it) {
+		return false
+	}
+	e, ok := d.piecePR(it)
+	if !ok {
+		return d.pieceRunner(it.Repo) == config.RunnerFullsend
+	}
+	return d.pieceRunsFullsend(e, it.Repo)
 }
 
 // fullsendOwnsWhy is why such a PR's rebase, ci and feedback steps wait.
