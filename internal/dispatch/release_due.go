@@ -507,12 +507,20 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	// First… is still the owner's to tap, the note says why the epic
 	// didn't open, and nothing settles.
 	if delegated {
-		// 259-US2 (FR-014): the re-check every delegated kind shares
-		// (delegation.go), never a copy of the comparison here. A
-		// release landing mid-run is the drift this catches: the
+		// 259-US2 (FR-014, FR-015): the ApplyGuard's legs, in the
+		// order the data model fixes — the re-check every delegated
+		// kind shares first (delegation.go), never a copy of the
+		// comparison here, then the per-repo daily cap. A release
+		// landing mid-run is the drift the re-check catches: the
 		// latest moved, so the case the council agreed over is
-		// already another case's past.
-		if reason := d.recheckDelegatedFacts(c.ID, dec.Facts); reason != "" {
+		// already another case's past; the cap bounds the repo's
+		// spend for the day to five, so a sixth delegated apply
+		// refuses the same fail-closed way.
+		reason := d.recheckDelegatedFacts(c.ID, dec.Facts)
+		if reason == "" {
+			reason = d.delegatedDailyCapRefusal(c.Repo)
+		}
+		if reason != "" {
 			d.mu.Lock()
 			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %s", rc.Repo, reason))
 			d.mu.Unlock()

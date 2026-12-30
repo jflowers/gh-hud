@@ -287,3 +287,57 @@ func (d *Dispatcher) recheckDelegatedFacts(id string, proposalFacts CaseFacts) s
 	}
 	return ""
 }
+
+// delegationDailyCap is the per-repo budget FR-015 fixes: five
+// delegated applies per repo per local calendar day. No config key
+// reads it — the data model fixes the number — so a repo's council
+// settles at most five decisions a day and the owner's own taps are
+// the only way past it.
+const delegationDailyCap = 5
+
+// dailyCapReason is the refusal a repo that spent its day carries
+// (FR-015): the owner-facing string naming the budget and its scope —
+// five delegated applies per repo per day — so the note on a refused
+// proposal says what ran out, and that the day, not the council, is
+// what has to change before this repo settles again.
+const dailyCapReason = "daily cap reached (5 delegated applies per repo per day)"
+
+// delegatedDailyCapRefusal is FR-015's per-repo daily cap, the leg of
+// the ApplyGuard that runs after the facts re-check holds (FR-014) and
+// before anything moves: the repo's DailyCounter against the local
+// calendar day the injected Clock reads, counted in the zone
+// TzLoader.Load resolved, so the day rolls over at the owner's local
+// midnight (research.md R-08). The sixth delegated apply for the same
+// repo on the same day refuses and the case waits for the owner (spec
+// US4 #2); a counter from another day counts as zero, so the next day
+// starts fresh (US4 #5), and another repo's spend never counts against
+// this one. It returns "" when the cap permits the apply and
+// dailyCapReason when it doesn't. The day key is computed before the
+// mutex is taken, so the lock covers the one map read — the same
+// ledger the record ticks (recordDelegatedApplyLocked, FR-023), and
+// two applies racing in the same second see each other's counts. The
+// caller holds no locks; act mode and the owner's own applies never
+// reach it, the same scope the record keeps.
+func (d *Dispatcher) delegatedDailyCapRefusal(repo string) string {
+	day := delegationDayKey(d.windowClock().Now(), d.delegationZone())
+	d.mu.Lock()
+	counter := d.delegationDaily[repo]
+	d.mu.Unlock()
+	return dailyCapRefusal(counter, day)
+}
+
+// dailyCapRefusal decides the cap from one counter and the day it must
+// count for: the repo applies while its count for today sits under
+// delegationDailyCap. A counter holding another day — yesterday's, or
+// the zero value a first apply reads — counts as zero, because the
+// refusal must agree with the reset the record performs when the day
+// changes (FR-017); a count at or past the cap refuses, so a corrupt
+// ledger fails closed rather than granting a sixth. Pure on purpose:
+// the decision is what the table test pins, and the seam above stays a
+// two-line read.
+func dailyCapRefusal(counter DailyCounter, day string) string {
+	if counter.Day == day && counter.Count >= delegationDailyCap {
+		return dailyCapReason
+	}
+	return ""
+}

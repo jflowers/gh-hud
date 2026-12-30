@@ -883,6 +883,75 @@ func TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved(t *testing.T) {
 	assertNoDelegationLedgers(t, d.opts.StateDir)
 }
 
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenDailyCapSpent pins
+// FR-015 on the release leg: the council agreed for wrap_up, and
+// acme/tool had already spent its five delegated applies on the pinned
+// day — seeded through the same record the flow itself spends from,
+// under case ids this flow's case never wears — so the apply refuses
+// with the one reason every capped apply carries: nothing opens,
+// nothing posts, nothing settles, and the owner reads why. Delete the
+// cap call in runReleaseCase and WrapUpRelease's own reads run where
+// the cap should have refused; the exact-note check is what catches
+// it. TestRunReleaseCase_DelegatedWrapUpOpensTheEpic is the paired
+// positive over the same fixture with the day unspent.
+func TestRunReleaseCase_DelegatedWrapUpRefusesWhenDailyCapSpent(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
+	}}
+	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
+	// The zone and clock are pinned, so the day the cap counts is the
+	// one this test computes — never the machine's (constitution VI) —
+	// and the five seeds land on that same day.
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	seed := CaseFacts{}
+	stamps := map[string]Fingerprint{}
+	for i := 0; i < delegationDailyCap; i++ {
+		id := fmt.Sprintf("release_due|acme/tool|v1.0.%d", i)
+		if err := recordLedger(d, tz, "acme/tool", id, seed, noon); err != nil {
+			t.Fatalf("seed %d: %v", i, err)
+		}
+		stamps[id] = seed.fingerprint()
+	}
+	d.runReleaseCase(c, rc)
+
+	// The proposal filed as release proposals always do, carrying the
+	// council's agreement; the apply refused on the cap.
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 || ps[0].Status != ProposalApplied || ps[0].CouncilVerdict == nil ||
+		ps[0].CouncilVerdict.Kind != councilVerdictAgreed || ps[0].CouncilVerdict.Choice != string(CaseActionWrapUp) {
+		t.Fatalf("proposal = %+v, want applied as filed carrying the council's agreement", ps)
+	}
+	if e := d.Epics(); len(e) != 0 {
+		t.Errorf("epics = %+v, want none: the capped wrap-up opened nothing", e)
+	}
+	if len(g.posts) != 0 {
+		t.Errorf("posts = %q, want none: the refusal never reached GitHub", g.posts)
+	}
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/tool: Wrap up #12, #15 first, then release: they finish sync" ||
+		notes[1] != "release due for acme/tool: the council's wrap-up didn't open: "+dailyCapReason {
+		t.Errorf("notes = %q, want the filing then the cap refusal", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a capped apply settles nothing (FR-007)", entries)
+	}
+	// 259-US2 (FR-023): a refused apply spends nothing — the ledgers
+	// hold the five seeds exactly, the counters still at five for the
+	// pinned day and the stamps never carrying this flow's case.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/tool": {Day: delegationDayKey(noon, zone), Count: delegationDailyCap},
+	})
+	assertDelegationStamps(t, d.opts.StateDir, stamps)
+}
+
 // TestRunReleaseCase_DelegatedAgreementNeverApplies pins the edges of the
 // release delegation gate: a wrap_up the owner didn't delegate never
 // convenes a council at all, and a council that met but didn't agree for
