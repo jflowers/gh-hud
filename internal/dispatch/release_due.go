@@ -524,6 +524,16 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 			d.mu.Lock()
 			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up opened %s", rc.Repo, ref))
 			d.recordRuleSettlementLocked(p, c, brief, &dec)
+			// 259-US2 (FR-023): the delegated wrap-up spends from the
+			// same two durable ledgers every delegated apply does,
+			// through the one helper both apply paths share — never a
+			// copy of the ledger math here. A failed persist is a
+			// warning, never an undo: the epic opened, the in-memory
+			// ledgers still bound the running hub, and the file the
+			// warning names is what a restart would miss.
+			if err := d.recordDelegatedApplyLocked(c.Repo, c.ID, dec.Facts, time.Now()); err != nil {
+				d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", c.ID, err)
+			}
 			d.mu.Unlock()
 		}
 	}

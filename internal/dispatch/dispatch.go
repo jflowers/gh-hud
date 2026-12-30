@@ -684,6 +684,28 @@ type Dispatcher struct {
 	// fail-closed no-op and every proposal keeps its pre-council path
 	// (FR-001). Tests may still set it directly to convene over a kind.
 	delegableKinds []string
+	// delegationDaily is the per-repo daily-cap ledger
+	// (delegation_state.go): how many delegated applies each repo spent
+	// on the counter's local day, the record the five-per-day cap reads
+	// (FR-015, FR-017). Loaded from delegation_counters.json at New,
+	// kept under mu, and rewritten whole through atomicfile by
+	// recordDelegatedApplyLocked after every delegated apply records
+	// (FR-023); the cap that reads it enforces in Phase 6 (T036).
+	delegationDaily map[string]DailyCounter
+	// delegationStamps is the per-case last-applied ledger
+	// (delegation_state.go): the Fingerprint of the facts each case
+	// last applied under, the record the once-per-case cap reads
+	// (FR-016, FR-018). Loaded from delegation_cases.json at New, kept
+	// under mu, rewritten by recordDelegatedApplyLocked (FR-023); the
+	// cap enforces in Phase 6 (T037).
+	delegationStamps map[string]Fingerprint
+	// delegationTz resolves the zone the delegation day key counts in
+	// (delegation_state.go): the owner's local zone, with R-07's UTC
+	// fallback shared with the window count when the zone could not be
+	// determined. New defaults it to the system loader; a test swaps it
+	// to pin a day without reading the machine it runs on (constitution
+	// VI).
+	delegationTz TzLoader
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
@@ -1026,7 +1048,11 @@ func New(opts Options) (*Dispatcher, error) {
 		// the convene allowlist follows the delegate list the options
 		// carry (delegation.go), never a second source of truth
 		delegableKinds: delegateSupKinds(opts.Supervisor.Delegate),
-		mergeTried:     map[string]string{},
+		// the zone the delegation day key counts in: the owner's local
+		// zone as the OS resolved it, with R-07's UTC fallback shared
+		// with the window count (objection_window.go)
+		delegationTz: NewSystemTzLoader(),
+		mergeTried:   map[string]string{},
 	}
 	// The listing is version-dispatched at the point of use (task 2.2,
 	// FR-001): the default hook reads the principal's opencode major
@@ -1051,6 +1077,7 @@ func New(opts Options) (*Dispatcher, error) {
 	d.loadDecisionLogLocked()
 	d.loadProposalsLocked()
 	d.loadEpicsLocked()
+	d.loadDelegationStateLocked()
 	d.acquireOwnership()
 	return d, nil
 }
