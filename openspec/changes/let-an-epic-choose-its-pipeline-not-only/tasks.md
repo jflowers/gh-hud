@@ -23,9 +23,9 @@
 
 ## 5. Visibility: Plan tab, epic list, run record
 
-- [ ] 5.1 Add `Pipeline` and `PipelineReason` to `PlanRow`, fill them in `Dispatcher.Plan`/`epicRows` from `pipelineFor`, and render as `pipeline (reason)` in the plan-tab snapshot — verify `go test ./internal/dispatch -run TestPlan_PipelineReason` asserts plan rows carry `label:…`, `org:…`, or `default` reasons
-- [ ] 5.2 Add `PipelineReason string` to `Record` alongside `Pipeline`, set it in `tagRun`/`startEpicPiece`/`startPieceStep`, persist it, and add additive proto field `pipeline_reason` with `internal/api/convert.go` line and non-zero round-trip test — verify `go test ./internal/api -run TestConvert_Run` and `make proto` / `make proto-breaking`
-- [ ] 5.3 Show `pipeline (reason)` in `gh-hud epic list` (`cmd/gh-hud/epic.go`) and in `hub.Backend`/`hub/hubtest.Fake` snapshot handling, with TUI test `TestUIStaysAClient` passing — verify `go test ./cmd/gh-hud -run TestEpicList` and `go test ./internal/ui -run TestUI` include the pipeline reason
+- [x] 5.1 Add `Pipeline` and `PipelineReason` to `PlanRow`, fill them in `Dispatcher.Plan`/`epicRows` from `pipelineFor`, and render as `pipeline (reason)` in the plan-tab snapshot — verify `go test ./internal/dispatch -run TestPlan_PipelineReason` asserts plan rows carry `label:…`, `org:…`, or `default` reasons
+- [x] 5.2 Add `PipelineReason string` to `Record` alongside `Pipeline`, set it in `tagRun`/`startEpicPiece`/`startPieceStep`, persist it, and add additive proto field `pipeline_reason` with `internal/api/convert.go` line and non-zero round-trip test — verify `go test ./internal/api -run TestConvert_Run` and `make proto` / `make proto-breaking`
+- [x] 5.3 Show `pipeline (reason)` in `gh-hud epic list` (`cmd/gh-hud/epic.go`) and in `hub.Backend`/`hub/hubtest.Fake` snapshot handling, with TUI test `TestUIStaysAClient` passing — verify `go test ./cmd/gh-hud -run TestEpicList` and `go test ./internal/ui -run TestUI` include the pipeline reason
 
 ## 6. Integration and gates
 
