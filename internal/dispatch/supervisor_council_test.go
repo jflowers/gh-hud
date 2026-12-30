@@ -226,6 +226,32 @@ func TestCouncilVerdict(t *testing.T) {
 	}
 }
 
+// TestCouncilVerdictKind_DelegatesOnlyOnAgreement pins the verdict half of
+// FR-006 where the vocabulary owns it (delegates): agreed is the only kind
+// that may settle a delegated proposal without the owner — data-model.md
+// CouncilDecision.verdict's "Delegation applies only when verdict ==
+// agreed" — and every other value the type can hold fails closed: the
+// escalate a dissent, a timeout or an invalid reply folds into
+// (TestCouncilVerdict), and a kind no build of this file mints, which must
+// not spend authority its writer never granted (spec US2 #4). Delete the
+// comparison and the agreed row fails; return true for everything and the
+// escalate row does.
+func TestCouncilVerdictKind_DelegatesOnlyOnAgreement(t *testing.T) {
+	for _, tc := range []struct {
+		kind CouncilVerdictKind
+		want bool
+	}{
+		{councilVerdictAgreed, true},
+		{councilVerdictEscalate, false},
+		{CouncilVerdictKind("deferred"), false},
+		{CouncilVerdictKind(""), false},
+	} {
+		if got := tc.kind.delegates(); got != tc.want {
+			t.Errorf("%q.delegates() = %t, want %t", tc.kind, got, tc.want)
+		}
+	}
+}
+
 // TestCouncilBlinding pins supervisor-council-FR-002: a reviewer prompt is
 // built from source facts, never from the supervisor's answer. The
 // proposal under review throughout is a link_fix linking PR #977 with the
@@ -1796,6 +1822,79 @@ func TestSupervisorWithCouncil_DelegatedAgreementOnEscalateWaits(t *testing.T) {
 	}
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a held proposal settles nothing (FR-007)", entries)
+	}
+}
+
+// TestSupervisorWithCouncil_DelegatedEscalateNeverApplies pins US2 #4's
+// rule from inside the flow that owns the apply: the owner delegated
+// link_fix — the strongest grant — and the council still escalates, so the
+// proposal MUST NOT apply and the case waits for the owner. Two shapes
+// drive that branch deterministically: a split council (dissent) and a
+// reviewer whose answer fails the reply contract (invalid reply). The
+// third, a reviewer that misses its deadline, folds into the same Kind
+// before the wiring can see it — councilVerdict erases the difference —
+// and TestCouncilTimeout pins that it arrives as escalate, the kind this
+// test proves the wiring refuses; a timing-bound row would spend a real
+// deadline to test the same branch twice. On the real path the gate is
+// fail-closed twice over — an escalate verdict carries no Choice
+// (councilVerdict sets one only when agreed), so either leg alone keeps
+// these rows pending — and the legs are pinned in the pure tests:
+// TestCouncilVerdictKind_DelegatesOnlyOnAgreement for delegates, and
+// TestShouldDelegate_OnlyAgreementForTheProposalsChoice for the
+// escalate-with-matching-choice shape councilVerdict can never mint. What
+// these rows catch is the delivery: bypass ShouldDelegate in runCase and
+// every row's pending flips to applied;
+// TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode is the
+// paired positive over the same fixture.
+func TestSupervisorWithCouncil_DelegatedEscalateNeverApplies(t *testing.T) {
+	sup := answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"})
+	for _, tc := range []struct {
+		name        string
+		reviewers   map[string][]byte
+		wantSummary string
+	}{
+		{
+			name: "a dissenting reviewer leaves the delegated proposal with the owner",
+			reviewers: map[string][]byte{
+				"openai/gpt-4o":          answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:9"}}),
+				"deepseek/deepseek-chat": answer(map[string]any{"choice": "escalate", "reason": "a declarative source owns this", "evidence": []string{"issue:1"}}),
+			},
+			wantSummary: "process: chose escalate (a declarative source owns this)",
+		},
+		{
+			name: "an invalid reply leaves the delegated proposal with the owner",
+			reviewers: map[string][]byte{
+				"openai/gpt-4o":          answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:9"}}),
+				"deepseek/deepseek-chat": agentText("I read the facts, and link_fix is the one I would pick."),
+			},
+			wantSummary: "too few reviewers: 1 of 2 valid; process: invalid reply",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			by := map[string][]byte{"anthropic/claude-sonnet-4": sup}
+			for model, reply := range tc.reviewers {
+				by[model] = reply
+			}
+			f := &councilSeatedFake{by: by}
+			d := councilRunSetup(t, "propose", f.run)
+			delegate(t, d, string(DecideLinkFix))
+			a, _, items := osvItems("m1")
+			d.AutoMerge(context.Background(), items)
+			p := settled(t, d)
+			if p.Status != ProposalPending {
+				t.Fatalf("proposal = %+v, want pending: an escalate over a delegated kind never applies (US2 #4)", p)
+			}
+			if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictEscalate ||
+				p.CouncilVerdict.Summary != tc.wantSummary {
+				t.Fatalf("council verdict = %+v, want escalate carrying %q", p.CouncilVerdict, tc.wantSummary)
+			}
+			if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "approve: fix in #9?" {
+				t.Errorf("stage = %+v, want the owner asked", st)
+			}
+			if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+				t.Errorf("entries = %+v, want none: a held proposal settles nothing (FR-007)", entries)
+			}
+		})
 	}
 }
 

@@ -25,7 +25,10 @@ package dispatch
 // a unanimous choice held by a full quorum of valid replies agrees, and
 // everything else — dissent, a timed-out or invalid reviewer, a short
 // council — escalates to the owner carrying a one-line summary of what
-// went wrong (FR-006, FR-007).
+// went wrong (FR-006, FR-007). Delegation keeps that shape (259 FR-006,
+// US2 #4): only the agreed verdict may settle a delegated proposal without
+// the owner — delegates, on the kind below — so an escalate never applies,
+// whatever produced it.
 
 import (
 	"context"
@@ -101,13 +104,35 @@ const (
 	// apply path only through the wiring outside the verdict — act mode
 	// while the owner delegates nothing, or a delegated kind the council
 	// agreed for (259 US2, FR-006); the verdict itself only says what
-	// the council concluded.
+	// the council concluded, and delegates below is the one leg of that
+	// mapping this vocabulary owns: agreed is the only kind that may
+	// settle a delegated proposal without the owner.
 	councilVerdictAgreed CouncilVerdictKind = "agreed"
 	// councilVerdictEscalate is every other outcome: dissent, a timed-out
 	// or invalid reviewer, or a council short of the minimum. The case
-	// waits for the owner, carrying the one-line summary.
+	// waits for the owner, carrying the one-line summary — and never
+	// delegates (US2 #4): whatever produced it, the proposal applies only
+	// when the owner settles it.
 	councilVerdictEscalate CouncilVerdictKind = "escalate"
 )
+
+// delegates is the verdict half of delegation, owned by the vocabulary that
+// carries it: data-model.md CouncilDecision.verdict's one line — "Delegation
+// applies only when verdict == agreed" (FR-006). A verdict settles a
+// delegated proposal without the owner only when it is agreed; every
+// escalate is the owner's, whatever produced it — the dissent, the
+// timed-out reviewer and the invalid reply councilVerdict folds into one
+// Kind, and the short or same-vendor council conveneCouncil escalates
+// before asking anyone (spec US2 #4: the case waits) — and a kind this
+// build does not know fails closed the same way, so a verdict minted
+// elsewhere can never spend authority the owner never granted.
+// ShouldDelegate stacks the IsDelegable opt-in and the choice match on
+// this leg, so every wiring that asks it — runCase's apply gate,
+// runReleaseCase's wrap-up hand-off — reads one rule instead of
+// re-deriving it per site.
+func (k CouncilVerdictKind) delegates() bool {
+	return k == councilVerdictAgreed
+}
 
 // CouncilVerdict is what councilVerdict concluded. Choice is the
 // unanimous choice, set only on agreed; Summary is the sanitized
