@@ -253,6 +253,35 @@ type ApplyGuard struct {
 	Paused bool
 }
 
+// delegationPausedReason is the refusal a paused delegation carries
+// (FR-019): the owner-facing string naming the brake and what lifts it —
+// every delegated kind waits for the owner until the owner resumes — so
+// the note on a refused proposal says who is holding the apply and what
+// has to happen before delegation settles anything again. Pause outranks
+// every other condition: it is the first leg the serialized seam runs,
+// exactly as the data model's evaluation order fixes.
+const delegationPausedReason = "delegation is paused (every delegated kind waits for the owner until the owner resumes)"
+
+// delegatedPauseRefusal is FR-019's emergency brake, the first leg of the
+// ApplyGuard every delegated apply runs before anything else: while the
+// pause flag is set, every delegated kind behaves as non-delegated —
+// council agreement applies nothing — and the case waits for the owner
+// carrying the reason. It returns "" when delegation is running and
+// delegationPausedReason when it isn't. The flag is durable until an
+// explicit resume (FR-020, delegation_pause.json), so a restart never
+// clears it; the wiring that reads and writes the file is the pause
+// subsystem's own (T040), and until it lands the leg still runs — the
+// evaluation order the seam pins has pause first. The caller holds no
+// locks; the flag read takes its own.
+func (d *Dispatcher) delegatedPauseRefusal() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.delegationPaused {
+		return delegationPausedReason
+	}
+	return ""
+}
+
 // factsChangedReason is the refusal a moved-facts apply carries
 // (FR-014): the owner-facing string data-model.md pins, naming the
 // facts a difference was seen in — the PR set, the base commit, the
@@ -379,4 +408,64 @@ func (d *Dispatcher) delegatedCaseCapRefusal(caseID string, facts CaseFacts) str
 		return caseCapReason
 	}
 	return ""
+}
+
+// applyDelegated runs one delegated apply as one indivisible sequence —
+// the ApplyGuard's evaluation order whole (data-model.md): the pause
+// check first (FR-019), then the facts re-check (FR-014), then the
+// per-repo daily cap (FR-015), then the once-per-case cap (FR-016), then
+// the apply itself, and only after it succeeded the ledger spend — the
+// repo's daily count ticking and the case's last-applied Fingerprint
+// stamping, persisted atomically (FR-023). Of two applies racing in the
+// same second for the same repo, the second sees the first's increments
+// and respects the caps (spec edge case, research.md R-08):
+// delegationApplyMu serializes the whole sequence, so the guards, the
+// apply and the spend never interleave. The mutex is taken before mu and
+// never after it, and nothing else takes it, so the lock order cannot
+// cycle; it spans the apply's network I/O on purpose — the same
+// one-atomic-step shape WrapUpRelease holds its marker in (#630),
+// because a check-then-act gap between the caps and the spend is exactly
+// what two racing applies would both slip through, and the bounded rate
+// (five per repo per day) keeps the wait rare. Act mode and the owner's
+// own applies never reach this seam: the guard bounds delegated applies
+// alone.
+//
+// apply is the apply itself — acceptDecision for a case, WrapUpRelease
+// for a release — run between the guards and the spend; it runs in the
+// caller's goroutine, must take no lock before mu, and must never call
+// back into this seam. A refusal returns (reason, nil): the apply never
+// ran, nothing spent, and the caller carries the reason to the owner
+// (fail closed, FR-014 through FR-019). An apply that fails returns
+// ("", err): nothing spent either — the spend is success's tail, so a
+// failed apply burns no slot — and the caller keeps its own failure
+// path. A persist that fails after a successful apply is a warning,
+// never an undo (SC-012): the apply already happened, the in-memory
+// ledgers still bound the running hub, and the file the warning names is
+// what a restart would miss. The spend reads the clock the daily cap
+// reads — windowClock, never the wall — so the day a tick counts and
+// the day the cap compares are one and the same.
+func (d *Dispatcher) applyDelegated(repo, caseID string, proposalFacts CaseFacts, apply func() error) (refusal string, err error) {
+	d.delegationApplyMu.Lock()
+	defer d.delegationApplyMu.Unlock()
+	if refusal = d.delegatedPauseRefusal(); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.recheckDelegatedFacts(caseID, proposalFacts); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.delegatedDailyCapRefusal(repo); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.delegatedCaseCapRefusal(caseID, proposalFacts); refusal != "" {
+		return refusal, nil
+	}
+	if err = apply(); err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if perr := d.recordDelegatedApplyLocked(repo, caseID, proposalFacts, d.windowClock().Now()); perr != nil {
+		d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", caseID, perr)
+	}
+	return "", nil
 }

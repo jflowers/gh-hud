@@ -759,9 +759,9 @@ func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 	}
 	// 259-US2 (FR-023): the delegated wrap-up spent from the same two
 	// durable ledgers every delegated apply does — the repo's count and
-	// the case's stamp, recorded inside the same lock the settlement
-	// took, through the one helper both apply paths share. Delete the
-	// record call in runReleaseCase and both assertions fail.
+	// the case's stamp — through the serialized seam that runs the apply
+	// (applyDelegated, delegation.go). Delete the seam's record and both
+	// assertions fail.
 	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
 		"acme/tool": {Day: delegationDayKey(time.Now(), zone), Count: 1},
 	})

@@ -700,6 +700,26 @@ type Dispatcher struct {
 	// under mu, rewritten by recordDelegatedApplyLocked (FR-023); the
 	// cap enforces in Phase 6 (T037).
 	delegationStamps map[string]Fingerprint
+	// delegationPaused is the ApplyGuard's emergency brake (FR-019,
+	// FR-020): while set, every delegated kind behaves as non-delegated —
+	// delegatedPauseRefusal (delegation.go) refuses every delegated apply
+	// before any other leg runs, so council agreement applies nothing and
+	// the case waits for the owner. Kept under mu; the durable half —
+	// delegation_pause.json and the supervisor resume that clears it — is
+	// the pause subsystem's own wiring (T040), so until it lands only a
+	// test sets the flag. A restart must not clear it.
+	delegationPaused bool
+	// delegationApplyMu serializes the delegated apply's whole sequence —
+	// the pause check, the facts re-check, both caps, the apply and the
+	// ledger spend (applyDelegated, delegation.go) — so of two applies
+	// racing in the same second for the same repo the second sees the
+	// first's increments and cannot re-spend the last slot (data-model.md
+	// ApplyGuard, research.md R-08). It is taken before mu and never
+	// after it — nothing acquires it while holding mu — and it spans the
+	// apply's network I/O on purpose: the bounded rate (five per repo per
+	// day) makes the wait rare, and the atomic spend is what the caps
+	// promise.
+	delegationApplyMu sync.Mutex
 	// delegationTz resolves the zone the delegation day key counts in
 	// (delegation_state.go): the owner's local zone, with R-07's UTC
 	// fallback shared with the window count when the zone could not be

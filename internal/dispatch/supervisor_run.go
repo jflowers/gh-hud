@@ -714,44 +714,52 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	var applied *Decision
 	if apply {
 		p.Status = ProposalApplied
-		// 259-US2 (FR-014 through FR-016): a delegated apply runs the
-		// ApplyGuard's legs before anything moves, in the order the
-		// data model fixes — the facts re-check first, then the
-		// per-repo daily cap, then the once-per-case cap — each through
-		// the one seam every delegated kind shares (delegation.go),
-		// never a copy of the comparison here. A refresh landing mid-run
-		// is the drift the re-check catches: the council agreed over
-		// what the case was, and the apply spends that agreement only
-		// while the case still is that; the daily cap bounds the repo's
-		// spend for the day, so the sixth delegated apply refuses and
-		// waits for the rollover or the owner's hand; and the case cap
-		// holds the case to one apply per facts, so the same facts
-		// never settle twice — a facts change is what re-enables one
-		// more. Any refusal fails closed — nothing applies, the
-		// proposal carries the reason, the case waits for the owner.
-		// The other paths never reach them: act mode and the owner's own
-		// taps keep acceptDecision's checks; the guard bounds delegated
-		// applies alone.
-		refusal := ""
+		// 259-US4 (T038): a delegated apply runs the ApplyGuard's whole
+		// sequence — the pause check, the facts re-check, both caps, the
+		// apply, then the ledger spend — through the one serialized seam
+		// every delegated kind shares (applyDelegated, delegation.go),
+		// never a copy of the comparisons here, so of two applies racing
+		// in the same second the second waits and sees the first's
+		// increments instead of re-spending the last slot. A refresh
+		// landing mid-run is the drift the re-check catches: the council
+		// agreed over what the case was, and the apply spends that
+		// agreement only while the case still is that; the daily cap
+		// bounds the repo's spend for the day, so the sixth delegated
+		// apply refuses and waits for the rollover or the owner's hand;
+		// and the case cap holds the case to one apply per facts, so the
+		// same facts never settle twice — a facts change is what
+		// re-enables one more. Any refusal fails closed — nothing
+		// applies, nothing spends, the proposal carries the reason, the
+		// case waits for the owner. The other paths never reach the
+		// seam: act mode and the owner's own taps keep acceptDecision's
+		// checks; the guard bounds delegated applies alone.
+		var refusal string
+		var applyErr error
 		if delegated {
-			refusal = d.recheckDelegatedFacts(c.ID, dec.Facts)
-			if refusal == "" {
-				refusal = d.delegatedDailyCapRefusal(c.Repo)
-			}
-			if refusal == "" {
-				refusal = d.delegatedCaseCapRefusal(c.ID, dec.Facts)
+			refusal, applyErr = d.applyDelegated(c.Repo, c.ID, dec.Facts, func() error {
+				if aerr := d.acceptDecision(dec); aerr != nil {
+					return aerr
+				}
+				// acceptDecision stamps its own copy when it stores the
+				// decision; this copy is what the settlement's record
+				// freezes, so it carries the same moment.
+				dec.Decided = time.Now()
+				applied = &dec
+				return nil
+			})
+		} else {
+			applyErr = d.acceptDecision(dec)
+			if applyErr == nil {
+				// The settlement's record freezes this copy, the same
+				// moment the delegated path carries.
+				dec.Decided = time.Now()
+				applied = &dec
 			}
 		}
 		if refusal != "" {
 			p.Status, p.Note = ProposalRefused, refusal
-		} else if aerr := d.acceptDecision(dec); aerr != nil {
-			p.Status, p.Note = ProposalRefused, aerr.Error()
-		} else {
-			// acceptDecision stamps its own copy when it stores the
-			// decision; this copy is what the settlement's record
-			// freezes, so it carries the same moment.
-			dec.Decided = time.Now()
-			applied = &dec
+		} else if applyErr != nil {
+			p.Status, p.Note = ProposalRefused, applyErr.Error()
 		}
 	} else {
 		p.Status = ProposalPending
@@ -769,23 +777,6 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// the durable record is taken here, as settle takes its own; the
 	// mutex is held, so the locked capture is the one to call.
 	d.recordRuleSettlementLocked(p, c, brief, applied)
-	// 259-US2 (FR-023): a delegated apply spends from the two durable
-	// ledgers — the repo's daily count and the case's last-applied
-	// stamp — recorded here inside the same lock the settlement took,
-	// so a restart loses neither and two applies racing in the same
-	// second see each other's ticks — the daily cap above reads the
-	// same ledger before letting a sixth apply through (FR-015), and
-	// the once-per-case cap reads the stamps before letting the same
-	// facts settle twice (FR-016). Act mode and the owner's own applies
-	// never record: the ledgers bound delegated applies alone. A failed
-	// persist is a warning, never an undo — the apply already happened,
-	// the in-memory ledgers still bound the running hub, and the file
-	// the warning names is what a restart would miss.
-	if delegated && applied != nil {
-		if err := d.recordDelegatedApplyLocked(c.Repo, c.ID, applied.Facts, applied.Decided); err != nil {
-			d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", c.ID, err)
-		}
-	}
 	d.mu.Unlock()
 }
 
