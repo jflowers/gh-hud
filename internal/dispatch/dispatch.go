@@ -713,12 +713,14 @@ type Dispatcher struct {
 	// instead of sleeping toward it (constitution VI). New defaults it
 	// to the system clock; a test swaps it.
 	delegationClock Clock
-	// objectionWindows is every window a delegated epic_plan opened this
-	// run (objection_window.go), in open order — the registry the
-	// window's exits read and T032's delegation_windows.json will
-	// persist. Kept under mu; a window is never removed, only
-	// state-moved, because its ID names the one hold a plan content can
-	// open (a re-agreement over the same plan must not open a second).
+	// objectionWindows is every window a delegated epic_plan opened
+	// (objection_window.go), in open order — the registry the window's
+	// exits read, persisted whole in delegation_windows.json (FR-023):
+	// loaded at New (delegation_state.go) and rewritten through
+	// atomicfile under mu at every mutation, so a restart loses none of
+	// them (SC-012). A window is never removed, only state-moved,
+	// because its ID names the one hold a plan content can open (a
+	// re-agreement over the same plan must not open a second).
 	objectionWindows []ObjectionWindow
 	// delegationNotify delivers the window-opened notification
 	// (objection_window.go, FR-011): the hub's alert post, wired where

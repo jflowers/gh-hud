@@ -256,25 +256,30 @@ func (d *Dispatcher) SetObjectionWindowNotifier(fn func(ObjectionWindow) error) 
 
 // openObjectionWindow is the whole open path a delegated epic_plan
 // takes (FR-008..011): the guards run, the record is built, the window
-// registers, and the owner is notified it opened — one function, so no
-// caller can open a window that skips a leg. The repo is read off the
-// epic ref, never passed in beside it, so the record cannot hold a repo
-// the epic isn't in; the guards then read it off the same parse. A
-// window already registered under the ID — whatever its state — opens
-// no second: the ID names the one hold a plan content can sit in, and
-// the state's exits are one-way (data-model.md), so a re-agreement over
-// the same plan either meets the hold that already counts or the
-// settlement that already happened — and either way the owner was
-// notified when it opened, so this call stays quiet. The returned
-// window is the one holding the plan when one is; opened says this call
-// opened it, the only case that notifies.
+// registers — durably, whole in delegation_windows.json under the same
+// mutex (FR-023, T032) — and the owner is notified it opened — one
+// function, so no caller can open a window that skips a leg. The repo
+// is read off the epic ref, never passed in beside it, so the record
+// cannot hold a repo the epic isn't in; the guards then read it off
+// the same parse. A window already registered under the ID — whatever
+// its state — opens no second: the ID names the one hold a plan
+// content can sit in, and the state's exits are one-way
+// (data-model.md), so a re-agreement over the same plan either meets
+// the hold that already counts or the settlement that already happened
+// — and either way the owner was notified when it opened, so this call
+// stays quiet. The returned window is the one holding the plan when
+// one is; opened says this call opened it, the only case that
+// notifies.
 //
 // The notification is the last leg and never undoes the open (spec edge
 // case): the window registers first, then the hook runs outside the
 // mutex, and a failure — or no hook wired at all — only logs a warning,
 // because the hold is the delegation's promise to wait for the owner's
 // objection, not a courtesy the notification could revoke: the window
-// stays open and keeps counting.
+// stays open and keeps counting. The registry write one leg earlier
+// takes the same stance: a persist that fails is a warning too, and the
+// window counts on — only a restart loses what the file never got
+// (SC-012).
 func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdict CouncilVerdict) (ObjectionWindow, bool) { //nolint:unparam // the epic_plan delegation wiring is the production caller this seam waits for; until it lands, the tests' shared acme/app fixture reads as one constant ref
 	repo, _, ok := epic.ParseRef(epicRef)
 	if !ok {
@@ -294,6 +299,10 @@ func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdic
 		return existing, false
 	}
 	d.objectionWindows = append(d.objectionWindows, w)
+	// Durable before the owner hears it opened (FR-023): the write runs
+	// under the same mu the append took, so the registry on disk never
+	// trails the one in memory by more than this critical section.
+	d.persistObjectionWindowsLocked()
 	hook := d.delegationNotify
 	d.mu.Unlock()
 	d.notifyObjectionWindow(w, hook)
@@ -386,15 +395,19 @@ func (d *Dispatcher) objectionWindowLocked(id string) *ObjectionWindow {
 // together: a guard that refuses — the plan changed, the epic went
 // stale, the run budget already spent — leaves every record untouched
 // and the window open, so the owner can reread, retry or object. Fail
-// closed, first act wins.
+// closed, first act wins. The window's flip is durable before the
+// settle is taken — rewritten whole in delegation_windows.json under
+// the same critical section (FR-023) — so a restart never loads a
+// window whose plan already applied.
 //
 // The apply settles into the durable log through the same capture every
 // delegated apply lands in (specs/258, recordDecisionLocked):
 // SettledByCouncil — the council's agreed verdict is what applied, the
 // owner's approve being the trigger, never the settler — paired with
 // SettlementApplied, the pairing FR-004 refuses to let drift. A failed
-// append is logged, never returned: the apply stands, and an error here
-// would report an approved plan as failed.
+// append — or a failed windows persist — is logged, never returned: the
+// apply stands, and an error here would report an approved plan as
+// failed.
 func (d *Dispatcher) ApproveObjectionWindow(id, actor string) error {
 	if err := parseObjectionWindowID(id); err != nil {
 		return err
@@ -416,6 +429,7 @@ func (d *Dispatcher) ApproveObjectionWindow(id, actor string) error {
 	}
 	w.State = WindowStateApproved
 	w.Decision = windowDecision("approve", actor, d.windowClock().Now())
+	d.persistObjectionWindowsLocked()
 	d.recordWindowSettlementLocked(*w, fmt.Sprintf("approved epic %s's plan %s (window %s)", w.EpicRef, w.PlanHash, w.ID))
 	return nil
 }
@@ -426,6 +440,10 @@ func (d *Dispatcher) ApproveObjectionWindow(id, actor string) error {
 // (FR-013). Nothing settles into the decision log: the act recorded is
 // a refusal, not an apply, so the window's own Decision field is the
 // whole record of it (T034), and the epic keeps waiting for the owner.
+// The closure is durable (FR-023): delegation_windows.json carries the
+// objection past a restart, so a window the owner closed can never
+// apply off a reloaded file — the hold ends where the owner said it
+// did, whatever the count reached.
 func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
 	if err := parseObjectionWindowID(id); err != nil {
 		return err
@@ -444,6 +462,7 @@ func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
 	}
 	w.State = WindowStateObjected
 	w.Decision = windowDecision("object", actor, d.windowClock().Now())
+	d.persistObjectionWindowsLocked()
 	return nil
 }
 
@@ -461,15 +480,17 @@ func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
 // window and the settlement commit together — the same motion
 // ApproveObjectionWindow makes — and a guard that refuses leaves every
 // record untouched and the window open, fail closed: the next refresh
-// evaluates it again, and the owner's object stays the way out. A window
-// the owner objected to never applies (FR-013): its state is past open,
-// and the walk reads open windows alone. The elapse is not the owner's
-// act, so the window's Decision stays empty — the state itself is the
-// record. It answers one line per window that elapsed — the apply it
-// made, or the refusal that left it open — for the hub's log, and
-// nothing for the windows still counting. The return is nil for a
-// follower, which never writes the owner's state: the windows live in
-// the owner's process alone.
+// evaluates it again, and the owner's object stays the way out. The
+// flip is durable before the settle is taken, the same windows write
+// the approve exit makes (FR-023), so a restart never re-applies a plan
+// whose window already elapsed. A window the owner objected to never
+// applies (FR-013): its state is past open, and the walk reads open
+// windows alone. The elapse is not the owner's act, so the window's
+// Decision stays empty — the state itself is the record. It answers one
+// line per window that elapsed — the apply it made, or the refusal that
+// left it open — for the hub's log, and nothing for the windows still
+// counting. The return is nil for a follower, which never writes the
+// owner's state: the windows live in the owner's process alone.
 func (d *Dispatcher) EvaluateObjectionWindows() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -493,6 +514,7 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 			continue
 		}
 		w.State = WindowStateElapsed
+		d.persistObjectionWindowsLocked()
 		d.recordWindowSettlementLocked(*w, fmt.Sprintf("applied epic %s's plan %s after its objection window elapsed (window %s)", w.EpicRef, w.PlanHash, w.ID))
 		msgs = append(msgs, fmt.Sprintf("applied %s's plan %s: objection window %s elapsed with no objection", w.EpicRef, w.PlanHash, w.ID))
 	}
