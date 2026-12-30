@@ -108,6 +108,26 @@ func planStatus(r dispatch.PlanRow) (string, lipgloss.Color) {
 	return "", cDim
 }
 
+// planLine is one line of the plan tab's body: the text it renders, and
+// the row it belongs to.
+type planLine struct {
+	text string
+	row  int // -1 for a heading or a filler line
+}
+
+// rowPipelineLines is the dim line a plan row's pipeline choice renders
+// on, under the row itself (epic-pipeline-routing FR-008): the status
+// column is too narrow to hold it, and every piece of a cross-org epic
+// carries its own choice, not the epic's. A row that made no choice
+// renders no line.
+func rowPipelineLines(r dispatch.PlanRow, i, w int) []planLine {
+	p := epic.PipelineText(r.Pipeline, r.PipelineReason)
+	if p == "" {
+		return nil
+	}
+	return []planLine{{lipgloss.NewStyle().Foreground(cDim).Render(truncatePlain("      "+p, max(w-2, 10))), i}}
+}
+
 func (m *Model) planView() string {
 	fg := lipgloss.NewStyle().Foreground(cFg)
 	dim := lipgloss.NewStyle().Foreground(cDim)
@@ -139,16 +159,12 @@ func (m *Model) planView() string {
 
 	// Lay the rows out with group headings, then scroll to keep the
 	// selection in view.
-	type line struct {
-		text string
-		row  int // -1 for a heading
-	}
-	var body []line
+	var body []planLine
 	group, pos := "", 0
 	for i, r := range rows {
 		if g := planGroup(r); g != group {
 			group = g
-			body = append(body, line{dim.Render("  ── " + g + " " + strings.Repeat("─", max(w-8-width(g), 0))), -1})
+			body = append(body, planLine{dim.Render("  ── " + g + " " + strings.Repeat("─", max(w-8-width(g), 0))), -1})
 		}
 		num := ""
 		if r.Queued > 0 || r.Stage.Kind == dispatch.StageNext {
@@ -177,10 +193,11 @@ func (m *Model) planView() string {
 			rowStyle = rowStyle.Background(cSel).Bold(true)
 			stStyle = stStyle.Background(cSel)
 		}
-		body = append(body, line{marker + rowStyle.Render(cells) + stStyle.Render(st), i})
+		body = append(body, planLine{marker + rowStyle.Render(cells) + stStyle.Render(st), i})
+		body = append(body, rowPipelineLines(r, i, w)...)
 	}
 	if len(rows) == 0 {
-		body = append(body, line{comment.Render("    nothing queued, due, running or waiting"), -1})
+		body = append(body, planLine{comment.Render("    nothing queued, due, running or waiting"), -1})
 	}
 
 	lines = append(lines, cases...)
@@ -739,11 +756,12 @@ func (m *Model) epicLines(w int) []string {
 // pieces run under, and why it was chosen — label, org or default — under
 // its head line; an epic with no pipeline choice renders no line.
 func epicPipelineLines(e epic.Epic, w int) []string {
-	if e.Pipeline == "" {
+	p := epic.PipelineText(e.Pipeline, e.PipelineReason)
+	if p == "" {
 		return nil
 	}
 	dim := lipgloss.NewStyle().Foreground(cDim)
-	return []string{dim.Render(truncatePlain(fmt.Sprintf("      pipeline %s (%s)", e.Pipeline, e.PipelineReason), max(w-2, 10)))}
+	return []string{dim.Render(truncatePlain("      "+p, max(w-2, 10)))}
 }
 
 // epicSummaryLines show the comment a finished epic closes with, so D

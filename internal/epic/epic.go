@@ -251,6 +251,17 @@ type Epic struct {
 	Release *Release `json:"release,omitempty"`
 }
 
+// PipelineText renders a pipeline choice — "pipeline <name> (<reason>)" —
+// or "" when no pipeline was chosen. Every presenter renders this one
+// shape — the Plan tab's epic lines and piece rows, and `gh-hud epic
+// list` (epic-pipeline-routing FR-008) — so they can't drift apart.
+func PipelineText(pipeline, reason string) string {
+	if pipeline == "" {
+		return ""
+	}
+	return "pipeline " + pipeline + " (" + reason + ")"
+}
+
 // Release is a wrap-up epic's release: the repo and tag it ends in, and
 // the piece that stands for cutting it. No agent ever starts on Piece;
 // gh-hud closes it once the repo has released Tag or later (Released).

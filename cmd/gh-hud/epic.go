@@ -330,10 +330,9 @@ func printEpics(w io.Writer, epics []epic.Epic) {
 // why it was chosen — label, org or default — under its head line; an epic
 // with no pipeline choice gets no line at all.
 func printEpicPipeline(w io.Writer, e epic.Epic) {
-	if e.Pipeline == "" {
-		return
+	if p := epic.PipelineText(e.Pipeline, e.PipelineReason); p != "" {
+		fmt.Fprintf(w, "  %s\n", p)
 	}
-	fmt.Fprintf(w, "  pipeline %s (%s)\n", e.Pipeline, e.PipelineReason)
 }
 
 // replanLine says what a proposed change to a plan does.
