@@ -136,6 +136,36 @@ func assertNoDelegationLedgers(t *testing.T, stateDir string) {
 	}
 }
 
+// sameInstant reports whether two optional instants agree: both absent,
+// or the same moment. The freeze fields are *time.Time — the house shape
+// for an instant that may not have happened — and the == a struct
+// compare leans on would compare addresses, never the moments.
+func sameInstant(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+// windowsEqual compares two registries window by window, instants by
+// value: sameInstant for the freeze fields, == for the rest.
+func windowsEqual(got, want []ObjectionWindow) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		g, w := got[i], want[i]
+		gf, wf := g.FrozenAt, w.FrozenAt
+		gc, wc := g.CountFrom, w.CountFrom
+		g.FrozenAt, w.FrozenAt = nil, nil
+		g.CountFrom, w.CountFrom = nil, nil
+		if g != w || !sameInstant(gf, wf) || !sameInstant(gc, wc) {
+			return false
+		}
+	}
+	return true
+}
+
 // assertDelegationWindows pins the windows file whole — content and
 // mode — the same read-back contract the ledgers hold: what a restart
 // would load is what the file says, so a persist that never ran, or
@@ -158,7 +188,7 @@ func assertDelegationWindows(t *testing.T, stateDir string, want []ObjectionWind
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatalf("%s doesn't parse: %v", path, err)
 	}
-	if !slices.Equal(got, want) {
+	if !windowsEqual(got, want) {
 		t.Errorf("windows = %s, want %+v", data, want)
 	}
 }
@@ -457,10 +487,11 @@ func windowDispatcher(t *testing.T, dir string, at time.Time) *Dispatcher {
 // TestObjectionWindowPersist_EveryMutationRewritesTheFile pins the
 // write half of FR-023 (T032): every way the window registry can move —
 // a window opening, the owner's approve, the owner's object, a tick's
-// elapse — rewrites delegation_windows.json whole through atomicfile,
-// mode 0600, holding exactly the registry the memory holds. Delete the
-// persist at any exit and that leg's read-back fails; delete the flip
-// and the state assert fails.
+// elapse, the brake's freeze, the resume's thaw — rewrites
+// delegation_windows.json whole through atomicfile, mode 0600, holding
+// exactly the registry the memory holds. Delete the persist at any exit
+// and that leg's read-back fails; delete the flip and the state assert
+// fails.
 func TestObjectionWindowPersist_EveryMutationRewritesTheFile(t *testing.T) {
 	t.Run("open", func(t *testing.T) {
 		opened := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
@@ -519,6 +550,56 @@ func TestObjectionWindowPersist_EveryMutationRewritesTheFile(t *testing.T) {
 		want := w
 		want.State = WindowStateElapsed
 		assertDelegationWindows(t, d.opts.StateDir, []ObjectionWindow{want})
+	})
+
+	t.Run("frozen by the brake", func(t *testing.T) {
+		pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+		d := windowDispatcher(t, t.TempDir(), pulled)
+		w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		// A tick hours past the brake: the freeze banks the counted
+		// hours at the brake's instant — the evening hour plus the
+		// morning's 08:00→09:00, 2h of 4 — and the count stands there.
+		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)}
+		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+			t.Fatalf("lines = %q, want none: 2h of 4 banked", msgs)
+		}
+		frozen := w
+		frozen.BankedCount = 2 * time.Hour
+		frozen.FrozenAt = &pulled
+		assertDelegationWindows(t, d.opts.StateDir, []ObjectionWindow{frozen})
+	})
+
+	t.Run("thawed by the resume", func(t *testing.T) {
+		pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+		d := windowDispatcher(t, t.TempDir(), pulled)
+		w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+			t.Fatalf("lines = %q, want none while frozen", msgs)
+		}
+		// The record the owner's resume writes (FR-021; T043 lands the
+		// command): the flag lifts and the lift is stamped.
+		lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
+		d.mu.Lock()
+		d.delegationPaused = false
+		d.delegationPausedAt = lifted
+		d.mu.Unlock()
+		// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, still
+		// quiet, and the thaw is what the registry now holds.
+		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
+		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+			t.Fatalf("lines = %q, want none: 3h of 4 counted", msgs)
+		}
+		resumed := w
+		resumed.BankedCount = 2 * time.Hour
+		resumed.CountFrom = &lifted
+		assertDelegationWindows(t, d.opts.StateDir, []ObjectionWindow{resumed})
 	})
 }
 

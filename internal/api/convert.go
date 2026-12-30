@@ -212,6 +212,9 @@ func objectionWindowToPB(w dispatch.ObjectionWindow) *pb.ObjectionWindow {
 		CountedDuration: dur(w.CountedDuration),
 		State:           string(w.State),
 		TzFallbackUtc:   w.TZFallbackUTC,
+		BankedCount:     dur(w.BankedCount),
+		CountFrom:       tsPtr(w.CountFrom),
+		FrozenAt:        tsPtr(w.FrozenAt),
 		Decision:        w.Decision,
 	}
 }
@@ -226,6 +229,9 @@ func objectionWindowFromPB(p *pb.ObjectionWindow) dispatch.ObjectionWindow {
 		CountedDuration: fromDur(p.GetCountedDuration()),
 		State:           dispatch.WindowState(p.GetState()),
 		TZFallbackUTC:   p.GetTzFallbackUtc(),
+		BankedCount:     fromDur(p.GetBankedCount()),
+		CountFrom:       fromTSPtr(p.GetCountFrom()),
+		FrozenAt:        fromTSPtr(p.GetFrozenAt()),
 		Decision:        p.GetDecision(),
 	}
 }

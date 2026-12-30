@@ -668,6 +668,17 @@ message ObjectionWindow {
   // decision records the owner's act once there was one; empty while the
   // window only counts.
   string decision = 9;
+  // banked_count is the counted time the window had banked when
+  // delegation's emergency brake froze it: the whole count while it
+  // stands frozen, the head start once the owner resumed (FR-020).
+  // Zero while the window never froze.
+  google.protobuf.Duration banked_count = 10;
+  // count_from is the instant the count resumes from after a freeze
+  // lifted; unset while the window never froze.
+  google.protobuf.Timestamp count_from = 11;
+  // frozen_at is the instant the brake froze this window; set exactly
+  // while it stands frozen — state stays open. Unset while not frozen.
+  google.protobuf.Timestamp frozen_at = 12;
 }
 
 message WatchRequest {

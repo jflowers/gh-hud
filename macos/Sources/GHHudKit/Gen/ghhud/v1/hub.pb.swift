@@ -1825,61 +1825,116 @@ public nonisolated struct Ghhud_V1_ObjectObjectionWindowResponse: Sendable {
 /// words (dispatch.WindowState) and the id `gh-hud supervisor approve` and
 /// `object` take cross unrenamed. The snapshot carries open windows alone;
 /// a settled window's story is the decision log's (#1032).
-public nonisolated struct Ghhud_V1_ObjectionWindow: Sendable {
+public nonisolated struct Ghhud_V1_ObjectionWindow: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// epicPlan|<repo>|<planHash>
-  public var id: String = String()
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
   /// owner/repo#N
-  public var epicRef: String = String()
+  public var epicRef: String {
+    get {_storage._epicRef}
+    set {_uniqueStorage()._epicRef = newValue}
+  }
 
   /// owner/name
-  public var repo: String = String()
+  public var repo: String {
+    get {_storage._repo}
+    set {_uniqueStorage()._repo = newValue}
+  }
 
-  public var planHash: String = String()
+  public var planHash: String {
+    get {_storage._planHash}
+    set {_uniqueStorage()._planHash = newValue}
+  }
 
   public var openedAt: SwiftProtobuf.Google_Protobuf_Timestamp {
-    get {_openedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
-    set {_openedAt = newValue}
+    get {_storage._openedAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._openedAt = newValue}
   }
   /// Returns true if `openedAt` has been explicitly set.
-  public var hasOpenedAt: Bool {self._openedAt != nil}
+  public var hasOpenedAt: Bool {_storage._openedAt != nil}
   /// Clears the value of `openedAt`. Subsequent reads from it will return its default value.
-  public mutating func clearOpenedAt() {self._openedAt = nil}
+  public mutating func clearOpenedAt() {_uniqueStorage()._openedAt = nil}
 
   /// counted_duration is how long the window runs before the plan applies
   /// unopposed — the config's objection_window, default 4h — counted
   /// 08:00-20:00 in the owner's zone.
   public var countedDuration: SwiftProtobuf.Google_Protobuf_Duration {
-    get {_countedDuration ?? SwiftProtobuf.Google_Protobuf_Duration()}
-    set {_countedDuration = newValue}
+    get {_storage._countedDuration ?? SwiftProtobuf.Google_Protobuf_Duration()}
+    set {_uniqueStorage()._countedDuration = newValue}
   }
   /// Returns true if `countedDuration` has been explicitly set.
-  public var hasCountedDuration: Bool {self._countedDuration != nil}
+  public var hasCountedDuration: Bool {_storage._countedDuration != nil}
   /// Clears the value of `countedDuration`. Subsequent reads from it will return its default value.
-  public mutating func clearCountedDuration() {self._countedDuration = nil}
+  public mutating func clearCountedDuration() {_uniqueStorage()._countedDuration = nil}
 
   /// state is open while it rides the snapshot: the words the state file
   /// and the supervisor CLI share (dispatch.WindowState).
-  public var state: String = String()
+  public var state: String {
+    get {_storage._state}
+    set {_uniqueStorage()._state = newValue}
+  }
 
   /// tz_fallback_utc records that the count runs in UTC because the
   /// owner's zone could not be determined.
-  public var tzFallbackUtc: Bool = false
+  public var tzFallbackUtc: Bool {
+    get {_storage._tzFallbackUtc}
+    set {_uniqueStorage()._tzFallbackUtc = newValue}
+  }
 
   /// decision records the owner's act once there was one; empty while the
   /// window only counts.
-  public var decision: String = String()
+  public var decision: String {
+    get {_storage._decision}
+    set {_uniqueStorage()._decision = newValue}
+  }
+
+  /// banked_count is the counted time the window had banked when
+  /// delegation's emergency brake froze it: the whole count while it
+  /// stands frozen, the head start once the owner resumed (FR-020).
+  /// Zero while the window never froze.
+  public var bankedCount: SwiftProtobuf.Google_Protobuf_Duration {
+    get {_storage._bankedCount ?? SwiftProtobuf.Google_Protobuf_Duration()}
+    set {_uniqueStorage()._bankedCount = newValue}
+  }
+  /// Returns true if `bankedCount` has been explicitly set.
+  public var hasBankedCount: Bool {_storage._bankedCount != nil}
+  /// Clears the value of `bankedCount`. Subsequent reads from it will return its default value.
+  public mutating func clearBankedCount() {_uniqueStorage()._bankedCount = nil}
+
+  /// count_from is the instant the count resumes from after a freeze
+  /// lifted; unset while the window never froze.
+  public var countFrom: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._countFrom ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._countFrom = newValue}
+  }
+  /// Returns true if `countFrom` has been explicitly set.
+  public var hasCountFrom: Bool {_storage._countFrom != nil}
+  /// Clears the value of `countFrom`. Subsequent reads from it will return its default value.
+  public mutating func clearCountFrom() {_uniqueStorage()._countFrom = nil}
+
+  /// frozen_at is the instant the brake froze this window; set exactly
+  /// while it stands frozen — state stays open. Unset while not frozen.
+  public var frozenAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_storage._frozenAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._frozenAt = newValue}
+  }
+  /// Returns true if `frozenAt` has been explicitly set.
+  public var hasFrozenAt: Bool {_storage._frozenAt != nil}
+  /// Clears the value of `frozenAt`. Subsequent reads from it will return its default value.
+  public mutating func clearFrozenAt() {_uniqueStorage()._frozenAt = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _openedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
-  fileprivate var _countedDuration: SwiftProtobuf.Google_Protobuf_Duration? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Ghhud_V1_WatchRequest: Sendable {
@@ -9359,73 +9414,146 @@ nonisolated extension Ghhud_V1_ObjectObjectionWindowResponse: SwiftProtobuf.Mess
 
 nonisolated extension Ghhud_V1_ObjectionWindow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ObjectionWindow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}epic_ref\0\u{1}repo\0\u{3}plan_hash\0\u{3}opened_at\0\u{3}counted_duration\0\u{1}state\0\u{3}tz_fallback_utc\0\u{1}decision\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}epic_ref\0\u{1}repo\0\u{3}plan_hash\0\u{3}opened_at\0\u{3}counted_duration\0\u{1}state\0\u{3}tz_fallback_utc\0\u{1}decision\0\u{3}banked_count\0\u{3}count_from\0\u{3}frozen_at\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _epicRef: String = String()
+    var _repo: String = String()
+    var _planHash: String = String()
+    var _openedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _countedDuration: SwiftProtobuf.Google_Protobuf_Duration? = nil
+    var _state: String = String()
+    var _tzFallbackUtc: Bool = false
+    var _decision: String = String()
+    var _bankedCount: SwiftProtobuf.Google_Protobuf_Duration? = nil
+    var _countFrom: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _frozenAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _epicRef = source._epicRef
+      _repo = source._repo
+      _planHash = source._planHash
+      _openedAt = source._openedAt
+      _countedDuration = source._countedDuration
+      _state = source._state
+      _tzFallbackUtc = source._tzFallbackUtc
+      _decision = source._decision
+      _bankedCount = source._bankedCount
+      _countFrom = source._countFrom
+      _frozenAt = source._frozenAt
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.epicRef) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.repo) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.planHash) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._openedAt) }()
-      case 6: try { try decoder.decodeSingularMessageField(value: &self._countedDuration) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.state) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.tzFallbackUtc) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.decision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._epicRef) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._repo) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._planHash) }()
+        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._openedAt) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._countedDuration) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._state) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._tzFallbackUtc) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._decision) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._bankedCount) }()
+        case 11: try { try decoder.decodeSingularMessageField(value: &_storage._countFrom) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._frozenAt) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.id.isEmpty {
-      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
-    }
-    if !self.epicRef.isEmpty {
-      try visitor.visitSingularStringField(value: self.epicRef, fieldNumber: 2)
-    }
-    if !self.repo.isEmpty {
-      try visitor.visitSingularStringField(value: self.repo, fieldNumber: 3)
-    }
-    if !self.planHash.isEmpty {
-      try visitor.visitSingularStringField(value: self.planHash, fieldNumber: 4)
-    }
-    try { if let v = self._openedAt {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
-    try { if let v = self._countedDuration {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    } }()
-    if !self.state.isEmpty {
-      try visitor.visitSingularStringField(value: self.state, fieldNumber: 7)
-    }
-    if self.tzFallbackUtc != false {
-      try visitor.visitSingularBoolField(value: self.tzFallbackUtc, fieldNumber: 8)
-    }
-    if !self.decision.isEmpty {
-      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 9)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._epicRef.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._epicRef, fieldNumber: 2)
+      }
+      if !_storage._repo.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._repo, fieldNumber: 3)
+      }
+      if !_storage._planHash.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._planHash, fieldNumber: 4)
+      }
+      try { if let v = _storage._openedAt {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+      } }()
+      try { if let v = _storage._countedDuration {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      if !_storage._state.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._state, fieldNumber: 7)
+      }
+      if _storage._tzFallbackUtc != false {
+        try visitor.visitSingularBoolField(value: _storage._tzFallbackUtc, fieldNumber: 8)
+      }
+      if !_storage._decision.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._decision, fieldNumber: 9)
+      }
+      try { if let v = _storage._bankedCount {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
+      try { if let v = _storage._countFrom {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      } }()
+      try { if let v = _storage._frozenAt {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Ghhud_V1_ObjectionWindow, rhs: Ghhud_V1_ObjectionWindow) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.epicRef != rhs.epicRef {return false}
-    if lhs.repo != rhs.repo {return false}
-    if lhs.planHash != rhs.planHash {return false}
-    if lhs._openedAt != rhs._openedAt {return false}
-    if lhs._countedDuration != rhs._countedDuration {return false}
-    if lhs.state != rhs.state {return false}
-    if lhs.tzFallbackUtc != rhs.tzFallbackUtc {return false}
-    if lhs.decision != rhs.decision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._epicRef != rhs_storage._epicRef {return false}
+        if _storage._repo != rhs_storage._repo {return false}
+        if _storage._planHash != rhs_storage._planHash {return false}
+        if _storage._openedAt != rhs_storage._openedAt {return false}
+        if _storage._countedDuration != rhs_storage._countedDuration {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._tzFallbackUtc != rhs_storage._tzFallbackUtc {return false}
+        if _storage._decision != rhs_storage._decision {return false}
+        if _storage._bankedCount != rhs_storage._bankedCount {return false}
+        if _storage._countFrom != rhs_storage._countFrom {return false}
+        if _storage._frozenAt != rhs_storage._frozenAt {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

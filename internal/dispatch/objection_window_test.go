@@ -78,6 +78,79 @@ func TestObjectionWindowJSON_DecisionRecordsTheOwnersAct(t *testing.T) {
 	}
 }
 
+// TestObjectionWindowJSON_FreezeFieldsAppearOnlyOnceUsed pins the brake's
+// half of the record's shape (FR-020, T042): the three freeze fields omit
+// while they hold nothing — the open shape above marshals exactly as it
+// did before the brake existed — and appear the moment the brake touched
+// the window. A frozen window carries its bank and the instant it froze
+// (banked_count, frozen_at; count_from still nil: it never resumed); a
+// resumed one carries the bank and the instant the brake came off
+// (count_from; frozen_at nil again). Both round-trip whole — the instants
+// compared by moment, == being an address compare on the pointers — so a
+// restart loads the freeze exactly as the tick wrote it (SC-012).
+func TestObjectionWindowJSON_FreezeFieldsAppearOnlyOnceUsed(t *testing.T) {
+	froze := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		w    ObjectionWindow
+		want string
+	}{
+		{
+			name: "frozen carries the bank and the freeze instant",
+			w: ObjectionWindow{
+				ID:              "epicPlan|acme/app|1a2b3c4d",
+				EpicRef:         "acme/epic#7",
+				Repo:            "acme/app",
+				PlanHash:        "1a2b3c4d",
+				OpenedAt:        time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC),
+				CountedDuration: 4 * time.Hour,
+				State:           WindowStateOpen,
+				TZFallbackUTC:   true,
+				BankedCount:     2 * time.Hour,
+				FrozenAt:        &froze,
+			},
+			want: `{"id":"epicPlan|acme/app|1a2b3c4d","epic_ref":"acme/epic#7","repo":"acme/app","plan_hash":"1a2b3c4d","opened_at":"2026-12-30T19:00:00Z","counted_duration":14400000000000,"state":"open","tz_fallback_utc":true,"banked_count":7200000000000,"frozen_at":"2026-12-31T09:00:00Z"}`,
+		},
+		{
+			name: "resumed carries the bank and the lift instant",
+			w: ObjectionWindow{
+				ID:              "epicPlan|acme/app|1a2b3c4d",
+				EpicRef:         "acme/epic#7",
+				Repo:            "acme/app",
+				PlanHash:        "1a2b3c4d",
+				OpenedAt:        time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC),
+				CountedDuration: 4 * time.Hour,
+				State:           WindowStateOpen,
+				TZFallbackUTC:   true,
+				BankedCount:     2 * time.Hour,
+				CountFrom:       &lifted,
+			},
+			want: `{"id":"epicPlan|acme/app|1a2b3c4d","epic_ref":"acme/epic#7","repo":"acme/app","plan_hash":"1a2b3c4d","opened_at":"2026-12-30T19:00:00Z","counted_duration":14400000000000,"state":"open","tz_fallback_utc":true,"banked_count":7200000000000,"count_from":"2026-12-31T13:00:00Z"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.w)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if string(raw) != tc.want {
+				t.Errorf("json = %s, want %s", raw, tc.want)
+			}
+			var back ObjectionWindow
+			if err := json.Unmarshal(raw, &back); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			plain, plainWant := back, tc.w
+			plain.FrozenAt, plain.CountFrom = nil, nil
+			plainWant.FrozenAt, plainWant.CountFrom = nil, nil
+			if plain != plainWant || !sameInstant(back.FrozenAt, tc.w.FrozenAt) || !sameInstant(back.CountFrom, tc.w.CountFrom) {
+				t.Errorf("round trip = %+v, want %+v", back, tc.w)
+			}
+		})
+	}
+}
+
 // TestWindowState_PersistedWords pins the four state words the record,
 // the supervisor CLI and the hub's snapshot share: open, elapsed,
 // approved, objected (data-model.md ObjectionWindow.state). Renaming
@@ -1739,5 +1812,184 @@ func TestEvaluateObjectionWindows_FollowerNeverApplies(t *testing.T) {
 	}
 	if e, _ := epicInStore(follower, w.EpicRef); e.Approved != nil {
 		t.Errorf("the follower's tick applied something: %+v", e)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// the brake's freeze over the windows (T042, FR-019, FR-020)
+//
+
+// TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow holds FR-020's
+// first half from the tick's side: the brake pulled mid-count banks the
+// counted hours at the brake's instant, and the count stands there —
+// whatever the clock does next advances nothing, the window stays open,
+// and nothing applies or settles. The reading is pinned directly too: at
+// a clock six counted hours past the brake the count still reads the
+// bank, so a countedElapsed that measured live would have read 9h,
+// applied, and failed the tick's silence. Delete the freeze's bank and
+// the count assert reads the live measure; delete the frozen branch and
+// the elapse fires.
+func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: pulled}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+	if err := d.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+
+	// 15:00 the same morning — six counted hours past the brake, four
+	// past the window's 4h — and the tick still says nothing: the bank
+	// is the evening hour plus 08:00→09:00, 2h, short of the duration.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)}
+	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+		t.Errorf("lines = %q, want none: the frozen count is 2h of 4", msgs)
+	}
+	got, ok := windowInStore(d, w.ID)
+	if !ok {
+		t.Fatal("the frozen window left the registry")
+	}
+	if got.State != WindowStateOpen || got.Decision != "" || got.CountFrom != nil || got.BankedCount != 2*time.Hour || !sameInstant(got.FrozenAt, &pulled) {
+		t.Errorf("window = %+v, want open, frozen at %s with 2h banked", got, pulled)
+	}
+	if got := d.countedElapsed(&d.objectionWindows[0]); got != 2*time.Hour {
+		t.Errorf("countedElapsed = %s, want the banked 2h: the paused hours advance nothing (FR-020)", got)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the frozen tick applied anyway: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the frozen tick settled something: %+v", entries)
+	}
+
+	// A later tick over the same brake changes nothing: one bank, one
+	// instant, however many refreshes pass while the brake holds.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)}
+	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+		t.Errorf("lines = %q, want none: a frozen window has nothing left to say", msgs)
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.BankedCount != 2*time.Hour || !sameInstant(got.FrozenAt, &pulled) {
+		t.Errorf("window = %+v, want the same frozen one: open at %s with 2h banked", got, pulled)
+	}
+}
+
+// TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount holds
+// FR-020's second half: the window resumes where the freeze stopped it,
+// never re-counting the paused interval. The resumed tick before the
+// elapse applies nothing — 3h of 4: the bank plus the one hour since
+// the lift, where a window that re-counted the paused morning would
+// read 7h and have applied — and the hours after apply as the elapse's
+// own. The resume here is the record FR-021's resume writes (T043 lands
+// the command): the flag lifted, the lift stamped.
+func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: pulled}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+	if err := d.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+
+	// The tick while the brake holds freezes the window: 2h banked.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+		t.Fatalf("lines = %q, want none: 2h of 4 banked", msgs)
+	}
+
+	// The owner resumes at 13:00.
+	lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
+	d.mu.Lock()
+	d.delegationPaused = false
+	d.delegationPausedAt = lifted
+	d.mu.Unlock()
+
+	// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, so nothing
+	// applies and the window stands thawed, anchored at the lift.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
+	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+		t.Errorf("lines = %q, want none: the resumed count is 3h of 4", msgs)
+	}
+	if got, ok := windowInStore(d, w.ID); !ok || got.State != WindowStateOpen || got.FrozenAt != nil || got.BankedCount != 2*time.Hour || !sameInstant(got.CountFrom, &lifted) {
+		t.Errorf("window = %+v, want open, resumed from %s with the 2h bank", got, lifted)
+	}
+	if got := d.countedElapsed(&d.objectionWindows[0]); got != 3*time.Hour {
+		t.Errorf("countedElapsed = %s, want 3h: the bank plus the hour since the lift, never the paused morning", got)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the resumed tick applied short of the duration: %+v", e)
+	}
+
+	// 16:00: the bank (2h) plus [13:00, 16:00) — 5h, past the 4h — and
+	// the apply is the elapse's own.
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)}
+	wantLine := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
+	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
+		t.Errorf("lines = %q, want the one apply", msgs)
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateElapsed {
+		t.Errorf("window = %s, want elapsed", got.State)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved == nil || e.ApprovedPlan != w.PlanHash {
+		t.Errorf("epic = %+v, want plan %s approved", e, w.PlanHash)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 1 {
+		t.Errorf("the log holds %d entries, want the settlement: %+v", len(entries), entries)
+	}
+}
+
+// TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume pins the brake
+// over a window whose count had already run out when the brake caught it:
+// the apply is a delegated act, and the brake refuses every delegated act
+// (FR-019), so the tick leaves the window open and says so — one line per
+// refresh, the visibility the wait owes the owner — and the first
+// evaluation after the owner resumes applies, exactly as the line said.
+func TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	// 11:30: the count already stands at 4h30m — the evening hour, the
+	// morning's 3h30m — when the brake comes down.
+	pulled := time.Date(2026, 12, 31, 11, 30, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: pulled}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+	if err := d.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+
+	wantLine := "objection window epicPlan|acme/app|1a2b3c4d reached its counted duration but delegation is paused: it applies when the owner resumes"
+	for tick := 1; tick <= 2; tick++ {
+		d.delegationClock = fixedClock{now: pulled.Add(time.Duration(tick) * time.Hour)}
+		if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
+			t.Fatalf("tick %d lines = %q, want the one held line", tick, msgs)
+		}
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" || got.BankedCount != 4*time.Hour+30*time.Minute || !sameInstant(got.FrozenAt, &pulled) {
+		t.Errorf("window = %+v, want still open, frozen at %s with the met count banked", got, pulled)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the held tick applied anyway: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the held tick settled something: %+v", entries)
+	}
+
+	// The owner resumes at 14:00, and the first evaluation after
+	// applies — the promise the held line made.
+	lifted := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
+	d.mu.Lock()
+	d.delegationPaused = false
+	d.delegationPausedAt = lifted
+	d.mu.Unlock()
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 30, 0, 0, time.UTC)}
+	wantApply := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
+	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantApply}) {
+		t.Fatalf("lines = %q, want the apply the resume owed", msgs)
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateElapsed {
+		t.Errorf("window = %s, want elapsed", got.State)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved == nil || e.ApprovedPlan != w.PlanHash {
+		t.Errorf("epic = %+v, want plan %s approved", e, w.PlanHash)
 	}
 }
