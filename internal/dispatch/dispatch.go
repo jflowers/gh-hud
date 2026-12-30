@@ -706,6 +706,13 @@ type Dispatcher struct {
 	// to pin a day without reading the machine it runs on (constitution
 	// VI).
 	delegationTz TzLoader
+	// delegationClock is the window's source of time
+	// (objection_window.go): the instant a window opens at — and each
+	// instant its count is evaluated on — comes from it rather than the
+	// wall, so a test moves the clock to the moment it is pinning
+	// instead of sleeping toward it (constitution VI). New defaults it
+	// to the system clock; a test swaps it.
+	delegationClock Clock
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
@@ -1052,7 +1059,11 @@ func New(opts Options) (*Dispatcher, error) {
 		// zone as the OS resolved it, with R-07's UTC fallback shared
 		// with the window count (objection_window.go)
 		delegationTz: NewSystemTzLoader(),
-		mergeTried:   map[string]string{},
+		// the window's source of time: the system clock, the seam a
+		// test replaces to pin the moment a window opens
+		// (objection_window.go)
+		delegationClock: systemClock{},
+		mergeTried:      map[string]string{},
 	}
 	// The listing is version-dispatched at the point of use (task 2.2,
 	// FR-001): the default hook reads the principal's opencode major

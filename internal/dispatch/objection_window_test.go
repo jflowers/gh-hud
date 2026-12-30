@@ -410,3 +410,191 @@ func TestShouldOpenObjectionWindow_ReadsTheLiveOptions(t *testing.T) {
 		t.Error("ShouldOpenObjectionWindow after a reload dropped epic_plan from delegate = true, want false")
 	}
 }
+
+// fixedClock is the Clock a test pins an instant with: Now and In read
+// the one time it holds, so the moment a window opens at is the moment
+// the test chose — never the machine's — and moving the clock is an
+// assignment, not a sleep (constitution VI).
+type fixedClock struct{ now time.Time }
+
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) In(loc *time.Location) time.Time { return c.now.In(loc) }
+
+var _ Clock = fixedClock{}
+
+// TestObjectionWindowID_TheShapeTheCLIHandles pins the window ID
+// data-model.md fixes — epicPlan|<repo>|<planHash> — as the durable
+// contract it is: the record, the CLI's approve and object, and the
+// window list all read the one shape, and a renamed prefix or
+// separator would strand every operator's open windows on upgrade
+// (SC-012).
+func TestObjectionWindowID_TheShapeTheCLIHandles(t *testing.T) {
+	if got := objectionWindowID("acme/app", "1a2b3c4d"); got != "epicPlan|acme/app|1a2b3c4d" {
+		t.Errorf("objectionWindowID(%q, %q) = %q, want %q",
+			"acme/app", "1a2b3c4d", got, "epicPlan|acme/app|1a2b3c4d")
+	}
+	if objectionWindowIDPrefix != "epicPlan" {
+		t.Errorf("objectionWindowIDPrefix = %q, want %q (data-model.md ObjectionWindow.id)",
+			objectionWindowIDPrefix, "epicPlan")
+	}
+}
+
+// TestNewObjectionWindow_BuildsTheOpenRecord pins the record creation
+// builds, field for field (FR-010, data-model.md ObjectionWindow): the
+// ID is the shape the CLI takes, the repo is read off the epic ref, the
+// plan hash is the plan's own ID, the open instant is the injected
+// Clock's — never the wall's, carried exactly as the clock read it in a
+// zone of the test's choosing — and the duration is the config's
+// objection_window. The whole-struct compare leaves no field unpinned:
+// TZFallbackUTC and Decision are the zero values a counting window
+// carries, and any field creation stopped setting fails this test.
+func TestNewObjectionWindow_BuildsTheOpenRecord(t *testing.T) {
+	opened := time.Date(2026, 12, 30, 19, 0, 0, 0, time.FixedZone("window-test", -5*3600))
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{
+				Delegate:        []string{delegatedKindEpicPlan},
+				EpicPlanRepos:   []string{"acme/app"},
+				ObjectionWindow: 2*time.Hour + 30*time.Minute,
+			},
+		}},
+		delegationClock: fixedClock{now: opened},
+	}
+	w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
+	if !ok {
+		t.Fatal(`newObjectionWindow("acme/app#7", plan) = _, false, want the record`)
+	}
+	want := ObjectionWindow{
+		ID:              "epicPlan|acme/app|1a2b3c4d",
+		EpicRef:         "acme/app#7",
+		Repo:            "acme/app",
+		PlanHash:        "1a2b3c4d",
+		OpenedAt:        opened,
+		CountedDuration: 2*time.Hour + 30*time.Minute,
+		State:           WindowStateOpen,
+	}
+	if w != want {
+		t.Errorf("newObjectionWindow = %+v, want %+v", w, want)
+	}
+}
+
+// TestNewObjectionWindow_CountsTheConfiguredWindow pins where
+// CountedDuration comes from: the objection_window the options carry,
+// and the config package's 4h default when they carry none — a
+// dispatcher built by hand, since Load always sets one — never a zero
+// or negative duration a window would elapse on the spot (FR-010).
+func TestNewObjectionWindow_CountsTheConfiguredWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		window time.Duration
+		want   time.Duration
+	}{
+		{"the configured objection_window", 90 * time.Minute, 90 * time.Minute},
+		{"options that carry none default to 4h", 0, config.DefaultObjectionWindow},
+		{"a negative one nothing can produce also defaults", -time.Hour, config.DefaultObjectionWindow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{
+				opts: Options{Supervisor: config.SupervisorConfig{
+					DelegationConfig: config.DelegationConfig{ObjectionWindow: tc.window},
+				}},
+				delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+			}
+			w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
+			if !ok {
+				t.Fatal("newObjectionWindow = _, false, want the record")
+			}
+			if w.CountedDuration != tc.want {
+				t.Errorf("CountedDuration = %s, want %s", w.CountedDuration, tc.want)
+			}
+		})
+	}
+}
+
+// TestNewObjectionWindow_ReadsTheLiveOptions pins that creation
+// consults the live options, never a snapshot taken at construction: a
+// config reload that shortens objection_window is what the next window
+// counts — the same live read IsDelegable and the open guard do
+// through o().
+func TestNewObjectionWindow_ReadsTheLiveOptions(t *testing.T) {
+	d := &Dispatcher{
+		opts: Options{Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{ObjectionWindow: 4 * time.Hour},
+		}},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+	}
+	w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
+	if !ok || w.CountedDuration != 4*time.Hour {
+		t.Fatalf("newObjectionWindow before the reload = %+v, %t; want a 4h window", w, ok)
+	}
+	d.optsMu.Lock()
+	d.opts.Supervisor.ObjectionWindow = 90 * time.Minute
+	d.optsMu.Unlock()
+	w, ok = d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
+	if !ok || w.CountedDuration != 90*time.Minute {
+		t.Errorf("newObjectionWindow after the reload shortened objection_window = %+v, %t; want a 90m window", w, ok)
+	}
+}
+
+// TestNewObjectionWindow_FailsClosedWithoutAPlanToHold pins the
+// creation legs that open no window: an epic ref that doesn't parse —
+// so no repo to key the ID with — a nil plan, and a plan with no ID,
+// which has no content hash to hold and no handle ApproveEpic could
+// compare. Each row breaks exactly one leg, so deleting a leg from the
+// guard fails the row that pins it, and every refusal returns the zero
+// record beside its false (FR-010's fail-closed half).
+func TestNewObjectionWindow_FailsClosedWithoutAPlanToHold(t *testing.T) {
+	named := &epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}}
+	for _, tc := range []struct {
+		name    string
+		epicRef string
+		plan    *epic.Plan
+	}{
+		{"an epic ref that doesn't parse", "not-a-ref", named},
+		{"a repo with no issue number", "acme/app", named},
+		{"a zero issue number", "acme/app#0", named},
+		{"a nil plan", "acme/app#7", nil},
+		{"a plan with no ID", "acme/app#7", &epic.Plan{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{
+				opts: Options{Supervisor: config.SupervisorConfig{
+					DelegationConfig: config.DelegationConfig{ObjectionWindow: 4 * time.Hour},
+				}},
+				delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+			}
+			w, ok := d.newObjectionWindow(tc.epicRef, tc.plan)
+			if ok {
+				t.Errorf("newObjectionWindow(%q, …) = %+v, want no window", tc.epicRef, w)
+			}
+			if w != (ObjectionWindow{}) {
+				t.Errorf("newObjectionWindow(%q, …) = %+v over false, want the zero record", tc.epicRef, w)
+			}
+		})
+	}
+}
+
+// TestWindowClock_TheSystemClockStandsInForADispatcherBuiltWithoutOne
+// pins the nil-Clock guard: a hand-built dispatcher — the shape every
+// unit test in this file builds — reads the wall clock through the
+// stand-in rather than panicking, while a dispatcher with a Clock set
+// reads that Clock's instant and no other. The stand-in's reading is
+// ordered between two successive time.Now() calls, so a slow or -race
+// runner cannot flake the sandwich and nothing sleeps (constitution
+// VI); the set clock's reading is the fixed instant, which is the whole
+// point of the seam.
+func TestWindowClock_TheSystemClockStandsInForADispatcherBuiltWithoutOne(t *testing.T) {
+	var d Dispatcher
+	c := d.windowClock()
+	before := time.Now()
+	got := c.Now()
+	after := time.Now()
+	if got.Before(before) || got.After(after) {
+		t.Errorf("windowClock().Now() = %v, want a reading between %v and %v", got, before, after)
+	}
+	pinned := time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC)
+	d.delegationClock = fixedClock{now: pinned}
+	if got := d.windowClock().Now(); got != pinned {
+		t.Errorf("windowClock().Now() after the clock was set = %v, want %v", got, pinned)
+	}
+}

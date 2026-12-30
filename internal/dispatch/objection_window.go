@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 )
 
@@ -160,6 +161,76 @@ func planGateless(plan *epic.Plan) bool {
 	return true
 }
 
+// objectionWindowIDPrefix is the fixed front of every window ID: the
+// literal epicPlan data-model.md writes for ObjectionWindow.id. Camel
+// case on purpose — it names the hold a delegated epic_plan sits in,
+// not the kind's own snake-case name — and pinned by test because it
+// is half the CLI's durable contract: gh-hud supervisor approve and
+// object take the ID whole, and a renamed prefix would strand every
+// operator's open windows on upgrade (SC-012).
+const objectionWindowIDPrefix = "epicPlan"
+
+// objectionWindowID names a window the way data-model.md fixes
+// ObjectionWindow.id: epicPlan|<repo>|<planHash> — the repo the plan
+// lives in, then the hash of the plan the window holds. Neither side
+// can contain the separator (a repo is owner/name, a plan hash is
+// hex), so an ID always reads back the pair it was built from, the
+// same guarantee the dispatch keys keep. The shape exists here alone,
+// so the record, the CLI and the lookups its exits run can never
+// disagree about what a window is called.
+func objectionWindowID(repo, planHash string) string {
+	return objectionWindowIDPrefix + "|" + repo + "|" + planHash
+}
+
+// newObjectionWindow builds the record for the hold a council-agreed
+// epic_plan sits in before it may apply (FR-010, data-model.md
+// ObjectionWindow). The apply is never creation's to make — the open
+// guards (ShouldOpenObjectionWindow) ran before it, and the count and
+// the exits (approve, object, elapsed) settle after it — so the
+// builder's whole job is a record whose every field says which plan it
+// holds and how long the owner has to answer it. The ID is
+// objectionWindowID's epicPlan|<repo>|<planHash>, keyed by the plan
+// itself, so the same plan always names the same window and a plan
+// whose content changed names another. The repo is read off the epic
+// ref, never passed in beside it, so the record cannot hold a repo the
+// epic isn't in. PlanHash is the plan's own ID — the hash of its graph
+// and rules, the content the council reviewed — which is also the
+// handle ApproveEpic compares a planID against, so the window holds
+// exactly the plan its apply would be asked to approve, and a plan that
+// changed underneath reads as changed the same way there. OpenedAt is
+// the injected Clock's reading, never the wall's (constitution VI), and
+// CountedDuration is the live objection_window the options carry — the
+// config package's 4h default when they carry none, a dispatcher
+// hand-built without Load, never a zero duration a window would elapse
+// on the spot. The window opens in state open, counting toward that
+// duration.
+//
+// Any leg that cannot hold opens no window and the plan waits for the
+// owner: an epic ref that doesn't parse, a nil plan, or a plan with no
+// ID — an unnamed plan has no content hash to hold and no handle an
+// apply could compare, and a window opened over one would approve
+// whatever is current once it elapsed, the one thing the hold must
+// never do.
+func (d *Dispatcher) newObjectionWindow(epicRef string, plan *epic.Plan) (ObjectionWindow, bool) {
+	repo, _, ok := epic.ParseRef(epicRef)
+	if !ok || plan == nil || plan.ID == "" {
+		return ObjectionWindow{}, false
+	}
+	duration := d.o().Supervisor.ObjectionWindow
+	if duration <= 0 {
+		duration = config.DefaultObjectionWindow
+	}
+	return ObjectionWindow{
+		ID:              objectionWindowID(repo, plan.ID),
+		EpicRef:         epicRef,
+		Repo:            repo,
+		PlanHash:        plan.ID,
+		OpenedAt:        d.windowClock().Now(),
+		CountedDuration: duration,
+		State:           WindowStateOpen,
+	}, true
+}
+
 // Clock is the window's source of time (constitution VI: new tests
 // MUST NOT depend on timing). The instant a window opens at and the
 // instant each evaluation tick lands on come from the Clock rather
@@ -190,6 +261,19 @@ func (systemClock) Now() time.Time { return time.Now() }
 func (systemClock) In(loc *time.Location) time.Time { return time.Now().In(loc) }
 
 var _ Clock = systemClock{}
+
+// windowClock is the Clock the window code reads time through: the
+// dispatcher's delegationClock, with the system clock standing in for a
+// dispatcher built without one — a hand-built test dispatcher — so a
+// nil Clock can never panic here. The same guard delegationZone gives
+// the TzLoader (delegation_state.go); the hub always runs the
+// systemClock New set.
+func (d *Dispatcher) windowClock() Clock {
+	if d.delegationClock == nil {
+		return systemClock{}
+	}
+	return d.delegationClock
+}
 
 // TzLoader resolves the owner's timezone for the window's 08:00–20:00
 // count (research.md R-07): time.Local as Go resolved it from the OS —
