@@ -57,6 +57,11 @@ const (
 	// — and the case waits on you (#1011, supervisor-claude-backend
 	// FR-006).
 	AlertRunnerUnavailable
+	// AlertObjectionWindow: a delegated epic_plan opened its objection
+	// window (specs/259 FR-011) — the plan applies when the window's
+	// counted hours elapse, unless you object first (ref is the epic's
+	// owner/repo#N).
+	AlertObjectionWindow
 )
 
 // Alert is one thing worth interrupting the operator for. It stays

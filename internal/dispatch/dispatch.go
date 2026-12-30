@@ -713,6 +713,25 @@ type Dispatcher struct {
 	// instead of sleeping toward it (constitution VI). New defaults it
 	// to the system clock; a test swaps it.
 	delegationClock Clock
+	// objectionWindows is every window a delegated epic_plan opened this
+	// run (objection_window.go), in open order — the registry the
+	// window's exits read and T032's delegation_windows.json will
+	// persist. Kept under mu; a window is never removed, only
+	// state-moved, because its ID names the one hold a plan content can
+	// open (a re-agreement over the same plan must not open a second).
+	objectionWindows []ObjectionWindow
+	// delegationNotify delivers the window-opened notification
+	// (objection_window.go, FR-011): the hub's alert post, wired where
+	// the dispatcher and the hub meet through SetObjectionWindowNotifier
+	// — a field, not an Options entry, because the hub is built after
+	// the dispatcher and a config reload (SetOptions) must not drop the
+	// path. Read under mu in the open path, called outside it: the hook
+	// must not call back into d (the reviewFiled contract). An error
+	// return reports a delivery that failed; the open path logs it as a
+	// warning and the window counts anyway (spec edge case). Nil means
+	// no path was wired, which the open path also logs — FR-011's
+	// notification went nowhere.
+	delegationNotify func(ObjectionWindow) error
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)

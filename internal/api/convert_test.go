@@ -715,3 +715,26 @@ func TestAlertRunnerUnavailableWire(t *testing.T) {
 		t.Errorf("back = %+v, want ref %q text %q", back.Alert, e.Alert.Ref, e.Alert.Text)
 	}
 }
+
+// TestAlertObjectionWindowWire pins 259 FR-011's wire contract: the
+// objection-window alert — allocated as proto value 12, the next free
+// value at implementation time, never a literal in hub code — crosses
+// the wire and comes back the same Go type, so a client on the other
+// end sees the alert this build raises. The generic AlertType
+// conversion covers every type; this pins the new one's seat.
+func TestAlertObjectionWindowWire(t *testing.T) {
+	e := hub.Event{Kind: hub.EventAlert,
+		Alert: &hub.Alert{Type: hub.AlertObjectionWindow, Ref: "acme/epic#7",
+			Text: "An objection window opened on acme/epic#7's plan 1a2b3c4d (acme/app): approve with gh-hud supervisor approve epicPlan|acme/app|1a2b3c4d, object with gh-hud supervisor object epicPlan|acme/app|1a2b3c4d; unopposed it applies after 4h of 08:00-20:00 counted time"}}
+	p := EventToPB(e)
+	if got := p.GetAlert().GetType(); got != 12 {
+		t.Errorf("wire type = %d, want 12 (ALERT_TYPE_OBJECTION_WINDOW)", got)
+	}
+	back := EventFromPB(p)
+	if back.Alert == nil || back.Alert.Type != hub.AlertObjectionWindow {
+		t.Errorf("back = %+v, want the objection-window alert", back.Alert)
+	}
+	if back.Alert.Ref != e.Alert.Ref || back.Alert.Text != e.Alert.Text {
+		t.Errorf("back = %+v, want ref %q text %q", back.Alert, e.Alert.Ref, e.Alert.Text)
+	}
+}
