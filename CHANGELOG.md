@@ -50,6 +50,26 @@ under [Unreleased] until a release tags them.
     closing them early, before reverting the hub.
   - Spec: `openspec/changes/track-an-epic-to-its-outcome-not-just-it/specs/epic-outcome/spec.md`
 
+- A dispatch run on a machine with OpenCode v2 is judged as correctly as
+  one on v1 (#1102): the hub reads an agent's sessions and exports in
+  either version's shape. It asks `opencode --version` per machine and
+  user at the moment it reads a session, so a host shared by a v1 user
+  and a v2 user serves both; finding the session, the final message, the
+  model, usage, session errors, the last auto-question and child sessions
+  all work on v2, whose `task` tool is renamed `subagent`. A session or
+  export in a shape neither version's parser knows — or a version probe
+  that fails — is judged unknown with its reason, never ok. v1 parsing
+  and fixtures are unchanged.
+  - The v2 test fixtures are raw, unedited output of the pinned opencode
+    v2.6.7 linux-x64 release binary (tarball SHA256
+    `528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217`,
+    verified against the release's SHA256SUMS), captured in an isolated
+    HOME/XDG environment against a scripted mock OpenAI-compatible
+    provider. The binary's SHA256 and each fixture's SHA256 live in
+    `internal/dispatch/testdata/pin.json`; `TestV2FixtureIntegrity` fails
+    when a committed fixture drifts from the pin, and a drifted fixture
+    is re-captured from the pinned binary, never edited by hand.
+  - Spec: `openspec/changes/read-sessions-from-both-opencode-v1-and/specs/dispatch-opencode-compat/spec.md`
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the
   council, or overridden with a different choice — is appended to

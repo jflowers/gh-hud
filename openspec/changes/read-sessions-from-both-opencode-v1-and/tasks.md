@@ -149,7 +149,7 @@
 
 ## 6. Docs and handoff
 
-- [ ] 6.1 Record the pinned v2 version and
+- [x] 6.1 Record the pinned v2 version and
       update change notes and verify —
       confirm the pin recorded per design D5
       (the canonical provenance record) and
