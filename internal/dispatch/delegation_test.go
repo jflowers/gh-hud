@@ -76,6 +76,12 @@ func TestIsDelegable_OnlyTheKindsTheOwnerListed(t *testing.T) {
 			want:     false,
 		},
 		{
+			name:     "the wrap_up the one-kind list leaves out stays with the owner",
+			delegate: []string{"epic_plan"},
+			kind:     "wrap_up",
+			want:     false,
+		},
+		{
 			name:     "matching is exact: a cased variant never listed never delegates",
 			delegate: []string{"link_fix"},
 			kind:     "Link_Fix",
