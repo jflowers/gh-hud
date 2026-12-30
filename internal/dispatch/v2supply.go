@@ -18,8 +18,8 @@ import (
 const v2PinnedTarballChecksum = "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217"
 
 // maxV2BinarySize is the decompression-bomb limit for the extracted v2 binary.
-// The pinned tarball is ~275MB; 350MB is a bit above it and comfortably above
-// the actual 259MB extracted binary while still bounding a bomb.
+// The pinned tarball is ~124MiB and the extracted binary ~259MiB; 350MiB sits
+// comfortably above both while still bounding a bomb.
 const maxV2BinarySize = 350 * 1024 * 1024
 
 func verifyV2Tarball(path string) error {
@@ -135,7 +135,7 @@ func downloadV2Tarball(ctx context.Context, sourceURL string) (string, error) {
 		return "", fmt.Errorf("fetch v2 tarball %s: bad status %s", filepath.Base(tmpName), resp.Status)
 	}
 	// Bound the copy against a bomb-sized body: the pinned tarball is
-	// ~275MB, so anything past maxV2BinarySize cannot be the pin. The
+	// ~124MiB, so anything past maxV2BinarySize cannot be the pin. The
 	// deferred cleanup below removes the partial temp file (ok is
 	// still false on this return).
 	n, err := io.Copy(tmpFile, io.LimitReader(resp.Body, maxV2BinarySize+1))
@@ -244,6 +244,10 @@ func extractV2TarballEntry(tr *tar.Reader, name string, size int64, destDir stri
 // opencode: present, a file, executable, and content-addressed by SHA256
 // (FR-010 — nothing executes before its checksum is verified). A binary
 // that fails here never runs, and the caller treats that as unconfined.
+// The checksum mismatch is a v2RedactedError — checksums and versions
+// name no host paths — so the dispatch refusal carries it verbatim
+// (FR-007); every other failure here carries the binary's path and is
+// collapsed by the caller.
 func verifyV2Binary(bin string) error {
 	st, err := os.Stat(bin) // #nosec G703 -- path comes from the pinned-binary discovery chain (GH_HUD_OPENCODE_V2_BINARY / staging dir / PATH lookup); the SHA256 verification below refuses anything that is not the pinned binary
 	if err != nil {
@@ -265,7 +269,7 @@ func verifyV2Binary(bin string) error {
 		return fmt.Errorf("hash v2 probe binary: %w", err)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != v2PinnedChecksum {
-		return fmt.Errorf("v2 probe binary checksum %s does not match the pinned opencode v%s checksum %s", got, v2PinnedVersion, v2PinnedChecksum)
+		return &v2RedactedError{reason: fmt.Sprintf("v2 probe binary checksum %s does not match the pinned opencode v%s checksum %s", got, v2PinnedVersion, v2PinnedChecksum)}
 	}
 	return nil
 }

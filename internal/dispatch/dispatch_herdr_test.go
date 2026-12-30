@@ -118,10 +118,13 @@ func herdrDispatchFixture(t *testing.T, ocVersion, mode string) (*Dispatcher, Ma
 	}
 	m := Machine{Name: "hub", Local: true, Mode: mode}
 	co := ghws.Checkout{Workspace: "ghhud-test", Dir: filepath.Join(dir, "ws")}
-	if mode == modeTUI {
-		if err := os.MkdirAll(co.Dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	// The v2 pre-start gate scans the checkout for symlink escapes before any
+	// pane exists, and a checkout that cannot be scanned refuses the dispatch
+	// (FR-001) — so the fixture's checkout dir must exist in every mode, not
+	// just TUI: production always dispatches into an existing checkout, and
+	// the headless v2 subtests exercise that gate too.
+	if err := os.MkdirAll(co.Dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	it := model.Item{Kind: model.KindPR, Repo: "acme/herdr", Num: 3}
 	return d, m, co, it, logPath, &confinements

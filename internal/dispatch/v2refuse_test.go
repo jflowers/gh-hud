@@ -5,12 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/jflowers/gh-hud/internal/ghws"
-	"github.com/jflowers/gh-hud/internal/model"
 )
 
 // v2RefuseFixture is a Dispatcher whose confinement probe is a counting
@@ -30,10 +26,13 @@ func v2RefuseFixture(probe func(context.Context, string) (v2ConfinementVerdict, 
 
 // TestEnsureV2ConfinementRefuses covers the pre-start gate's unit
 // behaviour (FR-007): an unconfined verdict refuses with the probe's
-// reason, a probe that cannot run refuses fail-closed without leaking
-// the raw error's paths, a Confined verdict serves from the cache for
-// the TTL, and a remote machine defers to the in-pane gate instead of
-// probing.
+// reason, a probe error whose text is redacted by construction is
+// surfaced verbatim, a probe that cannot run refuses fail-closed without
+// leaking the raw error's paths into the surfaced reason (the hub log
+// keeps the raw cause), a Confined verdict serves from the cache
+// for the TTL, and a remote machine is never probed — its v2 dispatch
+// refuses when the pane line is built, since the hub cannot write a
+// config file into a foreign checkout.
 func TestEnsureV2ConfinementRefuses(t *testing.T) {
 	t.Run("unconfined verdict carries reason", func(t *testing.T) {
 		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
@@ -59,11 +58,13 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		}
 	})
 
-	t.Run("probe failure is redacted", func(t *testing.T) {
+	t.Run("probe failure is redacted but its cause is logged", func(t *testing.T) {
 		const secret = "/secret/staging/opencode"
+		var logged strings.Builder
 		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
 			return v2ConfinementVerdict{}, fmt.Errorf("exec %s: exit 2", secret)
 		})
+		d.logf = func(format string, args ...any) { fmt.Fprintf(&logged, format, args...) }
 		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
 		if !errors.Is(err, errV2Confinement) {
 			t.Fatalf("probe failure error = %v; want a confinement refusal", err)
@@ -73,6 +74,33 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("refusal %q leaks the probe's raw error path %q (FR-007)", err, secret)
+		}
+		assertNoHostDetails(t, err.Error())
+		// The hub log keeps the raw cause: redacted on the surface,
+		// diagnosable underneath (constitution III).
+		want := "dispatch: v2 confinement probe could not run: exec " + secret + ": exit 2"
+		if logged.String() != want {
+			t.Errorf("hub log = %q; want %q — the refusal is redacted, not undiagnosable", logged.String(), want)
+		}
+	})
+
+	t.Run("redacted probe error is surfaced verbatim", func(t *testing.T) {
+		// verifyV2Binary's checksum mismatch (FR-010) is redacted by
+		// construction, so the refusal carries its reason instead of
+		// collapsing it into the generic could-not-run step.
+		const reason = "v2 probe binary checksum abc12300 does not match the pinned opencode v2.6.7 checksum def45600"
+		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
+			return v2ConfinementVerdict{}, &v2RedactedError{reason: reason}
+		})
+		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
+		if !errors.Is(err, errV2Confinement) {
+			t.Fatalf("redacted probe error = %v; want a confinement refusal", err)
+		}
+		if !strings.Contains(err.Error(), reason) {
+			t.Errorf("refusal %q does not carry the redacted reason verbatim", err)
+		}
+		if strings.Contains(err.Error(), "confinement probe could not run") {
+			t.Errorf("refusal %q collapsed an already-safe reason into the generic step", err)
 		}
 		assertNoHostDetails(t, err.Error())
 	})
@@ -107,13 +135,13 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		}
 	})
 
-	t.Run("remote machine defers to the in-pane gate", func(t *testing.T) {
+	t.Run("remote machine is never probed", func(t *testing.T) {
 		d, calls := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
 			t.Error("remote machine must not run the local probe")
 			return v2ConfinementVerdict{}, nil
 		})
 		if err := d.ensureV2Confinement(context.Background(), Machine{Name: "lap1", Local: false}); err != nil {
-			t.Fatalf("remote machine error = %v; want nil (in-pane gate refuses)", err)
+			t.Fatalf("remote machine error = %v; want nil (the refusal comes later, when the pane line is built)", err)
 		}
 		if *calls != 0 {
 			t.Errorf("probe ran %d times on a remote machine; want 0", *calls)
@@ -121,74 +149,8 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 	})
 }
 
-// TestV2DispatchRefusedWhenUnconfined proves FR-007's dispatch-level
-// refusal end to end: a v2 machine whose confinement probe says the
-// machine cannot confine an agent is refused before any pane is made.
-// The fake herdr answers the server and agent checks; its log must show
-// no tab or pane was ever created, and the refusal must carry the
-// probe's redacted reason. Skipped under -short: the version probe runs
-// the real pinned binary (subprocess-heavy).
-func TestV2DispatchRefusedWhenUnconfined(t *testing.T) {
-	if testing.Short() {
-		t.Skip("pinned v2 binary probe is subprocess-heavy")
-	}
-	bin := v2PinnedBinary(t)
-	t.Setenv("GH_HUD_OPENCODE_BIN", bin)
-
-	dir := t.TempDir()
-	logPath := filepath.Join(dir, "herdr.log")
-	fakeBin := filepath.Join(dir, "bin")
-	if err := os.MkdirAll(fakeBin, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	script := filepath.Join(fakeBin, "herdr")
-	if err := os.WriteFile(script, []byte(`#!/bin/sh
-echo "$@" >> "$GHHUD_TEST_HERDR_LOG"
-case "$*" in
-*"workspace list"*) printf '{"result":{"workspaces":[]}}\n' ;;
-*"agent list"*) printf '{"result":{"agents":[]}}\n' ;;
-*) echo "fake herdr: unexpected $*" >&2; exit 3 ;;
-esac
-`), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GHHUD_TEST_HERDR_LOG", logPath)
-	t.Setenv("PATH", fakeBin+":"+os.Getenv("PATH"))
-
-	d, err := New(Options{Root: "/tmp/ghws", StateDir: filepath.Join(dir, "state")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.v2ConfinementProbe = func(context.Context, string) (v2ConfinementVerdict, error) {
-		return v2ConfinementVerdict{Confined: false, Reason: "scenario external-read not denied"}, nil
-	}
-
-	m := Machine{Name: "hub", Local: true}
-	co := ghws.Checkout{Workspace: "ghhud-refuse", Dir: filepath.Join(dir, "ws")}
-	it := model.Item{Kind: model.KindPR, Repo: "acme/refuse", Num: 3}
-	_, err = d.dispatchHerdr(context.Background(), TaskReview, it, m, co, "ghhud-refuse", nil, "refuse", "", false, agentSetup{})
-	if !errors.Is(err, errV2Confinement) {
-		t.Fatalf("dispatchHerdr error = %v; want a confinement refusal before start", err)
-	}
-	if !strings.Contains(err.Error(), "scenario external-read not denied") {
-		t.Errorf("refusal %q does not carry the probe's reason", err)
-	}
-	assertNoHostDetails(t, err.Error())
-
-	logBytes, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	log := string(logBytes)
-	for _, made := range []string{"tab create", "workspace create", "pane run"} {
-		if strings.Contains(log, made) {
-			t.Errorf("refusal still created a pane: herdr log contains %q:\n%s", made, log)
-		}
-	}
-	if !strings.Contains(log, "workspace list") || !strings.Contains(log, "agent list") {
-		t.Errorf("herdr log missing the pre-start checks the refusal rides on:\n%s", log)
-	}
-}
+// TestV2DispatchRefusedWhenUnconfined lives in v2refuse_linux_test.go: it
+// runs the real pinned binary for the version probe (linux-x64).
 
 // assertNoHostDetails enforces FR-007's redaction on a refusal message:
 // no absolute host paths (the pinned binary's staging directory or the

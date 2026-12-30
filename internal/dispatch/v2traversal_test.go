@@ -1,3 +1,5 @@
+//go:build linux
+
 package dispatch
 
 import (
@@ -13,7 +15,8 @@ import (
 // resolves outside the checkout and a ".."-traversal path are both denied for
 // primary agent and subagent, and the test fails when the deny rule is removed
 // (proved by the control-allow subtests where the same path is allowed without
-// the payload).
+// the payload). The pinned binary is linux-x64, so this file builds only on
+// linux.
 func TestV2TraversalSymlinkDenied(t *testing.T) {
 	if testing.Short() {
 		t.Skip("probes the real pinned v2 binary; skipped in -short mode")

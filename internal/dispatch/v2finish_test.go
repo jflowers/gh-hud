@@ -3,9 +3,11 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -263,6 +265,157 @@ func TestV2RunFinishesWithSubagents(t *testing.T) {
 			t.Error("TUI run finished while its subagent still runs (FR-008)")
 		}
 	})
+
+	t.Run("unreadable session lookup holds to the bound, not an early reap", func(t *testing.T) {
+		// A headless run reaches the gate with no session id, so the
+		// gate resolves one from the listing; a listing that cannot be
+		// read must hold the run to its orphan bound exactly like a
+		// liveness read that cannot (FR-008) — never reap early on the
+		// leg the bound exists to absorb.
+		d, idle := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].SessionID = "" // headless: the gate resolves the session
+		// An hour, not the fixture's minute: the bound must never
+		// elapse on its own between the test's passes — expiry happens
+		// only through the rewind below, deterministically.
+		d.records[0].OrphanBound = time.Hour
+		d.mu.Unlock()
+		looks := make(chan struct{}, 10)
+		waitLooks := func() {
+			select {
+			case <-looks:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the session listing never ran")
+			}
+		}
+		d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) {
+			looks <- struct{}{}
+			return nil, errors.New("session listing unreachable")
+		}
+		d.interruptV2 = func(context.Context, Machine, string, string) error {
+			t.Error("interrupt attempted with no resolved session id")
+			return nil
+		}
+		d.observeAgents(idle)
+		waitLooks()
+		waitGateSettled(t, d)
+		// A second fully-synchronized pass: an early reap's finisher
+		// would have landed within it — so a finished record here is
+		// deterministically the fail-open reap, not a race.
+		d.observeAgents(idle)
+		waitLooks()
+		waitGateSettled(t, d)
+		recs := d.snapshot()
+		if finished(recs[0]) {
+			t.Fatal("run reaped on an unreadable session lookup; the orphan bound must hold it (FR-008)")
+		}
+		// The clock runs from the first unreadable sighting; rewind it
+		// past the bound so the next snapshot's read sees the orphan
+		// elapsed — deterministically, without sleeping the bound away.
+		d.mu.Lock()
+		d.subagentSince[paneKey("lap1", "w1:p1")] = time.Now().Add(-time.Hour)
+		d.mu.Unlock()
+		d.observeAgents(idle)
+		waitLooks()
+		rec := waitFinished(t, d)
+		if rec.Cancelled {
+			t.Error("run recorded as cancelled; the expiry reap must preserve the primary agent's work")
+		}
+	})
+	t.Run("a genuine no-session reap is unchanged", func(t *testing.T) {
+		// The control: a listing that reads clean and finds no match is
+		// a genuine no-session — terminal, reaped immediately, with the
+		// transcript's own words.
+		d, idle := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].SessionID = "" // headless: the gate resolves the session
+		d.mu.Unlock()
+		looks := make(chan struct{}, 10)
+		waitLooks := func() {
+			select {
+			case <-looks:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the session listing never ran")
+			}
+		}
+		d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) {
+			looks <- struct{}{}
+			return nil, nil // the listing reads fine and holds no match
+		}
+		d.observeAgents(idle)
+		waitLooks()
+		rec := waitFinished(t, d)
+		// A genuine no-session records the miss the finisher sees —
+		// readOutcome names it — with the work preserved, not cancelled.
+		if rec.Cancelled {
+			t.Error("run recorded as cancelled; a genuine no-session reap preserves the run's state")
+		}
+		if rec.FinishError != "no opencode session found for the dispatch" {
+			t.Errorf("finish error = %q, want the no-session miss the finisher records", rec.FinishError)
+		}
+	})
+	t.Run("hung interrupt cannot wedge the reap", func(t *testing.T) {
+		// The bound is shortened so the test proves the wiring without
+		// waiting the production 30s: what matters is that the interrupt
+		// gets a deadline and the reap proceeds once it fires.
+		old := v2GateSubprocessBound
+		v2GateSubprocessBound = 50 * time.Millisecond
+		t.Cleanup(func() { v2GateSubprocessBound = old })
+		d, idle := v2FinishFixture(t)
+		d.mu.Lock()
+		d.records[0].OrphanBound = 20 * time.Millisecond
+		d.mu.Unlock()
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, errors.New("server unreachable")
+		}
+		gotDeadline := make(chan time.Duration, 1)
+		bounded := make(chan error, 1)
+		d.interruptV2 = func(ctx context.Context, _ Machine, _, _ string) error {
+			dl, _ := ctx.Deadline()
+			gotDeadline <- time.Until(dl)
+			<-ctx.Done() // hang until the bound cancels us
+			bounded <- ctx.Err()
+			return ctx.Err()
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitGateSettled(t, d)
+		// The first unreadable read started the clock; rewind it past
+		// the bound so the next snapshot's read sees the orphan
+		// elapsed — deterministically, without sleeping the bound away.
+		d.mu.Lock()
+		d.subagentSince[paneKey("lap1", "w1:p1")] = time.Now().Add(-time.Hour)
+		d.mu.Unlock()
+		d.observeAgents(idle)
+		<-reads
+		select {
+		case rem := <-gotDeadline:
+			if rem <= 0 || rem > v2GateSubprocessBound {
+				t.Errorf("interrupt deadline = %s; want the gate's subprocess bound", rem)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the interrupt was never given a deadline")
+		}
+		select {
+		case err := <-bounded:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("interrupt error = %v; want the bound's deadline to cancel it", err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the hung interrupt was never bounded")
+		}
+		// The reap must complete despite the hung interrupt: the run
+		// finishes instead of wedging on the busy mark until restart.
+		rec := waitFinished(t, d)
+		if rec.Cancelled {
+			t.Error("run recorded as cancelled; the reap must preserve the primary agent's work")
+		}
+		if rec.Summary != "all done" {
+			t.Errorf("summary = %q, want the transcript's own words (work preserved)", rec.Summary)
+		}
+	})
 }
 
 func TestV2DescendantsAndPrompts(t *testing.T) {
@@ -342,7 +495,7 @@ type fakeV2API struct {
 
 func (f *fakeV2API) run(_ context.Context, _ string, argv ...string) (string, error) {
 	f.calls = append(f.calls, argv)
-	path := argv[3]
+	path := argv[4]
 	if err, ok := f.errs[path]; ok {
 		return "", err
 	}
@@ -372,8 +525,8 @@ func TestV2SessionLiveness(t *testing.T) {
 			t.Error("active = false; a subagent with a running prompt must keep the run live")
 		}
 		want := [][]string{
-			{"opencode", "api", "GET", "/api/session"},
-			{"opencode", "api", "GET", "/api/session/ses_child/prompt"},
+			{"opencode", "--standalone", "api", "GET", "/api/session"},
+			{"opencode", "--standalone", "api", "GET", "/api/session/ses_child/prompt"},
 		}
 		if len(api.calls) != len(want) {
 			t.Fatalf("calls = %v; want %v", api.calls, want)
@@ -487,7 +640,7 @@ func TestV2InterruptSession(t *testing.T) {
 		if err := v2InterruptSession(context.Background(), api.run, "opencode", "/work", "ses_1"); err != nil {
 			t.Fatalf("v2InterruptSession: %v", err)
 		}
-		want := []string{"opencode", "api", "POST", "/api/session/ses_1/interrupt"}
+		want := []string{"opencode", "--standalone", "api", "POST", "/api/session/ses_1/interrupt"}
 		if len(api.calls) != 1 || !equalStrings(api.calls[0], want) {
 			t.Errorf("calls = %v; want %v", api.calls, want)
 		}
@@ -518,8 +671,9 @@ func TestV2InterruptSession(t *testing.T) {
 
 // TestV2SessionAPIWrappers runs subagentsActiveV2 and
 // interruptV2Session against a local machine whose opencode is a stub
-// script, so the bin-selection and Machine.Run wiring is covered end to
-// end (the cores above cover the contracts hermetically).
+// script, so the bin-selection, the --standalone flag and Machine.Run
+// wiring is covered end to end (the cores above cover the contracts
+// hermetically).
 func TestV2SessionAPIWrappers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a subprocess opencode stub; skipped in -short mode")
@@ -527,11 +681,11 @@ func TestV2SessionAPIWrappers(t *testing.T) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "opencode-stub")
 	script := `#!/bin/sh
-case "$3" in
+case "$4" in
   /api/session) printf '%s' '{"data":[{"id":"ses_child","parentID":"ses_run"}]}' ;;
   /api/session/ses_child/prompt) printf '%s' '{"data":[{"state":"running"}]}' ;;
   /api/session/ses_1/interrupt) exit 0 ;;
-  *) echo "unexpected api path $3" >&2; exit 9 ;;
+  *) echo "unexpected api path $4" >&2; exit 9 ;;
 esac
 `
 	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
@@ -553,6 +707,105 @@ esac
 		if err := interruptV2Session(context.Background(), m, dir, "ses_1"); err != nil {
 			t.Fatalf("interruptV2Session: %v", err)
 		}
+	})
+}
+
+// TestV2SubagentGateLogs pins the gate's owner-visible trace
+// (constitution III: a wait is visible with its reason): a hold names
+// the gate, a failed read names the failure and the bound that will
+// decide it, and the expiry names the interrupt-and-reap it triggered —
+// including a failed interrupt. Without these lines a run held for its
+// full bound looks exactly like a stuck pane.
+func TestV2SubagentGateLogs(t *testing.T) {
+	newLogged := func(t *testing.T) (*Dispatcher, map[string]agentSnapshot, func() []string) {
+		t.Helper()
+		var mu sync.Mutex
+		var lines []string
+		d, idle := v2FinishFixture(t)
+		d.logf = func(format string, args ...any) {
+			mu.Lock()
+			defer mu.Unlock()
+			lines = append(lines, fmt.Sprintf(format, args...))
+		}
+		return d, idle, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), lines...)
+		}
+	}
+	assertLogged := func(t *testing.T, lines func() []string, want ...string) {
+		t.Helper()
+		got := lines()
+		for _, w := range want {
+			ok := false
+			for _, l := range got {
+				if strings.Contains(l, w) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				t.Errorf("logged %q; missing %q", got, w)
+			}
+		}
+	}
+	t.Run("active hold names the gate", func(t *testing.T) {
+		d, idle, lines := newLogged(t)
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return true, nil
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitGateSettled(t, d)
+		assertLogged(t, lines,
+			"v2 subagent gate holding "+paneKey("lap1", "w1:p1")+": a subagent session is still working")
+	})
+	t.Run("unreadable read names the failure and the bound", func(t *testing.T) {
+		d, idle, lines := newLogged(t)
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, errors.New("server unreachable")
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitGateSettled(t, d)
+		// The fixture's record carries a 1-minute orphan bound, so the
+		// line names it and the failure that started the clock.
+		assertLogged(t, lines,
+			"v2 subagent gate holding "+paneKey("lap1", "w1:p1")+": liveness read failed: server unreachable",
+			"holding until the orphan bound (1m0s) elapses")
+	})
+	t.Run("expiry names the interrupt-and-reap, and a failed interrupt is named", func(t *testing.T) {
+		d, idle, lines := newLogged(t)
+		d.mu.Lock()
+		d.records[0].OrphanBound = 20 * time.Millisecond
+		d.mu.Unlock()
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, errors.New("server unreachable")
+		}
+		d.interruptV2 = func(context.Context, Machine, string, string) error {
+			return errors.New("interrupt refused")
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitGateSettled(t, d)
+		// The first unreadable read started the clock; rewind it past
+		// the bound so the next snapshot's read sees the orphan
+		// elapsed — deterministically, without sleeping the bound away.
+		d.mu.Lock()
+		d.subagentSince[paneKey("lap1", "w1:p1")] = time.Now().Add(-time.Hour)
+		d.mu.Unlock()
+		d.observeAgents(idle)
+		<-reads
+		waitFinished(t, d)
+		assertLogged(t, lines,
+			"orphan bound elapsed; interrupting the subagent session and reaping",
+			"subagent interrupt failed: interrupt refused")
 	})
 }
 

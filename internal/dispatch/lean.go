@@ -377,7 +377,14 @@ func (d *Dispatcher) dispatchLeanRemote(ctx context.Context, task Task, it model
 		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr tab: %w", err)
 	}
-	if err := herdrPaneReady(ctx, m, paneID, false, agentSetup{}); err != nil {
+	// The lean pane runs Claude Code, not opencode: the v1 pane line
+	// (agent-env, no bot token) is all it needs.
+	line, err := paneSetupForMajor(1, false, agentSetup{}, "")
+	if err != nil {
+		leanRemove(ctx, m, logPath)
+		return Record{}, fmt.Errorf("herdr pane setup: %w", err)
+	}
+	if err := herdrPaneReady(ctx, m, paneID, line); err != nil {
 		closePane(ctx, m, paneID)
 		leanRemove(ctx, m, logPath)
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)

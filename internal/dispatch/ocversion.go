@@ -264,24 +264,25 @@ func majorOf(v string) (int, error) {
 
 // majorFromProbe reduces a version probe's answer to the major a local
 // run dispatches on (design D1): a probe that failed, named no version,
-// or named no numeric major keeps major 1, the historical fallback —
-// existing installs stay green — while a named major decides the run's
-// argv and env. This is the pre-start probe's half only: it never
-// refuses, so an unsupported major travels on to supportedMajor, which
-// fails closed with the caller's own wrap.
-func majorFromProbe(out string, probeErr error) int {
+// or named no numeric major is an error — the caller cannot rule out v2,
+// so it refuses the launch (FR-007) instead of running a guessed v1
+// shape whose argv, env, and confinement gate were built for v1. A named
+// major travels through unchanged, so an unsupported major still reaches
+// supportedMajor, which fails closed with the caller's own wrap. This
+// matches majorFor, which the herdr path already fails closed on.
+func majorFromProbe(out string, probeErr error) (int, error) {
 	if probeErr != nil {
-		return 1
+		return 0, fmt.Errorf("opencode version probe: %w", probeErr)
 	}
 	v := parseOpencodeVersion(out)
 	if v == "" {
-		return 1
+		return 0, fmt.Errorf("opencode version probe: named no version")
 	}
 	major, err := majorOf(v)
 	if err != nil {
-		return 1
+		return 0, fmt.Errorf("opencode version probe: %w", err)
 	}
-	return major
+	return major, nil
 }
 
 // supportedMajor fails closed on a major the version-dispatched paths

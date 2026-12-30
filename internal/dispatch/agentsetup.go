@@ -101,25 +101,26 @@ func dqEscape(s string) string {
 
 // --- v2 config env mapping (task 2.3, FR-004, design D4) -------------------
 //
-// v2 still honours OPENCODE_CONFIG_CONTENT as a virtual document, but its
-// documented mechanism is OPENCODE_CONFIG (a file path) whose JSON is merged
-// like a project config. The pane must verify the file before the agent
-// starts, and the file must be written atomically 0600 and never logged.
-// OPENCODE_CONFIG_DIR is still honoured, but branched so a future rename
-// stays isolated. OPENCODE_DISABLE_PROJECT_CONFIG maps to
-// OPENCODE_CONFIG_PROJECT_DISABLE with v2 taking precedence via ??.
+// v2's documented config mechanism is OPENCODE_CONFIG (a file path) whose
+// JSON is merged like a project config, so a v2 dispatch carries its deny
+// list and its instructions in ONE such file — written outside the
+// checkout, mode 0600, never logged, and verified before the agent starts
+// (the pane greps it in its setup line; the local runner reads it back).
+// OPENCODE_CONFIG_CONTENT is not exported alongside it: when v2 honours
+// both the legacy env and its replacement, the v2 mechanism takes
+// precedence (FR-004). OPENCODE_CONFIG_DIR is still honoured, but branched
+// so a future rename stays isolated. OPENCODE_DISABLE_PROJECT_CONFIG maps
+// to OPENCODE_CONFIG_PROJECT_DISABLE in v2TranslateEnv (last one wins).
 
-func v2InstructionsFilePayload(instructions []string) string {
-	// Keep $HOME/ literal for the pane (opencode expands it); this is the
-	// same payload paneExports() used to embed in OPENCODE_CONFIG_CONTENT,
-	// but now written to a file and pointed at by OPENCODE_CONFIG.
-	raw, _ := json.Marshal(struct {
-		Instructions []string `json:"instructions"`
-	}{instructions})
-	return string(raw)
-}
-
-func v2InstructionsFilePayloadExpanded(instructions []string) ([]byte, error) {
+// v2ExpandInstructions expands homePrefix to the real home directory: the
+// v2 config file is written by the hub for both the pane and the local
+// runner — neither carries the payload through a shell — so instruction
+// paths are absolute by the time opencode reads them, and no pane line or
+// transcript ever sees the expanded home path (FR-007).
+func v2ExpandInstructions(instructions []string) ([]string, error) {
+	if len(instructions) == 0 {
+		return nil, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -131,9 +132,7 @@ func v2InstructionsFilePayloadExpanded(instructions []string) ([]byte, error) {
 		}
 		paths[i] = p
 	}
-	return json.Marshal(struct {
-		Instructions []string `json:"instructions"`
-	}{paths})
+	return paths, nil
 }
 
 func v2TranslateEnv(env []string) []string {
@@ -186,55 +185,40 @@ func v2TranslateEnv(env []string) []string {
 	return out
 }
 
-func (s agentSetup) v2PaneExports() string {
+// v2PaneEnv is the setup's plain environment as export commands for a v2
+// pane, "" when there is nothing to set. Instructions are not here: they
+// ride the merged config file OPENCODE_CONFIG points at (v2PaneSetup) —
+// two files would clobber each other, and OPENCODE_CONFIG_CONTENT is never
+// exported alongside the v2 mechanism (FR-004).
+func (s agentSetup) v2PaneEnv() string {
 	var cmds []string
-	if len(s.Instructions) > 0 {
-		payload := v2InstructionsFilePayload(s.Instructions)
-		qJSON := shellQuote(payload)
-		// mktemp creates the file O_EXCL with an unpredictable name and
-		// mode 0600; writing it in place is safe (the /tmp sticky bit
-		// blocks an unlink+symlink race against a file we own) and keeps
-		// the write single-stage — no predictable "$f.tmp" second file
-		// for an attacker to pre-place. The grep verifies the payload
-		// before the agent loads the config. The reason is never logged;
-		// a failed verification routes to refuse-dispatch via
-		// errV2Confinement without leaking paths (FR-007).
-		frag := "f=$(mktemp /tmp/opencode-config-XXXXXX.json) && printf '%s' " + qJSON + " > \"$f\" && grep -q instructions \"$f\" && export OPENCODE_CONFIG=\"$f\""
-		cmds = append(cmds, frag)
-	}
 	for _, kv := range v2TranslateEnv(s.Env) {
 		name, val, _ := strings.Cut(kv, "=")
 		cmds = append(cmds, "export "+name+"="+shellQuote(val))
 	}
-	if len(cmds) == 0 {
-		return ""
-	}
 	return strings.Join(cmds, " && ")
 }
 
-func (s agentSetup) v2LocalEnv() ([]string, error) {
-	env := make([]string, 0, len(s.Env)+1)
-	env = append(env, v2TranslateEnv(s.Env)...)
-	if len(s.Instructions) == 0 {
-		return env, nil
-	}
-	raw, err := v2InstructionsFilePayloadExpanded(s.Instructions)
-	if err != nil {
-		return nil, err
-	}
-	configPath, err := writeV2LocalConfig(raw)
+// v2LocalEnv is the setup as environment entries for the local v2 runner,
+// which starts opencode without a shell: the same merged config file the
+// pane gets — deny list plus instructions, written outside the checkout
+// and verified — is handed over as OPENCODE_CONFIG (FR-004).
+func (s agentSetup) v2LocalEnv(checkoutDir string) ([]string, error) {
+	env := v2TranslateEnv(s.Env)
+	configPath, _, err := v2DispatchConfigFile(checkoutDir, s.Instructions)
 	if err != nil {
 		return nil, err
 	}
 	return append(env, "OPENCODE_CONFIG="+configPath), nil
 }
 
-// writeV2LocalConfig writes the expanded config payload to a temp file
-// and returns its path, mirroring the pane fragment's semantics without
-// a shell: mode 0600, and the file is verified to contain instructions
-// before the agent loads it. A failed verification routes to
-// refuse-dispatch via errV2Confinement without leaking paths (FR-007).
-func writeV2LocalConfig(raw []byte) (string, error) {
+// writeV2DispatchConfig writes the merged v2 dispatch config to a temp
+// file outside the checkout and returns its path: created O_EXCL with an
+// unpredictable name, mode 0600, and verified to still carry the deny-all
+// needle before anyone points OPENCODE_CONFIG at it. A failed verification
+// routes to refuse-dispatch via errV2Confinement without leaking paths
+// (FR-007); a succeeded write is never logged.
+func writeV2DispatchConfig(raw []byte, needle string) (string, error) {
 	tmp, err := os.CreateTemp("", "opencode-config-*.json")
 	if err != nil {
 		return "", fmt.Errorf("create temp config: %w", err)
@@ -253,56 +237,45 @@ func writeV2LocalConfig(raw []byte) (string, error) {
 		os.Remove(tmpName)
 		return "", err
 	}
-	if err := verifyV2LocalConfig(tmpName); err != nil {
+	if err := verifyV2DispatchConfig(tmpName, needle); err != nil {
 		os.Remove(tmpName)
 		return "", err
 	}
 	return tmpName, nil
 }
 
-// verifyV2LocalConfig confirms the written config carries the
-// instructions marker the pane fragment's grep checks for, without
-// logging the path in errors — a failed verification routes to
-// refuse-dispatch via errV2Confinement without leaking paths (FR-007).
-func verifyV2LocalConfig(path string) error {
+// verifyV2DispatchConfig confirms the written config still carries the
+// deny-all needle — the same byte sequence the pane line greps for —
+// without logging the path or payload in errors; a failed verification
+// routes to refuse-dispatch via errV2Confinement without leaking paths
+// (FR-007).
+func verifyV2DispatchConfig(path, needle string) error {
 	data, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(data), "instructions") {
-		return fmt.Errorf("v2 config not verified")
+	if err != nil || !strings.Contains(string(data), needle) {
+		return &v2ConfinementError{reason: "v2 config not verified"}
 	}
 	return nil
 }
 
-// paneExportsForMajor branches the pane exports on major (design D4, FR-004).
-// v1 keeps paneExports() byte-for-byte; v2 uses the file-based equivalents.
-// Unknown majors fail closed without leaking absolute paths.
-//
 // Design note on the *ForMajor seams (D4/D5): version dispatch lives in
-// one small function per concern — this one, localEnvForMajor, tuiAuth,
-// sessionPath, v2CommandBody and their kin — rather than behind a
-// version-strategy interface. Two majors exist and supportedMajor
+// one small function per concern — paneSetupForMajor, localEnvForMajor,
+// tuiAuth, sessionPath, v2CommandBody and their kin — rather than behind
+// a version-strategy interface. Two majors exist and supportedMajor
 // fail-closes every other version before these seams are reached, so a
 // strategy interface would couple a dozen heterogeneous concerns (env
-// translation, pane fragments, HTTP paths, auth, payloads) behind one
-// type no caller implements: each seam stays single-concern and
-// test-pinned on its own. A third major is the point to revisit.
-func (s agentSetup) paneExportsForMajor(major int) (string, error) {
-	switch major {
-	case 1:
-		return s.paneExports(), nil
-	case 2:
-		return s.v2PaneExports(), nil
-	default:
-		return "", fmt.Errorf("opencode major %d: no config export defined", major)
-	}
-}
+// translation, pane lines, HTTP paths, auth, payloads) behind one type no
+// caller implements: each seam stays single-concern and test-pinned on its
+// own. A third major is the point to revisit.
 
-// localEnvForMajor branches the local env on major (design D4, FR-004).
-func (s agentSetup) localEnvForMajor(major int) ([]string, error) {
+// localEnvForMajor branches the local env on major (design D4, FR-004). v2
+// needs the checkout dir: its config file carries the checkout's
+// symlink-escape deny rules (FR-001).
+func (s agentSetup) localEnvForMajor(major int, checkoutDir string) ([]string, error) {
 	switch major {
 	case 1:
 		return s.localEnv()
 	case 2:
-		return s.v2LocalEnv()
+		return s.v2LocalEnv(checkoutDir)
 	default:
 		return nil, fmt.Errorf("opencode major %d: no config export defined", major)
 	}

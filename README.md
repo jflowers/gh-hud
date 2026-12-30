@@ -1099,35 +1099,50 @@ it reaches subagents the dispatched agent starts (review-council reviewers
 don't inherit the autonomy agent's rules) and an outside path is an error
 rather than a prompt; sessions you start yourself keep the config's `ask`.
 
-On opencode v2 the same confinement is proven before it is trusted. Before
-a v2 dispatch starts, gh-hud runs a confinement probe against the pinned
-opencode v2 binary (v2.6.7; the checksum is verified first and anything
+On opencode v2 the same confinement is proven before it is trusted. The
+pin is the v2.6.7 linux-x64 release build, so a v2 dispatch runs only
+where the machine's opencode is exactly that binary: on every other
+platform, macOS included, the dispatch refuses at the pin check rather
+than run a build gh-hud cannot vouch for. The binary the hub itself
+runs — for the version probe, the confinement probe, and every local
+dispatch launch — is its `opencode` on `PATH`, or a path named with
+`GH_HUD_OPENCODE_BIN`; either way the checksum check and the probe
+still apply. Before a v2 dispatch starts, gh-hud runs a confinement
+probe against the pinned
+binary (the checksum is verified first and anything
 else refuses to execute) and must watch the primary agent, and a subagent
 it starts, get denied a path outside the checkout — a direct outside path,
 `..` traversal, and a checkout symlink that resolves outside — while an
-in-checkout read still works. A probe that cannot run, or a denial that
-never happens, refuses the dispatch before the agent starts, with a reason
-that names the failing step and nothing about the host: no absolute paths,
-home directories or hostnames. A proven verdict is reused for 5 minutes;
-anything else probes again on the next dispatch.
+in-checkout read still works, the dispatch's instructions file loads
+through the exported config, and a permissive config the checkout itself
+carries cannot override the exported deny rules. A probe that cannot run,
+or a denial that never happens, refuses the dispatch before the agent
+starts, with a reason that names the failing step and nothing about the
+host: no absolute paths, home directories or hostnames. A proven verdict
+is reused for 5 minutes; anything else probes again on the next dispatch.
 
-A v2 pane carries the deny list in the checkout's `opencode.json` (and
-`.opencode/opencode.json`), written atomically 0600 and verified in-pane
-before the agent starts; every opencode session in the project reads it,
-so it reaches subagents the way `OPENCODE_PERMISSION` does on v1. Each of
+A v2 pane gets the deny list and the dispatch's instructions in one config
+file the hub writes outside the checkout — untracked, 0600, never logged.
+The pane's setup line verifies that file before the agent starts: it greps
+the hub-written config for the deny-all needle and exports `OPENCODE_CONFIG`
+pointing at it, or reports `ghhud-*-noconfine` and the dispatch refuses.
+opencode merges that file like a project config, so every opencode session
+in the pane — subagents included — is confined, and a permissive
+`opencode.json` the checkout itself carries cannot override it. Each of
 v2's new tools — session, worktree, `opencode_api` and `execute` — is
 explicitly denied in that payload, and a tool with no decision on record,
-including one a later v2 minor introduces, is denied too. The pane's
-instructions follow the config-file route: instead of
-`OPENCODE_CONFIG_CONTENT` they go to a 0600 file `OPENCODE_CONFIG` points
-at, verified before the agent starts, and `OPENCODE_DISABLE_PROJECT_CONFIG`
-maps to `OPENCODE_CONFIG_PROJECT_DISABLE` — supervisor runs included, v1
-panes unchanged. A v2 run also counts as finished only when its subagents
-are (herdrdev/herdr#4511): an idle pane with a live background subagent
-stays live, and one that stops reporting is reaped after an orphan bound
-(`GH_HUD_DISPATCH_ORPHAN_BOUND` on the hub: default 30 minutes, capped at
-24 hours; an invalid value refuses the dispatch), keeping the primary
-agent's recorded work.
+including one a later v2 minor introduces, is denied too. The instructions
+ride the same file instead of `OPENCODE_CONFIG_CONTENT`, and
+`OPENCODE_DISABLE_PROJECT_CONFIG` maps to
+`OPENCODE_CONFIG_PROJECT_DISABLE` — supervisor runs included, v1 panes
+unchanged. A v2 dispatch to a remote machine refuses when its pane line is
+built: the hub cannot verify a config against a foreign checkout, and
+nothing starts unconfined. A v2 run also counts as finished only when its
+subagents are (herdrdev/herdr#4511): an idle pane with a live background
+subagent stays live, and one that stops reporting is reaped after an orphan
+bound (`GH_HUD_DISPATCH_ORPHAN_BOUND` on the hub: default 30 minutes,
+capped at 24 hours; an invalid value refuses the dispatch), keeping the
+primary agent's recorded work.
 
 ### Never naming gh-hud in the bot orgs
 
@@ -1149,8 +1164,9 @@ gh-hud keeps to that in three ways (`internal/nameguard`):
   dispatch to a repo of those orgs writes the rule
   (`internal/dispatch/opencode/instructions/org-names.md`) to
   `~/.local/share/gh-hud/instructions/` on the machine and points opencode
-  at it through `OPENCODE_CONFIG_CONTENT`, so the agent and the subagents
-  it starts never name gh-hud there or file website documentation
+  at it — `OPENCODE_CONFIG_CONTENT` on v1, an instructions entry in the
+  exported config on v2 — so the agent and the subagents it starts never
+  name gh-hud there or file website documentation
   trackers for its features. Learnings bound for a repo of those orgs
   (and overlays whose upstream is one) have every mention rewritten to
   "the dispatcher" before they're committed, file names included; a
@@ -1166,7 +1182,8 @@ Some text is outside gh-hud's reach, so the guard doesn't cover it:
   in the unbound-force toolkit. Agents get the rule only through the
   injected instructions.
 - A pane that already sets `OPENCODE_CONFIG_CONTENT` loses its value: a
-  guarded dispatch replaces it.
+  v1 dispatch replaces it and a v2 dispatch drops it (instructions ride
+  the exported config).
 - Scrubbing learnings needs `perl` on the machine. Without it the
   learnings PR fails and the files wait.
 

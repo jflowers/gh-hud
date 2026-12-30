@@ -87,6 +87,59 @@ jobs:
           go-version-file: go.mod
       - name: Build
         run: go build ./...
+      # The v2 confinement tests fail closed without the pinned binary —
+      # a missing binary means confinement cannot be proven, so they never
+      # skip — and GitHub runners ship no opencode. Stage exactly what
+      # production verifies against: the version and both SHA256s the pin
+      # file records, the same verify-extract-verify contract
+      # internal/dispatch/v2supply.go encodes. The cache key is the pin
+      # file's hash, so a bumped pin re-downloads once, and every run
+      # re-verifies the checksums below, so a stale cache entry cannot
+      # pass. The pinned artifact is linux-x64 only, so the macOS leg
+      # stages nothing. The live-binary v2 tests are //go:build linux, so
+      # on macOS they do not compile and that coverage is silently absent
+      # there — not failing — while the mock-driven v2 tests still run on
+      # both legs. The macOS leg gains no v2 coverage until the pin grows
+      # a macOS artifact.
+      - name: Restore the pinned opencode v2 tarball
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opencode-v2-tarball
+          key: opencode-v2-${{ hashFiles('internal/dispatch/testdata/pin-v2-confinement.json') }}
+      - name: Stage the pinned opencode v2 binary
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          PIN: internal/dispatch/testdata/pin-v2-confinement.json
+          TARBALL_DIR: ${{ runner.temp }}/opencode-v2-tarball
+          BIN_DIR: ${{ runner.temp }}/opencode-v2-pin
+        run: |
+          version=$(jq -er '.version' "$PIN")
+          want_tarball=$(jq -er '.tarball_checksum' "$PIN")
+          want_binary=$(jq -er '.checksum' "$PIN")
+          mkdir -p "$TARBALL_DIR" "$BIN_DIR"
+          tarball="$TARBALL_DIR/opencode-linux-x64.tar.gz"
+          # The restore above puts the tarball here on a cache hit; only
+          # a miss downloads (~130MB).
+          if [ ! -f "$tarball" ]; then
+            # Bound the download like v2supply.go bounds its copy
+            # (maxV2BinarySize): anything past 350MiB cannot be the pin.
+            curl -fsSL --retry 3 --max-filesize 367001600 -o "$tarball" \
+              "https://github.com/anomalyco/opencode/releases/download/v${version}/opencode-linux-x64.tar.gz"
+          fi
+          got=$(sha256sum "$tarball" | cut -d' ' -f1)
+          if [ "$got" != "$want_tarball" ]; then
+            echo "::error::opencode v${version} tarball checksum mismatch: expected $want_tarball, got $got"
+            exit 1
+          fi
+          tar -xzf "$tarball" -C "$BIN_DIR"
+          chmod 0700 "$BIN_DIR/opencode"
+          got=$(sha256sum "$BIN_DIR/opencode" | cut -d' ' -f1)
+          if [ "$got" != "$want_binary" ]; then
+            echo "::error::opencode v${version} binary checksum mismatch: expected $want_binary, got $got"
+            exit 1
+          fi
+          echo "GH_HUD_OPENCODE_V2_BINARY=$BIN_DIR/opencode" >> "$GITHUB_ENV"
       - name: Test
         run: go test -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...
       - name: Coverage summary
@@ -142,6 +195,51 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # The base runs the test job's exact command, so once the v2
+      # confinement tests reach main every PR's base needs the same
+      # pinned binary or this leg fails closed. A base that predates the
+      # change has no pin file and no v2 tests; both steps no-op then.
+      # The version and checksums always come from the base's own pin
+      # file, and its hash keys the cache.
+      - name: Restore the pinned opencode v2 tarball
+        if: hashFiles('internal/dispatch/testdata/pin-v2-confinement.json') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opencode-v2-tarball
+          key: opencode-v2-${{ hashFiles('internal/dispatch/testdata/pin-v2-confinement.json') }}
+      - name: Stage the pinned opencode v2 binary
+        if: hashFiles('internal/dispatch/testdata/pin-v2-confinement.json') != ''
+        env:
+          PIN: internal/dispatch/testdata/pin-v2-confinement.json
+          TARBALL_DIR: ${{ runner.temp }}/opencode-v2-tarball
+          BIN_DIR: ${{ runner.temp }}/opencode-v2-pin
+        run: |
+          version=$(jq -er '.version' "$PIN")
+          want_tarball=$(jq -er '.tarball_checksum' "$PIN")
+          want_binary=$(jq -er '.checksum' "$PIN")
+          mkdir -p "$TARBALL_DIR" "$BIN_DIR"
+          tarball="$TARBALL_DIR/opencode-linux-x64.tar.gz"
+          # The restore above puts the tarball here on a cache hit; only
+          # a miss downloads (~130MB).
+          if [ ! -f "$tarball" ]; then
+            # Bound the download like v2supply.go bounds its copy
+            # (maxV2BinarySize): anything past 350MiB cannot be the pin.
+            curl -fsSL --retry 3 --max-filesize 367001600 -o "$tarball" \
+              "https://github.com/anomalyco/opencode/releases/download/v${version}/opencode-linux-x64.tar.gz"
+          fi
+          got=$(sha256sum "$tarball" | cut -d' ' -f1)
+          if [ "$got" != "$want_tarball" ]; then
+            echo "::error::opencode v${version} tarball checksum mismatch: expected $want_tarball, got $got"
+            exit 1
+          fi
+          tar -xzf "$tarball" -C "$BIN_DIR"
+          chmod 0700 "$BIN_DIR/opencode"
+          got=$(sha256sum "$BIN_DIR/opencode" | cut -d' ' -f1)
+          if [ "$got" != "$want_binary" ]; then
+            echo "::error::opencode v${version} binary checksum mismatch: expected $want_binary, got $got"
+            exit 1
+          fi
+          echo "GH_HUD_OPENCODE_V2_BINARY=$BIN_DIR/opencode" >> "$GITHUB_ENV"
       - name: Test the base
         run: go test -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...
       - name: Upload base coverage for the gaze gate

@@ -1950,9 +1950,9 @@ func TestAskAgent_ClaimedReadOnlyCommandsPass(t *testing.T) {
 // probed major (v1 keeps the legacy names, v2 uses the replacements, never
 // both), the run argv carries the supervisor agent, json format, title and
 // the optional model and session, the bot token never reaches the agent, a
-// failed probe defaults to v1, an unknown major refuses before the run
-// starts, and a run past its context deadline reports the timeout.
-// Skipped under -short: every case spawns subprocesses.
+// failed probe refuses the run before the agent starts, an unknown major
+// refuses before the run starts, and a run past its context deadline
+// reports the timeout. Skipped under -short: every case spawns subprocesses.
 func TestRunOpencodeSupervisor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns subprocesses")
@@ -2055,16 +2055,16 @@ esac
 		}
 	})
 
-	t.Run("probe failure defaults to v1", func(t *testing.T) {
+	t.Run("probe failure refuses before the run", func(t *testing.T) {
 		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
 		t.Setenv("GHHUD_FAKE_OC_VERSION_RC", "1")
 		spec := supervisorSpec{Dir: dir, ConfigDir: "cfg", Title: "t", Prompt: "hello"}
 		env, err := runSpec(context.Background(), spec)
-		if err != nil {
-			t.Fatalf("runOpencodeSupervisor error = %v", err)
+		if err == nil || !strings.HasPrefix(err.Error(), "opencode version probe: ") {
+			t.Fatalf("runOpencodeSupervisor error = %v; want the version-probe refusal", err)
 		}
-		if !strings.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
-			t.Errorf("probe-failed run env lacks the v1 default; env:\n%s", env)
+		if env != "" {
+			t.Errorf("probe-failed refusal ran the agent anyway; env:\n%s", env)
 		}
 	})
 

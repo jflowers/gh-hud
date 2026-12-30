@@ -81,6 +81,18 @@ Reviews flag these more than anything else:
 - **Skip subprocess-heavy tests under `testing.Short()`.**
 - Tests must not read the developer's own git config, `gh` login or state
   directory.
+- **The v2 live tests need the pinned OpenCode binary.** The linux-gated
+  tests in `internal/dispatch` (`v2probe_linux_test.go`,
+  `v2refuse_linux_test.go`, `v2api_linux_test.go`, `v2traversal_test.go`,
+  `v2tui_test.go`) run the real pinned opencode v2.6.7 binary, so on a
+  linux box `make test` and `go test ./internal/dispatch` fail without
+  it — that's the fail-closed gate working, not a broken suite. Stage it
+  the way `.github/workflows/ci.yml`'s "Stage the pinned opencode v2
+  binary" step does (version and checksums live in
+  `internal/dispatch/testdata/pin-v2-confinement.json`), into
+  `/tmp/opencode/v2-6-7-pin/opencode`, or point
+  `GH_HUD_OPENCODE_V2_BINARY` at a copy, or put an `opencode-v2` wrapper
+  on `PATH`. `-short` skips the live tests.
 
 CI fails under the coverage floor in `ci.yml`, when Gaze's gate finds a
 function the PR added, or made worse, with a CRAP or GazeCRAP score over the
