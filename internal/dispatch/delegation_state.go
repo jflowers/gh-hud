@@ -95,19 +95,22 @@ func (d *Dispatcher) delegationZone() *time.Location {
 	return loc
 }
 
-// loadDelegationStateLocked is the boot pass over the delegated
-// ledgers: the daily counters and the per-case stamps a restart must
-// not lose (FR-023) come back before any pass can apply, so a hub that
-// restarts mid-day keeps spending the same daily budget and a case
-// whose facts already applied once cannot apply again. A file that
-// isn't there is a first run — the ledgers start empty — and one that
-// doesn't parse keeps the hub running on fresh in-memory ledgers with
-// the warning saying so: a torn ledger must not block the hub's whole
-// auto pass, and the under-counting it leaves is bounded — the caps
-// enforce from Phase 6, and the day rolls over and the file rewrites
-// on the next apply (the decision log's skip-corrupt-visible stance).
-// Loading only reads, so a follower runs it too; New is the only
-// caller, before the dispatcher is shared.
+// loadDelegationStateLocked is the boot pass over the delegated state:
+// the daily counters, the per-case stamps and the objection windows a
+// restart must not lose (FR-023, SC-012) come back before any pass can
+// act, so a hub that restarts mid-day keeps spending the same daily
+// budget, a case whose facts already applied once cannot apply again,
+// and a window that was open when the hub stopped is open when it
+// starts — its count continues from OpenedAt against the Clock, and its
+// exits answer exactly as they did. A file that isn't there is a first
+// run — the state starts empty — and one that doesn't parse keeps the
+// hub running on fresh in-memory state with the warning saying so: a
+// torn file must not block the hub's whole auto pass, and the loss is
+// bounded — the caps enforce from Phase 6, the day rolls over, and a
+// lost window fails closed, its plan waiting for the owner (the
+// decision log's skip-corrupt-visible stance). Loading only reads, so a
+// follower runs it too; New is the only caller, before the dispatcher
+// is shared.
 func (d *Dispatcher) loadDelegationStateLocked() {
 	if data, err := os.ReadFile(delegationCountersPath(d.o().StateDir)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -131,6 +134,18 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 			d.logger()("dispatch: %s doesn't parse, so every case may apply once more: %v", delegationCasesName, err)
 		} else {
 			d.delegationStamps = stamps
+		}
+	}
+	if data, err := os.ReadFile(delegationWindowsPath(d.o().StateDir)); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			d.logger()("dispatch: %s couldn't be read, so the objection windows start from none: %v", delegationWindowsName, err)
+		}
+	} else {
+		var windows []ObjectionWindow
+		if err := json.Unmarshal(data, &windows); err != nil {
+			d.logger()("dispatch: %s doesn't parse, so the objection windows start from none: %v", delegationWindowsName, err)
+		} else {
+			d.objectionWindows = windows
 		}
 	}
 }
@@ -210,4 +225,45 @@ func (d *Dispatcher) saveDelegationStampsLocked() error {
 		return fmt.Errorf("write %s: %w", delegationCasesName, err)
 	}
 	return nil
+}
+
+// saveDelegationWindowsLocked rewrites the window registry whole through
+// atomicfile (FR-023), cause preserved like the ledgers above. Caller
+// holds d.mu.
+func (d *Dispatcher) saveDelegationWindowsLocked() error {
+	data, err := json.MarshalIndent(d.objectionWindows, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", delegationWindowsName, err)
+	}
+	if err := atomicfile.Write(delegationWindowsPath(d.o().StateDir), data); err != nil {
+		return fmt.Errorf("write %s: %w", delegationWindowsName, err)
+	}
+	return nil
+}
+
+// persistObjectionWindowsLocked is the windows' persist half of FR-023
+// (T032): every way the registry can move — a window opening, the
+// owner's approve or object, a tick's elapse — rewrites
+// delegation_windows.json whole through atomicfile, under the same d.mu
+// the mutation took, so a restart loses none of them (SC-012). The
+// ownership guard is the record's (recordDelegatedApplyLocked): only
+// the gh-hud holding the dispatch lock writes, so a follower — and a
+// hand-built test dispatcher, which holds no lock — returns without
+// touching a file the owner would overwrite. A failed write is a
+// warning naming the file with its cause, never an undo: the mutation
+// already happened, the in-memory registry still governs the running
+// hub, and only the restart loses what the file never got — the same
+// stance a failed settlement append takes
+// (recordWindowSettlementLocked), because an error returned here would
+// tell the owner an acted-on window failed. Caller holds d.mu.
+func (d *Dispatcher) persistObjectionWindowsLocked() {
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return // a follower never writes the owner's state
+	}
+	if err := d.saveDelegationWindowsLocked(); err != nil {
+		d.logger()("dispatch: the objection windows didn't reach %s: %v; this hub's registry still governs, and only a restart loses what the file never got", delegationWindowsName, err)
+	}
 }
