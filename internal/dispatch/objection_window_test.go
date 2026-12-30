@@ -5,6 +5,11 @@ import (
 	"testing"
 	"time"
 
+	// The DST rows load America/New_York from the tz database Go embeds,
+	// so they read the same transitions on a host with no zoneinfo of its
+	// own (constitution VI) — FixedZone cannot draw a transition to pin.
+	_ "time/tzdata"
+
 	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 )
@@ -596,5 +601,337 @@ func TestWindowClock_TheSystemClockStandsInForADispatcherBuiltWithoutOne(t *test
 	d.delegationClock = fixedClock{now: pinned}
 	if got := d.windowClock().Now(); got != pinned {
 		t.Errorf("windowClock().Now() after the clock was set = %v, want %v", got, pinned)
+	}
+}
+
+// TestWindowCountedHours_OffHoursDoNotAdvance pins FR-010's counting rule
+// on the pure measure (spec US3 #2): only local hours 08:00–20:00 count —
+// the span opens at 08:00 inclusive and closes at 20:00 exclusive — the
+// night never advances a window, and a window opened at 19:00 reaches its
+// 4 hours only across the next morning, spanning the off-hours between
+// (SC-006). The far-zone rows prove the count follows the zone handed in,
+// never UTC: an 08:00 that is 23:00 UTC still counts, and a 20:00 that is
+// 08:00 UTC still does not. Delete any leg of the span logic and the row
+// that pins it fails.
+func TestWindowCountedHours_OffHoursDoNotAdvance(t *testing.T) {
+	east := time.FixedZone("window-east", -5*3600)
+	for _, tc := range []struct {
+		name  string
+		zone  *time.Location
+		start time.Time
+		end   time.Time
+		want  time.Duration
+	}{
+		{
+			name:  "a window opened at 08:00 counts from the hour it opens in",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 8, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 28, 12, 0, 0, 0, east),
+			want:  4 * time.Hour,
+		},
+		{
+			name:  "the 20:00 hour does not count",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 19, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 28, 21, 0, 0, 0, east),
+			want:  1 * time.Hour,
+		},
+		{
+			name:  "the night counts nothing",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 20, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 29, 8, 0, 0, 0, east),
+			want:  0,
+		},
+		{
+			name:  "the small hours count nothing",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 5, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 28, 9, 0, 0, 0, east),
+			want:  1 * time.Hour,
+		},
+		{
+			name:  "an evening window reaches 4h only across the next morning",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 19, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 29, 11, 0, 0, 0, east),
+			want:  4 * time.Hour,
+		},
+		{
+			name:  "the same window at 10:00 the next morning is an hour short",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 19, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 29, 10, 0, 0, 0, east),
+			want:  3 * time.Hour,
+		},
+		{
+			name:  "a window held over three nights counts each day's span",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 19, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 31, 11, 0, 0, 0, east),
+			want:  28 * time.Hour,
+		},
+		{
+			name:  "minute precision carries across the night",
+			zone:  east,
+			start: time.Date(2026, 12, 28, 19, 30, 0, 0, east),
+			end:   time.Date(2026, 12, 29, 8, 15, 0, 0, east),
+			want:  45 * time.Minute,
+		},
+		{
+			name:  "the year boundary walks the calendar, not an absolute day count",
+			zone:  east,
+			start: time.Date(2026, 12, 31, 19, 0, 0, 0, east),
+			end:   time.Date(2027, 1, 2, 11, 0, 0, 0, east),
+			want:  16 * time.Hour,
+		},
+		{
+			name:  "end before start counts nothing",
+			zone:  east,
+			start: time.Date(2026, 12, 29, 12, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 28, 12, 0, 0, 0, east),
+			want:  0,
+		},
+		{
+			name:  "an empty interval counts nothing",
+			zone:  east,
+			start: time.Date(2026, 12, 29, 12, 0, 0, 0, east),
+			end:   time.Date(2026, 12, 29, 12, 0, 0, 0, east),
+			want:  0,
+		},
+		{
+			name:  "08:00 local counts where UTC would say 23:00",
+			zone:  time.FixedZone("window-far-east", 9*3600),
+			start: time.Date(2026, 12, 29, 8, 0, 0, 0, time.FixedZone("window-far-east", 9*3600)),
+			end:   time.Date(2026, 12, 29, 10, 0, 0, 0, time.FixedZone("window-far-east", 9*3600)),
+			want:  2 * time.Hour,
+		},
+		{
+			name:  "20:00 local does not count where UTC would say 08:00",
+			zone:  time.FixedZone("window-odd", 12*3600),
+			start: time.Date(2026, 12, 29, 20, 0, 0, 0, time.FixedZone("window-odd", 12*3600)),
+			end:   time.Date(2026, 12, 29, 21, 0, 0, 0, time.FixedZone("window-odd", 12*3600)),
+			want:  0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countedBetween(tc.start, tc.end, tc.zone); got != tc.want {
+				t.Errorf("countedBetween(%v, %v, %v) = %s, want %s",
+					tc.start, tc.end, tc.zone, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestWindowCountedHours_DSTKeepsTheDaysOnTheirOwnWalls pins R-07's DST
+// claim with real transition days: the count rides Go's location
+// arithmetic, and the walk rebuilds each day's boundaries from that day's
+// own calendar — never an absolute Add(24h), which drifts an hour off
+// across a transition and miscounts every day after it. The transition
+// hours themselves (2 AM in America/New_York) sit outside the counted
+// span, so each day still counts 08:00–20:00 whole; the weekends that
+// span one prove the hop over the short and long nights lands on the
+// next day's walls.
+func TestWindowCountedHours_DSTKeepsTheDaysOnTheirOwnWalls(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		start time.Time
+		end   time.Time
+		want  time.Duration
+	}{
+		{
+			// The Saturday before spring forward, EST, to the Monday
+			// after, EDT: 19–20 Saturday, 08–20 Sunday, 08–11 Monday.
+			name:  "the spring-forward weekend counts each day's span",
+			start: time.Date(2026, 3, 7, 19, 0, 0, 0, ny),
+			end:   time.Date(2026, 3, 9, 11, 0, 0, 0, ny),
+			want:  16 * time.Hour,
+		},
+		{
+			// The Saturday before fall back, EDT, to the Monday after,
+			// EST — the night between is 13 absolute hours long.
+			name:  "the fall-back weekend counts each day's span",
+			start: time.Date(2026, 10, 31, 19, 0, 0, 0, ny),
+			end:   time.Date(2026, 11, 2, 11, 0, 0, 0, ny),
+			want:  16 * time.Hour,
+		},
+		{
+			name:  "the spring-forward day itself counts 08:00–20:00 whole",
+			start: time.Date(2026, 3, 8, 8, 0, 0, 0, ny),
+			end:   time.Date(2026, 3, 8, 20, 0, 0, 0, ny),
+			want:  12 * time.Hour,
+		},
+		{
+			name:  "the fall-back day itself counts 08:00–20:00 whole",
+			start: time.Date(2026, 11, 1, 8, 0, 0, 0, ny),
+			end:   time.Date(2026, 11, 1, 20, 0, 0, 0, ny),
+			want:  12 * time.Hour,
+		},
+		{
+			name:  "the fall-back night before 08:00 counts nothing",
+			start: time.Date(2026, 10, 31, 20, 0, 0, 0, ny),
+			end:   time.Date(2026, 11, 1, 8, 0, 0, 0, ny),
+			want:  0,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countedBetween(tc.start, tc.end, ny); got != tc.want {
+				t.Errorf("countedBetween(%v, %v, %v) = %s, want %s",
+					tc.start, tc.end, ny, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestWindowCountedHours_CountsInTheZoneTheLoaderResolved pins the
+// dispatcher-level evaluation (FR-010, spec US3 #2, quickstart §8):
+// countedElapsed resolves the owner's zone through the injected TzLoader
+// and its instant from the injected Clock, so moving the clock — never
+// sleeping toward it — is what advances the count (constitution VI). The
+// SC-006 window runs whole: opened 19:00 local, it has counted 3h at the
+// next morning's 10:00 tick and reaches its 4h duration only at 11:00.
+// A tick that lands before the window opened counts nothing, and a nil
+// window counts nothing without reaching for a record that isn't there.
+func TestWindowCountedHours_CountsInTheZoneTheLoaderResolved(t *testing.T) {
+	zone := time.FixedZone("window-test", -5*3600)
+	d := &Dispatcher{
+		delegationTz: TzLoader{
+			Local:           func() *time.Location { return zone },
+			LocaltimeExists: func() bool { return true },
+		},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 10, 0, 0, 0, zone)},
+	}
+	w := &ObjectionWindow{
+		OpenedAt:        time.Date(2026, 12, 28, 19, 0, 0, 0, zone),
+		CountedDuration: 4 * time.Hour,
+		State:           WindowStateOpen,
+	}
+	if got := d.countedElapsed(w); got != 3*time.Hour {
+		t.Errorf("countedElapsed at the 10:00 tick = %s, want 3h: the evening hour plus the morning so far", got)
+	}
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, zone)}
+	if got := d.countedElapsed(w); got != 4*time.Hour {
+		t.Errorf("countedElapsed at the 11:00 tick = %s, want 4h: the window reached its counted duration across the night (SC-006)", got)
+	}
+	if w.TZFallbackUTC {
+		t.Error("TZFallbackUTC = true, want false: the zone resolved, so the count never fell back")
+	}
+	d.delegationClock = fixedClock{now: w.OpenedAt.Add(-time.Hour)}
+	if got := d.countedElapsed(w); got != 0 {
+		t.Errorf("countedElapsed at a tick before the window opened = %s, want 0", got)
+	}
+	if got := d.countedElapsed(nil); got != 0 {
+		t.Errorf("countedElapsed(nil) = %s, want 0: no record to measure", got)
+	}
+}
+
+// TestWindowCountedHours_UndeterminedZoneCountsInUTCAndRecordsIt pins
+// R-07's undetermined-zone rule at the evaluation (FR-010, data-model.md
+// ObjectionWindow.tzFallbackUTC): a machine whose zone could not be
+// determined does not stall the window — counting proceeds in UTC — and
+// the record carries the fallback so it stays auditable. The flag is
+// sticky: once a window counted under UTC it keeps saying so, and a later
+// evaluation whose zone resolved counts in that zone without erasing the
+// audit.
+func TestWindowCountedHours_UndeterminedZoneCountsInUTCAndRecordsIt(t *testing.T) {
+	d := &Dispatcher{
+		delegationTz: TzLoader{
+			Local:           func() *time.Location { return time.UTC },
+			LocaltimeExists: func() bool { return false },
+		},
+		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, time.UTC)},
+	}
+	w := &ObjectionWindow{OpenedAt: time.Date(2026, 12, 28, 19, 0, 0, 0, time.UTC)}
+	if got := d.countedElapsed(w); got != 4*time.Hour {
+		t.Errorf("countedElapsed under an undetermined zone = %s, want 4h: counting proceeds in UTC", got)
+	}
+	if !w.TZFallbackUTC {
+		t.Error("TZFallbackUTC = false, want true: the count fell back to UTC and the record must say so")
+	}
+	// A later evaluation whose zone resolved counts in that zone — read
+	// live each tick, like every other supervisor setting — and the flag
+	// stays: the window did count hours under UTC, and the audit of that
+	// is not the next evaluation's to erase.
+	zone := time.FixedZone("window-test", -5*3600)
+	d.delegationTz = TzLoader{
+		Local:           func() *time.Location { return zone },
+		LocaltimeExists: func() bool { return true },
+	}
+	if got := d.countedElapsed(w); got != 6*time.Hour {
+		t.Errorf("countedElapsed after the zone resolved = %s, want 6h: the same interval read in the resolved zone", got)
+	}
+	if !w.TZFallbackUTC {
+		t.Error("TZFallbackUTC = false after the zone resolved, want true: the fallback already counted and stays recorded")
+	}
+}
+
+// tickClock pins the Clock's two readings apart: what Now hands back and
+// what In returns in loc. The count ends on In's — the per-tick reading
+// whose Hour() names the local hour being counted (R-07) — so a count
+// that reached for Now instead lands on the wrong instant and fails.
+type tickClock struct {
+	now time.Time
+	in  time.Time
+}
+
+func (c tickClock) Now() time.Time                  { return c.now }
+func (c tickClock) In(loc *time.Location) time.Time { return c.in.In(loc) }
+
+var _ Clock = tickClock{}
+
+// TestWindowCountedHours_ReadsTheClocksTickReading pins which Clock
+// reading the count ends on: In's, never Now's — the seam T007 left for
+// exactly this reading — so the two halves of the Clock contract stay
+// distinct and a refactor that quietly swaps them fails here.
+func TestWindowCountedHours_ReadsTheClocksTickReading(t *testing.T) {
+	zone := time.FixedZone("window-test", -5*3600)
+	d := &Dispatcher{
+		delegationTz: TzLoader{
+			Local:           func() *time.Location { return zone },
+			LocaltimeExists: func() bool { return true },
+		},
+		delegationClock: tickClock{
+			now: time.Date(2026, 12, 28, 19, 30, 0, 0, zone), // 30 minutes of evening
+			in:  time.Date(2026, 12, 29, 11, 0, 0, 0, zone),  // 4 hours counted
+		},
+	}
+	w := &ObjectionWindow{OpenedAt: time.Date(2026, 12, 28, 19, 0, 0, 0, zone)}
+	if got := d.countedElapsed(w); got != 4*time.Hour {
+		t.Errorf("countedElapsed = %s, want 4h: the count ends on In's tick reading, not Now's 30 minutes", got)
+	}
+}
+
+// TestWindowZone_TheSystemLoaderStandsInForADispatcherBuiltWithoutOne
+// pins the loader's nil guard, the same stand-in windowClock gives the
+// Clock: a hand-built dispatcher — the shape every window unit test
+// builds — reads the OS zone through the system loader rather than
+// panicking on a zero TzLoader, and a loader with either probe unset
+// gets the same stand-in, the guard reading each probe. A fully-set
+// loader is used as-is, zone and flag together, and the day key reads
+// the zone half of the same answer.
+func TestWindowZone_TheSystemLoaderStandsInForADispatcherBuiltWithoutOne(t *testing.T) {
+	var d Dispatcher
+	if loc, _ := d.windowZone(); loc == nil {
+		t.Error("windowZone() on a hand-built dispatcher = nil zone, want the system loader's answer")
+	}
+	zone := time.FixedZone("window-test", -5*3600)
+	d.delegationTz = TzLoader{Local: func() *time.Location { return zone }}
+	if loc, _ := d.windowZone(); loc == nil {
+		t.Error("windowZone() over a half-set loader = nil, want the system stand-in, not a nil-probe panic")
+	}
+	d.delegationTz = TzLoader{
+		Local:           func() *time.Location { return time.UTC },
+		LocaltimeExists: func() bool { return false },
+	}
+	loc, fallback := d.windowZone()
+	if loc != time.UTC || !fallback {
+		t.Errorf("windowZone() = %v, %t, want UTC, true: the undetermined zone counts in UTC (R-07)", loc, fallback)
+	}
+	if got := d.delegationZone(); got != time.UTC {
+		t.Errorf("delegationZone() = %v, want the same zone the window counts in", got)
 	}
 }
