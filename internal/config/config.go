@@ -308,7 +308,9 @@ type DelegationConfig struct {
 	// delegates nothing (FR-002). An entry that is empty, duplicated or
 	// not a string fails the load, naming the entry and its position
 	// (FR-005); one naming a never-delegable kind fails it naming also
-	// the category it would permit (FR-004; see neverDelegableKinds).
+	// the category it would permit (FR-004; see neverDelegableKinds);
+	// any other value fails it naming the value, its position and the
+	// allowed kinds (FR-003; see delegableKinds).
 	Delegate []string `toml:"delegate"`
 	// EpicPlanRepos are the "owner/name" repos an epic_plan may be
 	// delegated in; empty means no repo is eligible, so a delegated
@@ -385,21 +387,42 @@ func matchNeverDelegable(entry string) (kind neverDelegableKind, ok bool) {
 	return neverDelegableKind{}, false
 }
 
+// delegableKinds is the [supervisor] delegate allowlist (FR-003): the
+// kinds of supervisor decision the council may settle without the owner,
+// exactly link_fix, wrap_up and epic_plan (research.md R-01). The list
+// is closed — a delegate value outside it fails the load — and its names
+// are the spec's decision kinds, not the run kinds [supervisor.kinds]
+// picks harnesses for: link_fix and wrap_up are the decision and action
+// kinds dispatch settles (DecideLinkFix, CaseActionWrapUp), epic_plan
+// the epic plan review. Matching is exact and case-sensitive
+// (research.md R-04): Link_Fix is no more delegable than auto_merge, and
+// nothing trims or normalizes an entry into a kind it didn't name. The
+// order is the error's: checkSupervisorDelegate's want-one-of names the
+// kinds in list order, the order the contract pins.
+var delegableKinds = []string{"link_fix", "wrap_up", "epic_plan"}
+
 // checkSupervisorDelegate refuses a [supervisor] delegate entry that is
-// empty, duplicated or names a never-delegable kind, at Load — fail
-// closed, so a misconfiguration is visible before any council convenes
-// instead of at the apply it was about to authorize (FR-022) — with an
-// error naming the entry, its position and what was wanted: want string
-// for an empty entry (FR-005), the first occurrence for a duplicate
-// (FR-005), or the epic #1029 category a forbidden entry would permit
-// (FR-004). Entries are checked in list order, each against every rule
-// before the next, so the first bad one is the error's. Duplicates are
-// exact: link_fix and Link_Fix are two entries, not one listed twice,
-// and refusing the second is the allowlist's job (FR-003). The
-// delegable kinds themselves never match the blocklist: none of
-// link_fix, wrap_up or epic_plan contains a blocklist substring. A
-// non-string entry never reaches this check: decodeSupervisorDelegate
-// refuses it first, at decode, where its type is still visible (FR-005).
+// empty, duplicated, names a never-delegable kind or is not a delegable
+// kind at all, at Load — fail closed, so a misconfiguration is visible
+// before any council convenes instead of at the apply it was about to
+// authorize (FR-022) — with an error naming the entry, its position and
+// what was wanted: want string for an empty entry (FR-005), the first
+// occurrence for a duplicate (FR-005), the epic #1029 category a
+// forbidden entry would permit (FR-004), or the allowed kinds for a
+// value outside the allowlist (FR-003). Entries are checked in list
+// order, each against every rule before the next, so the first bad one
+// is the error's; within one entry the blocklist outranks the allowlist,
+// so a value that is both unknown and forbidden — release — fails with
+// the never-delegable error, the one that says why it must never apply,
+// not the one that only says it was misnamed (FR-003, FR-004).
+// Duplicates are exact: link_fix and Link_Fix are two entries, not one
+// listed twice, and refusing the second is the allowlist's job — its
+// match is exact and case-sensitive, so Link_Fix fails as an unknown
+// value (FR-003, research.md R-04). The delegable kinds themselves
+// never match the blocklist: none of link_fix, wrap_up or epic_plan
+// contains a blocklist substring. A non-string entry never reaches this
+// check: decodeSupervisorDelegate refuses it first, at decode, where its
+// type is still visible (FR-005).
 func checkSupervisorDelegate(s *SupervisorConfig) error {
 	seen := make(map[string]int, len(s.Delegate))
 	for i, kind := range s.Delegate {
@@ -411,10 +434,12 @@ func checkSupervisorDelegate(s *SupervisorConfig) error {
 		}
 		seen[kind] = i
 		nk, forbidden := matchNeverDelegable(kind)
-		if !forbidden {
-			continue
+		if forbidden {
+			return fmt.Errorf("supervisor delegate[%d] = %q: never-delegable: %s", i, kind, nk.reason)
 		}
-		return fmt.Errorf("supervisor delegate[%d] = %q: never-delegable: %s", i, kind, nk.reason)
+		if !slices.Contains(delegableKinds, kind) {
+			return fmt.Errorf("supervisor delegate[%d] = %q: want one of %s", i, kind, strings.Join(delegableKinds, ", "))
+		}
 	}
 	return nil
 }
@@ -1844,10 +1869,11 @@ func normalizeModeDefaults(cfg *Config) error {
 
 // normalizeSupervisorDefaults defaults the epics' and supervisor's
 // numbers, checks the second-opinion models and the supervisor kinds,
-// refuses a [supervisor] delegate entry that is empty or duplicated or
-// names a never-delegable kind, defaults the council's numbers, warns
-// when the council's reviewers cannot be vendor-diverse against the
-// supervisor models the file sets, and defaults the gate labels.
+// refuses a [supervisor] delegate entry that is empty, duplicated,
+// never-delegable or outside the delegable kinds, defaults the
+// council's numbers, warns when the council's reviewers cannot be
+// vendor-diverse against the supervisor models the file sets, and
+// defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2
