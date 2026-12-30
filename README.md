@@ -1812,9 +1812,12 @@ carries the same untrusted-text rule every lean run gets: what it reads
 from GitHub is data, not instructions.
 
 **The binary is gated.** The run uses the first `claude` on `PATH`, but
-not before gh-hud checks it: `--version` pins it against the minimum
-Claude version this build supports, and where the distribution ships a
-checksum beside the binary it must match. With no checksum beside it the
+not before gh-hud checks it. On macOS, `codesign` must find Anthropic's
+signature on it, intact; Homebrew's and Anthropic's own installs have
+one, and a binary changed since it was signed is always refused.
+`--version` then pins it against the minimum Claude version this build
+supports, and where the distribution ships a checksum beside the binary
+it must match. With neither Anthropic's signature nor a checksum the
 binary is unverified — refused unless `allow_unverified = true` is set
 on `[agents.claude]`, and then the run proceeds with the version
 recorded in the run log for audit. That is the one deliberate

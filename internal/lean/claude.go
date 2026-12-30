@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,7 +288,11 @@ var checksumShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // SupervisorBinary gates the claude binary a Claude supervisor run would
 // exec, and returns its path and version. It resolves through Binary —
-// the hub PATH's trust boundary, documented there — runs `--version`
+// the hub PATH's trust boundary, documented there — and on macOS checks
+// the code signature before anything runs: Anthropic's own verifies the
+// binary, a broken one is refused with nothing that can bypass it, and
+// none, or someone else's, leaves it unverified (signedByAnthropic). It
+// then runs `--version`
 // under a scrubbed env (the binary isn't trusted yet, so it gets none of
 // the hub's model keys), and pins what it printed against
 // MinClaudeVersion: older is refused, unbypassably (FR-002). Then, where
@@ -296,8 +301,8 @@ var checksumShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // match the binary's hash, and a failed check is refused with nothing
 // that can bypass it either. No claude distribution ships sigstore
 // provenance beside the binary today; one that starts to must extend
-// this gate rather than ride the unverified path. With neither material
-// present the binary is unverified: refused unless allowUnverified
+// this gate rather than ride the unverified path. With no signature and
+// no checksum the binary is unverified: refused unless allowUnverified
 // ([agents.claude] allow_unverified) is set, and then the run proceeds
 // with the version this returns recorded in the run log for audit — the
 // one deliberate unverified exec the hub allows.
@@ -310,6 +315,10 @@ func SupervisorBinary(ctx context.Context, allowUnverified bool) (string, string
 	// Ready, whose probe this matches in spirit.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	signed, err := signedByAnthropic(ctx, bin)
+	if err != nil {
+		return "", "", err
+	}
 	cmd := exec.CommandContext(ctx, bin, "--version")
 	cmd.Env = Env(os.Environ())
 	out, err := cmd.Output()
@@ -327,10 +336,53 @@ func SupervisorBinary(ctx context.Context, allowUnverified bool) (string, string
 	if err != nil {
 		return "", "", err
 	}
-	if !present && !allowUnverified {
-		return "", "", fmt.Errorf("claude %s is unverified (no checksum beside it); set [agents.claude] allow_unverified to run it anyway", bin)
+	if !signed && !present && !allowUnverified {
+		return "", "", fmt.Errorf("claude %s is unverified (no Anthropic signature, no checksum beside it); set [agents.claude] allow_unverified to run it anyway", bin)
 	}
 	return bin, version, nil
+}
+
+// codesignPath is macOS's signature checker, by its full path so PATH
+// can't choose it; "" where the platform has none. A var for tests.
+var codesignPath = func() string {
+	if runtime.GOOS == "darwin" {
+		return "/usr/bin/codesign"
+	}
+	return ""
+}()
+
+// anthropicRequirement is the code requirement Claude Code's macOS
+// binary meets: its identifier, signed with a Developer ID certificate
+// (the two field checks) that Apple issued to Anthropic's team.
+const anthropicRequirement = `anchor apple generic and identifier "com.anthropic.claude-code"` +
+	` and certificate 1[field.1.2.840.113635.100.6.2.6] exists` +
+	` and certificate leaf[field.1.2.840.113635.100.6.1.13] exists` +
+	` and certificate leaf[subject.OU] = "Q6L2SF6YDW"`
+
+// signedByAnthropic says whether bin carries Anthropic's code signature
+// and still matches it. False with no error is a binary with no
+// signature, or a sound one that isn't Anthropic's (codesign's exit 3):
+// unverified, which the caller decides about. Anything else, a binary
+// changed since it was signed above all, is an error. codesign's output
+// names the file and is never echoed.
+func signedByAnthropic(ctx context.Context, bin string) (bool, error) {
+	if codesignPath == "" {
+		return false, nil
+	}
+	cmd := exec.CommandContext(ctx, codesignPath, "--verify", "--strict", "-R="+anthropicRequirement, bin) //nolint:gosec // fixed tool and requirement; bin is the path Binary resolved
+	cmd.Env = append(Env(os.Environ()), "LC_ALL=C")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false, fmt.Errorf("check the signature of claude %s: %w", bin, err)
+	}
+	if exit.ExitCode() == 3 || bytes.Contains(out, []byte("code object is not signed at all")) {
+		return false, nil
+	}
+	return false, fmt.Errorf("claude %s has a signature that doesn't verify: the binary may have been changed since it was signed", bin)
 }
 
 // parseVersion reads a `claude --version` reply: the first
