@@ -1238,19 +1238,32 @@ func TestWindowDecision_RendersTheOwnersAct(t *testing.T) {
 // TestApproveObjectionWindow_AppliesThePlanAtOnce holds FR-012's first
 // exit whole: an open window the owner approves applies its plan
 // immediately — counted hours or not — and every record the act touches
-// says so, in one motion. The epic is the apply's target (ApproveEpic's
-// own path: the plan approved, the epic set going); the window is the
-// hold being lifted (state approved, the act recorded with who and
-// when); the settlement is the 258 entry the apply owes — the council
-// settled it, as an applied, on the case the window's plan names, with
-// the applied decision carrying the delegated kind — and all three
-// commit together. Delete the apply, the flip or the settlement and a
-// check fails.
+// says so, in one motion. The zone is pinned (the count reads it, and a
+// test never reads the machine's), so the fixture means the same thing
+// everywhere: the window opened 19:00 the evening before, and the
+// approve lands at 9:15 the next morning with 2h15m counted — short of
+// the 4h — pinning spec US3 #3's even-though leg before the act. An
+// approve that waited for the elapse fails the count assert before it
+// ever applies. The epic is the apply's target (ApproveEpic's own path:
+// the plan approved, the epic set going); the window is the hold being
+// lifted (state approved, the act recorded with who and when); the
+// settlement is the 258 entry the apply owes — the council settled it,
+// as an applied, on the case the window's plan names, with the applied
+// decision carrying the delegated kind — and all three commit together.
+// Delete the apply, the flip or the settlement and a check fails.
 func TestApproveObjectionWindow_AppliesThePlanAtOnce(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	at := time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	at := time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC) // 2h15m counted: the evening hour plus the morning so far
 	d.delegationClock = fixedClock{now: at}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+
+	// Spec US3 #3's even-though leg, pinned before the act: the window has
+	// not yet counted its duration at this tick, and the approve applies
+	// anyway — immediately, not once the count ran out.
+	if got := d.countedElapsed(&w); got >= w.CountedDuration {
+		t.Fatalf("countedElapsed at the approve = %s, want short of the window's %s: the plan applies before the elapse (spec US3 #3)", got, w.CountedDuration)
+	}
 
 	if err := d.ApproveObjectionWindow(w.ID, "owner"); err != nil {
 		t.Fatalf("approve %s: %v", w.ID, err)
