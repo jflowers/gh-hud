@@ -1125,6 +1125,62 @@ func TestLoadSupervisorObjectionWindow(t *testing.T) {
 	}
 }
 
+// FR-025's precedence warning: a [supervisor] mode = "act" set beside a
+// non-empty delegate warns, exactly once and naming both keys, that
+// delegate governs and mode act is ignored; every other combination
+// stays silent — act alone is the all-or-nothing behavior it always was
+// (the backward compatibility the spec keeps mode for), propose beside
+// delegate is the delegation opt-in itself, and an empty delegate is no
+// delegation at all (FR-002). The warning rewrites nothing: mode act
+// stays act and the list stays as written, because a reload that empties
+// delegate reverts to act's old behavior — mode must survive the warning
+// it lost by.
+func TestLoadSupervisorDelegate_ModeActPrecedence(t *testing.T) {
+	load := func(body string) (*Config, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct {
+		name string
+		toml string
+		want []string // nil wants no warnings
+	}{
+		{"act beside delegate", "[supervisor]\nmode = \"act\"\ndelegate = [\"link_fix\"]\n",
+			[]string{"config: [supervisor]: delegate governs, mode act ignored"}},
+		{"act beside every delegable kind", "[supervisor]\nmode = \"act\"\ndelegate = [\"link_fix\", \"wrap_up\", \"epic_plan\"]\n",
+			[]string{"config: [supervisor]: delegate governs, mode act ignored"}},
+		{"act alone", "[supervisor]\nmode = \"act\"\n", nil},
+		{"act beside an empty delegate", "[supervisor]\nmode = \"act\"\ndelegate = []\n", nil},
+		{"propose beside delegate", "[supervisor]\nmode = \"propose\"\ndelegate = [\"link_fix\"]\n", nil},
+		{"unset mode beside delegate", "[supervisor]\ndelegate = [\"link_fix\"]\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := load(tc.toml)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if !slices.Equal(cfg.Warnings, tc.want) {
+				t.Errorf("warnings = %q, want %q", cfg.Warnings, tc.want)
+			}
+		})
+	}
+	// The warning rewrites nothing: mode act stays act and the delegate
+	// list stays as written, the shape a later reload that empties
+	// delegate needs to revert to act's all-or-nothing behavior — the
+	// keys the warning is about keep their meaning (FR-025, R-02).
+	cfg, err := load("[supervisor]\nmode = \"act\"\ndelegate = [\"link_fix\", \"wrap_up\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Supervisor.Mode != "act" || !slices.Equal(cfg.Supervisor.Delegate, []string{"link_fix", "wrap_up"}) {
+		t.Errorf("warning rewrote the config: mode %q delegate %v, want act and the list as written",
+			cfg.Supervisor.Mode, cfg.Supervisor.Delegate)
+	}
+}
+
 // [supervisor.kinds.<kind>] picks the harness and model per kind of
 // supervisor run (supervisor-claude-backend-FR-001): a kind left unset
 // keeps today's behavior, agent must be exactly "claude" or "opencode"
