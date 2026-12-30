@@ -416,7 +416,7 @@ func (d *Dispatcher) ApproveObjectionWindow(id, actor string) error {
 	}
 	w.State = WindowStateApproved
 	w.Decision = windowDecision("approve", actor, d.windowClock().Now())
-	d.recordWindowSettlementLocked(*w)
+	d.recordWindowSettlementLocked(*w, fmt.Sprintf("approved epic %s's plan %s (window %s)", w.EpicRef, w.PlanHash, w.ID))
 	return nil
 }
 
@@ -447,18 +447,74 @@ func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
 	return nil
 }
 
+// EvaluateObjectionWindows is the tick's half of the window (FR-013, spec
+// US3 #6): the pass every hub refresh runs over the open windows. A
+// window whose counted time has reached its CountedDuration with no
+// objection has elapsed, and the plan it holds applies on the evaluation
+// that observes it — the open ──► elapsed ──► applied leg of
+// data-model.md's state transitions, the exit nobody has to ask for. No
+// timer goroutine drives it: the hub's existing refresh is the tick, so
+// the polling budget is reused (research.md R-07), and each window's
+// count is read fresh off the injected Clock, so a tick observes whatever
+// the clock says the moment it lands. The apply is ApproveEpic's own,
+// run in the same critical section (approveEpicLocked) so the epic, the
+// window and the settlement commit together — the same motion
+// ApproveObjectionWindow makes — and a guard that refuses leaves every
+// record untouched and the window open, fail closed: the next refresh
+// evaluates it again, and the owner's object stays the way out. A window
+// the owner objected to never applies (FR-013): its state is past open,
+// and the walk reads open windows alone. The elapse is not the owner's
+// act, so the window's Decision stays empty — the state itself is the
+// record. It answers one line per window that elapsed — the apply it
+// made, or the refusal that left it open — for the hub's log, and
+// nothing for the windows still counting. The return is nil for a
+// follower, which never writes the owner's state: the windows live in
+// the owner's process alone.
+func (d *Dispatcher) EvaluateObjectionWindows() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return nil // a follower never writes the owner's state
+	}
+	var msgs []string
+	for i := range d.objectionWindows {
+		w := &d.objectionWindows[i]
+		if w.State != WindowStateOpen {
+			continue
+		}
+		if d.countedElapsed(w) < w.CountedDuration {
+			continue
+		}
+		if err := d.approveEpicLocked(w.EpicRef, w.PlanHash); err != nil {
+			msgs = append(msgs, fmt.Sprintf("objection window %s elapsed with no objection but its apply was refused: %v", w.ID, err))
+			continue
+		}
+		w.State = WindowStateElapsed
+		d.recordWindowSettlementLocked(*w, fmt.Sprintf("applied epic %s's plan %s after its objection window elapsed (window %s)", w.EpicRef, w.PlanHash, w.ID))
+		msgs = append(msgs, fmt.Sprintf("applied %s's plan %s: objection window %s elapsed with no objection", w.EpicRef, w.PlanHash, w.ID))
+	}
+	return msgs
+}
+
 // recordWindowSettlementLocked settles a window's apply into the durable
 // log (specs/258): the council settled it — its agreed verdict is what
-// applied, the owner's approve the trigger — so SettledByCouncil pairs
-// with SettlementApplied, the pairing FR-004 fixes. The case is the
-// window's plan under the delegated kind — kind|repo|planHash, the
-// shape the log's identity gate requires — not the window's own
-// camelCase id, which stays the CLI's handle alone; the two share repo
-// and plan hash, so a reader joins them. No proposal frames it yet: nil
-// Proposal is the entry for a settlement nothing framed, and Applied
-// carries the decision the apply put in force — the plan's approval on
-// the epic the window holds. d.mu is held.
-func (d *Dispatcher) recordWindowSettlementLocked(w ObjectionWindow) {
+// applied, whichever exit pulled the trigger — so SettledByCouncil pairs
+// with SettlementApplied, the pairing FR-004 fixes. summary is the
+// applied decision's own account of that trigger — the owner's approve,
+// or the window that elapsed unopposed — because the pairing records
+// who settled and how while the summary keeps the exit a reader of
+// history can tell apart. The case is the window's plan under the
+// delegated kind — kind|repo|planHash, the shape the log's identity
+// gate requires — not the window's own camelCase id, which stays the
+// CLI's handle alone; the two share repo and plan hash, so a reader
+// joins them. No proposal frames it yet: nil Proposal is the entry for
+// a settlement nothing framed, and Applied carries the decision the
+// apply put in force — the plan's approval on the epic the window
+// holds. d.mu is held.
+func (d *Dispatcher) recordWindowSettlementLocked(w ObjectionWindow, summary string) {
 	c := Case{
 		ID:    caseID(CaseKind(delegatedKindEpicPlan), w.Repo, w.PlanHash),
 		Kind:  CaseKind(delegatedKindEpicPlan),
@@ -468,7 +524,7 @@ func (d *Dispatcher) recordWindowSettlementLocked(w ObjectionWindow) {
 	applied := Decision{
 		Case:    c.ID,
 		Kind:    DecisionKind(delegatedKindEpicPlan),
-		Summary: fmt.Sprintf("approved epic %s's plan %s (window %s)", w.EpicRef, w.PlanHash, w.ID),
+		Summary: summary,
 		Decided: d.windowClock().Now(),
 	}
 	if rerr := d.recordDecisionLocked(DecisionSettlement{

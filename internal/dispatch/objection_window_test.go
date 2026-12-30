@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1429,5 +1430,258 @@ func TestWindowExits_FollowerRefuses(t *testing.T) {
 	}
 	if got, _ := windowInStore(follower, w.ID); got != w {
 		t.Errorf("the follower's window moved: %+v, want %+v", got, w)
+	}
+}
+
+// The elapse evaluation (FR-013, spec US3 #6): the tick every hub refresh
+// runs over the open windows — EvaluateObjectionWindows, wired into the
+// hub's fetch — is the window's third exit, the one nobody has to ask
+// for. The exits' fixture seeds the window open at 19:00 UTC, so on the
+// injected clock a tick at 11:00 the next morning has counted the
+// evening hour plus the morning's three: 4h, the window's whole
+// duration. The zone is pinned per test — the count reads it, and a
+// test never reads the machine's (constitution VI) — UTC and determined,
+// so no fallback flag and the arithmetic stays legible.
+
+// TestEvaluateObjectionWindows_AppliesTheElapsedPlan holds FR-013 whole:
+// a window whose counted time has run its duration with no objection
+// applies its plan on the tick that observes it, in one motion — the
+// open ──► elapsed ──► applied leg of data-model.md's state transitions.
+// The epic is the apply's target (ApproveEpic's own path); the window is
+// the hold expiring — state elapsed, Decision empty, the elapse not the
+// owner's act and the state itself the record; the settlement is the 258
+// entry every delegated apply owes — the council settled it, as an
+// applied, on the case the window's plan names, with the applied
+// decision carrying the delegated kind and a summary that says the
+// window elapsed, not that anyone approved. The tick answers the one
+// line the hub logs. Delete the compare, the apply, the flip or the
+// settlement and a check fails.
+func TestEvaluateObjectionWindows_AppliesTheElapsedPlan(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	at := time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC) // 4h counted: 19→20 the evening before, 08→11 the morning after
+	d.delegationClock = fixedClock{now: at}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+
+	msgs := d.EvaluateObjectionWindows()
+	wantLine := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
+	if !slices.Equal(msgs, []string{wantLine}) {
+		t.Errorf("lines = %q, want the one apply", msgs)
+	}
+	got, ok := windowInStore(d, w.ID)
+	if !ok || got.State != WindowStateElapsed {
+		t.Fatalf("window = %+v, want elapsed", got)
+	}
+	if got.Decision != "" {
+		t.Errorf("Decision = %q, want empty: the elapse is not the owner's act", got.Decision)
+	}
+	e, ok := epicInStore(d, w.EpicRef)
+	if !ok || e.Approved == nil || e.ApprovedPlan != w.PlanHash || e.State != epic.StateApproved {
+		t.Errorf("epic = %+v, want plan %s approved", e, w.PlanHash)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the window's settlement: %+v", len(entries), entries)
+	}
+	e0 := entries[0]
+	if want := caseID(CaseKind(delegatedKindEpicPlan), w.Repo, w.PlanHash); e0.CaseID != want || e0.Kind != CaseKind(delegatedKindEpicPlan) {
+		t.Errorf("entry case = %s (%s), want %s: the window's plan under the delegated kind, not the window's own id", e0.CaseID, e0.Kind, want)
+	}
+	if e0.SettledBy != SettledByCouncil || e0.Settlement != SettlementApplied {
+		t.Errorf("entry = settled by %s as %s, want %s as %s", e0.SettledBy, e0.Settlement, SettledByCouncil, SettlementApplied)
+	}
+	if e0.Proposal != nil {
+		t.Errorf("entry proposal = %+v, want none: no proposal framed the window", e0.Proposal)
+	}
+	if e0.Applied == nil || e0.Applied.Kind != DecisionKind(delegatedKindEpicPlan) || e0.Applied.Case != e0.CaseID {
+		t.Errorf("applied = %+v, want the %s decision on %s", e0.Applied, delegatedKindEpicPlan, e0.CaseID)
+	}
+	if want := fmt.Sprintf("applied epic %s's plan %s after its objection window elapsed (window %s)", w.EpicRef, w.PlanHash, w.ID); e0.Applied != nil && e0.Applied.Summary != want {
+		t.Errorf("applied summary = %q, want %q", e0.Applied.Summary, want)
+	}
+	if e0.Applied != nil && !e0.Applied.Decided.Equal(at) {
+		t.Errorf("applied decided at %s, want the clock's %s", e0.Applied.Decided, at)
+	}
+}
+
+// TestEvaluateObjectionWindows_UnelapsedWindowKeepsCounting pins the
+// tick's quiet half: a window still short of its duration — 3h counted
+// of 4, the morning tick before the last hour — applies nothing, settles
+// nothing, says nothing, and moves not a field: the hold stands exactly
+// as it opened, waiting for the owner or the next hour.
+func TestEvaluateObjectionWindows_UnelapsedWindowKeepsCounting(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+
+	msgs := d.EvaluateObjectionWindows()
+	if len(msgs) != 0 {
+		t.Errorf("lines = %q, want none: 3h of 4 counted", msgs)
+	}
+	if got, ok := windowInStore(d, w.ID); !ok || got != w {
+		t.Errorf("window = %+v, want the seeded one untouched: %+v", got, w)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the tick applied the plan anyway: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the tick settled something: %+v", entries)
+	}
+}
+
+// TestEvaluateObjectionWindows_SettledWindowsNeverApply holds FR-013's
+// other half from the tick's side: the walk reads open windows alone, so
+// a window past its exits — objected above all, the owner's answer the
+// elapse must never override, but approved and elapsed too, both already
+// applied — is never applied again. Nothing moves, nothing settles, and
+// the tick has no line for a settled window.
+func TestEvaluateObjectionWindows_SettledWindowsNeverApply(t *testing.T) {
+	for _, state := range []WindowState{WindowStateObjected, WindowStateApproved, WindowStateElapsed} {
+		t.Run(string(state), func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+			w := withWindowAndEpic(d, state, "1a2b3c4d")
+
+			if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
+				t.Errorf("lines = %q, want none: a settled window is not the tick's to take", msgs)
+			}
+			if got, ok := windowInStore(d, w.ID); !ok || got != w {
+				t.Errorf("window = %+v, want the seeded one untouched: %+v", got, w)
+			}
+			if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+				t.Errorf("the tick applied a settled window's plan: %+v", e)
+			}
+			if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+				t.Errorf("the tick settled something: %+v", entries)
+			}
+		})
+	}
+}
+
+// TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen holds the
+// tick's fail-closed half: the apply is ApproveEpic's own — here over a
+// plan that changed underneath the window — and a guard that refuses
+// settles nothing. The window stays open with no decision recorded, the
+// epic stays unapproved and the log stays empty; the tick answers the
+// refusal so the owner can reread, object, or let the next refresh try
+// again — which it does, the count standing met: the retry is the
+// evaluation's own, one line per refresh until someone answers.
+func TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	w := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
+
+	wantLine := "objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: acme/app#7's plan changed (now deadbeef): look at it again"
+	for tick := 1; tick <= 2; tick++ {
+		if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
+			t.Fatalf("tick %d lines = %q, want the one refusal", tick, msgs)
+		}
+	}
+	if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" {
+		t.Errorf("window = %+v, want still open with no decision", got)
+	}
+	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+		t.Errorf("the refused tick applied anyway: %+v", e)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the refused tick settled something: %+v", entries)
+	}
+}
+
+// TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk pins the
+// walk's independence: each window evaluates on its own, so a window
+// whose apply refuses — the plan changed underneath it — cannot hold the
+// ones behind it. The registry order puts the refused window first, so a
+// walk that returned on the refusal instead of continuing would leave
+// the second window's plan unapplied and its line unsaid.
+func TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	stuck := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
+
+	// A second window over a second epic, after the stuck one in the
+	// registry, whose plan still matches what it holds.
+	d.mu.Lock()
+	d.epics = append(d.epics, epic.Epic{
+		Ref:       "acme/app#8",
+		Title:     "The other epic",
+		State:     epic.StatePlanned,
+		CheckedAt: time.Now(),
+		Plan:      &epic.Plan{ID: "f00dcafe", Nodes: []epic.Node{node(1, epic.NodeReady)}},
+	})
+	free := ObjectionWindow{
+		ID:              objectionWindowID("acme/app", "f00dcafe"),
+		EpicRef:         "acme/app#8",
+		Repo:            "acme/app",
+		PlanHash:        "f00dcafe",
+		OpenedAt:        time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC),
+		CountedDuration: 4 * time.Hour,
+		State:           WindowStateOpen,
+	}
+	d.objectionWindows = append(d.objectionWindows, free)
+	d.mu.Unlock()
+
+	want := []string{
+		"objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: acme/app#7's plan changed (now deadbeef): look at it again",
+		"applied acme/app#8's plan f00dcafe: objection window epicPlan|acme/app|f00dcafe elapsed with no objection",
+	}
+	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, want) {
+		t.Fatalf("lines = %q, want the refusal then the apply", msgs)
+	}
+	if got, _ := windowInStore(d, stuck.ID); got.State != WindowStateOpen {
+		t.Errorf("the stuck window = %s, want still open", got.State)
+	}
+	if got, _ := windowInStore(d, free.ID); got.State != WindowStateElapsed {
+		t.Errorf("the free window = %s, want elapsed", got.State)
+	}
+	if e, _ := epicInStore(d, stuck.EpicRef); e.Approved != nil {
+		t.Errorf("the stuck window's epic applied: %+v", e)
+	}
+	if e, _ := epicInStore(d, free.EpicRef); e.Approved == nil || e.ApprovedPlan != "f00dcafe" {
+		t.Errorf("the free window's epic = %+v, want plan f00dcafe approved", e)
+	}
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want only the free window's settlement: %+v", len(entries), entries)
+	}
+	if want := caseID(CaseKind(delegatedKindEpicPlan), free.Repo, free.PlanHash); entries[0].CaseID != want {
+		t.Errorf("entry case = %s, want %s", entries[0].CaseID, want)
+	}
+}
+
+// TestEvaluateObjectionWindows_FollowerNeverApplies holds the tick's
+// ownership half: a gh-hud that doesn't own dispatch never settles a
+// window on its own tick — the windows live in the owner's process
+// alone, so the follower's evaluation answers nothing and moves nothing,
+// even with its clock sitting past the window's elapse.
+func TestEvaluateObjectionWindows_FollowerNeverApplies(t *testing.T) {
+	dir := t.TempDir()
+	owner, err := New(Options{Root: t.TempDir(), StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := owner.Owner(); !ok {
+		t.Fatal("the first dispatcher does not own dispatch")
+	}
+	follower, err := New(Options{Root: t.TempDir(), StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	follower.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	follower.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	w := withWindowAndEpic(follower, WindowStateOpen, "1a2b3c4d")
+
+	if msgs := follower.EvaluateObjectionWindows(); len(msgs) != 0 {
+		t.Errorf("the follower's tick answered %q, want nothing", msgs)
+	}
+	if got, _ := windowInStore(follower, w.ID); got != w {
+		t.Errorf("the follower's window moved: %+v, want %+v", got, w)
+	}
+	if e, _ := epicInStore(follower, w.EpicRef); e.Approved != nil {
+		t.Errorf("the follower's tick applied something: %+v", e)
 	}
 }
