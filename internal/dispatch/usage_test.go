@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -298,4 +299,105 @@ func TestRunsCarryUsage(t *testing.T) {
 	if len(runs) != 1 || runs[0].Usage == nil || *runs[0].Usage != u {
 		t.Fatalf("runs[0].Usage = %+v, want %+v", runs[0].Usage, u)
 	}
+}
+
+// TestUsageSession_V2Exports pins task 4.1's decoder on the pinned v2
+// corpus: every captured scenario sums into the same RunUsage the v1
+// walk produces, the subagent tool's child session is queued while the
+// question tool's never is, an id only state.input carries is not handed
+// to an export, and a shape neither major claims is refused (FR-009),
+// never misparsed.
+func TestUsageSession_V2Exports(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		fixture  string
+		want     RunUsage
+		children []string
+	}{
+		{"ok", "opencode-v2-export-ok.json", RunUsage{Input: 120, Output: 30, Steps: 1, Sessions: 1}, nil},
+		{"provider error", "opencode-v2-export-error.json", RunUsage{Steps: 1, Sessions: 1}, nil},
+		{"subagent", "opencode-v2-export-subagent.json",
+			RunUsage{Input: 230, Output: 52, Steps: 3, ToolCalls: 1, Sessions: 1},
+			[]string{"ses_d3c1f73d4ffe2Ro1CMxYoMMxxd"}},
+		{"child", "opencode-v2-export-child.json",
+			RunUsage{Input: 70, Output: 18, Steps: 2, ToolCalls: 1, Sessions: 1}, nil},
+		{"cancelled question", "opencode-v2-export-question.json",
+			RunUsage{Input: 90, Output: 25, Steps: 2, ToolCalls: 1, Sessions: 1}, nil},
+		{"invalid child id", "opencode-v2-export-invalid-id.json",
+			RunUsage{Input: 250, Output: 57, Steps: 4, ToolCalls: 2, Sessions: 1},
+			[]string{"ses_d3c1f61b3ffe7H32KIHCLBr437"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := &RunUsage{}
+			children, err := u.add(v2ExportText(t, c.fixture))
+			if err != nil {
+				t.Fatalf("add(%s): %v", c.fixture, err)
+			}
+			if *u != c.want {
+				t.Errorf("usage = %+v, want %+v", *u, c.want)
+			}
+			if !slices.Equal(children, c.children) {
+				t.Errorf("children = %v, want %v", children, c.children)
+			}
+		})
+	}
+	// FR-009 through the usage path: the discriminators are shared, so
+	// the shape exportedSession refuses, add refuses too — the walk never
+	// sums a misparsed export.
+	if _, err := (&RunUsage{}).add(`{"messages":[{}]}`); !errors.Is(err, errUnknownShape) {
+		t.Errorf("add(unknown shape) = %v, want errUnknownShape", err)
+	}
+}
+
+// TestRunUsage_V2Walk: a v2 run's usage reaches through the walk — the
+// parent's export queues its subagent's session and the child's export
+// sums in (its cancelled question is no subagent), a child the export
+// can't read marks the sums partial, and a root in a shape neither
+// decoder knows yields no usage at all.
+func TestRunUsage_V2Walk(t *testing.T) {
+	parent := v2ExportText(t, "opencode-v2-export-subagent.json")
+	child := v2ExportText(t, "opencode-v2-export-child.json")
+
+	t.Run("parent and child", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		var read []string
+		d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
+			read = append(read, id)
+			if id == "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd" {
+				return child, nil
+			}
+			return "", fmt.Errorf("no session %s", id)
+		}
+		u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl", parent)
+		want := RunUsage{Input: 300, Output: 70, Steps: 5, ToolCalls: 2, Sessions: 2}
+		if u == nil || *u != want {
+			t.Fatalf("usage = %+v, want %+v", u, want)
+		}
+		if got := strings.Join(read, ","); got != "ses_d3c1f73d4ffe2Ro1CMxYoMMxxd" {
+			t.Errorf("sessions read %s, want the child once", got)
+		}
+	})
+
+	t.Run("unreadable child is partial", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		d.export = func(context.Context, Machine, string, string) (string, error) {
+			return "", errors.New("ssh lap1: no route to host")
+		}
+		u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl", parent)
+		want := RunUsage{Input: 230, Output: 52, Steps: 3, ToolCalls: 1, Sessions: 1, Partial: true}
+		if u == nil || *u != want {
+			t.Fatalf("usage = %+v, want %+v", u, want)
+		}
+	})
+
+	t.Run("unknown shape root yields no usage", func(t *testing.T) {
+		d := newTestDispatcher(t, "refuse")
+		d.export = func(context.Context, Machine, string, string) (string, error) {
+			t.Error("the walk exported a session whose root didn't parse")
+			return "", nil
+		}
+		if u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_d3c1f7428ffe7Nhz4kU5fVQ3Gl", `{"messages":[{}]}`); u != nil {
+			t.Fatalf("usage = %+v, want nil from an unknown shape", u)
+		}
+	})
 }

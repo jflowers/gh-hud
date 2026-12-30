@@ -156,48 +156,21 @@ func runUsageFromLean(u *lean.Usage) *RunUsage {
 	}
 }
 
-// usageSession is the slice of `opencode export` usage needs.
-type usageSession struct {
-	Messages []struct {
-		Info struct {
-			Role   string  `json:"role"`
-			Cost   float64 `json:"cost"`
-			Tokens *struct {
-				Input     int64 `json:"input"`
-				Output    int64 `json:"output"`
-				Reasoning int64 `json:"reasoning"`
-				Cache     struct {
-					Read  int64 `json:"read"`
-					Write int64 `json:"write"`
-				} `json:"cache"`
-			} `json:"tokens"`
-		} `json:"info"`
-		Parts []struct {
-			Type  string `json:"type"`
-			Tool  string `json:"tool"`
-			State struct {
-				Input struct {
-					Command string `json:"command"`
-				} `json:"input"`
-				Metadata struct {
-					SessionID string `json:"sessionId"`
-				} `json:"metadata"`
-			} `json:"state"`
-		} `json:"parts"`
-	} `json:"messages"`
-}
-
 // ripwireCommand matches a shell command that runs ripwire: the word
 // ripwire (or a path ending in /ripwire) where a command starts.
 var ripwireCommand = regexp.MustCompile(`(^|[;&|(]|\$\(|\b(?:exec|env|time|command)\s)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:\S*/)?ripwire(?:\s|$|[;&|)])`)
 
 // add sums one session's export into u and returns its subagent
-// sessions, in order.
+// sessions, in order. It decodes through exportedSession — the same
+// canonical view judgeSession reads — so both majors fold the same way
+// (design D3), and an id only state.input carries never reaches a child
+// export: normalizeV2 folds metadata alone, the same choice
+// childSessions makes for the outcome.
 func (u *RunUsage) add(out string) ([]string, error) {
 	if i := strings.Index(out, "{"); i > 0 {
 		out = out[i:] // tolerate login-shell noise before the JSON
 	}
-	var s usageSession
+	var s exportedSession
 	if err := json.Unmarshal([]byte(out), &s); err != nil {
 		return nil, fmt.Errorf("opencode export: %w", err)
 	}
@@ -224,8 +197,9 @@ func (u *RunUsage) add(out string) ([]string, error) {
 				u.RipwireCalls++
 			}
 			// Background subagents spend tokens too, so unlike
-			// childSessions this takes them.
-			if id := p.State.Metadata.SessionID; p.Tool == "task" && id != "" && !slices.Contains(children, id) {
+			// childSessions this takes them. isTaskTool spans both majors'
+			// tool names (design D4).
+			if id := p.State.Metadata.SessionID; isTaskTool(p.Tool) && id != "" && !slices.Contains(children, id) {
 				children = append(children, id)
 			}
 		}
