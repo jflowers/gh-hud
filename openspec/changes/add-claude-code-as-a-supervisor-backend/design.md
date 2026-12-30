@@ -142,9 +142,10 @@ argv, env and settings isolation
 The Claude path calls `lean.Args` /
 `lean.Env` and adds the supervisor's isolation:
 
-- `-p` with `--json-schema` and a schema for the
-  allowed answer (`link_fix` / `escalate`, and the
-  per-kind variants for release/epic/review).
+- `-p` with `--json-schema` and the text of a schema
+  for the case kind's answer (`link_fix` /
+  `escalate`). It is one flat object: the CLI refuses
+  a top-level `oneOf`. Other kinds pass none.
 - `lean.Env` scrubbing (model keys, endpoints,
   session settings, named tokens), plus explicit
   `gh` credentials: the harness sets `GH_TOKEN`
@@ -386,6 +387,5 @@ and old ones remain readable.
 
 None — the issue's Done-when list is explicit and
 the code references above ground the approach.
-Where a detail is still ambiguous (e.g. the exact
-`--json-schema` schema file location), it is
+Where a detail is still ambiguous, it is
 recorded as a task without blocking the design.

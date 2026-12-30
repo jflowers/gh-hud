@@ -32,10 +32,7 @@ import (
 )
 
 // prepareClaudeSupervisor lays out the Claude supervisor's config dir,
-// materializes the answer schema into it every time — so the path
-// SupervisorArgs hands --json-schema exists before the CLI reads it and
-// always holds what this build embeds — makes the work and runs dirs,
-// and resolves the run seam. The gate runs once per ask, not once per
+// makes the work and runs dirs, and resolves the run seam. The gate runs once per ask, not once per
 // attempt: SupervisorBinary pins the version and verifies what the
 // distribution ships (FR-002), and both attempts — the run and its one
 // retry — exec the same gated binary, so a binary swapped on disk
@@ -49,9 +46,6 @@ func (d *Dispatcher) prepareClaudeSupervisor(ctx context.Context, kind string) (
 	cfgDir, err = lean.SupervisorConfigDir(d.o().StateDir)
 	if err != nil {
 		return "", "", "", nil, &claudeFail{code: failIsolation, kind: kind, detail: err.Error()}
-	}
-	if werr := lean.WriteSupervisorFile(cfgDir, "schema.json", supervisorSchemaJSON); werr != nil {
-		return "", "", "", nil, &claudeFail{code: failIsolation, kind: kind, detail: "can't write the claude supervisor's answer schema: " + werr.Error()}
 	}
 	base := filepath.Join(d.o().StateDir, supervisorDir)
 	work = filepath.Join(base, "work")
@@ -90,7 +84,7 @@ func joinClaudeAttemptErr(aerr, claims, err error) error {
 // askClaudeAgent is askAgent's Claude half: the same shape — run, check,
 // one retry for a refused answer, both refusals kept (#1030) — pointed
 // at the gated claude exec through the supervisorClaudeRun seam, with
-// prepareClaudeSupervisor laying out the config dir, the schema and the
+// prepareClaudeSupervisor laying out the config dir and the
 // gate before any attempt runs. A malformed answer — no
 // result event, a failed run, a reply that isn't one JSON object, or —
 // where useSchema carried the Decision schema — one that doesn't match
@@ -135,7 +129,7 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 		// their own checks, so their runs carry no --json-schema and
 		// skip the schema validation — parity with the opencode half.
 		if useSchema {
-			spec.Schema = filepath.Join(cfgDir, "schema.json")
+			spec.Schema = string(supervisorSchemaJSON)
 		}
 		out, err := run(ctx, spec)
 		appendLog(logPath, out)
@@ -209,18 +203,17 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 }
 
 // claudeSupervisorSpec is one Claude supervisor run: supervisorSpec's
-// shape plus what the claude harness adds. Schema is the answer
-// schema's path in ConfigDir — materialized before the run, and empty
-// for the kinds whose answers have their own shapes (only the case
-// kind's Decision uses it) — and AllowUnverified carries
+// shape plus what the claude harness adds. Schema is the answer schema's
+// JSON text, empty for the kinds whose answers have their own shapes
+// (only the case kind's Decision uses it), and AllowUnverified carries
 // [agents.claude] allow_unverified to the binary gate (FR-002).
 type claudeSupervisorSpec struct {
 	Dir             string // working directory (empty)
-	ConfigDir       string // CLAUDE_CONFIG_DIR, holding schema.json and the CLI's login
+	ConfigDir       string // CLAUDE_CONFIG_DIR, holding any login stored there
 	Model           string // --model; required, never the CLI's default
 	Title           string
 	Prompt          string // -p's prompt, last
-	Schema          string // --json-schema's path in ConfigDir; "" omits the flag (FR-002)
+	Schema          string // --json-schema's JSON text; "" omits the flag (FR-002)
 	Session         string // --session-id; fresh for the first run, the reported id for a retry (FR-004)
 	AllowUnverified bool
 }
