@@ -634,4 +634,33 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue);
    * <code>repeated .ghhud.v1.ObjectionWindow objection_windows = 28 [json_name = "objectionWindows"];</code>
    */
   int getObjectionWindowsCount();
+
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   * @return Whether the delegationPause field is set.
+   */
+  boolean hasDelegationPause();
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   * @return The delegationPause.
+   */
+  boolean getDelegationPause();
 }

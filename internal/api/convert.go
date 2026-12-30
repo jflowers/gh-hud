@@ -124,6 +124,11 @@ func SnapshotToPB(s hub.Snapshot) *pb.Snapshot {
 		WrappingUpRepos:   s.WrappingUp,
 		ObjectionWindows:  mapSlice(s.ObjectionWindows, objectionWindowToPB),
 	}
+	// The hub vouches the brake's state outright (FR-024): presence
+	// tells a client this hub knows the brake at all, and an older
+	// hub's absence reads as running.
+	paused := s.DelegationPaused
+	out.DelegationPause = &paused
 	if s.Res != nil {
 		out.Result = fetchResultToPB(s.Res)
 	}
@@ -171,6 +176,7 @@ func SnapshotFromPB(p *pb.Snapshot) hub.Snapshot {
 		CommentHistory:    mapSlice(p.GetCommentHistory(), CommentEventFromPB),
 		WrappingUp:        p.GetWrappingUpRepos(),
 		ObjectionWindows:  mapSlice(p.GetObjectionWindows(), objectionWindowFromPB),
+		DelegationPaused:  p.GetDelegationPause(),
 	}
 	if p.GetResult() != nil {
 		s.Res = fetchResultFromPB(p.GetResult())

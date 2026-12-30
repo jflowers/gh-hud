@@ -316,6 +316,16 @@ func (d *Dispatcher) delegationPausedNow() bool {
 	return d.delegationPaused
 }
 
+// DelegationPaused is the hub's read of the brake (specs/259,
+// FR-019/024): whether the emergency brake holds right now — the same
+// flag delegationPausedNow reads, the gate's and the guard's one line
+// of truth — so the snapshot publishes exactly what the applies run
+// under. A follower answers its own flag, which only its owner's acts
+// move. The caller holds no locks.
+func (d *Dispatcher) DelegationPaused() bool {
+	return d.delegationPausedNow()
+}
+
 // factsChangedReason is the refusal a moved-facts apply carries
 // (FR-014): the owner-facing string data-model.md pins, naming the
 // facts a difference was seen in — the PR set, the base commit, the

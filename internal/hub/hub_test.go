@@ -70,6 +70,7 @@ type fakeDisp struct {
 	cases       []dispatch.Case            // what Cases() serves (the train's open cases)
 	supWaits    []dispatch.Case            // what SupervisorWaits serves (a Claude failure's item waits)
 	openWindows []dispatch.ObjectionWindow // what OpenObjectionWindows serves (specs/259's open holds)
+	paused      bool                       // what DelegationPaused serves (specs/259's brake)
 	snoozes     []time.Duration            // the durations SnoozeRelease was handed
 	autoMerges  int
 	autoDispat  int
@@ -695,6 +696,34 @@ func TestSnapshotCarriesOpenObjectionWindows(t *testing.T) {
 	// A hub without a dispatcher never carries one.
 	if s := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).Snapshot(); s.ObjectionWindows != nil {
 		t.Errorf("windows without a dispatcher = %+v, want none", s.ObjectionWindows)
+	}
+}
+
+// TestSnapshotCarriesTheDelegationPause (specs/259, T046): the brake
+// rides the snapshot at every publish — GetSnapshot and Subscribe both,
+// because the apps are streaming clients — so any client can say the
+// brake holds wherever it shows delegation, without another ask
+// (FR-024). The hub passes the dispatcher's answer through; whether the
+// flag it reports is the brake's own truth is the dispatcher's
+// contract, pinned where the pull and the lift are.
+func TestSnapshotCarriesTheDelegationPause(t *testing.T) {
+	h := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch,
+		Dispatcher: &fakeDisp{owner: true, paused: true}})
+	if s := h.Snapshot(); s.DelegationPaused {
+		t.Fatalf("pause before publish = %t, want the zero snapshot", s.DelegationPaused)
+	}
+	snaps, _ := h.Subscribe(t.Context())
+	<-snaps // the initial snapshot, before any publish
+	h.publish()
+	if !h.Snapshot().DelegationPaused {
+		t.Errorf("pause = false, want the brake the dispatcher holds")
+	}
+	if s := <-snaps; !s.DelegationPaused {
+		t.Errorf("subscriber's pause = %t, want the brake streaming clients see", s.DelegationPaused)
+	}
+	// A hub without a dispatcher has no brake to hold.
+	if s := New(Options{Config: testCfg(), Fetch: (&fakeFetcher{}).fetch}).Snapshot(); s.DelegationPaused {
+		t.Errorf("pause without a dispatcher = %t, want false", s.DelegationPaused)
 	}
 }
 
