@@ -682,25 +682,31 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	dec.Facts = c.CaseFacts
 	p.Decision = dec
 
-	// supervisor-council-FR-001/FR-006: a real proposal over a delegable
-	// kind convenes the council before anything applies — the no-answer
-	// escalation above has no proposal to review, and a claudeFail
-	// already returned. The verdict supersedes the default gate: only an
-	// agreed verdict in act mode applies without the owner; a dissent, a
-	// failed reviewer or a short council waits for the owner carrying
-	// the sanitized one-line summary. A council that never met — a
-	// non-delegable kind, or no allowlist wired yet — leaves the
-	// pre-council gate untouched.
-	apply := dec.Kind == DecideEscalate || d.o().Supervisor.Mode == "act"
+	// supervisor-council-FR-001/FR-006, 259-US2: a real proposal over a
+	// delegable kind convenes the council before anything applies — the
+	// no-answer escalation above has no proposal to review, and a
+	// claudeFail already returned. The verdict supersedes the default
+	// gate: an agreed verdict in act mode applies without the owner
+	// while the owner delegates nothing (actModeGoverns); a non-empty
+	// delegate list governs instead — act mode is ignored (R-02) — and
+	// a delegated link_fix applies on the agreement alone when the
+	// council agreed for that choice (ShouldDelegate, FR-006). A
+	// dissent, a failed reviewer or a short council waits for the owner
+	// carrying the sanitized one-line summary. A council that never met
+	// — a kind the owner never listed — leaves the pre-council gate
+	// untouched.
+	act := d.actModeGoverns()
+	apply := dec.Kind == DecideEscalate || act
 	if err == nil {
-		if verdict, convened := d.conveneCouncil(ctx, d.delegableKinds, councilConveneInput{
+		if verdict, convened := d.conveneCouncil(ctx, d.liveDelegableKinds(), councilConveneInput{
 			Kind:    supKindCase,
 			Case:    c,
 			Facts:   brief,
 			Options: []string{string(DecideLinkFix), string(DecideEscalate)},
 		}); convened {
 			p.CouncilVerdict = &verdict
-			apply = verdict.Kind == councilVerdictAgreed && d.o().Supervisor.Mode == "act"
+			apply = (verdict.Kind == councilVerdictAgreed && act) ||
+				(dec.Kind == DecideLinkFix && d.ShouldDelegate(string(DecideLinkFix), verdict.Kind, verdict.Choice))
 		}
 	}
 	var applied *Decision

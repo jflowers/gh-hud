@@ -1551,6 +1551,19 @@ func councilUnanimousAnswers() [][]byte {
 	}
 }
 
+// delegate swaps the owner's [supervisor] delegate list the way a config
+// reload does — through SetOptions, which re-derives the convene
+// allowlist — so a wired test's delegation runs the production path
+// rather than poking the fields.
+func delegate(t *testing.T, d *Dispatcher, kinds ...string) {
+	t.Helper()
+	next := d.o()
+	next.Supervisor.Delegate = kinds
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegate list", restart)
+	}
+}
+
 // TestSupervisorWithCouncil_UnanimousAgreementApplies pins FR-006's
 // apply mapping from inside the flow that owns it: a real case-kind
 // proposal in act mode convenes the council, both blinded reviewers
@@ -1680,6 +1693,106 @@ func TestSupervisorWithCouncil_DissentEscalatesToTheOwner(t *testing.T) {
 	if notes := d.AutoMerge(context.Background(), items); !strings.Contains(strings.Join(notes, "\n"),
 		"the council escalated: process: chose escalate (a declarative source owns this)") {
 		t.Errorf("notes = %v, want the dissent's summary in the proposal note", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a held proposal settles nothing (FR-007)", entries)
+	}
+}
+
+// TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode pins
+// US2 #1 from inside the flow that owns the apply: propose mode, the
+// owner delegates link_fix, the council agrees for that choice, and the
+// verdict applies on the delegation's own authority — act mode never
+// entered into it. Delete the ShouldDelegate leg of the gate and the
+// proposal waits; delete the settlement capture and the council's apply
+// leaves no record.
+func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.T) {
+	// The reviewer answers agree with each other, so which parallel run
+	// pops which queued answer cannot change the outcome.
+	f := &fakeSupervisor{answers: councilUnanimousAnswers()}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalApplied {
+		t.Fatalf("proposal = %+v, want applied: the delegated kind settles on the council's agreement (US2 #1)", p)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix", p.CouncilVerdict)
+	}
+	if st := d.Stage(a, nil); st.Kind != StageWait || st.Reason != "fix in #9" {
+		t.Errorf("stage = %+v, want the fix in front of the failing PRs", st)
+	}
+	// The settlement says who settled it (FR-004): the council, because
+	// the delegation — not a mode — opened the gate.
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the council's settlement: %+v", len(entries), entries)
+	}
+	if got := entries[0]; got.SettledBy != SettledByCouncil || got.Settlement != SettlementApplied {
+		t.Errorf("settled %s/%s, want %s/%s: the council's agreement applied it",
+			got.SettledBy, got.Settlement, SettledByCouncil, SettlementApplied)
+	}
+}
+
+// TestSupervisorWithCouncil_DelegateGovernsOverActMode pins R-02 from
+// the wiring: mode = "act" beside a non-empty delegate list governs
+// nothing. The owner delegated wrap_up alone, so an agreed link_fix
+// neither convenes — the case kind left the allowlist the reload
+// re-derived — nor applies, and the supervisor's proposal waits exactly
+// as propose mode would leave it.
+func TestSupervisorWithCouncil_DelegateGovernsOverActMode(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"}),
+	}}
+	d := councilRunSetup(t, "act", f.run)
+	delegate(t, d, string(CaseActionWrapUp))
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalPending {
+		t.Fatalf("proposal = %+v, want pending: delegate governs and act mode is ignored (R-02)", p)
+	}
+	if p.CouncilVerdict != nil {
+		t.Errorf("council verdict = %+v, want none: the case kind is not in the allowlist a wrap_up-only delegate derives", p.CouncilVerdict)
+	}
+	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "approve: fix in #9?" {
+		t.Errorf("stage = %+v, want the owner asked", st)
+	}
+	if calls := f.calls(); len(calls) != 1 {
+		t.Errorf("the case made %d harness runs, want the supervisor's alone: no council convenes over a kind the owner didn't delegate", len(calls))
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+	}
+}
+
+// TestSupervisorWithCouncil_DelegatedAgreementOnEscalateWaits pins US2
+// #4's sharper edge from the delegated side: a unanimous council is not
+// authority unless it agreed for the proposal's choice. The reviewers
+// agree — on escalating — over a delegated link_fix, and the proposal
+// still waits: ShouldDelegate fails on the choice leg, no settlement
+// lands, and the owner reads the agreement on the verdict.
+func TestSupervisorWithCouncil_DelegatedAgreementOnEscalateWaits(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": osvCase, "kind": "link_fix", "fix_pr": 9, "summary": "#9 bumps the dependency; its OSV run passes"}),
+		answer(map[string]any{"choice": "escalate", "reason": "a declarative source owns this", "evidence": []string{"issue:1"}}),
+		answer(map[string]any{"choice": "escalate", "reason": "the fix hasn't landed yet", "evidence": []string{"pr:2"}}),
+	}}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	a, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalPending {
+		t.Fatalf("proposal = %+v, want pending: agreement on escalate is not agreement for link_fix (US2 #4)", p)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "escalate" {
+		t.Fatalf("council verdict = %+v, want agreed on escalate", p.CouncilVerdict)
+	}
+	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "approve: fix in #9?" {
+		t.Errorf("stage = %+v, want the owner asked", st)
 	}
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a held proposal settles nothing (FR-007)", entries)

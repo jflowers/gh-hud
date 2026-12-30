@@ -431,7 +431,8 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	if ask == nil {
 		ask = d.askAgent
 	}
-	run, err := ask(ctx, supKindRelease, rc.Repo, "gh-hud release: "+rc.Repo, releaseBrief(rc), "release-"+shortHash(c.ID), false, func(out []byte) error {
+	brief := releaseBrief(rc)
+	run, err := ask(ctx, supKindRelease, rc.Repo, "gh-hud release: "+rc.Repo, brief, "release-"+shortHash(c.ID), false, func(out []byte) error {
 		block, err := agentJSON(out)
 		if err != nil {
 			return err
@@ -461,6 +462,29 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	dec.Decided = time.Now()
 	p.Decision = dec
 
+	// 259 US2 #2: a wrap_up answer over a delegated kind convenes the
+	// release council before anything files, the same blindness the case
+	// kind runs under: each reviewer weighs the release brief and picks
+	// between the two actions the answer carries — wrap_up beside the
+	// never-delegable release (R-01) — never the supervisor's own
+	// answer. A release answer, and the no-answer fallback above, carry
+	// no wrap_up action, so neither convenes; the verdict rides the
+	// proposal, and the apply waits for the filing below because
+	// WrapUpRelease reads the case as filed.
+	delegated := false
+	if slices.ContainsFunc(dec.Actions, func(a CaseAction) bool { return a.Kind == CaseActionWrapUp }) &&
+		d.IsDelegable(string(CaseActionWrapUp)) {
+		if verdict, convened := d.conveneCouncil(ctx, d.liveDelegableKinds(), councilConveneInput{
+			Kind:    supKindRelease,
+			Case:    c,
+			Facts:   brief,
+			Options: []string{string(CaseActionWrapUp), string(CaseActionRelease)},
+		}); convened {
+			p.CouncilVerdict = &verdict
+			delegated = d.ShouldDelegate(string(CaseActionWrapUp), verdict.Kind, verdict.Choice)
+		}
+	}
+
 	d.mu.Lock()
 	delete(d.supRunning, c.ID)
 	delete(d.supWaiting, c.ID) // an answer filed: the wait is over
@@ -470,6 +494,27 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	d.saveProposalsLocked()
 	d.resupLocked()
 	d.mu.Unlock()
+
+	// The delegated apply (US2 #2, R-05): the council agreed for the
+	// wrap_up choice, so the epic opens through the owner's own path —
+	// WrapUpRelease, never the generic case-action runner, which refuses
+	// release actions. It runs after the filing because it reads the
+	// case as filed. Success settles the council's apply into the
+	// durable log (258 FR-004, FR-007); a refusal fails closed — the
+	// proposal stays as filed, Wrap Up First… is still the owner's to
+	// tap, the note says why the epic didn't open, and nothing settles.
+	if delegated {
+		if ref, werr := d.WrapUpRelease(ctx, c.ID); werr != nil {
+			d.mu.Lock()
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %v", rc.Repo, werr))
+			d.mu.Unlock()
+		} else {
+			d.mu.Lock()
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up opened %s", rc.Repo, ref))
+			d.recordRuleSettlementLocked(p, c, brief, &dec)
+			d.mu.Unlock()
+		}
+	}
 }
 
 func releaseBrief(rc releaseCase) string {

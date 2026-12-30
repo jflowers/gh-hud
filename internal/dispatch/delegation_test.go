@@ -268,6 +268,97 @@ func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
 	}
 }
 
+// TestDelegateSupKinds_MapsTheOwnersList pins the translation the convene
+// gate runs on: every name the config vocabulary allows maps onto the
+// supervisor kind whose run settles its decisions, and nothing else does —
+// a name the owner could never have listed (Load refuses it) convenes
+// nothing, the same fail-closed default an empty list gives. Delete a case
+// arm and a delegating config silently loses the council it asked for.
+func TestDelegateSupKinds_MapsTheOwnersList(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		delegate []string
+		want     []string
+	}{
+		{
+			name:     "no delegate entry convenes no kind",
+			delegate: nil,
+			want:     nil,
+		},
+		{
+			name:     "an empty delegate list convenes no kind",
+			delegate: []string{},
+			want:     nil,
+		},
+		{
+			name:     "link_fix maps onto the case kind",
+			delegate: []string{"link_fix"},
+			want:     []string{supKindCase},
+		},
+		{
+			name:     "wrap_up maps onto the release kind",
+			delegate: []string{"wrap_up"},
+			want:     []string{supKindRelease},
+		},
+		{
+			name:     "epic_plan maps onto the epic kind",
+			delegate: []string{"epic_plan"},
+			want:     []string{supKindEpic},
+		},
+		{
+			name:     "the whole list maps in order",
+			delegate: []string{"link_fix", "wrap_up", "epic_plan"},
+			want:     []string{supKindCase, supKindRelease, supKindEpic},
+		},
+		{
+			name:     "a name Load refuses stays untranslated",
+			delegate: []string{"link_fix", "release", "gibberish"},
+			want:     []string{supKindCase},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := delegateSupKinds(tc.delegate); !slices.Equal(got, tc.want) {
+				t.Errorf("delegateSupKinds(%v) = %v, want %v", tc.delegate, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDelegableKinds_FollowTheDelegateList pins where the convene
+// allowlist comes from (US2): New derives it from the delegate list the
+// options carry, SetOptions re-derives it on a reload, and the read shares
+// the reload's mutex — the same live-options contract o() gives every
+// other supervisor setting. Without the derivation at New a delegating
+// config never convenes a council; without the re-derivation an owner who
+// edited delegate would have to restart for the edit to matter.
+func TestDelegableKinds_FollowTheDelegateList(t *testing.T) {
+	d, err := New(Options{Root: t.TempDir(), Dirty: "refuse", StateDir: t.TempDir(),
+		Supervisor: config.SupervisorConfig{
+			DelegationConfig: config.DelegationConfig{Delegate: []string{"link_fix"}},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.epicWork.Wait)
+	if want := []string{supKindCase}; !slices.Equal(d.liveDelegableKinds(), want) {
+		t.Fatalf("New derived delegableKinds = %v, want %v", d.liveDelegableKinds(), want)
+	}
+	next := d.o()
+	next.Supervisor.Delegate = []string{"link_fix", "wrap_up", "epic_plan"}
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegate list", restart)
+	}
+	if want := []string{supKindCase, supKindRelease, supKindEpic}; !slices.Equal(d.liveDelegableKinds(), want) {
+		t.Errorf("delegableKinds after the reload widened the list = %v, want %v", d.liveDelegableKinds(), want)
+	}
+	next = d.o()
+	next.Supervisor.Delegate = nil
+	d.SetOptions(next)
+	if kinds := d.liveDelegableKinds(); len(kinds) != 0 {
+		t.Errorf("delegableKinds after the reload emptied the list = %v, want none", kinds)
+	}
+}
+
 // TestDailyCounterJSON_PinsTheRecordShape pins the on-disk shape of the
 // per-repo daily ledger: delegation_counters.json holds
 // map[repo]DailyCounter (FR-023), and a renamed tag or a dropped field
