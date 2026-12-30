@@ -85,19 +85,13 @@ func delegationWindowsPath(stateDir string) string {
 // the ledgers behind the caps
 //
 
-// delegationZone is the zone the delegation day key counts in: the
-// loader New defaults (delegationTz), with the system loader standing
-// in for a dispatcher built without one — a hand-built test dispatcher
-// — so a zero TzLoader can never panic here. The undetermined-zone case
-// R-07 fixes falls back to UTC inside the loader itself
-// (objection_window.go), the same fallback the window count shares; the
-// day key records no fallback flag of its own.
+// delegationZone is the zone the delegation day key counts in: the zone
+// windowZone resolves (objection_window.go) — the owner's local zone,
+// with R-07's UTC fallback shared with the window count — dropping the
+// fallback flag: only a window records the zone it counted in
+// (ObjectionWindow.tzFallbackUTC); the day key keeps none of its own.
 func (d *Dispatcher) delegationZone() *time.Location {
-	tz := d.delegationTz
-	if tz.Local == nil || tz.LocaltimeExists == nil {
-		tz = NewSystemTzLoader()
-	}
-	loc, _ := tz.Load()
+	loc, _ := d.windowZone()
 	return loc
 }
 

@@ -231,6 +231,101 @@ func (d *Dispatcher) newObjectionWindow(epicRef string, plan *epic.Plan) (Object
 	}, true
 }
 
+// countedHourStart and countedHourEnd are the wall-clock hours the window
+// counts between — R-07's 08:00–20:00 (FR-010). The day's counting span
+// opens at hour 8, inclusive, and closes at hour 20, exclusive, so the
+// hour 20 itself never advances a window and neither does the night.
+// They are hours on the owner's local clock, never offsets from UTC: the
+// span moves with the calendar the zone draws, the same locality the
+// delegation day key keeps (FR-017).
+const (
+	countedHourStart = 8
+	countedHourEnd   = 20
+)
+
+// countedElapsed reports how much of the window's life has counted toward
+// its CountedDuration (FR-010): the measure of [OpenedAt, the Clock's
+// per-tick reading) that falls inside local hours 08:00–20:00 — time
+// outside that range does not advance the window (spec US3 #2, SC-006).
+// Each evaluation resolves the owner's zone through the TzLoader and the
+// instant through the Clock, so a test pins both instead of waiting out a
+// wall (constitution VI); no timer goroutine drives the count — the hub's
+// existing refresh calls it per tick, reusing the polling budget (R-07).
+// A zone that could not be determined counts in UTC and sets the window's
+// TZFallbackUTC: counting proceeds — the window must not stall on a
+// missing zone — and the fallback stays in the record, auditable
+// (data-model.md ObjectionWindow.tzFallbackUTC, R-07). Once set the flag
+// is never cleared: a window that counted hours under UTC keeps saying so
+// even after a later evaluation's zone resolved. The measure is raw, not
+// clamped to CountedDuration — the caller's compare decides the window
+// has elapsed (FR-013, T031) — and a nil window counts nothing: there is
+// no record to measure, and a zero count leaves the plan with the owner.
+func (d *Dispatcher) countedElapsed(w *ObjectionWindow) time.Duration {
+	if w == nil {
+		return 0
+	}
+	loc, fallbackUTC := d.windowZone()
+	if fallbackUTC {
+		w.TZFallbackUTC = true
+	}
+	return countedBetween(w.OpenedAt, d.windowClock().In(loc), loc)
+}
+
+// countedBetween measures how much of [start, end) counts: the time whose
+// local hour in loc is one of 08:00–20:00, the span R-07 fixes (FR-010).
+// The walk visits one local calendar day at a time, intersecting each
+// day's [08:00, 20:00) with what remains of the interval — a window
+// opened at 19:00 counts one hour that day, nothing through the night,
+// and resumes at 08:00 the next morning, so a 4h duration spans calendar
+// days (SC-006). Day boundaries are rebuilt from the calendar —
+// time.Date(y, m, d, 8, …, loc), never an absolute Add(24h) — so Go's
+// location arithmetic carries the count across DST: the days around a
+// transition stay on their own walls, a spring-forward gap never counts
+// and a fall-back hour counts once per pass (R-07). A nil loc counts in
+// UTC — the same liveness-preserving fallback Load takes — and end at or
+// before start counts nothing.
+func countedBetween(start, end time.Time, loc *time.Location) time.Duration {
+	if loc == nil {
+		loc = time.UTC
+	}
+	if !end.After(start) {
+		return 0
+	}
+	var counted time.Duration
+	cur := start
+	for cur.Before(end) {
+		c := cur.In(loc)
+		open := time.Date(c.Year(), c.Month(), c.Day(), countedHourStart, 0, 0, 0, loc)
+		shut := time.Date(c.Year(), c.Month(), c.Day(), countedHourEnd, 0, 0, 0, loc)
+		segStart, segEnd := cur, end
+		if open.After(segStart) {
+			segStart = open
+		}
+		if shut.Before(segEnd) {
+			segEnd = shut
+		}
+		if segEnd.After(segStart) {
+			counted += segEnd.Sub(segStart)
+		}
+		// The next instant that can matter: today's close while the day's
+		// span is still ahead or underway, tomorrow's open once cur sits
+		// at or past it — 20:00 and the night before 08:00 count nothing,
+		// so the walk steps over them whole.
+		next := shut
+		if !next.After(cur) {
+			next = time.Date(c.Year(), c.Month(), c.Day()+1, countedHourStart, 0, 0, 0, loc)
+		}
+		if !next.After(cur) {
+			// A calendar that cannot move the cursor would spin the walk.
+			// No real zone draws one; the guard keeps a tick from hanging
+			// and counts what it already has.
+			break
+		}
+		cur = next
+	}
+	return counted
+}
+
 // Clock is the window's source of time (constitution VI: new tests
 // MUST NOT depend on timing). The instant a window opens at and the
 // instant each evaluation tick lands on come from the Clock rather
@@ -322,4 +417,22 @@ func NewSystemTzLoader() TzLoader {
 		Local:           func() *time.Location { return time.Local },
 		LocaltimeExists: func() bool { _, err := os.Stat(localtimePath); return err == nil },
 	}
+}
+
+// windowZone is the zone the window's count counts in and whether that
+// zone is a UTC fallback: the loader New defaults (delegationTz), with the
+// system loader standing in for a dispatcher built without one — a
+// hand-built test dispatcher — so a zero TzLoader can never panic here,
+// the same guard windowClock gives the Clock. It carries R-07's answer
+// whole — the zone Load resolved and the fallback flag — so
+// countedElapsed can record the fallback in the window it evaluated
+// (TZFallbackUTC); the delegation day key reads the zone alone
+// (delegationZone, delegation_state.go) and drops the flag, its day key
+// keeping no fallback of its own.
+func (d *Dispatcher) windowZone() (*time.Location, bool) {
+	tz := d.delegationTz
+	if tz.Local == nil || tz.LocaltimeExists == nil {
+		tz = NewSystemTzLoader()
+	}
+	return tz.Load()
 }
