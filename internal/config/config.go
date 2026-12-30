@@ -305,9 +305,10 @@ type SupervisorConfig struct {
 type DelegationConfig struct {
 	// Delegate is the kinds the council may settle without the owner:
 	// link_fix, wrap_up or epic_plan (FR-001). Empty — the default —
-	// delegates nothing (FR-002). An entry naming a never-delegable
-	// kind fails the load, naming the entry, its position and the
-	// category it would permit (FR-004; see neverDelegableKinds).
+	// delegates nothing (FR-002). An entry that is empty, duplicated or
+	// not a string fails the load, naming the entry and its position
+	// (FR-005); one naming a never-delegable kind fails it naming also
+	// the category it would permit (FR-004; see neverDelegableKinds).
 	Delegate []string `toml:"delegate"`
 	// EpicPlanRepos are the "owner/name" repos an epic_plan may be
 	// delegated in; empty means no repo is eligible, so a delegated
@@ -384,21 +385,80 @@ func matchNeverDelegable(entry string) (kind neverDelegableKind, ok bool) {
 	return neverDelegableKind{}, false
 }
 
-// checkSupervisorDelegate refuses a [supervisor] delegate entry that
-// names a never-delegable kind, at Load — fail closed, so a
-// misconfiguration is visible before any council convenes instead of at
-// the apply it was about to authorize (FR-022) — with an error naming
-// the entry, its position and the epic #1029 category it would permit
-// (FR-004). Entries are checked in list order, so the first forbidden
-// one is the error's. The delegable kinds themselves never match: none
-// of link_fix, wrap_up or epic_plan contains a blocklist substring.
+// checkSupervisorDelegate refuses a [supervisor] delegate entry that is
+// empty, duplicated or names a never-delegable kind, at Load — fail
+// closed, so a misconfiguration is visible before any council convenes
+// instead of at the apply it was about to authorize (FR-022) — with an
+// error naming the entry, its position and what was wanted: want string
+// for an empty entry (FR-005), the first occurrence for a duplicate
+// (FR-005), or the epic #1029 category a forbidden entry would permit
+// (FR-004). Entries are checked in list order, each against every rule
+// before the next, so the first bad one is the error's. Duplicates are
+// exact: link_fix and Link_Fix are two entries, not one listed twice,
+// and refusing the second is the allowlist's job (FR-003). The
+// delegable kinds themselves never match the blocklist: none of
+// link_fix, wrap_up or epic_plan contains a blocklist substring. A
+// non-string entry never reaches this check: decodeSupervisorDelegate
+// refuses it first, at decode, where its type is still visible (FR-005).
 func checkSupervisorDelegate(s *SupervisorConfig) error {
+	seen := make(map[string]int, len(s.Delegate))
 	for i, kind := range s.Delegate {
+		if kind == "" {
+			return fmt.Errorf("supervisor delegate[%d] = %q: want string", i, kind)
+		}
+		if first, dup := seen[kind]; dup {
+			return fmt.Errorf("supervisor delegate[%d] = %q: duplicate of delegate[%d]", i, kind, first)
+		}
+		seen[kind] = i
 		nk, forbidden := matchNeverDelegable(kind)
 		if !forbidden {
 			continue
 		}
 		return fmt.Errorf("supervisor delegate[%d] = %q: never-delegable: %s", i, kind, nk.reason)
+	}
+	return nil
+}
+
+// decodeSupervisorDelegate refuses a [supervisor] delegate entry that is
+// not a string — an integer, bool, float, date or table — with an error
+// naming the entry's position and want string (FR-005), the shape the
+// contract's Validation section pins (contracts/config-delegate.md). The
+// reflection decode cannot say that: a non-string entry stops it at the
+// key, "incompatible types ... destination has type string", naming
+// neither the entry nor its position — so the entries are probed here,
+// before that decode runs, while their types are still visible.
+// decodeSupervisorKinds and decodeSupervisorCouncil read their tables by
+// hand for the same reason; delegate differs in that a bad entry fails
+// the load (fail closed, FR-022) instead of warning. Nothing is filled
+// in: a list that passes here is all strings, and the reflection decode
+// in decodeConfigFile reads it as it always did. A file that cannot be
+// parsed at all is left for the main decode to report, which does it
+// identically.
+func decodeSupervisorDelegate(data string) error {
+	var raw struct {
+		Supervisor struct {
+			Delegate toml.Primitive `toml:"delegate"`
+		} `toml:"supervisor"`
+	}
+	md, err := toml.Decode(data, &raw)
+	if err != nil {
+		return nil //nolint:nilerr // deliberate: the main decode below reports this parse error itself, identically
+	}
+	if !md.IsDefined("supervisor", "delegate") || md.Type("supervisor", "delegate") != "Array" {
+		// Absent delegates nothing (FR-002), and a delegate that is not
+		// an array at all fails in the reflection decode, whose
+		// incompatible-types error names the key.
+		return nil
+	}
+	var entries []any
+	if err := md.PrimitiveDecode(raw.Supervisor.Delegate, &entries); err != nil {
+		return fmt.Errorf("supervisor delegate: %w", err)
+	}
+	for i, e := range entries {
+		if _, ok := e.(string); ok {
+			continue
+		}
+		return fmt.Errorf("supervisor delegate[%d] = %s: want string", i, sanitizeValue(fmt.Sprintf("%v", e)))
 	}
 	return nil
 }
@@ -1636,8 +1696,17 @@ func Load(path string) (*Config, error) {
 // reflection decode plus the hand-decoded [dispatch], [supervisor.kinds]
 // and [supervisor.council] tables — and appends the warnings the file
 // itself asks for: unknown keys, the agents-to-role deprecation, comments
-// that need attention, and the dispatch_instances_only notice.
+// that need attention, and the dispatch_instances_only notice. The
+// [supervisor] delegate entry-type check runs first: a non-string entry
+// would stop the reflection decode at the key, with an error naming
+// neither the entry nor its position.
 func decodeConfigFile(path, data string, cfg *Config) error {
+	// A non-string [supervisor] delegate entry must fail naming the
+	// entry and its position (FR-005); the reflection decode below would
+	// stop at the key instead.
+	if err := decodeSupervisorDelegate(data); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
 	md, err := toml.Decode(data, cfg)
 	if err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
@@ -1775,10 +1844,10 @@ func normalizeModeDefaults(cfg *Config) error {
 
 // normalizeSupervisorDefaults defaults the epics' and supervisor's
 // numbers, checks the second-opinion models and the supervisor kinds,
-// refuses a [supervisor] delegate entry that names a never-delegable
-// kind, defaults the council's numbers, warns when the council's
-// reviewers cannot be vendor-diverse against the supervisor models the
-// file sets, and defaults the gate labels.
+// refuses a [supervisor] delegate entry that is empty or duplicated or
+// names a never-delegable kind, defaults the council's numbers, warns
+// when the council's reviewers cannot be vendor-diverse against the
+// supervisor models the file sets, and defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2

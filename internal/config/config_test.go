@@ -856,6 +856,80 @@ func TestLoadSupervisorDelegate_NeverDelegable(t *testing.T) {
 	}
 }
 
+// FR-005's empty and duplicate halves, the checks checkSupervisorDelegate
+// runs in the normalize pass: an empty entry fails Load with the exact
+// contract error naming its position and want string, a duplicate fails
+// naming where the first occurrence sits, and entries are checked in list
+// order, each against every rule before the next — an empty at 0 outranks
+// a forbidden entry later, and a forbidden entry at 0 outranks an empty
+// later. The errors go bare, without the parse prefix the decode phase
+// wraps its own in.
+func TestLoadSupervisorDelegate_EmptyOrDuplicate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ delegate, want string }{
+		// The contract's Validation example: an empty entry at the head.
+		{`[""]`, `supervisor delegate[0] = "": want string`},
+		// An empty entry names its own position, past a good one.
+		{`["link_fix", ""]`, `supervisor delegate[1] = "": want string`},
+		// A duplicate names the entry and where the first one sits.
+		{`["link_fix", "link_fix"]`, `supervisor delegate[1] = "link_fix": duplicate of delegate[0]`},
+		{`["link_fix", "wrap_up", "wrap_up"]`, `supervisor delegate[2] = "wrap_up": duplicate of delegate[1]`},
+		// List order first: each entry is checked against every rule
+		// before the next one is read.
+		{`["", "release"]`, `supervisor delegate[0] = "": want string`},
+		{`["release", ""]`, `supervisor delegate[0] = "release": never-delegable: cutting a release may not be delegated`},
+	} {
+		if _, err := load("[supervisor]\ndelegate = " + tc.delegate + "\n"); err == nil || err.Error() != tc.want {
+			t.Errorf("delegate = %s: err = %v\nwant %q", tc.delegate, err, tc.want)
+		}
+	}
+	// Case variants are not duplicates: the contract keeps them apart
+	// from exact repeats and leaves refusing Link_Fix to the allowlist
+	// (FR-003) as an unknown value — so both load today, and that check
+	// flips this case when it lands.
+	c, err := load("[supervisor]\ndelegate = [\"link_fix\", \"Link_Fix\"]\n")
+	if err != nil || !slices.Equal(c.Supervisor.Delegate, []string{"link_fix", "Link_Fix"}) {
+		t.Errorf("case variants: err %v delegate %v", err, c.Supervisor.Delegate)
+	}
+}
+
+// FR-005's non-string half, the check that must run before the reflection
+// decode: a delegate entry that is an integer, bool, float or table would
+// stop that decode at the key — "incompatible types" naming neither the
+// entry nor its position — so decodeSupervisorDelegate probes the entries
+// first and fails Load naming the position and the value as written. The
+// error carries the parse prefix the decode phase wraps everything in,
+// where the normalize checks above go bare.
+func TestLoadSupervisorDelegate_NonString(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ delegate, want string }{
+		{`[42]`, `supervisor delegate[0] = 42: want string`},
+		{`["link_fix", true]`, `supervisor delegate[1] = true: want string`},
+		{`[1.5]`, `supervisor delegate[0] = 1.5: want string`},
+		{`[{a = 1}]`, `supervisor delegate[0] = map[a:1]: want string`},
+		{`["link_fix", ["wrap_up"]]`, `supervisor delegate[1] = [wrap_up]: want string`},
+	} {
+		want := fmt.Sprintf("parse %s: %s", path, tc.want)
+		if _, err := load("[supervisor]\ndelegate = " + tc.delegate + "\n"); err == nil || err.Error() != want {
+			t.Errorf("delegate = %s: err = %v\nwant %q", tc.delegate, err, want)
+		}
+	}
+}
+
 // [supervisor.kinds.<kind>] picks the harness and model per kind of
 // supervisor run (supervisor-claude-backend-FR-001): a kind left unset
 // keeps today's behavior, agent must be exactly "claude" or "opencode"
