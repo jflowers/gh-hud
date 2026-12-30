@@ -714,26 +714,32 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	var applied *Decision
 	if apply {
 		p.Status = ProposalApplied
-		// 259-US2 (FR-014, FR-015): a delegated apply runs the
+		// 259-US2 (FR-014 through FR-016): a delegated apply runs the
 		// ApplyGuard's legs before anything moves, in the order the
 		// data model fixes — the facts re-check first, then the
-		// per-repo daily cap — each through the one seam every
-		// delegated kind shares (delegation.go), never a copy of the
-		// comparison here. A refresh landing mid-run is the drift the
-		// re-check catches: the council agreed over what the case was,
-		// and the apply spends that agreement only while the case still
-		// is that; the cap bounds the repo's spend for the day, so the
-		// sixth delegated apply refuses and waits for the rollover or
-		// the owner's hand. Either refusal fails closed — nothing
-		// applies, the proposal carries the reason, the case waits for
-		// the owner. The other legs never reach them: act mode and the
-		// owner's own taps keep acceptDecision's checks; the guard
-		// bounds delegated applies alone.
+		// per-repo daily cap, then the once-per-case cap — each through
+		// the one seam every delegated kind shares (delegation.go),
+		// never a copy of the comparison here. A refresh landing mid-run
+		// is the drift the re-check catches: the council agreed over
+		// what the case was, and the apply spends that agreement only
+		// while the case still is that; the daily cap bounds the repo's
+		// spend for the day, so the sixth delegated apply refuses and
+		// waits for the rollover or the owner's hand; and the case cap
+		// holds the case to one apply per facts, so the same facts
+		// never settle twice — a facts change is what re-enables one
+		// more. Any refusal fails closed — nothing applies, the
+		// proposal carries the reason, the case waits for the owner.
+		// The other paths never reach them: act mode and the owner's own
+		// taps keep acceptDecision's checks; the guard bounds delegated
+		// applies alone.
 		refusal := ""
 		if delegated {
 			refusal = d.recheckDelegatedFacts(c.ID, dec.Facts)
 			if refusal == "" {
 				refusal = d.delegatedDailyCapRefusal(c.Repo)
+			}
+			if refusal == "" {
+				refusal = d.delegatedCaseCapRefusal(c.ID, dec.Facts)
 			}
 		}
 		if refusal != "" {
@@ -769,12 +775,12 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// so a restart loses neither and two applies racing in the same
 	// second see each other's ticks — the daily cap above reads the
 	// same ledger before letting a sixth apply through (FR-015), and
-	// the once-per-case cap that reads the stamps is still to come
-	// (T037). Act mode and the owner's own applies never record:
-	// the ledgers bound delegated applies alone. A failed persist is a
-	// warning, never an undo — the apply already happened, the
-	// in-memory ledgers still bound the running hub, and the file the
-	// warning names is what a restart would miss.
+	// the once-per-case cap reads the stamps before letting the same
+	// facts settle twice (FR-016). Act mode and the owner's own applies
+	// never record: the ledgers bound delegated applies alone. A failed
+	// persist is a warning, never an undo — the apply already happened,
+	// the in-memory ledgers still bound the running hub, and the file
+	// the warning names is what a restart would miss.
 	if delegated && applied != nil {
 		if err := d.recordDelegatedApplyLocked(c.Repo, c.ID, applied.Facts, applied.Decided); err != nil {
 			d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", c.ID, err)

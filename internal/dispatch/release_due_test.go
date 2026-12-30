@@ -952,6 +952,74 @@ func TestRunReleaseCase_DelegatedWrapUpRefusesWhenDailyCapSpent(t *testing.T) {
 	assertDelegationStamps(t, d.opts.StateDir, stamps)
 }
 
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenSameFactsAlreadyApplied
+// pins FR-016 on the release leg: the council agreed for wrap_up, and
+// the case had already settled exactly these facts once — seeded through
+// the same record the flow itself spends from, carrying
+// releaseCaseFacts(rc), the same derivation that built the case — so
+// the apply refuses with the one reason every already-settled apply
+// carries: nothing opens, nothing posts, nothing settles, and the owner
+// reads why. Delete the cap call in runReleaseCase and WrapUpRelease's
+// own reads run where the cap should have refused; the exact-note check
+// is what catches it. TestRunReleaseCase_DelegatedWrapUpOpensTheEpic is
+// the paired positive over the same fixture with no stamp spent. The
+// ledgers hold the seed untouched — the counter still one for the
+// pinned day, the stamp still the seeded facts — because a refused
+// apply spends nothing (FR-023).
+func TestRunReleaseCase_DelegatedWrapUpRefusesWhenSameFactsAlreadyApplied(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
+	}}
+	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
+	// The zone and clock are pinned, so the day the counter seed counts
+	// for is the one this test computes — never the machine's
+	// (constitution VI) — and the stamp seed is the case's own facts,
+	// so the ledger says this release already settled them once (spec
+	// US4 #3).
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	if err := recordLedger(d, tz, "acme/tool", c.ID, releaseCaseFacts(rc), noon); err != nil {
+		t.Fatalf("seed the case's own settlement: %v", err)
+	}
+	d.runReleaseCase(c, rc)
+
+	// The proposal filed as release proposals always do, carrying the
+	// council's agreement; the apply refused on the cap.
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 || ps[0].Status != ProposalApplied || ps[0].CouncilVerdict == nil ||
+		ps[0].CouncilVerdict.Kind != councilVerdictAgreed || ps[0].CouncilVerdict.Choice != string(CaseActionWrapUp) {
+		t.Fatalf("proposal = %+v, want applied as filed carrying the council's agreement", ps)
+	}
+	if e := d.Epics(); len(e) != 0 {
+		t.Errorf("epics = %+v, want none: the already-settled wrap-up opened nothing", e)
+	}
+	if len(g.posts) != 0 {
+		t.Errorf("posts = %q, want none: the refusal never reached GitHub", g.posts)
+	}
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/tool: Wrap up #12, #15 first, then release: they finish sync" ||
+		notes[1] != "release due for acme/tool: the council's wrap-up didn't open: "+caseCapReason {
+		t.Errorf("notes = %q, want the filing then the already-settled refusal", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: an already-settled apply settles nothing (FR-007)", entries)
+	}
+	// 259-US4 (FR-023): a refused apply spends nothing — the ledgers
+	// hold the seed exactly, the counter still one for the pinned day
+	// and the stamp still the facts the seeded settlement applied under.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/tool": {Day: delegationDayKey(noon, zone), Count: 1},
+	})
+	assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{c.ID: releaseCaseFacts(rc).fingerprint()})
+}
+
 // TestRunReleaseCase_DelegatedAgreementNeverApplies pins the edges of the
 // release delegation gate: a wrap_up the owner didn't delegate never
 // convenes a council at all, and a council that met but didn't agree for

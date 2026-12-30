@@ -341,3 +341,42 @@ func dailyCapRefusal(counter DailyCounter, day string) string {
 	}
 	return ""
 }
+
+// caseCapReason is the refusal an already-settled case carries (FR-016):
+// the owner-facing string naming the bound and what can lift it — one
+// delegated apply per case until its facts change — so the note on a
+// refused proposal says what has to move before this case settles again:
+// the facts, never the council nor the day. The stamp the apply left in
+// delegation_cases.json (FR-023) is the record the cap compared against.
+const caseCapReason = "case already applied for these facts (one apply per case until the facts change)"
+
+// delegatedCaseCapRefusal is FR-016's once-per-case cap, the leg of the
+// ApplyGuard that runs after the facts re-check holds (FR-014) and the
+// per-repo daily cap permits (FR-015): the case's last-applied
+// Fingerprint against the Fingerprint of the facts this apply would land
+// under, both folded by CaseFacts.fingerprint — the one identity the
+// re-check compares and the record stores (FR-018) — so the PRs' listing
+// order never reads as a difference (the edge case data-model.md pins).
+// A stored stamp equal to the candidate means the case already settled
+// exactly these facts, and a second apply of the same facts refuses: the
+// case waits for the owner (spec US4 #3). A stamp that differs — the prs
+// moved from [10, 11] to [10, 11, 12], the base commit moved, the stamp
+// moved — is a case whose facts changed, and the change re-enables one
+// apply (FR-018, spec US4 #4, SC-009); a case with no stamp at all —
+// never applied — applies as the first. It returns "" when the cap
+// permits the apply and caseCapReason when it doesn't. The fingerprint is
+// folded before the mutex is taken, so the lock covers the one map read —
+// the same ledger the record stamps (recordDelegatedApplyLocked,
+// FR-023), and two applies racing in the same second see each other's
+// stamps. The caller holds no locks; act mode and the owner's own applies
+// never reach it, the same scope the record keeps.
+func (d *Dispatcher) delegatedCaseCapRefusal(caseID string, facts CaseFacts) string {
+	candidate := facts.fingerprint()
+	d.mu.Lock()
+	last := d.delegationStamps[caseID]
+	d.mu.Unlock()
+	if last == candidate {
+		return caseCapReason
+	}
+	return ""
+}

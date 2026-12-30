@@ -1905,6 +1905,118 @@ func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenDailyCapSpent(t *testing
 	assertDelegationStamps(t, d.opts.StateDir, stamps)
 }
 
+// TestSupervisorWithCouncil_DelegatedApplyRefusesWhenSameFactsAlreadyApplied
+// pins FR-016 from inside the flow that owns the apply: the owner
+// delegated link_fix, the council agreed for that choice, and the case
+// had already settled exactly these facts once — seeded through the same
+// record the flow itself spends from, carrying the case's own facts the
+// train holds (PRs 1 and 2 over base m1, the values the re-check battery
+// pins) — so the second apply of the same facts refuses with the one
+// reason every already-settled apply carries and the case waits for the
+// owner. Delete the cap call in runCase and the refusal flips to
+// applied, settling the same facts twice;
+// TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode is the
+// paired positive over the same fixture with no stamp spent, and the
+// facts-change half of SC-009 is
+// TestSupervisorWithCouncil_DelegatedApplyAppliesOnceMoreWhenFactsChanged.
+// The ledgers hold the seed untouched — the counter still one for the
+// pinned day, the stamp still the seeded facts — because a refused apply
+// spends nothing (FR-023).
+func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenSameFactsAlreadyApplied(t *testing.T) {
+	// The reviewer answers agree with each other, so which parallel run
+	// pops which queued answer cannot change the outcome.
+	f := &fakeSupervisor{answers: councilUnanimousAnswers()}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	// The zone and clock are pinned, so the day the counter seed counts
+	// for is the one this test computes — never the machine's
+	// (constitution VI) — and the stamp seed is the case's own facts as
+	// the train holds them, so the ledger says this case already settled
+	// them once (spec US4 #3).
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	facts := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
+	if err := recordLedger(d, tz, "acme/r", osvCase, facts, noon); err != nil {
+		t.Fatalf("seed the case's own settlement: %v", err)
+	}
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalRefused || p.Note != caseCapReason {
+		t.Fatalf("proposal = %+v, want refused with %q: the case already settled these facts (FR-016)", p, caseCapReason)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix: the refusal is the guard's, not the council's", p.CouncilVerdict)
+	}
+	// Nothing applied: the case carries no live decision, the owner
+	// reads the refusal as the proposal's note, and no settlement lands
+	// in the durable log.
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision != nil {
+		t.Errorf("cases = %+v, want the one case without the decision applied", cs)
+	}
+	d.mu.Lock()
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(notes) != 1 ||
+		notes[0] != "supervisor proposal for acme/r OSV refused: "+caseCapReason {
+		t.Errorf("notes = %q, want the refused proposal's note naming the already-settled facts", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: an already-settled apply settles nothing (FR-007)", entries)
+	}
+	// 259-US4 (FR-023): a refused apply spends nothing — the ledgers
+	// hold the seed exactly, the counter still one for the pinned day
+	// and the stamp still the facts the seeded settlement applied under.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/r": {Day: delegationDayKey(noon, zone), Count: 1},
+	})
+	assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{osvCase: facts.fingerprint()})
+}
+
+// TestSupervisorWithCouncil_DelegatedApplyAppliesOnceMoreWhenFactsChanged
+// pins SC-009's second half from inside the flow that owns the apply:
+// the case settled once under its old facts — one PR over base m0 — so
+// the stamp holds those, and the council's fresh agreement over the
+// facts the train now holds — two PRs over base m1 — applies, because a
+// facts change re-enables exactly one apply (FR-018, spec US4 #4). The
+// record replaces the stamp with the facts the apply landed under, so
+// the very next same-facts proposal refuses again: the cap's whole cycle
+// in one flow. Delete the cap's compare and nothing here fails — the
+// positive is the cap's permissive row — but delete the record's stamp
+// write and the closing refusal fails, its ledger unmaintained.
+func TestSupervisorWithCouncil_DelegatedApplyAppliesOnceMoreWhenFactsChanged(t *testing.T) {
+	// The reviewer answers agree with each other, so which parallel run
+	// pops which queued answer cannot change the outcome.
+	f := &fakeSupervisor{answers: councilUnanimousAnswers()}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	// The settlement the case already carries: its facts then were one
+	// PR over base m0 — different from the facts the train holds below
+	// in the component the spec's own example moves — so the
+	// once-per-case cap cannot refuse this apply.
+	old := CaseFacts{PRs: []int{1}, OnBase: true, BaseOID: "m0"}
+	if err := recordLedger(d, tz, "acme/r", osvCase, old, noon); err != nil {
+		t.Fatalf("seed the case's old settlement: %v", err)
+	}
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalApplied {
+		t.Fatalf("proposal = %+v, want applied: the facts changed, so the case may settle once more (US4 #4)", p)
+	}
+	// The stamp now holds the facts the apply landed under — the new
+	// facts replaced the old (FR-018) — so the next same-facts proposal
+	// refuses again: the change spent its one apply.
+	assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{osvCase: p.Decision.Facts.fingerprint()})
+	if got := d.delegatedCaseCapRefusal(osvCase, p.Decision.Facts); got != caseCapReason {
+		t.Errorf("the same facts again = %q, want %q: the re-enabled apply was spent and the cap holds again (FR-016)", got, caseCapReason)
+	}
+}
+
 // TestSupervisorWithCouncil_DelegateGovernsOverActMode pins R-02 from
 // the wiring: mode = "act" beside a non-empty delegate list governs
 // nothing. The owner delegated wrap_up alone, so an agreed link_fix
