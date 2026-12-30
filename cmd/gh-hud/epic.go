@@ -242,6 +242,9 @@ func printEpics(w io.Writer, epics []epic.Epic) {
 			fmt.Fprintln(w)
 		}
 		fmt.Fprintf(w, "%s  %s  [%s]\n", e.Ref, e.Title, e.State)
+		if e.Pipeline != "" {
+			fmt.Fprintf(w, "  pipeline %s (%s)\n", e.Pipeline, e.PipelineReason)
+		}
 		if e.Error != "" {
 			fmt.Fprintf(w, "  error: %s\n", e.Error)
 		}
