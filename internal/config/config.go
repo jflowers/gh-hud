@@ -253,7 +253,11 @@ func Default() *Config {
 type SupervisorConfig struct {
 	Enabled bool `toml:"enabled"`
 	// Mode is "propose" (default): a proposal waits for you to approve it;
-	// or "act": a proposal that passes gh-hud's checks applies at once.
+	// or "act": a proposal that passes gh-hud's checks applies at once. A
+	// non-empty delegate supersedes "act" for the delegated kinds —
+	// delegate governs, mode act is ignored, and Load says so in a warning
+	// (FR-025) — while act alone keeps its all-or-nothing meaning for the
+	// configs that delegate nothing.
 	Mode string `toml:"mode"`
 	// Model is the opencode model, provider/model; empty uses opencode's
 	// default.
@@ -302,7 +306,9 @@ type SupervisorConfig struct {
 // comment there for why. Delegation is effective only while Delegate is
 // non-empty: absent, null or [] delegates nothing, and every
 // council-agreed proposal waits for the owner the way mode = "propose"
-// always left it (FR-002).
+// always left it (FR-002). While it is non-empty it also supersedes
+// mode = "act": delegate governs, mode act is ignored, and Load warns
+// so (FR-025, research.md R-02).
 type DelegationConfig struct {
 	// Delegate is the kinds the council may settle without the owner:
 	// link_fix, wrap_up or epic_plan (FR-001). Empty — the default —
@@ -571,6 +577,29 @@ func decodeSupervisorObjectionWindow(data string) error {
 		return fmt.Errorf("supervisor objection_window = %q: want a duration over 0, like \"4h\"", s)
 	}
 	return nil
+}
+
+// checkSupervisorModePrecedence returns the FR-025 warning for a
+// [supervisor] mode = "act" set beside a non-empty delegate: delegate
+// governs, mode act is ignored — the precedence research.md R-02 pins,
+// announced at Load so the owner knows which knob is live. mode stays
+// for the configs that delegate nothing — a reload that empties
+// delegate reverts to act's all-or-nothing behavior, the backward
+// compatibility the spec keeps the key for — so nothing is refused and
+// nothing is rewritten: the file is valid, its act is only redundant
+// for the delegated kinds. Every other combination stays silent: an
+// empty delegate never warns, act alone being the all-or-nothing
+// behavior it always was (FR-002), and propose beside delegate is the
+// delegation opt-in itself, nothing for the keys to disagree over.
+// normalizeModeDefaults has already narrowed Mode to propose or act by
+// the time this runs, and this check follows checkSupervisorDelegate,
+// so the delegate list it names is one Load accepted — a list the
+// blocklist refused never gets here.
+func checkSupervisorModePrecedence(s *SupervisorConfig) []string {
+	if len(s.Delegate) == 0 || s.Mode != "act" {
+		return nil
+	}
+	return []string{"config: [supervisor]: delegate governs, mode act ignored"}
 }
 
 // SupervisorKindConfig is one [supervisor.kinds.<kind>] table: the harness
@@ -1965,9 +1994,11 @@ func normalizeModeDefaults(cfg *Config) error {
 // numbers, checks the second-opinion models and the supervisor kinds,
 // refuses a [supervisor] delegate entry that is empty, duplicated,
 // never-delegable or outside the delegable kinds and an epic_plan_repos
-// entry that is not an owner/name repo, defaults the council's numbers,
-// warns when the council's reviewers cannot be vendor-diverse against
-// the supervisor models the file sets, and defaults the gate labels.
+// entry that is not an owner/name repo, warns when mode = "act" sits
+// beside a non-empty delegate — delegate governs, mode act is ignored
+// (FR-025) — defaults the council's numbers, warns when the council's
+// reviewers cannot be vendor-diverse against the supervisor models the
+// file sets, and defaults the gate labels.
 func normalizeSupervisorDefaults(cfg *Config) error {
 	if cfg.Epics.MaxActive <= 0 {
 		cfg.Epics.MaxActive = 2
@@ -1999,6 +2030,7 @@ func normalizeSupervisorDefaults(cfg *Config) error {
 	if err := checkSupervisorEpicPlanRepos(&cfg.Supervisor); err != nil {
 		return err
 	}
+	cfg.Warnings = append(cfg.Warnings, checkSupervisorModePrecedence(&cfg.Supervisor)...)
 	cfg.Warnings = append(cfg.Warnings, checkSupervisorKinds(&cfg.Supervisor)...)
 	cfg.Warnings = append(cfg.Warnings, checkCouncilVendorDiversity(&cfg.Supervisor)...)
 	if cfg.HumanGateLabel == "" {
