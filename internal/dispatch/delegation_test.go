@@ -145,6 +145,129 @@ func TestIsDelegable_ReadsTheLiveOptions(t *testing.T) {
 	}
 }
 
+// TestShouldDelegate_OnlyAgreementForTheProposalsChoice pins FR-006's
+// routing: the verdict half of the delegation gate, stacked on the
+// IsDelegable opt-in the tables above pin. True needs all three legs
+// at once, and every false row isolates exactly one. The IsDelegable
+// leg: a kind the owner left out of delegate escalates even when the
+// council agreed on it — the spec's edge case about a case of a new
+// kind arriving over a full delegate list, answered fail closed — and
+// the default-empty list settles nothing at all (FR-002). The verdict
+// leg: an escalate — the dissent, timeout, invalid reply or short
+// council councilVerdict folds into one Kind — leaves the case with
+// the owner (spec US2 #4), proved with a choice string that would
+// otherwise match. The choice leg: an agreed verdict names what the
+// council unanimously picked from the options it was shown, and a
+// case council is shown link_fix beside escalate (runCase), so it can
+// be unanimous about escalating — an agreement, but not for the
+// proposal's choice; agreement on another kind's name settles nothing
+// for this proposal either, and unanimous agreement on the
+// never-delegable release action a wrap_up proposal carries beside it
+// fails closed on the same leg. The two true rows are the feature: the
+// applicable kinds FR-006 names, settled by the one verdict shape
+// that may settle them without the owner.
+func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		delegate []string
+		kind     string
+		verdict  CouncilVerdictKind
+		choice   string
+		want     bool
+	}{
+		{
+			name:     "a delegated link_fix agreed for its own choice settles without the owner",
+			delegate: []string{"link_fix"},
+			kind:     "link_fix",
+			verdict:  councilVerdictAgreed,
+			choice:   "link_fix",
+			want:     true,
+		},
+		{
+			name:     "a delegated wrap_up agreed for its own choice settles without the owner",
+			delegate: []string{"wrap_up"},
+			kind:     "wrap_up",
+			verdict:  councilVerdictAgreed,
+			choice:   "wrap_up",
+			want:     true,
+		},
+		{
+			name:     "a kind the list leaves out escalates even when the council agreed on it",
+			delegate: []string{"link_fix", "wrap_up"},
+			kind:     "epic_plan",
+			verdict:  councilVerdictAgreed,
+			choice:   "epic_plan",
+			want:     false,
+		},
+		{
+			name:     "an empty delegate list settles no agreement",
+			delegate: nil,
+			kind:     "link_fix",
+			verdict:  councilVerdictAgreed,
+			choice:   "link_fix",
+			want:     false,
+		},
+		{
+			name:     "an escalate verdict leaves the case with the owner",
+			delegate: []string{"link_fix"},
+			kind:     "link_fix",
+			verdict:  councilVerdictEscalate,
+			choice:   "link_fix",
+			want:     false,
+		},
+		{
+			name:     "a council unanimous about escalating agreed, but not for the proposal's choice",
+			delegate: []string{"link_fix"},
+			kind:     "link_fix",
+			verdict:  councilVerdictAgreed,
+			choice:   "escalate",
+			want:     false,
+		},
+		{
+			name:     "agreement on another kind's choice settles nothing for this proposal",
+			delegate: []string{"link_fix", "wrap_up"},
+			kind:     "link_fix",
+			verdict:  councilVerdictAgreed,
+			choice:   "wrap_up",
+			want:     false,
+		},
+		{
+			name:     "unanimous agreement on the release action never delegates",
+			delegate: []string{"wrap_up"},
+			kind:     "wrap_up",
+			verdict:  councilVerdictAgreed,
+			choice:   "release",
+			want:     false,
+		},
+		{
+			name:     "the empty kind never delegates",
+			delegate: []string{"link_fix"},
+			kind:     "",
+			verdict:  councilVerdictAgreed,
+			choice:   "",
+			want:     false,
+		},
+		{
+			name:     "a verdict this build does not know never delegates",
+			delegate: []string{"link_fix"},
+			kind:     "link_fix",
+			verdict:  CouncilVerdictKind("deferred"),
+			choice:   "link_fix",
+			want:     false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
+				DelegationConfig: config.DelegationConfig{Delegate: tc.delegate},
+			}}}
+			if got := d.ShouldDelegate(tc.kind, tc.verdict, tc.choice); got != tc.want {
+				t.Errorf("ShouldDelegate(%q, %q, %q) over delegate %v = %t, want %t",
+					tc.kind, tc.verdict, tc.choice, tc.delegate, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestDailyCounterJSON_PinsTheRecordShape pins the on-disk shape of the
 // per-repo daily ledger: delegation_counters.json holds
 // map[repo]DailyCounter (FR-023), and a renamed tag or a dropped field
