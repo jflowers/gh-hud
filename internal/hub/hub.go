@@ -99,6 +99,16 @@ type Dispatcher interface {
 	// ownership — a follower answers its own empty registry, its windows
 	// living in the owner's process alone.
 	OpenObjectionWindows() []dispatch.ObjectionWindow
+	// ResumeDelegation is FR-021's lift of the emergency brake: the
+	// owner act that ends the pause PauseDelegation set — the only
+	// thing that does, a restart never lifting it. It restores no kind
+	// by name: what comes back is exactly what the delegate config
+	// lists now (FR-021), read through the same pause-blind
+	// IsDelegable the gate always read, and a frozen objection window
+	// thaws on the next tick from the lift this stamps. The dispatcher
+	// owns every guard — ownership (a follower answers errFollower),
+	// the record, the idempotent re-lift — mirroring the pull.
+	ResumeDelegation() error
 	Approve(id string) error
 	Reject(id string) error
 	// ExecuteCaseAction runs one action of a case's live escalation
@@ -327,6 +337,15 @@ type Backend interface {
 	// belongs to, so the hub publishes after them.
 	ApproveObjectionWindow(ctx context.Context, id string) error
 	ObjectObjectionWindow(ctx context.Context, id string) error
+	// ResumeDelegation lifts the delegation emergency brake (specs/259,
+	// FR-021): the owner act that ends the pause, re-enabling exactly
+	// the kinds the delegate config lists — and nothing else. It takes
+	// no id and names no actor: the brake's record keeps only
+	// {paused, at}, and the who is the handler's gate (requireOwnerFor)
+	// — the agent token that reads the hub can never be the one to
+	// lift the brake that stops it, the same boundary the window's
+	// exits hold.
+	ResumeDelegation(ctx context.Context) error
 
 	// Viewers. They open a terminal window on the hub's machine.
 	Watch(ctx context.Context, sessionID string) error

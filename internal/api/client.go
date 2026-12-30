@@ -514,6 +514,16 @@ func (c *Client) ObjectObjectionWindow(ctx context.Context, id string) error {
 	return fromConnect(err)
 }
 
+// ResumeDelegation lifts the delegation brake (specs/259, FR-021): the
+// owner act that ends the pause, re-enabling exactly the kinds the
+// delegate config lists — and nothing else.
+func (c *Client) ResumeDelegation(ctx context.Context) error {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	_, err := c.rpc.ResumeDelegation(ctx, connect.NewRequest(&pb.ResumeDelegationRequest{}))
+	return fromConnect(err)
+}
+
 func (c *Client) RereadEpic(ctx context.Context, ref string) error {
 	ctx, cancel := withDeadline(ctx, callTimeout)
 	defer cancel()

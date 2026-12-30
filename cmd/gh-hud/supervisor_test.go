@@ -15,10 +15,10 @@ import (
 	"github.com/jflowers/gh-hud/internal/hub/hubtest"
 )
 
-// gh-hud supervisor: the usage floor. The three acts this command ships
-// are the only ones it runs; anything else — including the pause and
-// resume acts later tasks add — is the usage, exit 2, until they land.
-// The checks run before the dial, so no hub needs to answer.
+// gh-hud supervisor: the usage floor. The four acts this command ships
+// are the only ones it runs; anything else — including the pause act a
+// later task adds — is the usage, exit 2, until it lands. The checks
+// run before the dial, so no hub needs to answer.
 func TestRunSupervisorUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runSupervisor(nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud supervisor approve") {
@@ -36,21 +36,29 @@ func TestRunSupervisorUsage(t *testing.T) {
 	if code := runSupervisor([]string{"windows", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "takes no arguments") {
 		t.Errorf("windows with an argument: code %d, stderr %s", code, errb.String())
 	}
+	errb.Reset()
+	if code := runSupervisor([]string{"resume", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "takes no arguments") {
+		t.Errorf("resume with an argument: code %d, stderr %s", code, errb.String())
+	}
 }
 
 // serveHub stands a hubtest.Fake on a temp dir's socket — the hub the
 // command's own -state-dir flag then reaches — and answers its cancel.
-func serveTestHub(t *testing.T, snap hub.Snapshot) string {
+// The socket vouches the owner the real one does (main.go's
+// WithOwnerCaller), so owner-only acts run; reads never ask. The fake
+// comes back too, so a test can assert the act that reached it.
+func serveTestHub(t *testing.T, snap hub.Snapshot) (string, *hubtest.Fake) {
 	t.Helper()
 	dir := shortDir(t)
 	l, err := api.ListenUnix(filepath.Join(dir, api.SocketName))
 	if err != nil {
 		t.Fatal(err)
 	}
+	fake := &hubtest.Fake{Snap: snap}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go func() { _ = api.Serve(ctx, l, &hubtest.Fake{Snap: snap}) }()
-	return dir
+	go func() { _ = api.Serve(ctx, l, fake, api.WithOwnerCaller()) }()
+	return dir, fake
 }
 
 // TestRunSupervisorWindowsListsTheOpenHolds runs the whole read end to
@@ -74,7 +82,7 @@ func TestRunSupervisorWindowsListsTheOpenHolds(t *testing.T) {
 	newer.OpenedAt = older.OpenedAt.Add(time.Hour)
 	newer.CountedDuration = 90 * time.Minute
 	newer.TZFallbackUTC = true
-	dir := serveTestHub(t, hub.Snapshot{ObjectionWindows: []dispatch.ObjectionWindow{older, newer}})
+	dir, _ := serveTestHub(t, hub.Snapshot{ObjectionWindows: []dispatch.ObjectionWindow{older, newer}})
 	var out, errb bytes.Buffer
 	if code := runSupervisor([]string{"-state-dir", dir, "windows"}, &out, &errb); code != 0 {
 		t.Fatalf("windows: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
@@ -94,11 +102,33 @@ func TestRunSupervisorWindowsListsTheOpenHolds(t *testing.T) {
 // script piping the list reads on, the one `gh-hud decisions` set for
 // its empty page (specs/258).
 func TestRunSupervisorWindowsEmptyIsQuiet(t *testing.T) {
-	dir := serveTestHub(t, hub.Snapshot{})
+	dir, _ := serveTestHub(t, hub.Snapshot{})
 	var out, errb bytes.Buffer
 	if code := runSupervisor([]string{"-state-dir", dir, "windows"}, &out, &errb); code != 0 || out.Len() != 0 ||
 		!strings.Contains(errb.String(), "no open windows") {
 		t.Errorf("empty windows: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+}
+
+// TestRunSupervisorResumeLiftsTheBrake runs the lift end to end
+// (specs/259, FR-021): a hub on a temp dir's socket answers, the command
+// reaches its backend — the fake records the one act — and the line it
+// prints carries the boundedness the FR promises: only the kinds in
+// delegate come back, never the whole delegation the pause stopped.
+func TestRunSupervisorResumeLiftsTheBrake(t *testing.T) {
+	dir, fake := serveTestHub(t, hub.Snapshot{})
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "resume"}, &out, &errb); code != 0 {
+		t.Fatalf("resume: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+	if fake.Called("ResumeDelegation") != 1 {
+		t.Errorf("backend calls = %v, want the lift", fake.Calls)
+	}
+	if got, want := out.String(), "delegation resumed: only the kinds in delegate run again\n"; got != want {
+		t.Errorf("resume output = %q, want %q", got, want)
+	}
+	if errb.Len() != 0 {
+		t.Errorf("stderr = %s, want quiet", errb.String())
 	}
 }
 
@@ -140,6 +170,24 @@ func TestSupervisorWindowsFetchFailure(t *testing.T) {
 	if code := supervisorWindows(context.Background(), errFetcher{}, &out, &errb); code != 1 ||
 		!strings.Contains(errb.String(), "gh-hud supervisor windows: hub went away") {
 		t.Errorf("failed fetch: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+}
+
+// errResumer answers the lift with a failure — a hub that vanished
+// between the dial and the act.
+type errResumer struct{}
+
+func (errResumer) ResumeDelegation(context.Context) error {
+	return errors.New("hub went away")
+}
+
+// TestSupervisorResumeFailure: the lift is fail-loud — an act that
+// errors says so on stderr, exit 1, never the resumed line.
+func TestSupervisorResumeFailure(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := supervisorResume(context.Background(), errResumer{}, &out, &errb); code != 1 ||
+		!strings.Contains(errb.String(), "gh-hud supervisor resume: hub went away") {
+		t.Errorf("failed lift: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
 	}
 }
 

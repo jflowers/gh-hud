@@ -419,6 +419,22 @@ func (s *Server) ObjectObjectionWindow(ctx context.Context, req *connect.Request
 	return replyWindow(&pb.ObjectObjectionWindowResponse{}, s.b.ObjectObjectionWindow(ctx, req.Msg.GetId()))
 }
 
+// ResumeDelegation lifts the delegation brake (specs/259, FR-021): gated
+// like the window's exits — the agent token can never lift the brake that
+// stops it, and a caller no listener vouched for can't either. Thin past
+// the gate (AP-002): the dispatcher owns the flag, the record and the
+// guards. The errors keep toConnect's judgment — a follower's refusal and
+// a failed persist are the hub's own words, the same floor the window's
+// non-sentinel errors take.
+func (s *Server) ResumeDelegation(ctx context.Context, _ *connect.Request[pb.ResumeDelegationRequest]) (*connect.Response[pb.ResumeDelegationResponse], error) {
+	if err := requireOwnerFor(ctx,
+		"the agent token can't lift the delegation brake: the brake lifts as you — the owner resumes",
+		"no caller this hub verified: only the owner may lift the delegation brake"); err != nil {
+		return nil, err
+	}
+	return reply(&pb.ResumeDelegationResponse{}, s.b.ResumeDelegation(ctx))
+}
+
 func (s *Server) MoveQueued(ctx context.Context, req *connect.Request[pb.MoveQueuedRequest]) (*connect.Response[pb.MoveQueuedResponse], error) {
 	i, err := s.b.MoveQueued(ctx, dispatch.Task(req.Msg.GetTask()), req.Msg.GetRef(), int(req.Msg.GetDelta()))
 	if err != nil {

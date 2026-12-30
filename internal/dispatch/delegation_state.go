@@ -246,6 +246,40 @@ func (d *Dispatcher) PauseDelegation() error {
 	return d.saveDelegationPauseLocked()
 }
 
+// ResumeDelegation is FR-021's lift of the emergency brake: the owner act
+// that ends the pause PauseDelegation set — the only thing that does. The
+// flag it clears restores nothing by name: IsDelegable is pause-blind and
+// reads the live config, so a resume re-enables exactly the kinds currently
+// listed in delegate (FR-021) — a kind removed from the list while paused
+// stays off, and one added comes on, without the resume knowing either.
+// The lift is durable through the same record the pull wrote —
+// {paused: false, at: the moment of the lift, read off the injected Clock}
+// whole through atomicfile under d.mu (FR-023) — and loaded back at New
+// (loadDelegationStateLocked), so the restart that must not clear a pause
+// (FR-019) must not lose a resume either: a hub that stopped resumed
+// starts resumed. At is also the lift instant syncWindowFreezeLocked reads
+// to thaw a frozen window (FR-020): the window's count resumes from the
+// lift, not from the instant it froze. Resuming an already-running
+// delegation re-lifts the brake's absence — the flag stays false and at
+// moves to the newest lift, the same record a fresh resume writes. The
+// flag is cleared before the write and never re-set by its failure — the
+// running hub runs resumed whatever the disk did — so the returned error
+// is the persist alone, its cause kept: it says a restart would boot
+// paused again, not that the resume failed. A follower answers errFollower
+// and writes nothing: its process cannot resume a delegation it cannot
+// apply, and a file it wrote would be one the owner overwrites. The
+// supervisor resume command reaches this through the hub.
+func (d *Dispatcher) ResumeDelegation() error {
+	if !d.owns() {
+		return d.followerErr()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.delegationPaused = false
+	d.delegationPausedAt = d.windowClock().Now()
+	return d.saveDelegationPauseLocked()
+}
+
 // recordDelegatedApplyLocked is the persist half of every delegated
 // apply (T023, 259-US2): the repo's DailyCounter ticks and the case's
 // last-applied Fingerprint is stamped — in memory under d.mu, the same

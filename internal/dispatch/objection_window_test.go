@@ -1880,8 +1880,8 @@ func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 // elapse applies nothing — 3h of 4: the bank plus the one hour since
 // the lift, where a window that re-counted the paused morning would
 // read 7h and have applied — and the hours after apply as the elapse's
-// own. The resume here is the record FR-021's resume writes (T043 lands
-// the command): the flag lifted, the lift stamped.
+// own. The resume here is FR-021's own act, ResumeDelegation: the flag
+// lifted, the lift stamped, the record written.
 func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
@@ -1898,12 +1898,13 @@ func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T)
 		t.Fatalf("lines = %q, want none: 2h of 4 banked", msgs)
 	}
 
-	// The owner resumes at 13:00.
+	// The owner resumes at 13:00 — ResumeDelegation, the act FR-021
+	// names: the flag lifted, the lift stamped, the record written.
 	lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
-	d.mu.Lock()
-	d.delegationPaused = false
-	d.delegationPausedAt = lifted
-	d.mu.Unlock()
+	d.delegationClock = fixedClock{now: lifted}
+	if err := d.ResumeDelegation(); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
 
 	// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, so nothing
 	// applies and the window stands thawed, anchored at the lift.
@@ -1974,13 +1975,14 @@ func TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume(t *testing.T) {
 		t.Errorf("the held tick settled something: %+v", entries)
 	}
 
-	// The owner resumes at 14:00, and the first evaluation after
-	// applies — the promise the held line made.
+	// The owner resumes at 14:00 — ResumeDelegation, as the thaw above —
+	// and the first evaluation after applies, the promise the held line
+	// made.
 	lifted := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
-	d.mu.Lock()
-	d.delegationPaused = false
-	d.delegationPausedAt = lifted
-	d.mu.Unlock()
+	d.delegationClock = fixedClock{now: lifted}
+	if err := d.ResumeDelegation(); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
 	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 30, 0, 0, time.UTC)}
 	wantApply := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
 	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantApply}) {
