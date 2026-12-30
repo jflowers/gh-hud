@@ -254,7 +254,9 @@ func checkActionText(name, text string) error {
 }
 
 // validateKindParams reports which per-kind parameter data-model.md
-// requires is missing.
+// requires is missing. Each kind's own half lives in its validator, so
+// the switch stays a dispatch — which kind, which check — and a new
+// kind adds a case and a validator, never a longer switch.
 func (a CaseAction) validateKindParams() error {
 	switch a.Kind {
 	case CaseActionRerunWorkflow:
@@ -270,30 +272,50 @@ func (a CaseAction) validateKindParams() error {
 			return fmt.Errorf("%s needs the PR to work on", a.Kind)
 		}
 	case CaseActionPostComment:
-		if a.Comment == "" {
-			return errors.New("post_comment needs the comment to post")
-		}
-		if len(a.PRNumbers) == 0 {
-			return errors.New("post_comment needs the PR to comment on")
-		}
+		return a.validatePostCommentParams()
 	case CaseActionNoopPush:
 		if len(a.PRNumbers) != 1 && a.Branch == "" {
 			return errors.New("noop_push needs a branch, or exactly one PR to take it from")
 		}
 	case CaseActionRelease:
-		if !releaseTag.MatchString(a.Tag) {
-			return fmt.Errorf("release needs a vX.Y.Z tag, not %q", a.Tag)
-		}
+		return a.validateReleaseParams()
 	case CaseActionWrapUp:
-		if !releaseTag.MatchString(a.Tag) {
-			return fmt.Errorf("wrap_up needs the vX.Y.Z tag it leads to, not %q", a.Tag)
-		}
-		// #632 (FR-007): one to maxActionPRs PR numbers, closed at both
-		// ends — zero is as wrong as six — one message stating the range
-		// whichever edge an emission trips.
-		if n := len(a.PRNumbers); n < 1 || n > maxActionPRs {
-			return fmt.Errorf("want 1 to %d pr_numbers, got %d", maxActionPRs, n)
-		}
+		return a.validateWrapUpParams()
+	}
+	return nil
+}
+
+// validatePostCommentParams is post_comment's own half of the data
+// model: the comment to post, and the PR to post it on.
+func (a CaseAction) validatePostCommentParams() error {
+	if a.Comment == "" {
+		return errors.New("post_comment needs the comment to post")
+	}
+	if len(a.PRNumbers) == 0 {
+		return errors.New("post_comment needs the PR to comment on")
+	}
+	return nil
+}
+
+// validateReleaseParams is release's own half of the data model: the
+// vX.Y.Z tag it cuts.
+func (a CaseAction) validateReleaseParams() error {
+	if !releaseTag.MatchString(a.Tag) {
+		return fmt.Errorf("release needs a vX.Y.Z tag, not %q", a.Tag)
+	}
+	return nil
+}
+
+// validateWrapUpParams is wrap_up's own half of the data model (#632,
+// FR-007): the tag it leads to, and one to maxActionPRs PR numbers,
+// closed at both ends — zero is as wrong as six — one message stating
+// the range whichever edge an emission trips.
+func (a CaseAction) validateWrapUpParams() error {
+	if !releaseTag.MatchString(a.Tag) {
+		return fmt.Errorf("wrap_up needs the vX.Y.Z tag it leads to, not %q", a.Tag)
+	}
+	if n := len(a.PRNumbers); n < 1 || n > maxActionPRs {
+		return fmt.Errorf("want 1 to %d pr_numbers, got %d", maxActionPRs, n)
 	}
 	return nil
 }

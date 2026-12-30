@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/api"
 	"github.com/jflowers/gh-hud/internal/hub"
 )
 
@@ -33,6 +34,10 @@ lists the open ones: epicPlan|<repo>|<planHash>.
 -hub/-token-file reach a hub on another machine (see gh-hud status -h).
 `
 
+// runSupervisor is the command's own floor: the flag parse, then one
+// act, each routed to its flow — the three acts that take no window id
+// share theirs (supervisorNoArg), the two that take one share theirs
+// (supervisorSettle), and anything else is the usage, exit 2.
 func runSupervisor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("supervisor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -47,64 +52,37 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	cmd, rest := args[0], args[1:]
-	// windows is the read: the open holds, no window id to validate, so it
-	// goes straight to the hub — its own dial, keeping the exits' flow
-	// (validate the id, then dial) untouched below.
-	if cmd == "windows" {
-		if len(rest) != 0 {
-			fmt.Fprintln(stderr, "gh-hud supervisor windows: takes no arguments")
-			return 2
-		}
-		c, err := dialHub(hf)
-		if err != nil {
-			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
-			return 1
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return supervisorWindows(ctx, c, stdout, stderr)
-	}
-	// pause is the brake's pull (FR-019): the emergency stop. Like its
-	// lift it takes no id — the act names itself — so it dials straight,
-	// keeping the exits' flow (validate the id, then dial) untouched
-	// below.
-	if cmd == "pause" {
-		if len(rest) != 0 {
-			fmt.Fprintln(stderr, "gh-hud supervisor pause: takes no arguments")
-			return 2
-		}
-		c, err := dialHub(hf)
-		if err != nil {
-			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
-			return 1
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return supervisorPause(ctx, c, stdout, stderr)
-	}
-	// resume is the brake's lift (FR-021): no id to validate — the act
-	// names itself — so, like windows, it dials straight, keeping the
-	// exits' flow (validate the id, then dial) untouched below.
-	if cmd == "resume" {
-		if len(rest) != 0 {
-			fmt.Fprintln(stderr, "gh-hud supervisor resume: takes no arguments")
-			return 2
-		}
-		c, err := dialHub(hf)
-		if err != nil {
-			fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
-			return 1
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		return supervisorResume(ctx, c, stdout, stderr)
-	}
-	if cmd != "approve" && cmd != "object" {
+	switch cmd {
+	case "windows":
+		return supervisorNoArg(cmd, rest, hf, stderr, func(ctx context.Context, c *api.Client) int {
+			return supervisorWindows(ctx, c, stdout, stderr)
+		})
+	case "pause":
+		return supervisorNoArg(cmd, rest, hf, stderr, func(ctx context.Context, c *api.Client) int {
+			return supervisorPause(ctx, c, stdout, stderr)
+		})
+	case "resume":
+		return supervisorNoArg(cmd, rest, hf, stderr, func(ctx context.Context, c *api.Client) int {
+			return supervisorResume(ctx, c, stdout, stderr)
+		})
+	case "approve", "object":
+		return supervisorSettle(cmd, rest, hf, stdout, stderr)
+	default:
 		fs.Usage()
 		return 2
 	}
-	if len(rest) != 1 {
-		fmt.Fprintf(stderr, "gh-hud supervisor %s: want one window id (epicPlan|<repo>|<planHash>)\n", cmd)
+}
+
+// supervisorNoArg runs one of the acts that take no window id —
+// windows, pause, resume: the act names itself, so its own argument
+// check (no arguments), then the dial and the timeout context, are the
+// whole flow, and the three share it. The id-taking acts keep their own
+// flow (validate the id, then dial) in supervisorSettle. run is the
+// act's own seam, so each keeps the narrow interface its own test
+// fakes.
+func supervisorNoArg(act string, rest []string, hf hubFlags, stderr io.Writer, run func(ctx context.Context, c *api.Client) int) int {
+	if len(rest) != 0 {
+		fmt.Fprintf(stderr, "gh-hud supervisor %s: takes no arguments\n", act)
 		return 2
 	}
 	c, err := dialHub(hf)
@@ -114,16 +92,37 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if cmd == "approve" {
+	return run(ctx, c)
+}
+
+// supervisorSettle runs the two acts that take a window id — approve
+// applies the plan the window holds, now; object closes the window
+// without applying (FR-012) — through the exits' own flow: validate the
+// id, then dial. The window id is what the notification named, one id
+// and nothing else, and the act's answer names the window and what
+// became of it.
+func supervisorSettle(act string, rest []string, hf hubFlags, stdout, stderr io.Writer) int {
+	if len(rest) != 1 {
+		fmt.Fprintf(stderr, "gh-hud supervisor %s: want one window id (epicPlan|<repo>|<planHash>)\n", act)
+		return 2
+	}
+	c, err := dialHub(hf)
+	if err != nil {
+		fmt.Fprintf(stderr, "gh-hud supervisor: %v\n", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if act == "approve" {
 		err = c.ApproveObjectionWindow(ctx, rest[0])
 	} else {
 		err = c.ObjectObjectionWindow(ctx, rest[0])
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "gh-hud supervisor %s: %v\n", cmd, err)
+		fmt.Fprintf(stderr, "gh-hud supervisor %s: %v\n", act, err)
 		return 1
 	}
-	if cmd == "approve" {
+	if act == "approve" {
 		fmt.Fprintf(stdout, "%s: plan applied\n", rest[0])
 	} else {
 		fmt.Fprintf(stdout, "%s: closed without applying\n", rest[0])

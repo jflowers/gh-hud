@@ -1831,29 +1831,34 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// decodeSupervisorPrechecks runs the [supervisor] checks the file needs
+// before the reflection decode (decodeConfigFile): a non-string
+// delegate entry would stop that decode at the key, with an error
+// naming neither the entry nor its position (FR-005), and a bare
+// integer objection_window would decode as nanoseconds and never see
+// the over-0 bound (FR-010). Both run first, each failure wrapped the
+// way the decode's own are, so the reflection decode starts only from
+// a file that can mean what it says.
+func decodeSupervisorPrechecks(path, data string) error {
+	if err := decodeSupervisorDelegate(data); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	if err := decodeSupervisorObjectionWindow(data); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	return nil
+}
+
 // decodeConfigFile decodes the config file's tables into cfg — the
 // reflection decode plus the hand-decoded [dispatch], [supervisor.kinds]
 // and [supervisor.council] tables — and appends the warnings the file
 // itself asks for: unknown keys, the agents-to-role deprecation, comments
 // that need attention, and the dispatch_instances_only notice. The
-// [supervisor] delegate entry-type check runs first: a non-string entry
-// would stop the reflection decode at the key, with an error naming
-// neither the entry nor its position. The objection_window check runs
-// beside it: the reflection decode would take a bare integer as
-// nanoseconds and never sees the over-0 bound (FR-010).
+// [supervisor] pre-checks (decodeSupervisorPrechecks) run first, so the
+// reflection decode starts only from a file that can mean what it says.
 func decodeConfigFile(path, data string, cfg *Config) error {
-	// A non-string [supervisor] delegate entry must fail naming the
-	// entry and its position (FR-005); the reflection decode below would
-	// stop at the key instead.
-	if err := decodeSupervisorDelegate(data); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
-	}
-	// A [supervisor] objection_window that is not a positive duration
-	// string must fail naming the key and what the file set (FR-010);
-	// the reflection decode below would take a bare integer as
-	// nanoseconds and never sees the over-0 bound.
-	if err := decodeSupervisorObjectionWindow(data); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+	if err := decodeSupervisorPrechecks(path, data); err != nil {
+		return err
 	}
 	md, err := toml.Decode(data, cfg)
 	if err != nil {

@@ -1450,6 +1450,62 @@ func TestLinkFixDelegatedApplies(t *testing.T) {
 	}
 }
 
+// TestLinkFixDelegatedRefusalSurfacesOnTheProposal pins the refusal's
+// own surface (259-US4): a delegated apply the ApplyGuard refuses —
+// here the repo's day already spent, the cap leg — fails closed. The
+// agreement spends nothing: the ledger holds what the restart loaded,
+// the PR waits for the owner with the exact fix ref in front of them,
+// and the proposal itself carries the refusal as its own status and
+// note. The guard's legs have their own battery
+// (TestApplyDelegated_RefusesInEvaluationOrder); this test is the one
+// that runs the refusal through runCase's settlement, so deleting the
+// mapping fails it (constitution VI).
+func TestLinkFixDelegatedRefusalSurfacesOnTheProposal(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": appCase, "kind": "link_fix", "fix_pr": 42, "summary": "#42 bumps the dependency; its OSV run passes"}),
+		answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:42"}}),
+		answer(map[string]any{"choice": "link_fix", "reason": "no declarative source, no in-flight work", "evidence": []string{"issue:1"}}),
+	}}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	// The repo's day is spent the way a restart would have loaded it —
+	// five already applied, under the clock and zone the cap reads
+	// (never the machine's, constitution VI).
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
+	d.mu.Lock()
+	d.delegationTz = tz
+	d.delegationClock = fixedClock{now: noon}
+	d.delegationDaily = map[string]DailyCounter{"acme/app": {Day: delegationDayKey(noon, zone), Count: delegationDailyCap}}
+	d.mu.Unlock()
+	a, _, items := specLinkFixItems()
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalRefused {
+		t.Fatalf("proposal = %+v, want refused: the spent day stops the delegated apply (US4 #1)", p)
+	}
+	if p.Note != dailyCapReason {
+		t.Errorf("note = %q, want the cap's own reason %q", p.Note, dailyCapReason)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix: the refusal is the guard's, not the council's", p.CouncilVerdict)
+	}
+	// The agreement spent nothing: the files a restart would load stay
+	// absent — the seeded spend lives in memory alone, and a refused
+	// apply never writes its own.
+	assertNoDelegationLedgers(t, d.opts.StateDir)
+	// The PR waits for the owner on the shared failure itself, the
+	// stage it held before the run: a refused apply links no fix, so
+	// the "fix in #42" wait never lands (the applied twin's state).
+	if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Task != TaskCI || st.Reason != "shared: OSV (main too)" {
+		t.Errorf("stage = %+v, want the shared OSV wait", st)
+	}
+	// Nothing settled: a refusal writes no record (FR-007).
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a refused apply settles nothing", entries)
+	}
+}
+
 // TestWrapUpDelegatedApplies is US2 #2's acceptance scenario whole, at the
 // values the spec names: a release_due case in acme/app whose wrap_up names
 // PRs [10, 11] toward the v0.9.0 the conventional commits call for, wrap_up

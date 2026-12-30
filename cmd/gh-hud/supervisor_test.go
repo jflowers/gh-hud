@@ -157,6 +157,83 @@ func TestRunSupervisorPauseStopsEverything(t *testing.T) {
 	}
 }
 
+// TestRunSupervisorApproveAppliesThePlan runs the settle end to end
+// (specs/259, FR-012): a hub on a temp dir's socket answers, the command
+// reaches its backend — the fake records the apply on that exact window
+// — and the line it prints names the window and what became of it: the
+// plan applied, now.
+func TestRunSupervisorApproveAppliesThePlan(t *testing.T) {
+	dir, fake := serveTestHub(t, hub.Snapshot{})
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "approve", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 0 {
+		t.Fatalf("approve: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+	if len(fake.Calls) != 1 || fake.Calls[0] != "ApproveObjectionWindow epicPlan|acme/app|1a2b3c4d" {
+		t.Errorf("backend calls = %v, want the apply on that window", fake.Calls)
+	}
+	if got, want := out.String(), "epicPlan|acme/app|1a2b3c4d: plan applied\n"; got != want {
+		t.Errorf("approve output = %q, want %q", got, want)
+	}
+	if errb.Len() != 0 {
+		t.Errorf("stderr = %s, want quiet", errb.String())
+	}
+}
+
+// TestRunSupervisorObjectClosesWithoutApplying is the settle's other
+// half (FR-012): the window closes, nothing applies, and the line it
+// prints says exactly that — the owner's objection stands without
+// their needing to hold the window open.
+func TestRunSupervisorObjectClosesWithoutApplying(t *testing.T) {
+	dir, fake := serveTestHub(t, hub.Snapshot{})
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "object", "epicPlan|acme/lib|2b3c4d5e"}, &out, &errb); code != 0 {
+		t.Fatalf("object: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+	if len(fake.Calls) != 1 || fake.Calls[0] != "ObjectObjectionWindow epicPlan|acme/lib|2b3c4d5e" {
+		t.Errorf("backend calls = %v, want the close on that window", fake.Calls)
+	}
+	if got, want := out.String(), "epicPlan|acme/lib|2b3c4d5e: closed without applying\n"; got != want {
+		t.Errorf("object output = %q, want %q", got, want)
+	}
+	if errb.Len() != 0 {
+		t.Errorf("stderr = %s, want quiet", errb.String())
+	}
+}
+
+// TestRunSupervisorSettleUnreachableHub: the settle's own dial — a
+// socket nobody answers on, the state a crashed hub would leave — is an
+// error that says so, exit 1; nothing settles against a dead hub.
+func TestRunSupervisorSettleUnreachableHub(t *testing.T) {
+	dir := shortDir(t)
+	sock := filepath.Join(dir, api.SocketName)
+	l, err := api.ListenUnix(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ul, ok := l.(interface{ SetUnlinkOnClose(bool) }); ok {
+		ul.SetUnlinkOnClose(false)
+	}
+	_ = l.Close()
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "approve", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 1 ||
+		!strings.Contains(errb.String(), "no hub is running here") {
+		t.Errorf("dead hub: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+}
+
+// TestRunSupervisorSettleFailure: the settle is fail-loud — an act the
+// hub refuses says so on stderr naming the act, exit 1, never the
+// settled line (the same shape the read's fetch failure sets).
+func TestRunSupervisorSettleFailure(t *testing.T) {
+	dir, fake := serveTestHub(t, hub.Snapshot{})
+	fake.Err = errors.New("window already settled")
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"-state-dir", dir, "approve", "epicPlan|acme/app|1a2b3c4d"}, &out, &errb); code != 1 ||
+		!strings.Contains(errb.String(), "gh-hud supervisor approve: window already settled") {
+		t.Errorf("failed settle: code %d, stdout %s, stderr %s", code, out.String(), errb.String())
+	}
+}
+
 // TestRunSupervisorWindowsUnreachableHub: a socket nobody answers on —
 // a hub that died — is an error that says so, exit 1; the read never
 // invents a list. The socket file is left behind on close, the state a
