@@ -53,7 +53,8 @@ type AgentConfig struct {
 	// "bypassPermissions". Nobody answers a prompt either way.
 	PermissionMode string `toml:"permission_mode"`
 	// AllowUnverified lets the Claude supervisor run against a claude
-	// binary whose distribution ships no checksum or provenance beside it
+	// binary with no Anthropic code signature (macOS) and no checksum
+	// beside it
 	// (supervisor-claude-backend-FR-002). The binary gate refuses it
 	// otherwise; set, the run proceeds with the version recorded in the
 	// run log for audit — the one deliberate unverified exec the hub

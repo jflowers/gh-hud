@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -259,6 +260,127 @@ func TestSupervisorSession(t *testing.T) {
 // and refused unless the owner allowed that — with nothing that bypasses
 // a refused pin or a failed checksum, and nothing untrusted quoted into
 // a refusal (FR-002).
+// fakeCodesign stands in for macOS's codesign, on any platform.
+func fakeCodesign(t *testing.T, script string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "codesign")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := codesignPath
+	codesignPath = path
+	t.Cleanup(func() { codesignPath = old })
+}
+
+// The gate on macOS: Anthropic's signature verifies the binary with no
+// checksum and no allowance, a missing or foreign one leaves it
+// unverified, and a broken one is refused before the binary runs, with
+// nothing that can bypass it (FR-002).
+func TestSupervisorBinary_Signature(t *testing.T) {
+	const version = `printf '` + MinClaudeVersion + ` (Claude Code)\n'`
+	t.Run("Anthropic's verifies", func(t *testing.T) {
+		args := filepath.Join(t.TempDir(), "args")
+		fakeCodesign(t, `printf '%s\n' "$@" > '`+args+`'`)
+		bin := writeClaude(t, version)
+		path, got, err := SupervisorBinary(context.Background(), false)
+		if err != nil || path != bin || got != MinClaudeVersion {
+			t.Errorf("SupervisorBinary = %q %q %v, want %q at %s", path, got, err, bin, MinClaudeVersion)
+		}
+		b, err := os.ReadFile(args)
+		if want := "--verify\n--strict\n-R=" + anthropicRequirement + "\n" + bin + "\n"; err != nil || string(b) != want {
+			t.Errorf("codesign args = %q %v, want %q", b, err, want)
+		}
+	})
+	t.Run("a signed binary still needs the minimum version", func(t *testing.T) {
+		fakeCodesign(t, "exit 0")
+		writeClaude(t, `printf '2.1.100 (Claude Code)\n'`)
+		if _, _, err := SupervisorBinary(context.Background(), false); err == nil || !strings.Contains(err.Error(), "older than the pinned minimum") {
+			t.Errorf("SupervisorBinary = %v, want a refusal below the minimum", err)
+		}
+	})
+	for name, script := range map[string]string{
+		"none":           `echo "claude: code object is not signed at all" >&2; exit 1`,
+		"someone else's": `echo "test-requirement: code failed to satisfy specified code requirement(s)" >&2; exit 3`,
+	} {
+		t.Run(name+" is unverified", func(t *testing.T) {
+			fakeCodesign(t, script)
+			writeClaude(t, version)
+			if _, _, err := SupervisorBinary(context.Background(), false); err == nil || !strings.Contains(err.Error(), "allow_unverified") {
+				t.Errorf("SupervisorBinary = %v, want an unverified refusal", err)
+			}
+			if _, _, err := SupervisorBinary(context.Background(), true); err != nil {
+				t.Errorf("allowed: SupervisorBinary = %v, want the binary", err)
+			}
+		})
+	}
+	t.Run("broken is refused before it runs, unbypassable", func(t *testing.T) {
+		fakeCodesign(t, `echo "claude: invalid signature (code or signature have been modified)" >&2; exit 1`)
+		ran := filepath.Join(t.TempDir(), "ran")
+		writeClaude(t, `touch '`+ran+`'; `+version)
+		for _, allow := range []bool{false, true} {
+			if _, _, err := SupervisorBinary(context.Background(), allow); err == nil || !strings.Contains(err.Error(), "doesn't verify") {
+				t.Errorf("allow %v: SupervisorBinary = %v, want a signature refusal", allow, err)
+			}
+		}
+		if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the binary ran before its signature was checked: %v", err)
+		}
+	})
+	t.Run("codesign that can't run refuses", func(t *testing.T) {
+		fakeCodesign(t, "")
+		codesignPath = filepath.Join(t.TempDir(), "missing")
+		writeClaude(t, version)
+		if _, _, err := SupervisorBinary(context.Background(), true); err == nil || !strings.Contains(err.Error(), "check the signature") {
+			t.Errorf("SupervisorBinary = %v, want a refusal naming the signature check", err)
+		}
+	})
+	t.Run("no codesign on this platform", func(t *testing.T) {
+		fakeCodesign(t, "exit 0")
+		codesignPath = ""
+		writeClaude(t, version)
+		if _, _, err := SupervisorBinary(context.Background(), false); err == nil || !strings.Contains(err.Error(), "allow_unverified") {
+			t.Errorf("SupervisorBinary = %v, want an unverified refusal", err)
+		}
+	})
+}
+
+// The real codesign answers the way signedByAnthropic reads it: Apple's
+// ls is signed but not by Anthropic, a script has no signature, and a
+// changed ls fails. macOS only.
+func TestSignedByAnthropic_Codesign(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("codesign is macOS's")
+	}
+	if testing.Short() {
+		t.Skip("runs codesign")
+	}
+	ls, err := os.ReadFile("/bin/ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := slices.Clone(ls)
+	copy(changed[40000:], "XXXX")
+	for name, tc := range map[string]struct {
+		data    []byte
+		wantErr bool
+	}{
+		"signed by Apple": {ls, false},
+		"not signed":      {[]byte("#!/bin/sh\n"), false},
+		"changed":         {changed, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "claude")
+			if err := os.WriteFile(bin, tc.data, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			signed, err := signedByAnthropic(context.Background(), bin)
+			if signed || (err != nil) != tc.wantErr {
+				t.Errorf("signedByAnthropic = %v %v, want false, error %v", signed, err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestSupervisorBinary_Gate(t *testing.T) {
 	t.Run("missing binary", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())

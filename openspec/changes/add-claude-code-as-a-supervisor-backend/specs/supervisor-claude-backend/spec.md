@@ -164,13 +164,18 @@ redacted to `[redacted]` before those sinks. The
 binary's version MUST be checked against a pinned
 minimum via `lean.Binary`/`Ready`; a version below
 the pinned minimum MUST be refused, and no
-configuration bypasses that. Where the
+configuration bypasses that. On macOS the
+binary's code signature MUST be checked before
+the binary runs at all: Anthropic's own, intact,
+verifies it, and a signature that doesn't verify
+MUST be refused, and no configuration bypasses
+that. Where the
 distribution provides a SHA256 checksum or sigstore
 provenance, it MUST be verified before exec; a
 failed verification MUST be refused, and no
 configuration bypasses that either. Where the
-distribution provides neither, the binary is
-unverified: it MUST be refused unless
+distribution provides neither, and there is no
+Anthropic signature, the binary is unverified: it MUST be refused unless
 `[agents.claude.allow_unverified]` is explicitly
 set, in which case the run proceeds with the
 version recorded in the run log for audit (the one

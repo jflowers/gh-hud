@@ -163,7 +163,8 @@ The Claude path calls `lean.Args` /
 - supply-chain: `lean.Binary`/`Ready` MUST report
   the `claude` binary version; the harness MUST
   check it against a pinned minimum — below the
-  minimum the run is refused, unbypassable — and,
+  minimum the run is refused, unbypassable — check
+  Anthropic's code signature on macOS, and,
   where the distribution provides a checksum or
   sigstore provenance (brew, cargo-dist), verify
   it before exec (failed verification also
