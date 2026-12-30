@@ -449,11 +449,12 @@ var (
 // registry.npmjs.org for v1 — no userinfo, default port, no query or
 // fragment, exact host match), the checksum is the SHA256 of the tarball
 // the url names — checked against the OPENCODE_TARBALL download when the
-// environment names one — and every fixture SHA matches its committed
-// file. A replaced binary or a hand-edited fixture is detected, not just
-// discouraged; fixtures are re-captured from the pinned binary, never
-// patched by hand (the capture discipline of
-// read-sessions-from-both-opencode-v1-and design D5).
+// environment names one, scoped by OPENCODE_PIN to the leg's own pin so
+// each leg validates only the tarball it downloaded — and every fixture
+// SHA matches its committed file. A replaced binary or a hand-edited
+// fixture is detected, not just discouraged; fixtures are re-captured
+// from the pinned binary, never patched by hand (the capture discipline
+// of read-sessions-from-both-opencode-v1-and design D5).
 func TestPinFixtureIntegrity(t *testing.T) {
 	pins := []struct {
 		name   string
@@ -464,6 +465,10 @@ func TestPinFixtureIntegrity(t *testing.T) {
 		{name: "v2", path: "testdata/pin.json", origin: "github.com/anomalyco/opencode", glob: "testdata/opencode-v2-*.json"},
 		{name: "v1", path: "testdata/pin-v1.json", origin: "registry.npmjs.org"},
 	}
+	// Order matches the pins table, so tarballPinError's message reads
+	// "want one of v2, v1"; TestTarballPinError carries the same names.
+	names := []string{"v2", "v1"}
+	tarball, tarballPin := tarballScope(t, names)
 	for _, pin := range pins {
 		t.Run(pin.name, func(t *testing.T) {
 			var p struct {
@@ -493,7 +498,7 @@ func TestPinFixtureIntegrity(t *testing.T) {
 				t.Errorf("%s source is empty", pin.path)
 			}
 			checkPinFixtures(t, pin.path, p.Fixtures, pin.glob)
-			if tarball := os.Getenv("OPENCODE_TARBALL"); tarball != "" {
+			if tarball != "" && tarballPin == pin.name {
 				t.Run("tarball", func(t *testing.T) {
 					data, err := os.ReadFile(tarball)
 					if err != nil {
@@ -507,6 +512,60 @@ func TestPinFixtureIntegrity(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTarballPinError covers the OPENCODE_PIN scoping contract of
+// TestPinFixtureIntegrity: a CI leg's OPENCODE_TARBALL download is
+// checked only against the pin OPENCODE_PIN names, a name matching no
+// pin fails closed (a typo must not silently skip the tarball check),
+// and a local run with no OPENCODE_TARBALL needs no pin name.
+func TestTarballPinError(t *testing.T) {
+	names := []string{"v1", "v2"}
+	for _, test := range []struct {
+		name       string
+		tarball    string
+		tarballPin string
+		wantErr    bool
+	}{
+		{name: "no tarball needs no pin name", tarball: "", tarballPin: ""},
+		{name: "the leg's own pin matches", tarball: "opencode.tgz", tarballPin: "v1"},
+		{name: "the other pin matches too", tarball: "opencode.tgz", tarballPin: "v2"},
+		{name: "a tarball without a pin name", tarball: "opencode.tgz", tarballPin: "", wantErr: true},
+		{name: "a pin name no pin table carries", tarball: "opencode.tgz", tarballPin: "v3", wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := tarballPinError(test.tarball, test.tarballPin, names)
+			if !test.wantErr {
+				if err != nil {
+					t.Errorf("tarballPinError(%q, %q, %v) = %v, want nil", test.tarball, test.tarballPin, names, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("tarballPinError(%q, %q, %v) = nil, want an error", test.tarball, test.tarballPin, names)
+			}
+			if !strings.Contains(err.Error(), "OPENCODE_PIN") || !strings.Contains(err.Error(), strings.Join(names, ", ")) {
+				t.Errorf("error %q does not name OPENCODE_PIN and the valid pins %s", err, strings.Join(names, ", "))
+			}
+		})
+	}
+}
+
+// tarballScope reads the CI-exported OPENCODE_TARBALL/OPENCODE_PIN
+// pair and fails the test when the pair is inconsistent. A CI matrix
+// leg downloads only its own pin's tarball and exports it as
+// OPENCODE_TARBALL, so the tarball subtest must run only for the pin
+// OPENCODE_PIN names: one tarball can never hash to two different
+// checksums, so a cross-pin check would fail every leg in CI. Local
+// runs set neither env var and skip the download check; the committed
+// fixture files still verify against their SHAs.
+func tarballScope(t *testing.T, names []string) (tarball, pin string) {
+	t.Helper()
+	tarball, pin = os.Getenv("OPENCODE_TARBALL"), os.Getenv("OPENCODE_PIN")
+	if err := tarballPinError(tarball, pin, names); err != nil {
+		t.Fatal(err)
+	}
+	return tarball, pin
 }
 
 // pinURLError validates a pin file's url against its one allowlisted
@@ -543,6 +602,22 @@ func pinURLError(raw, origin string) error {
 	}
 	if repo != "" && u.Path != "/"+repo && !strings.HasPrefix(u.Path, "/"+repo+"/") {
 		return fmt.Errorf("path %q is not under the allowlisted origin %q", u.Path, origin)
+	}
+	return nil
+}
+
+// tarballPinError validates the OPENCODE_TARBALL scoping inputs: when the
+// environment names a tarball download, OPENCODE_PIN must name one of the
+// pin table's pins, so the download is checked against its own pin only.
+// A name that matches no pin is an error — a typo would otherwise
+// silently skip the check for every pin. An empty OPENCODE_TARBALL (local
+// runs) needs no scoping: the download check simply does not run.
+func tarballPinError(tarball, tarballPin string, pinNames []string) error {
+	if tarball == "" {
+		return nil
+	}
+	if !slices.Contains(pinNames, tarballPin) {
+		return fmt.Errorf("OPENCODE_TARBALL %s set but OPENCODE_PIN %q names no pin (want one of %s)", tarball, tarballPin, strings.Join(pinNames, ", "))
 	}
 	return nil
 }

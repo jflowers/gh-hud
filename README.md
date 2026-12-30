@@ -4163,7 +4163,9 @@ on the PR and `CI OK` warns, naming it, until
 PR adds that file once #1102 and #1103 merge, flipping the gate with no
 workflow edit. A pin bump is a normal PR: pin files count as code, so the
 matrix runs and CI verifies the new SHA; `TestPinFixtureIntegrity` fails
-closed when a fixture or the tarball drifts from the pin.
+closed when a fixture drifts from its pin, and each leg checks its
+downloaded tarball against its own pin only (`OPENCODE_PIN` names the pin
+the `OPENCODE_TARBALL` download belongs to).
 
 Two quality gates run on code pull requests, and `CI OK` needs both, so
 either one blocks the merge, as does a gate that was skipped or cancelled.
