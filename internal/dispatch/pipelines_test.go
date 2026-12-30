@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -152,7 +153,8 @@ func TestAutoPlan_LeanOnlyThroughPipelines(t *testing.T) {
 	if !d.isPieceStep(TaskCI, piecePR) || d.isPieceStep(TaskCI, plain) || d.isPieceStep(TaskIssue, piecePR) {
 		t.Error("isPieceStep: want only the piece's PR's ci step")
 	}
-	name, p, why, ok := d.pipelineFor("acme/app#100", piecePR)
+	e, _ := d.piecePR(piecePR)
+	name, p, why, ok := d.epicPipeline(e, piecePR.Repo)
 	for step, want := range map[string]Task{"ci": "ci@claude", "rebase": "rebase", "feedback": "feedback", "review": "review"} {
 		if got, err := d.stepTask(name, p, why, ok, step, piecePR); err != nil || got != want {
 			t.Errorf("stepTask(%s) = %q, %v, want %q", step, got, err, want)
@@ -303,9 +305,14 @@ func TestPipelineFor(t *testing.T) {
 			d.epics[0].Labels, d.epics[0].LabelsKnown = tc.epicLabels, tc.labelsKnown
 
 			it := model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: 2}
-			name, p, why, ok := d.pipelineFor(tc.epicRef, it)
+			// The same two steps the start makes: pieceEpic resolves the
+			// epic the pass planned the row under — a row's epic no
+			// approved epic answers to fails closed there, leaving
+			// epicPipeline no epic to read — and epicPipeline chooses.
+			e, _, _ := d.pieceEpic(PlanRow{Item: it, Epic: tc.epicRef})
+			name, p, why, ok := d.epicPipeline(e, it.Repo)
 			if name != tc.pipeline || why != tc.why || ok != tc.ok {
-				t.Errorf("pipelineFor(%s) = %q, %q, %v, want %q, %q, %v", tc.epicRef, name, why, ok, tc.pipeline, tc.why, tc.ok)
+				t.Errorf("epicPipeline for a piece of %s = %q, %q, %v, want %q, %q, %v", tc.epicRef, name, why, ok, tc.pipeline, tc.why, tc.ok)
 			}
 			run, err := d.stepTask(name, p, why, ok, config.StepIssue, it)
 			if !tc.ok {
@@ -643,9 +650,10 @@ func TestPipelineFor_PieceLabelsIgnored(t *testing.T) {
 			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
 
 			piece := model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: 2, Labels: []string{"lean"}}
-			name, p, why, ok := d.pipelineFor("acme/app#100", piece)
+			e, _, _ := d.pieceEpic(PlanRow{Item: piece, Epic: "acme/app#100"})
+			name, p, why, ok := d.epicPipeline(e, piece.Repo)
 			if name != tc.pipeline || why != tc.why || !ok {
-				t.Errorf("pipelineFor = %q, %q, %v, want %q, %q, true", name, why, ok, tc.pipeline, tc.why)
+				t.Errorf("epicPipeline = %q, %q, %v, want %q, %q, true", name, why, ok, tc.pipeline, tc.why)
 			}
 			run, err := d.stepTask(name, p, why, ok, config.StepIssue, piece)
 			if err != nil || run != TaskIssue {
@@ -889,6 +897,73 @@ printf '%s\n' '`+leanDone+`'
 	}
 	if strings.Contains(string(argv), epicPlanDir) {
 		t.Errorf("the prompt names a plan file:\n%s", argv)
+	}
+}
+
+// A fullsend piece's run names the epic, the pipeline and why it was
+// chosen on every surface the run stores hold — the record the start
+// returns, the persisted fullsendRun, and the Run the epic rows and Runs
+// listing count (lean-epic-runner FR-011, epic-pipeline-routing FR-008).
+// The label picks fullsend in a lean org, the change's headline case, and
+// the piece isn't held at triage, so it starts.
+func TestPipeline_FullsendPieceTagged(t *testing.T) {
+	d := pipelineDispatcher(t)
+	g := &commentGitHub{}
+	d.ghMutate = g.mutate
+	d.ghQuery = func(_ context.Context, q string, out any) error {
+		if q == "query { viewer { id } }" {
+			return json.Unmarshal([]byte(`{"viewer":{"id":"U_me"}}`), out)
+		}
+		if !strings.Contains(q, "issueOrPullRequest") {
+			return errors.New("test: GitHub isn't reachable")
+		}
+		return json.Unmarshal([]byte(`{"repository":{"issueOrPullRequest":{"id":"I_1"}}}`), out)
+	}
+	d.opts.Epics.Pipelines["full-build"] = config.Pipeline{"issue": "fullsend"}
+	d.opts.Epics.Labels = map[string]string{"full": "full-build"}
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+	d.epics[0].Labels = []string{"full"}
+
+	// The label routes the piece to fullsend, so no gate holds it: it's
+	// next, and its start posts /fs-code rather than leaning on claude.
+	row := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+	if row.Stage.Kind != StageNext {
+		t.Fatalf("the piece's stage = %+v, want next", row.Stage)
+	}
+	rec, err := d.startEpicPiece(context.Background(), row)
+	if err != nil {
+		t.Fatalf("startEpicPiece: %v", err)
+	}
+	if rec.Machine != fullsendMachine || rec.Epic != "acme/app#100" ||
+		rec.Pipeline != "full-build" || rec.PipelineReason != "label:full → full-build" {
+		t.Errorf("record = machine %q epic %q pipeline %q (%q), want fullsend under the label's pipeline",
+			rec.Machine, rec.Epic, rec.Pipeline, rec.PipelineReason)
+	}
+	if len(g.bodies) != 1 || !strings.HasPrefix(g.bodies[0], "/fs-code\n") {
+		t.Errorf("posted %v", g.bodies)
+	}
+	// The persisted run carries the same fields.
+	d.mu.Lock()
+	var f fullsendRun
+	stored := len(d.fullsend)
+	if stored > 0 {
+		f = d.fullsend[stored-1]
+	}
+	d.mu.Unlock()
+	if stored != 1 || f.Epic != "acme/app#100" || f.Pipeline != "full-build" || f.PipelineReason != "label:full → full-build" {
+		t.Errorf("the stored fullsendRun = %+v (%d stored), want the epic, the pipeline and its reason", f, stored)
+	}
+	// And so does the Run the stores surface, before and after a restart.
+	runs := d.fullsendRuns()
+	if len(runs) != 1 || runs[0].Epic != "acme/app#100" || runs[0].Pipeline != "full-build" || runs[0].PipelineReason != "label:full → full-build" {
+		t.Errorf("fullsendRuns = %+v, want the epic, the pipeline and its reason", runs)
+	}
+	d2, err := New(Options{Root: t.TempDir(), StateDir: d.o().StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs := d2.fullsendRuns(); len(rs) != 1 || rs[0].Epic != "acme/app#100" || rs[0].Pipeline != "full-build" || rs[0].PipelineReason != "label:full → full-build" {
+		t.Errorf("reloaded = %+v, want the epic, the pipeline and its reason", rs)
 	}
 }
 

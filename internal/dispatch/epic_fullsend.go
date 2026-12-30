@@ -60,10 +60,18 @@ const (
 // fullsendRun is one /fs-code post on a piece: a run by fullsend's code
 // agent, as gh-hud follows it.
 type fullsendRun struct {
-	Epic    string    `json:"epic"`
-	Piece   string    `json:"piece"` // owner/repo#N
-	Started time.Time `json:"started"`
-	URL     string    `json:"url,omitempty"` // the /fs-code comment
+	Epic  string `json:"epic"`
+	Piece string `json:"piece"` // owner/repo#N
+	// Pipeline is the pipeline that routed the piece here — the label-
+	// aware choice the start made — and PipelineReason why it was
+	// chosen: "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+	// "default". The run's record names both, like the lean and opencode
+	// arms' (lean-epic-runner FR-011). Additive json: a state file from
+	// before the fields reads with neither.
+	Pipeline       string    `json:"pipeline,omitempty"`
+	PipelineReason string    `json:"pipeline_reason,omitempty"`
+	Started        time.Time `json:"started"`
+	URL            string    `json:"url,omitempty"` // the /fs-code comment
 	// Status: running until it ends; then ok, failed or unknown.
 	Status   RunStatus  `json:"status"`
 	Finished *time.Time `json:"finished,omitempty"`
@@ -86,11 +94,14 @@ type fullsendRun struct {
 func (f fullsendRun) live() bool { return f.Status == RunRunning }
 
 // record is the run as a dispatch record, for the epic's run counts and
-// reports. It's never stored with the records.
+// reports. It's never stored with the records; the epic, the pipeline
+// and its reason come from the run itself — the fields tagRun sets on a
+// stored record (lean-epic-runner FR-011).
 func (f fullsendRun) record() Record {
 	repo, num, _ := epic.ParseRef(f.Piece)
 	r := Record{Task: TaskIssue, Ref: f.Piece, Repo: repo, Num: num, Machine: fullsendMachine,
 		PaneID: f.Piece, Runner: fullsendMachine, StartedAt: f.Started, Auto: true,
+		Epic: f.Epic, Pipeline: f.Pipeline, PipelineReason: f.PipelineReason,
 		FinishedAt: f.Finished, FailReason: f.Reason, Summary: f.Summary}
 	switch f.Status {
 	case RunOK:
@@ -102,12 +113,15 @@ func (f fullsendRun) record() Record {
 	return r
 }
 
-// run is the run as the epic rows count it.
+// run is the run as the epic rows and the Runs listing count it, with
+// the epic, the pipeline and its reason the record carries
+// (lean-epic-runner FR-011).
 func (f fullsendRun) run() Run {
 	rec := f.record()
 	st := runStatus(rec, f.live(), false)
 	return Run{ID: runID(rec), Task: TaskIssue, Ref: f.Piece, Repo: rec.Repo, Num: rec.Num,
 		Machine: fullsendMachine, Status: st, Auto: true, StartedAt: f.Started, FinishedAt: f.Finished,
+		Epic: f.Epic, Pipeline: f.Pipeline, PipelineReason: f.PipelineReason,
 		Reason: f.Reason, Summary: f.Summary}
 }
 
@@ -142,8 +156,10 @@ func (d *Dispatcher) withFullsendRuns(runs []Run) []Run {
 }
 
 // startFullsendPiece posts /fs-code, with the epic's context, on a piece's
-// issue and records the run. The post is a comment command in History.
-func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic.Node, it model.Item) (Record, error) {
+// issue and records the run, tagged with the epic, the pipeline that
+// routed it here and why it was chosen — like every piece start
+// (lean-epic-runner FR-011). The post is a comment command in History.
+func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic.Node, it model.Item, pipeline, reason string) (Record, error) {
 	body := "/fs-code\n\n" + fullsendContext(e, n)
 	now := time.Now()
 	url, err := d.addComment(ctx, it, body)
@@ -157,7 +173,8 @@ func (d *Dispatcher) startFullsendPiece(ctx context.Context, e epic.Epic, n epic
 	if err != nil {
 		return Record{}, fmt.Errorf("post /fs-code on %s: %w", it.Ref(), err)
 	}
-	f := fullsendRun{Epic: e.Ref, Piece: it.Ref(), Started: now, URL: url, Status: RunRunning}
+	f := fullsendRun{Epic: e.Ref, Piece: it.Ref(), Started: now, URL: url, Status: RunRunning,
+		Pipeline: pipeline, PipelineReason: reason}
 	d.mu.Lock()
 	if ev.AssignErr != "" {
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: posted /fs-code on %s but couldn't assign it to you: %s", e.Ref, it.Ref(), ev.AssignErr))

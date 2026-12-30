@@ -85,18 +85,6 @@ func (d *Dispatcher) epicPipeline(e *epic.Epic, repo string) (string, config.Pip
 	return d.o().Epics.PipelineFor(e.Labels, repo)
 }
 
-// pipelineFor is epicPipeline for an item whose epic is known only by
-// ref: it locates the approved epic first. Callers that already hold the
-// epic — epicRows, piecePR's — pass it to epicPipeline instead, so one
-// pass doesn't resolve the same epic again per row.
-func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.Pipeline, string, bool) {
-	e, found := d.approvedEpic(epicRef)
-	if !found {
-		return "", nil, epicNotFoundWhy, false
-	}
-	return d.epicPipeline(&e, it.Repo)
-}
-
 // pieceRunsFullsend reports whether the issue step of a piece of the
 // approved epic e in repo runs through fullsend. The fullsend gates —
 // viaFullsend, fullsendOwnsPR, pieceEpicLocked — resolve the same
