@@ -1738,6 +1738,11 @@ func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.
 	f := &fakeSupervisor{answers: councilUnanimousAnswers()}
 	d := councilRunSetup(t, "propose", f.run)
 	delegate(t, d, string(DecideLinkFix))
+	// The zone the ledger counts days in is pinned, so the day key the
+	// record writes is the one this test computes — never the machine's
+	// (constitution VI).
+	tz, zone := delegationTestZone()
+	d.delegationTz = tz
 	a, _, items := osvItems("m1")
 	d.AutoMerge(context.Background(), items)
 	p := settled(t, d)
@@ -1760,6 +1765,17 @@ func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.
 		t.Errorf("settled %s/%s, want %s/%s: the council's agreement applied it",
 			got.SettledBy, got.Settlement, SettledByCouncil, SettlementApplied)
 	}
+	// 259-US2 (FR-023): the delegated apply spent from the two durable
+	// ledgers — the repo's daily count and the case's stamp — recorded
+	// inside the same lock the settlement took, so both files exist by
+	// the time the run settles. Delete the record call in runCase and
+	// both assertions fail.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/r": {Day: delegationDayKey(time.Now(), zone), Count: 1},
+	})
+	assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{
+		osvCase: p.Decision.Facts.fingerprint(),
+	})
 }
 
 // TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved pins
@@ -1813,6 +1829,9 @@ func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved(t *testing.T)
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a moved-facts apply settles nothing (FR-007)", entries)
 	}
+	// 259-US2 (FR-023): a refused apply records nothing — neither
+	// ledger exists, because no apply ever spent from them.
+	assertNoDelegationLedgers(t, d.opts.StateDir)
 }
 
 // TestSupervisorWithCouncil_DelegateGovernsOverActMode pins R-02 from

@@ -686,6 +686,11 @@ func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
 	}}
 	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
+	// The zone the ledger counts days in is pinned, so the day key the
+	// record writes is the one this test computes — never the machine's
+	// (constitution VI).
+	tz, zone := delegationTestZone()
+	d.delegationTz = tz
 	d.runReleaseCase(c, rc)
 
 	// The proposal: applied as release proposals always file, carrying
@@ -752,6 +757,17 @@ func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 		notes[1] != "release due for acme/tool: the council's wrap-up opened acme/tool#202" {
 		t.Errorf("notes = %q, want the filing then the opened epic", notes)
 	}
+	// 259-US2 (FR-023): the delegated wrap-up spent from the same two
+	// durable ledgers every delegated apply does — the repo's count and
+	// the case's stamp, recorded inside the same lock the settlement
+	// took, through the one helper both apply paths share. Delete the
+	// record call in runReleaseCase and both assertions fail.
+	assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
+		"acme/tool": {Day: delegationDayKey(time.Now(), zone), Count: 1},
+	})
+	assertDelegationStamps(t, d.opts.StateDir, map[string]Fingerprint{
+		c.ID: p.Decision.Facts.fingerprint(),
+	})
 }
 
 // TestRunReleaseCase_DelegatedWrapUpFailsClosed pins the failure half of
@@ -795,6 +811,9 @@ func TestRunReleaseCase_DelegatedWrapUpFailsClosed(t *testing.T) {
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a refused apply settles nothing", entries)
 	}
+	// 259-US2 (FR-023): a failed apply records nothing — neither ledger
+	// exists, because the wrap-up refused before it could spend.
+	assertNoDelegationLedgers(t, d.opts.StateDir)
 }
 
 // TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved pins FR-014's
@@ -859,6 +878,9 @@ func TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved(t *testing.T) {
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a moved-facts apply settles nothing (FR-007)", entries)
 	}
+	// 259-US2 (FR-023): a refused apply records nothing — neither
+	// ledger exists, because no apply ever spent from them.
+	assertNoDelegationLedgers(t, d.opts.StateDir)
 }
 
 // TestRunReleaseCase_DelegatedAgreementNeverApplies pins the edges of the

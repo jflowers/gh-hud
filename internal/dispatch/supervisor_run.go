@@ -757,6 +757,21 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// the durable record is taken here, as settle takes its own; the
 	// mutex is held, so the locked capture is the one to call.
 	d.recordRuleSettlementLocked(p, c, brief, applied)
+	// 259-US2 (FR-023): a delegated apply spends from the two durable
+	// ledgers — the repo's daily count and the case's last-applied
+	// stamp — recorded here inside the same lock the settlement took,
+	// so a restart loses neither and two applies racing in the same
+	// second see each other's ticks (the caps that read them enforce
+	// in Phase 6). Act mode and the owner's own applies never record:
+	// the ledgers bound delegated applies alone. A failed persist is a
+	// warning, never an undo — the apply already happened, the
+	// in-memory ledgers still bound the running hub, and the file the
+	// warning names is what a restart would miss.
+	if delegated && applied != nil {
+		if err := d.recordDelegatedApplyLocked(c.Repo, c.ID, applied.Facts, applied.Decided); err != nil {
+			d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", c.ID, err)
+		}
+	}
 	d.mu.Unlock()
 }
 

@@ -1,7 +1,15 @@
 package dispatch
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/jflowers/gh-hud/internal/atomicfile"
 )
 
 // Delegation state: the durable half of delegation (issue #1035,
@@ -71,4 +79,141 @@ func delegationPausePath(stateDir string) string {
 // stateDir/delegation_windows.json.
 func delegationWindowsPath(stateDir string) string {
 	return filepath.Join(stateDir, delegationWindowsName)
+}
+
+// ---------------------------------------------------------------------------
+// the ledgers behind the caps
+//
+
+// delegationZone is the zone the delegation day key counts in: the
+// loader New defaults (delegationTz), with the system loader standing
+// in for a dispatcher built without one — a hand-built test dispatcher
+// — so a zero TzLoader can never panic here. The undetermined-zone case
+// R-07 fixes falls back to UTC inside the loader itself
+// (objection_window.go), the same fallback the window count shares; the
+// day key records no fallback flag of its own.
+func (d *Dispatcher) delegationZone() *time.Location {
+	tz := d.delegationTz
+	if tz.Local == nil || tz.LocaltimeExists == nil {
+		tz = NewSystemTzLoader()
+	}
+	loc, _ := tz.Load()
+	return loc
+}
+
+// loadDelegationStateLocked is the boot pass over the delegated
+// ledgers: the daily counters and the per-case stamps a restart must
+// not lose (FR-023) come back before any pass can apply, so a hub that
+// restarts mid-day keeps spending the same daily budget and a case
+// whose facts already applied once cannot apply again. A file that
+// isn't there is a first run — the ledgers start empty — and one that
+// doesn't parse keeps the hub running on fresh in-memory ledgers with
+// the warning saying so: a torn ledger must not block the hub's whole
+// auto pass, and the under-counting it leaves is bounded — the caps
+// enforce from Phase 6, and the day rolls over and the file rewrites
+// on the next apply (the decision log's skip-corrupt-visible stance).
+// Loading only reads, so a follower runs it too; New is the only
+// caller, before the dispatcher is shared.
+func (d *Dispatcher) loadDelegationStateLocked() {
+	if data, err := os.ReadFile(delegationCountersPath(d.o().StateDir)); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			d.logger()("dispatch: %s couldn't be read, so the daily cap counts from zero: %v", delegationCountersName, err)
+		}
+	} else {
+		var counters map[string]DailyCounter
+		if err := json.Unmarshal(data, &counters); err != nil {
+			d.logger()("dispatch: %s doesn't parse, so the daily cap counts from zero: %v", delegationCountersName, err)
+		} else {
+			d.delegationDaily = counters
+		}
+	}
+	if data, err := os.ReadFile(delegationCasesPath(d.o().StateDir)); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			d.logger()("dispatch: %s couldn't be read, so every case may apply once more: %v", delegationCasesName, err)
+		}
+	} else {
+		var stamps map[string]Fingerprint
+		if err := json.Unmarshal(data, &stamps); err != nil {
+			d.logger()("dispatch: %s doesn't parse, so every case may apply once more: %v", delegationCasesName, err)
+		} else {
+			d.delegationStamps = stamps
+		}
+	}
+}
+
+// recordDelegatedApplyLocked is the persist half of every delegated
+// apply (T023, 259-US2): the repo's DailyCounter ticks and the case's
+// last-applied Fingerprint is stamped — in memory under d.mu, the same
+// lock the apply settled under, and whole through atomicfile so a crash
+// lands either file or neither (FR-023, SC-012). A new local day starts
+// the count at one again (FR-017); the stamp is the facts' fingerprint
+// — the one identity both the re-check and the Phase 6 caps compare
+// (FR-016) — folded by CaseFacts.fingerprint itself, never re-derived
+// here, so the file and the guard cannot drift apart. The caps that
+// read these ledgers enforce in Phase 6 (T036/T037); this records what
+// they will enforce against. A follower returns nil without writing
+// (coord.go): its tick never reaches a file the owner would overwrite.
+// The returned error is the persist alone, its cause kept: the apply
+// already happened, so the caller logs the warning and the in-memory
+// ledgers still bound the running hub (SC-012) — only the restart
+// loses what the file never got. Caller holds d.mu.
+func (d *Dispatcher) recordDelegatedApplyLocked(repo, caseID string, facts CaseFacts, now time.Time) error {
+	d.ownMu.Lock()
+	owner := d.lock != nil
+	d.ownMu.Unlock()
+	if !owner {
+		return nil
+	}
+	day := delegationDayKey(now, d.delegationZone())
+	if d.delegationDaily == nil {
+		d.delegationDaily = map[string]DailyCounter{}
+	}
+	counter := d.delegationDaily[repo]
+	if counter.Day != day {
+		// A day the counter isn't counting for — yesterday's, or a
+		// first apply with no counter yet — starts the count at zero
+		// again (FR-017); the tick below makes it one.
+		counter = DailyCounter{Day: day}
+	}
+	counter.Count++
+	d.delegationDaily[repo] = counter
+	if d.delegationStamps == nil {
+		d.delegationStamps = map[string]Fingerprint{}
+	}
+	d.delegationStamps[caseID] = facts.fingerprint()
+	return errors.Join(
+		d.saveDelegationCountersLocked(),
+		d.saveDelegationStampsLocked(),
+	)
+}
+
+// saveDelegationCountersLocked rewrites the daily-cap ledger whole
+// through atomicfile — temp file then rename, mode 0600 (FR-023). The
+// write's failure is the returned error's cause, named after the file,
+// never swallowed the way writeAtomic swallows: this is a new
+// state-file call site, and an operator must learn why a restart would
+// lose the count (SC-012). Caller holds d.mu.
+func (d *Dispatcher) saveDelegationCountersLocked() error {
+	data, err := json.MarshalIndent(d.delegationDaily, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", delegationCountersName, err)
+	}
+	if err := atomicfile.Write(delegationCountersPath(d.o().StateDir), data); err != nil {
+		return fmt.Errorf("write %s: %w", delegationCountersName, err)
+	}
+	return nil
+}
+
+// saveDelegationStampsLocked rewrites the per-case last-applied ledger
+// whole through atomicfile (FR-023), cause preserved like the counters
+// above. Caller holds d.mu.
+func (d *Dispatcher) saveDelegationStampsLocked() error {
+	data, err := json.MarshalIndent(d.delegationStamps, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", delegationCasesName, err)
+	}
+	if err := atomicfile.Write(delegationCasesPath(d.o().StateDir), data); err != nil {
+		return fmt.Errorf("write %s: %w", delegationCasesName, err)
+	}
+	return nil
 }
