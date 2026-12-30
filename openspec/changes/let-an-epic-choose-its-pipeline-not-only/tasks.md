@@ -29,4 +29,4 @@
 
 ## 6. Integration and gates
 
-- [ ] 6.1 Run the full gate suite `make ci` (tidy, proto-check, lint, test with race/shuffle, vuln) and `make mac-check` / `make proto-breaking` / `make android` if proto changed — verify all checks pass and no CRAP/gaze ceiling regression in changed functions
+- [x] 6.1 Run the full gate suite `make ci` (tidy, proto-check, lint, test with race/shuffle, vuln) and `make mac-check` / `make proto-breaking` / `make android` if proto changed — verify all checks pass and no CRAP/gaze ceiling regression in changed functions
