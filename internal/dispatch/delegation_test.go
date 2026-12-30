@@ -291,14 +291,18 @@ func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
 // (FR-020's first half). The brake is read live under its mutex — the
 // same flag PauseDelegation pulls and a restart reloads — and the
 // control row proves the hold is the brake alone: the same grant
-// settles the moment it lifts. Delete the leg and every paused row
-// answers true.
+// settles the moment it lifts. The scope row holds FR-021's promise
+// from the gate's side: the lift restores exactly the kinds the
+// delegate list names, so a kind the owner never listed stays the
+// owner's once the brake lifts too. Delete the leg and every paused
+// row answers true.
 func TestShouldDelegate_ThePausedBrakeHoldsEveryKind(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		paused bool
-		kind   string
-		want   bool
+		name     string
+		paused   bool
+		kind     string
+		delegate []string
+		want     bool
 	}{
 		{
 			name:   "the brake holds the strongest link_fix grant",
@@ -324,10 +328,21 @@ func TestShouldDelegate_ThePausedBrakeHoldsEveryKind(t *testing.T) {
 			kind:   "link_fix",
 			want:   true,
 		},
+		{
+			name:     "the lift restores only the kinds the list names",
+			paused:   false,
+			kind:     "epic_plan",
+			delegate: []string{"link_fix", "wrap_up"},
+			want:     false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			listed := tc.delegate
+			if listed == nil {
+				listed = []string{"link_fix", "wrap_up", "epic_plan"}
+			}
 			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
-				DelegationConfig: config.DelegationConfig{Delegate: []string{"link_fix", "wrap_up", "epic_plan"}},
+				DelegationConfig: config.DelegationConfig{Delegate: listed},
 			}}}
 			d.mu.Lock()
 			d.delegationPaused = tc.paused

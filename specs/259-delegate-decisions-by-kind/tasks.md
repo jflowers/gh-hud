@@ -142,8 +142,8 @@ description: "Task list for delegate-decisions-by-kind"
 - [x] T041 [US5] Enforce pause blocks all applies in `internal/dispatch/delegation.go` — while `paused==true` every delegated kind behaves as non-delegated per data-model.md `ApplyGuard.paused` (FR-019); council `agreed` MUST NOT cause apply (FR-020 first half, spec US5 #4)
 - [x] T042 [US5] Freeze open objection windows while paused in `internal/dispatch/objection_window.go` — `countedElapsed` MUST NOT advance, state stays `open` frozen, `resume` continues where left off per data-model.md `ObjectionWindow.state` paused transition (FR-020 second half, spec edge case)
 - [x] T043 [US5] Implement `resume` in `cmd/gh-hud/main.go` and `internal/dispatch/delegation_state.go` — `gh-hud supervisor resume` (or config reload clearing pause) writes `paused:false`, re-enables delegation only for kinds currently in `delegate` per contracts/config-delegate.md CLI (FR-021, spec US5 #2)
-- [ ] T044 [US5] Wire `supervisor pause`/`resume` CLI commands in `cmd/gh-hud/main.go` — add cobra commands `gh-hud supervisor pause` and `gh-hud supervisor resume` matching existing `cmd/gh-hud` patterns per contracts/config-delegate.md CLI and research.md R-09 (FR-019, FR-021)
-- [ ] T045 [US5] Add pause tests in `internal/dispatch/delegation_test.go` — paused council-agreed delegated proposal MUST NOT apply; paused window does not advance via injected clock; resume restores only listed kinds; restart retains paused flag via file read
+- [x] T044 [US5] Wire `supervisor pause`/`resume` CLI commands in `cmd/gh-hud/main.go` — add cobra commands `gh-hud supervisor pause` and `gh-hud supervisor resume` matching existing `cmd/gh-hud` patterns per contracts/config-delegate.md CLI and research.md R-09 (FR-019, FR-021)
+- [x] T045 [US5] Add pause tests in `internal/dispatch/delegation_test.go` — paused council-agreed delegated proposal MUST NOT apply; paused window does not advance via injected clock; resume restores only listed kinds; restart retains paused flag via file read
 
 **Checkpoint**: US5 fully functional — emergency brake stops everything, resume bounded to `delegate`, windows frozen, pause durable
 
