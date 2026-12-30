@@ -51,6 +51,36 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 	return slices.Contains(d.o().Supervisor.Delegate, kind)
 }
 
+// ShouldDelegate is FR-006's gate: whether this one council verdict may
+// settle this one proposal without the owner — the verdict half of
+// delegation, on top of the IsDelegable opt-in, which answers the owner's
+// list alone. True needs every leg to hold. The owner listed kind in
+// delegate (IsDelegable, FR-001): a kind the list leaves out escalates
+// whatever the verdict says — the spec's edge case about a case of a
+// new kind arriving over a full delegate list — so even a council that
+// agreed on it settles nothing (FR-002). The verdict is agreed: an
+// escalate is every failure a council can carry — dissent, a timed-out
+// or invalid reviewer, a short council — and spec US2 #4 leaves those
+// with the owner. And the choice that agreement carried is the
+// proposal's own kind: an agreed verdict names what the council
+// unanimously picked from the options it was shown, and a case council
+// is shown link_fix beside escalate (runCase), so a council can be
+// unanimous about escalating — an agreement, but not for the
+// proposal's choice — and applying on it would settle the case against
+// what the council actually chose. Any other choice fails the same leg
+// fail closed: another kind's name, or the never-delegable release
+// action a wrap_up proposal carries beside it. Admitting a verdict is
+// not the apply: the ApplyGuard still bounds every delegated apply
+// before anything moves (FR-014..018) and pause still stops everything
+// (FR-019), while epic_plan — whose reviewers hold plan stances
+// (councilPlanChoices), never their kind's name — routes through the
+// objection window (FR-010, objection_window.go) instead of this
+// immediate gate. The kinds this gate routes are the applicable ones
+// FR-006 names: link_fix and wrap_up.
+func (d *Dispatcher) ShouldDelegate(kind string, verdict CouncilVerdictKind, choice string) bool {
+	return d.IsDelegable(kind) && verdict == councilVerdictAgreed && choice == kind
+}
+
 // Fingerprint is a set of case facts as one comparable hash:
 // hash(sorted(prs) | on_base | base_oid | stamp), the identity
 // data-model.md fixes for ApplyGuard's Fingerprint. The PRs are sorted
