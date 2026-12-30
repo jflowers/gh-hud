@@ -33,6 +33,56 @@ func TestAgentArgs(t *testing.T) {
 	}
 }
 
+// TestProductionPortDefaults is task 3.4's guard (FR-002): with
+// nothing injected, production keeps its defaults — the TUI port in
+// the 41000-49000 dispatch range, and no --port at all in headless
+// run mode, where opencode's own embedded-server default (4096)
+// governs. The numbers are the spec's, not derived from the
+// constants, so a default that drifts fails this test instead of
+// moving with it. OPENCODE_BIN is a test-only seam (testutil reads
+// it, production never does), so setting it must change nothing.
+func TestProductionPortDefaults(t *testing.T) {
+	const wantMin, wantMax = 41000, 49000
+	inRange := func(p int) bool { return p >= wantMin && p < wantMax }
+
+	t.Run("TUI port range", func(t *testing.T) {
+		for range 10 {
+			if p := tuiPort(); !inRange(p) {
+				t.Errorf("tuiPort = %d, want %d-%d", p, wantMin, wantMax-1)
+			}
+		}
+	})
+
+	t.Run("unconfigured options keep the range", func(t *testing.T) {
+		if p := tuiPortOrDefault(Options{}); !inRange(p) {
+			t.Errorf("tuiPortOrDefault(zero options) = %d, want %d-%d", p, wantMin, wantMax-1)
+		}
+	})
+
+	t.Run("injected port is honored", func(t *testing.T) {
+		if p := tuiPortOrDefault(Options{TUIPort: 45678}); p != 45678 {
+			t.Errorf("tuiPortOrDefault(TUIPort: 45678) = %d, want 45678", p)
+		}
+	})
+
+	t.Run("run mode leaves opencode's own default", func(t *testing.T) {
+		// TestAgentArgs pins the exact run argv; this is the 4096
+		// half of the default: no --port token is passed, so
+		// opencode's embedded server (4096) decides its own port.
+		args := agentArgs(modeRun, "autonomy", "t", "uf.rebase-pr", []string{"846"}, 0)
+		if strings.Contains(strings.Join(args, " "), "--port") {
+			t.Errorf("run argv %q carries a port; want opencode's own default to govern", args)
+		}
+	})
+
+	t.Run("test-only env does not reach production defaults", func(t *testing.T) {
+		t.Setenv("OPENCODE_BIN", "/nonexistent/opencode")
+		if p := tuiPortOrDefault(Options{}); !inRange(p) {
+			t.Errorf("tuiPortOrDefault with OPENCODE_BIN set = %d, want the dispatch range unchanged", p)
+		}
+	})
+}
+
 func TestTUIServerDir(t *testing.T) {
 	ok := `{"home":"/h","worktree":"/w/repo","directory":"/w/repo"}`
 	if err := tuiServerDir(ok, "/w/repo"); err != nil {

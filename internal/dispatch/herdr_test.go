@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/dispatch/testutil"
 )
 
 // Fixtures below are captured from real herdr 0.9.5 CLI output.
@@ -243,6 +245,27 @@ func TestStateLoadsLegacyJSON(t *testing.T) {
 	}
 }
 
+// paneChildEnv builds the environment for a spawned pane-line probe: the
+// test process's environment minus every OPENCODE_* and AUTO_QUESTION_*
+// variable. A dispatch pane exports exactly those (paneSetup), and this
+// test process often runs inside one — an inherited OPENCODE_PERMISSION
+// or AUTO_QUESTION_ESCALATION equal to the production value would mask a
+// dropped export in the pane line and keep the probe green (task 4.3).
+// Call after testutil.IsolatedXDG when the probe touches state: the
+// isolated HOME and XDG_* dirs are what it then inherits.
+func paneChildEnv(t *testing.T) []string {
+	t.Helper()
+	process := os.Environ()
+	kept := make([]string, 0, len(process))
+	for _, kv := range process {
+		if strings.HasPrefix(kv, "OPENCODE_") || strings.HasPrefix(kv, "AUTO_QUESTION_") {
+			continue
+		}
+		kept = append(kept, kv)
+	}
+	return kept
+}
+
 func TestPaneSetup(t *testing.T) {
 	var perm map[string]map[string]string
 	if err := json.Unmarshal([]byte(dispatchPermission), &perm); err != nil {
@@ -252,8 +275,13 @@ func TestPaneSetup(t *testing.T) {
 		t.Errorf(`external_directory "*" = %q, want deny`, got)
 	}
 	// The line must set the variable to exactly the JSON in a POSIX shell
-	// and then print the probe.
-	out, err := exec.Command("sh", "-c", strings.Replace(paneSetup(false, agentSetup{}), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_PERMISSION"`, 1)).Output()
+	// and then print the probe. The probe shell runs under isolated XDG
+	// state with the pane's own exports scrubbed, so the line's export is
+	// the variable's only source.
+	defer testutil.IsolatedXDG(t)()
+	cmd := exec.Command("sh", "-c", strings.Replace(paneSetup(false, agentSetup{}), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_PERMISSION"`, 1))
+	cmd.Env = paneChildEnv(t)
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +295,9 @@ func TestPaneSetup(t *testing.T) {
 func TestPaneSetupHeadlessQuestions(t *testing.T) {
 	line := strings.Replace(paneSetup(false, agentSetup{}), "echo ghhud-$RANDOM-ready", `printf '%s|%s' "$AUTO_QUESTION_HEADLESS" "$AUTO_QUESTION_ESCALATION"`, 1)
 	cmd := exec.Command("sh", "-c", line)
-	cmd.Env = append(os.Environ(), "HOME=/home/x")
+	// Scrubbed (paneChildEnv): the escalation playbook path must come from
+	// the pane line's own export, not an inherited one.
+	cmd.Env = append(paneChildEnv(t), "HOME=/home/x")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -283,8 +313,10 @@ func TestPaneSetupHeadlessQuestions(t *testing.T) {
 // Dispatch panes keep the supervisor to tool-arg repair, both with and
 // without the bot account (unbound-force/unbound-force#1199).
 func TestPaneSetupSupervisorRepairOnly(t *testing.T) {
-	line := strings.Replace(paneSetup(false, agentSetup{}), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_SUPERVISOR_MODE"`, 1)
-	out, err := exec.Command("sh", "-c", line).Output()
+	defer testutil.IsolatedXDG(t)()
+	cmd := exec.Command("sh", "-c", strings.Replace(paneSetup(false, agentSetup{}), "echo ghhud-$RANDOM-ready", `printf %s "$OPENCODE_SUPERVISOR_MODE"`, 1))
+	cmd.Env = paneChildEnv(t)
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}

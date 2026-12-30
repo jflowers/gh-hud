@@ -27,9 +27,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -427,54 +430,156 @@ func TestV2FixturesParse(t *testing.T) {
 	})
 }
 
-// TestV2FixtureIntegrity fails when any committed v2 fixture's SHA256
-// drifts from testdata/pin.json, or when a fixture is committed without a
-// pin entry — a replaced binary or a hand-edited fixture is detected, not
-// just discouraged (design D5). Fixtures are re-captured from the pinned
-// binary, never patched by hand.
-func TestV2FixtureIntegrity(t *testing.T) {
-	var pin struct {
-		Version  string            `json:"version"`
-		Source   string            `json:"source"`
-		Checksum string            `json:"checksum"`
-		Fixtures map[string]string `json:"fixtures"`
+// pinVersionRE accepts exactly a dotted numeric triple — the only version
+// shape dispatch-opencode-ci FR-001 lets reach a CI path or command.
+// pinSHA256RE accepts exactly a lowercase SHA256 hex digest — the shape
+// every SHA256 field in a pin file must have.
+var (
+	pinVersionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	pinSHA256RE  = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
+
+// TestPinFixtureIntegrity fails closed when either committed pin file —
+// testdata/pin.json for v2, testdata/pin-v1.json for v1 — breaks the
+// contract the dispatch CI matrix downloads against
+// (dispatch-opencode-ci FR-001; design D1 of
+// openspec/changes/test-dispatch-against-a-pinned-opencode): the version
+// is a dotted numeric triple, the url is an HTTPS tarball from the pin's
+// one allowlisted official origin (github.com/anomalyco/opencode for v2,
+// registry.npmjs.org for v1 — no userinfo, default port, no query or
+// fragment, exact host match), the checksum is the SHA256 of the tarball
+// the url names — checked against the OPENCODE_TARBALL download when the
+// environment names one — and every fixture SHA matches its committed
+// file. A replaced binary or a hand-edited fixture is detected, not just
+// discouraged; fixtures are re-captured from the pinned binary, never
+// patched by hand (the capture discipline of
+// read-sessions-from-both-opencode-v1-and design D5).
+func TestPinFixtureIntegrity(t *testing.T) {
+	pins := []struct {
+		name   string
+		path   string
+		origin string // the one allowlisted official origin this pin's url must use exactly
+		glob   string // committed fixtures that must have a pin entry; "" when none exist yet
+	}{
+		{name: "v2", path: "testdata/pin.json", origin: "github.com/anomalyco/opencode", glob: "testdata/opencode-v2-*.json"},
+		{name: "v1", path: "testdata/pin-v1.json", origin: "registry.npmjs.org"},
 	}
-	b, err := os.ReadFile("testdata/pin.json")
+	for _, pin := range pins {
+		t.Run(pin.name, func(t *testing.T) {
+			var p struct {
+				Version  string            `json:"version"`
+				Source   string            `json:"source"`
+				URL      string            `json:"url"`
+				Checksum string            `json:"checksum"`
+				Fixtures map[string]string `json:"fixtures"`
+			}
+			b, err := os.ReadFile(pin.path)
+			if err != nil {
+				t.Fatalf("read %s: %v", pin.path, err)
+			}
+			if err := json.Unmarshal(b, &p); err != nil {
+				t.Fatalf("parse %s: %v", pin.path, err)
+			}
+			if !pinVersionRE.MatchString(p.Version) {
+				t.Errorf("%s version %q is not a dotted numeric triple", pin.path, p.Version)
+			}
+			if err := pinURLError(p.URL, pin.origin); err != nil {
+				t.Errorf("%s url: %v", pin.path, err)
+			}
+			if !pinSHA256RE.MatchString(p.Checksum) {
+				t.Errorf("%s checksum %q is not a lowercase SHA256 hex digest", pin.path, p.Checksum)
+			}
+			if p.Source == "" {
+				t.Errorf("%s source is empty", pin.path)
+			}
+			checkPinFixtures(t, pin.path, p.Fixtures, pin.glob)
+			if tarball := os.Getenv("OPENCODE_TARBALL"); tarball != "" {
+				t.Run("tarball", func(t *testing.T) {
+					data, err := os.ReadFile(tarball)
+					if err != nil {
+						t.Fatalf("read OPENCODE_TARBALL %s: %v", tarball, err)
+					}
+					sum := sha256.Sum256(data)
+					if digest := hex.EncodeToString(sum[:]); digest != p.Checksum {
+						t.Errorf("tarball %s hashes %s, %s checksum says %s", tarball, digest, pin.path, p.Checksum)
+					}
+				})
+			}
+		})
+	}
+}
+
+// pinURLError validates a pin file's url against its one allowlisted
+// official release origin ("host" or "host/repo"): HTTPS scheme, no
+// userinfo, empty or default port, no query or fragment, and an exact
+// host match — no suffix or subdomain slop. An origin carrying a repo
+// path additionally binds the url's path to that repo, so a sibling
+// repo under the same host does not pass either. nil means the url is
+// exactly that origin's shape; FR-001 fails CI closed on anything else
+// before download.
+func pinURLError(raw, origin string) error {
+	u, err := url.Parse(raw)
 	if err != nil {
-		t.Fatalf("read pin.json: %v", err)
+		return fmt.Errorf("parse %q: %w", raw, err)
 	}
-	if err := json.Unmarshal(b, &pin); err != nil {
-		t.Fatalf("parse pin.json: %v", err)
+	if u.Scheme != "https" {
+		return fmt.Errorf("scheme %q is not https", u.Scheme)
 	}
-	if pin.Version != "2.6.7" {
-		t.Errorf("pin.json version = %q, want 2.6.7", pin.Version)
+	if u.User != nil {
+		return fmt.Errorf("userinfo %q is not allowed", u.User.String())
 	}
-	if pin.Source == "" {
-		t.Error("pin.json source is empty")
+	if port := u.Port(); port != "" && port != "443" {
+		return fmt.Errorf("port %q is not empty or the https default", port)
 	}
-	sum, err := hex.DecodeString(pin.Checksum)
-	if err != nil || len(sum) != sha256.Size {
-		t.Fatalf("pin.json checksum %q is not a SHA256 hex digest", pin.Checksum)
+	if u.ForceQuery || u.RawQuery != "" {
+		return fmt.Errorf("query %q is not allowed", u.RawQuery)
 	}
-	for _, name := range slices.Sorted(maps.Keys(pin.Fixtures)) {
-		path := filepath.Join("testdata", name)
-		got, err := os.ReadFile(path)
+	if u.Fragment != "" || u.RawFragment != "" {
+		return fmt.Errorf("fragment %q is not allowed", u.Fragment)
+	}
+	host, repo, _ := strings.Cut(origin, "/")
+	if u.Hostname() != host {
+		return fmt.Errorf("host %q is not the allowlisted origin host %q (exact match, no suffix or subdomain)", u.Hostname(), host)
+	}
+	if repo != "" && u.Path != "/"+repo && !strings.HasPrefix(u.Path, "/"+repo+"/") {
+		return fmt.Errorf("path %q is not under the allowlisted origin %q", u.Path, origin)
+	}
+	return nil
+}
+
+// checkPinFixtures fails closed when a pin's fixture map breaks: a SHA
+// that is not a lowercase hex digest, an entry whose committed testdata
+// file hashes differently (drift — re-capture from the pinned binary,
+// never hand-edit), or — when glob is set — a committed fixture the pin
+// does not cover at all.
+func checkPinFixtures(t *testing.T, pinPath string, fixtures map[string]string, glob string) {
+	t.Helper()
+	for _, name := range slices.Sorted(maps.Keys(fixtures)) {
+		want := fixtures[name]
+		if !pinSHA256RE.MatchString(want) {
+			t.Errorf("%s fixture %s SHA %q is not a lowercase SHA256 hex digest", pinPath, name, want)
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Errorf("pinned fixture %s: %v", name, err)
 			continue
 		}
-		h := sha256.Sum256(got)
-		if digest := hex.EncodeToString(h[:]); digest != pin.Fixtures[name] {
-			t.Errorf("fixture %s drifted: pin has %s, file hashes %s — re-capture from the pinned binary, never hand-edit", name, pin.Fixtures[name], digest)
+		sum := sha256.Sum256(b)
+		if digest := hex.EncodeToString(sum[:]); digest != want {
+			t.Errorf("fixture %s drifted: pin has %s, file hashes %s — re-capture from the pinned binary, never hand-edit", name, want, digest)
 		}
 	}
-	files, err := filepath.Glob("testdata/opencode-v2-*.json")
+	if glob == "" {
+		return
+	}
+	files, err := filepath.Glob(glob)
 	if err != nil {
 		t.Fatalf("glob fixtures: %v", err)
 	}
 	for _, f := range files {
-		if _, ok := pin.Fixtures[filepath.Base(f)]; !ok {
-			t.Errorf("fixture %s has no pin.json entry", filepath.Base(f))
+		if _, ok := fixtures[filepath.Base(f)]; !ok {
+			t.Errorf("fixture %s has no %s entry", filepath.Base(f), pinPath)
 		}
 	}
 }

@@ -355,6 +355,13 @@ type Options struct {
 	// herdr runner only). Machine.Mode overrides it per machine.
 	Mode          string
 	HerdrWatchCmd string // template with {workspace} {pane} {machine}
+	// TUIPort is the port a dispatched TUI listens on. 0 — what
+	// production passes — picks a random port in the dispatch range
+	// (tuiPort); any other value pins it. That pin is the injection
+	// seam of design D4 (test-dispatch-against-a-pinned-opencode): a
+	// parameter on Options, never a package var, and production never
+	// reads a test-only env var to fill it.
+	TUIPort int
 	// Machines are remote dispatch workers (herdr-managed). Empty keeps
 	// the historic hub-only behavior.
 	Machines []Machine
@@ -1598,7 +1605,7 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		return Record{}, fmt.Errorf("herdr pane ready: %w", err)
 	}
 	mode := d.modeFor(m)
-	port := tuiPort()
+	port := tuiPortOrDefault(d.o())
 	tail := agentArgs(mode, d.o().Agent, title, name, args, port)
 	agentName := herdrAgentName(task, it.Num)
 	if err := herdrAgentStart(ctx, m, agentName, paneID, tail); err != nil {

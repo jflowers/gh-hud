@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/dispatch/testutil"
 	"github.com/jflowers/gh-hud/internal/ghws"
 	"github.com/jflowers/gh-hud/internal/model"
 )
@@ -826,5 +827,166 @@ func TestAutoDispatchOutOfTimeHoldsNothing(t *testing.T) {
 	}
 	if d.autoBackoff("acme/r#8", fingerprint(TaskRebase, items[1]), time.Now()) {
 		t.Error("an untried row is held back")
+	}
+}
+
+// pinnedSessionListOut mirrors production sessionListOut — same argv, same
+// error wrap — with argv[0] pinned to the binary a CI leg exported through
+// OPENCODE_BIN rather than opencodeBinary()'s process-wide PATH lookup
+// (whose sync.Once cache would make the binary an accident of test order,
+// and could pick up the developer's own opencode). v2 listings add
+// --standalone: without it the command talks to a machine-global managed
+// service bound to a fixed port (49374 for the default channel) that two
+// isolated XDG roots — or the developer's live service — contend for,
+// which is the fixed-port hazard design D4 removes. --standalone answers
+// the same listing through a private server on an ephemeral port that
+// dies with the command, so a test binds no port and leaves no service
+// behind. v1 has no service: the production argv stands.
+func pinnedSessionListOut(bin string, v2 bool) func(context.Context, Machine, string) (string, error) {
+	return func(ctx context.Context, m Machine, dir string) (string, error) {
+		argv := []string{bin, "session", "list", "-n", "60", "--format", "json"}
+		if v2 {
+			argv = append(argv, "--standalone")
+		}
+		out, err := m.Run(ctx, dir, argv...)
+		if err != nil {
+			return "", fmt.Errorf("opencode session list: %w", err)
+		}
+		return out, nil
+	}
+}
+
+// importPinnedSession creates a real opencode session in the test's
+// isolated state by importing a v2 export fixture, run from dir so the
+// session belongs to that checkout's project. v1's import rejects the
+// fixture's shape ("Missing key"), so only the v2 leg creates sessions;
+// v1's legs pin the empty state's fail-closed contract instead.
+func importPinnedSession(t *testing.T, bin, dir, file string) {
+	t.Helper()
+	// The subprocess resolves its path arguments against its own working
+	// directory (dir), so the test-process-relative fixture path must
+	// become absolute before it crosses over.
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", file, err)
+	}
+	cmd := exec.Command(bin, "session", "import", "--standalone", abs)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("opencode session import: %v\n%s", err, out)
+	}
+}
+
+// pinnedExportOut mirrors production exportSession — the same temp-file
+// output discipline (opencode exits before a piped stdout drains, so a pipe
+// truncates the export at its buffer and the JSON never parses), the same
+// stderr-to-error wrap — with argv[0] pinned to the binary a CI leg exported
+// through OPENCODE_BIN (see pinnedSessionListOut for why the pin bypasses
+// opencodeBinary()'s process-wide PATH lookup). v2 removed the top-level
+// export command, the break task 4.2 pins: its leg spells the same export
+// `session export`, which otherwise talks to a fixed-port managed service
+// — the hazard design D4 removes — unless run --standalone, whose private
+// server binds an ephemeral port that dies with the command; session
+// export accepts no --port flag, and two concurrent --standalone exports
+// both succeed, so a test binds no port of its own. v1 has no service and
+// no session export: production's argv — top-level `export <id>` — stands,
+// which is what lets the v1 leg pin it exactly.
+func pinnedExportOut(bin string, v2 bool) func(context.Context, Machine, string, string) (string, error) {
+	return func(ctx context.Context, m Machine, dir, id string) (string, error) {
+		// A pinned leg runs on the runner: a machine that answers over ssh
+		// has no pinned binary, and the mirror fails closed rather than
+		// silently falling back to the seam's production default.
+		if !m.Local {
+			return "", fmt.Errorf("pinned export: machine %s is not local", m.Name)
+		}
+		argv := []string{bin, "export", id}
+		if v2 {
+			argv = []string{bin, "session", "export", "--standalone", id}
+		}
+		// Production's local branch, with the pinned argv: the export
+		// lands in a temp file, read back after the process exits, and
+		// the binary's stderr becomes the error's detail.
+		f, err := os.CreateTemp("", "gh-hud-export-*.json")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Dir = dir
+		cmd.Stdout = f
+		var errb strings.Builder
+		cmd.Stderr = &errb
+		if err := cmd.Run(); err != nil {
+			msg := strings.TrimSpace(errb.String())
+			if msg == "" {
+				msg = err.Error()
+			}
+			return "", fmt.Errorf("opencode export: %s", msg)
+		}
+		data, err := os.ReadFile(f.Name())
+		return string(data), err
+	}
+}
+
+// TestSessionList_PinnedBinary runs the session listing against the real
+// pinned binary (task 4.1, FR-001): the default versioned hook — probe,
+// listing, decode — with the binary injected through its hooks and XDG
+// state isolated per test, so no listing reads the developer's or another
+// leg's sessions. The two majors' empty states are their contracts
+// (design D1): v1 prints zero bytes and the listing fails closed with the
+// JSON decode's reason (FR-010); v2 prints `[]` and decodes to no
+// sessions. With a session imported into the isolated state, v2 lists it
+// with its own id, title and directory — the fields findSession matches.
+func TestSessionList_PinnedBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns the pinned opencode binary")
+	}
+	bin, ok := testutil.PinnedBinary()
+	if !ok {
+		t.Skip("OPENCODE_BIN not set: no pinned binary to list sessions with")
+	}
+	defer testutil.IsolatedXDG(t)()
+	_, work := setupClone(t)
+	d := newTestDispatcher(t, "refuse")
+	local := d.localMachine()
+	d.ocLocal = testutil.VersionProbe(bin)
+	major, err := d.majorFor(context.Background(), local)
+	if err != nil {
+		t.Fatalf("majorFor: %v", err)
+	}
+	d.sessionListOut = pinnedSessionListOut(bin, major == 2)
+	rs, err := d.listSessions(context.Background(), local, work)
+	if major == 1 {
+		// Zero bytes on stdout (v1's migration notices go to stderr), so
+		// the decode fails closed on exactly "unexpected end of JSON
+		// input" — not a binary that failed to run, whose error would
+		// carry its stderr instead.
+		if err == nil || !strings.Contains(err.Error(), "unexpected end of JSON input") {
+			t.Fatalf("v1 empty listing = (%d sessions, %v); want the fail-closed decode error", len(rs), err)
+		}
+		return
+	}
+	if major != 2 {
+		t.Fatalf("pinned binary reports major %d, want 1 or 2", major)
+	}
+	if err != nil {
+		t.Fatalf("v2 empty listing: %v", err)
+	}
+	if len(rs) != 0 {
+		t.Fatalf("v2 empty listing = %d sessions, want 0", len(rs))
+	}
+	importPinnedSession(t, bin, work, filepath.Join("testdata", "opencode-v2-export-ok.json"))
+	rs, err = d.listSessions(context.Background(), local, work)
+	if err != nil {
+		t.Fatalf("v2 listing after import: %v", err)
+	}
+	if len(rs) != 1 {
+		t.Fatalf("v2 listing after import = %d sessions, want 1", len(rs))
+	}
+	s := rs[0]
+	if s.ID != "ses_d3c20de3fffeBkcDpiav7z4p1g" || s.Title != "opencode v2 fixture ok" || s.Directory != work {
+		t.Errorf("listed session = {%s %q %s}; want the imported fixture in %s",
+			s.ID, s.Title, s.Directory, work)
 	}
 }

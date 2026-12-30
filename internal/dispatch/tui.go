@@ -81,6 +81,19 @@ func tuiPort() int {
 	return tuiPortMin + rand.IntN(tuiPortSpan) //nolint:gosec // G404: a port, not a secret
 }
 
+// tuiPortOrDefault resolves the port a dispatched TUI listens on from
+// the dispatcher's options: a configured TUIPort pins it (the
+// injection seam of design D4 — a field, never a package var); 0
+// keeps tuiPort's random pick in the dispatch range, the production
+// default (FR-002: 41000-49000 stays the default when nothing is
+// injected).
+func tuiPortOrDefault(o Options) int {
+	if o.TUIPort != 0 {
+		return o.TUIPort
+	}
+	return tuiPort()
+}
+
 const (
 	tuiPortMin  = 41000
 	tuiPortSpan = 8000

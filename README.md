@@ -4148,6 +4148,23 @@ workflow over the Linux coverage: CRAP load and contract coverage, in the
 job summary (it needs the `OPENCODE_CONFIG_CONTENT` secret, and skips with
 a notice without it). The report is for reading and isn't part of `CI OK`.
 
+A `dispatch-opencode` matrix job runs the dispatch session, export and
+permission tests against pinned opencode binaries: v1 1.14.51, the npm
+tarball `internal/dispatch/testdata/pin-v1.json` names, and v2 2.6.7, the
+GitHub release tarball `internal/dispatch/testdata/pin.json` names. Each
+leg works under its own `HOME` and `XDG_*` temp dirs, fails closed on a
+version, URL or SHA that isn't the pin's shape before anything is
+fetched, then SHA-verifies its tarball. Tests that start a server take
+per-test free ports — never opencode's 4096 default — and the real-binary
+paths need the leg's `OPENCODE_BIN`, so the plain `Test` job is unchanged.
+`CI OK` gates on the v1 leg; a failing v2 leg keeps its own failed check
+on the PR and `CI OK` warns, naming it, until
+`.github/dispatch-v2-required` exists on the default branch — a follow-up
+PR adds that file once #1102 and #1103 merge, flipping the gate with no
+workflow edit. A pin bump is a normal PR: pin files count as code, so the
+matrix runs and CI verifies the new SHA; `TestPinFixtureIntegrity` fails
+closed when a fixture or the tarball drifts from the pin.
+
 Two quality gates run on code pull requests, and `CI OK` needs both, so
 either one blocks the merge, as does a gate that was skipped or cancelled.
 `Gaze Gate` is gaze's reusable gate, without AI. It judges what the PR
