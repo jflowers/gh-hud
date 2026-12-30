@@ -63,9 +63,22 @@ export function failure(
 /** Git execution function signature for testability (args array, no shell). */
 export type GitExec = (args: string[], cwd: string) => string
 
-/** Default git executor using execFileSync (no shell interpolation). */
+/**
+ * Default git executor using execFileSync (no shell interpolation).
+ *
+ * maxBuffer must exceed the review-diff capture tool's own 8 MiB
+ * MAX_DIFF_BYTES cap (lib/review-diff.ts): execFileSync's 1 MiB default
+ * kills large review diffs in transport with ENOBUFS before the tool's
+ * size logic can run. 16 MiB leaves headroom; the sibling-evidence code
+ * sets an explicit maxBuffer for the same reason.
+ */
 export const defaultGitExec: GitExec = (args: string[], cwd: string): string =>
-  execFileSync("git", args, { cwd, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim()
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 16 * 1024 * 1024,
+  }).trim()
 
 /** Maximum slug length after sanitization. */
 const MAX_SLUG_LENGTH = 100
