@@ -1805,6 +1805,57 @@ public object SnapshotKt {
     public fun com.google.protobuf.kotlin.DslList<io.github.jflowers.ghhud.api.v1.ObjectionWindow, ObjectionWindowsProxy>.clear() {
       _builder.clearObjectionWindows()
     }
+
+    /**
+     * ```
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * ```
+     *
+     * `optional bool delegation_pause = 29 [json_name = "delegationPause"];`
+     */
+    public var delegationPause: kotlin.Boolean
+      @kotlin.jvm.JvmName("getDelegationPause")
+        get() = _builder.delegationPause
+      @kotlin.jvm.JvmName("setDelegationPause")
+        set(value) {
+        _builder.delegationPause = value
+      }
+    /**
+     * ```
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * ```
+     *
+     * `optional bool delegation_pause = 29 [json_name = "delegationPause"];`
+     */
+    public fun clearDelegationPause() {
+      _builder.clearDelegationPause()
+    }
+    /**
+     * ```
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * ```
+     *
+     * `optional bool delegation_pause = 29 [json_name = "delegationPause"];`
+     * @return Whether the delegationPause field is set.
+     */
+    public fun hasDelegationPause(): kotlin.Boolean {
+      return _builder.hasDelegationPause()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Snapshot.copy(block: `io.github.jflowers.ghhud.api.v1`.SnapshotKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Snapshot =

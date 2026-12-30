@@ -2641,6 +2641,76 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
     objectionWindows_.remove(index);
   }
 
+  public static final int DELEGATION_PAUSE_FIELD_NUMBER = 29;
+  private boolean delegationPause_;
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   * @return Whether the delegationPause field is set.
+   */
+  @java.lang.Override
+  public boolean hasDelegationPause() {
+    return ((bitField0_ & 0x00000080) != 0);
+  }
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   * @return The delegationPause.
+   */
+  @java.lang.Override
+  public boolean getDelegationPause() {
+    return delegationPause_;
+  }
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   * @param value The delegationPause to set.
+   */
+  private void setDelegationPause(boolean value) {
+    bitField0_ |= 0x00000080;
+    delegationPause_ = value;
+  }
+  /**
+   * <pre>
+   * delegation_pause is the brake (specs/259, FR-019): true while
+   * `gh-hud supervisor pause` holds — every delegated kind waiting for
+   * the owner, an agreed council settling nothing, open windows frozen
+   * — false once the resume lifts it. The hub vouches it at every
+   * publish; older hubs never send it and clients read the absence as
+   * running, and older clients ignore it (FR-024).
+   * </pre>
+   *
+   * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+   */
+  private void clearDelegationPause() {
+    bitField0_ = (bitField0_ & ~0x00000080);
+    delegationPause_ = false;
+  }
+
   public static io.github.jflowers.ghhud.api.v1.Snapshot parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -5514,6 +5584,78 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
       return this;
     }
 
+    /**
+     * <pre>
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * </pre>
+     *
+     * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+     * @return Whether the delegationPause field is set.
+     */
+    @java.lang.Override
+    public boolean hasDelegationPause() {
+      return instance.hasDelegationPause();
+    }
+    /**
+     * <pre>
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * </pre>
+     *
+     * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+     * @return The delegationPause.
+     */
+    @java.lang.Override
+    public boolean getDelegationPause() {
+      return instance.getDelegationPause();
+    }
+    /**
+     * <pre>
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * </pre>
+     *
+     * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+     * @param value The delegationPause to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDelegationPause(boolean value) {
+      copyOnWrite();
+      instance.setDelegationPause(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * delegation_pause is the brake (specs/259, FR-019): true while
+     * `gh-hud supervisor pause` holds — every delegated kind waiting for
+     * the owner, an agreed council settling nothing, open windows frozen
+     * — false once the resume lifts it. The hub vouches it at every
+     * publish; older hubs never send it and clients read the absence as
+     * running, and older clients ignore it (FR-024).
+     * </pre>
+     *
+     * <code>optional bool delegation_pause = 29 [json_name = "delegationPause"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDelegationPause() {
+      copyOnWrite();
+      instance.clearDelegationPause();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Snapshot)
   }
   @java.lang.Override
@@ -5571,14 +5713,15 @@ io.github.jflowers.ghhud.api.v1.Stage defaultValue) {
             "wrappingUpRepos_",
             "objectionWindows_",
             io.github.jflowers.ghhud.api.v1.ObjectionWindow.class,
+            "delegationPause_",
           };
           java.lang.String info =
-              "\u0000\u001c\u0000\u0001\u0001\u001c\u001c\u0001\r\u0000\u0001\u0003\u0002\u1009" +
+              "\u0000\u001d\u0000\u0001\u0001\u001d\u001d\u0001\r\u0000\u0001\u0003\u0002\u1009" +
               "\u0000\u0003\u1009\u0001\u0004\u0007\u0005\u0208\u0006\u0007\u0007\u0208\b\u001b" +
               "\t\u001b\n\u001b\u000b\u1009\u0002\f2\r\u001b\u000e\u001b\u000f\u001b\u0010\u1009" +
               "\u0003\u0011\u0007\u0012\u1009\u0004\u0013\u001b\u0014\u001b\u0015\u021a\u0016\u1009" +
               "\u0005\u0017\u1009\u0006\u0018\u001b\u0019\u001b\u001a\u0007\u001b\u021a\u001c\u001b" +
-              "";
+              "\u001d\u1007\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

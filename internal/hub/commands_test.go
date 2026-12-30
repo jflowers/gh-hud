@@ -135,6 +135,12 @@ func (d *fakeDisp) OpenObjectionWindows() []dispatch.ObjectionWindow {
 	return d.openWindows
 }
 
+func (d *fakeDisp) DelegationPaused() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.paused
+}
+
 func (d *fakeDisp) Approve(id string) error { d.record("Approve %s", id); return nil }
 
 func (d *fakeDisp) Reject(id string) error { d.record("Reject %s", id); return nil }

@@ -99,6 +99,13 @@ type Dispatcher interface {
 	// ownership — a follower answers its own empty registry, its windows
 	// living in the owner's process alone.
 	OpenObjectionWindows() []dispatch.ObjectionWindow
+	// DelegationPaused is the brake's read half (specs/259, FR-019):
+	// whether the emergency brake holds right now — the same flag
+	// PauseDelegation pulls, a restart reloads, and the resume lifts.
+	// The snapshot publishes it (FR-024) so clients can say the brake
+	// holds wherever they show delegation; a follower answers its own
+	// flag, which only its owner's acts move.
+	DelegationPaused() bool
 	// PauseDelegation is FR-019's emergency brake: the owner act that
 	// stops all delegation at once. While it holds, every delegated kind
 	// behaves as non-delegated (FR-019), a council's agreed verdict
@@ -588,13 +595,21 @@ type Snapshot struct {
 	WrappingUp []string
 
 	// ObjectionWindows are the open holds (specs/259): one per delegated
-	// epic_plan waiting out its counted hours, oldest opened first; nil
+	// epic_plan waiting out its counted hours, oldest opened first. nil
 	// without a dispatcher. Projected from the dispatcher's registry at
 	// publish, like Cases and Queue — a hold that needs the owner's
 	// answer rides the snapshot whole, so `gh-hud supervisor windows`
 	// and the apps' clients read it without another ask. Only open
 	// windows ride; a settled one is the decision log's story (#1032).
 	ObjectionWindows []dispatch.ObjectionWindow
+
+	// DelegationPaused is the brake (specs/259, FR-019): true while
+	// `gh-hud supervisor pause` holds — every delegated kind waiting
+	// for the owner, an agreed council settling nothing — false once
+	// the resume lifts it. Read live from the dispatcher at publish, so
+	// clients can say the brake holds wherever they show delegation;
+	// false without a dispatcher, which has no brake (FR-024).
+	DelegationPaused bool
 
 	// ConfigWarnings are problems with config.toml that didn't stop it
 	// loading (config.Config.Warnings).
@@ -1230,11 +1245,13 @@ func (h *Hub) publish() {
 		alertCases []dispatch.Case
 		epics      []epic.Epic
 		windows    []dispatch.ObjectionWindow
+		paused     bool
 	)
 	if d := h.opts.Dispatcher; d != nil {
 		queue = d.Queue()
 		cases = d.Cases()
 		windows = d.OpenObjectionWindows()
+		paused = d.DelegationPaused()
 		// supervisor-claude-backend-FR-006: the epic, piece and finding
 		// items a Claude failure left waiting ride with the alerts only
 		// — they aren't cases the rules raised, so the snapshot's Cases
@@ -1266,6 +1283,7 @@ func (h *Hub) publish() {
 	h.snap.Plan, h.snap.Queue = plan, queue
 	h.snap.Cases, h.snap.Epics = cases, epics
 	h.snap.ObjectionWindows = windows
+	h.snap.DelegationPaused = paused
 	h.snap.WrappingUp = wrapping
 	snap := h.snap
 	h.mu.Unlock()

@@ -2559,6 +2559,21 @@ public nonisolated struct Ghhud_V1_Snapshot: @unchecked Sendable {
     set {_uniqueStorage()._objectionWindows = newValue}
   }
 
+  /// delegation_pause is the brake (specs/259, FR-019): true while
+  /// `gh-hud supervisor pause` holds — every delegated kind waiting for
+  /// the owner, an agreed council settling nothing, open windows frozen
+  /// — false once the resume lifts it. The hub vouches it at every
+  /// publish; older hubs never send it and clients read the absence as
+  /// running, and older clients ignore it (FR-024).
+  public var delegationPause: Bool {
+    get {_storage._delegationPause ?? false}
+    set {_uniqueStorage()._delegationPause = newValue}
+  }
+  /// Returns true if `delegationPause` has been explicitly set.
+  public var hasDelegationPause: Bool {_storage._delegationPause != nil}
+  /// Clears the value of `delegationPause`. Subsequent reads from it will return its default value.
+  public mutating func clearDelegationPause() {_uniqueStorage()._delegationPause = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10475,7 +10490,7 @@ nonisolated extension Ghhud_V1_ToolkitFixDriftResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Snapshot"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0\u{3}wrapping_up_repos\0\u{3}objection_windows\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}result\0\u{3}fetched_at\0\u{1}fetching\0\u{3}fetch_error\0\u{1}dispatch\0\u{1}follower\0\u{1}sessions\0\u{1}runs\0\u{1}usage\0\u{3}agents_at\0\u{1}stages\0\u{1}plan\0\u{1}queue\0\u{1}workspaces\0\u{3}workspaces_at\0\u{3}workspaces_loading\0\u{1}fleet\0\u{1}cases\0\u{1}epics\0\u{3}config_warnings\0\u{1}toolkit\0\u{1}releases\0\u{3}checkout_history\0\u{3}comment_history\0\u{1}nudge\0\u{3}wrapping_up_repos\0\u{3}objection_windows\0\u{3}delegation_pause\0")
 
   fileprivate class _StorageClass {
     var _seq: UInt64 = 0
@@ -10506,6 +10521,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
     var _nudge: Bool = false
     var _wrappingUpRepos: [String] = []
     var _objectionWindows: [Ghhud_V1_ObjectionWindow] = []
+    var _delegationPause: Bool? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10544,6 +10560,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       _nudge = source._nudge
       _wrappingUpRepos = source._wrappingUpRepos
       _objectionWindows = source._objectionWindows
+      _delegationPause = source._delegationPause
     }
   }
 
@@ -10590,6 +10607,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         case 26: try { try decoder.decodeSingularBoolField(value: &_storage._nudge) }()
         case 27: try { try decoder.decodeRepeatedStringField(value: &_storage._wrappingUpRepos) }()
         case 28: try { try decoder.decodeRepeatedMessageField(value: &_storage._objectionWindows) }()
+        case 29: try { try decoder.decodeSingularBoolField(value: &_storage._delegationPause) }()
         default: break
         }
       }
@@ -10686,6 +10704,9 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
       if !_storage._objectionWindows.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._objectionWindows, fieldNumber: 28)
       }
+      try { if let v = _storage._delegationPause {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 29)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10723,6 +10744,7 @@ nonisolated extension Ghhud_V1_Snapshot: SwiftProtobuf.Message, SwiftProtobuf._M
         if _storage._nudge != rhs_storage._nudge {return false}
         if _storage._wrappingUpRepos != rhs_storage._wrappingUpRepos {return false}
         if _storage._objectionWindows != rhs_storage._objectionWindows {return false}
+        if _storage._delegationPause != rhs_storage._delegationPause {return false}
         return true
       }
       if !storagesAreEqual {return false}

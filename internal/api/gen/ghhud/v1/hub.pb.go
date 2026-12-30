@@ -5953,8 +5953,15 @@ type Snapshot struct {
 	// is the decision log's (#1032) and the hub state's story. Older hubs
 	// never send it; older clients ignore it.
 	ObjectionWindows []*ObjectionWindow `protobuf:"bytes,28,rep,name=objection_windows,json=objectionWindows,proto3" json:"objection_windows,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// delegation_pause is the brake (specs/259, FR-019): true while
+	// `gh-hud supervisor pause` holds — every delegated kind waiting for
+	// the owner, an agreed council settling nothing, open windows frozen
+	// — false once the resume lifts it. The hub vouches it at every
+	// publish; older hubs never send it and clients read the absence as
+	// running, and older clients ignore it (FR-024).
+	DelegationPause *bool `protobuf:"varint,29,opt,name=delegation_pause,json=delegationPause,proto3,oneof" json:"delegation_pause,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Snapshot) Reset() {
@@ -6181,6 +6188,13 @@ func (x *Snapshot) GetObjectionWindows() []*ObjectionWindow {
 		return x.ObjectionWindows
 	}
 	return nil
+}
+
+func (x *Snapshot) GetDelegationPause() bool {
+	if x != nil && x.DelegationPause != nil {
+		return *x.DelegationPause
+	}
+	return false
 }
 
 type FetchResult struct {
@@ -15233,8 +15247,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x16ToolkitControlResponse\"0\n" +
 	"\x16ToolkitFixDriftRequest\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\"\x19\n" +
-	"\x17ToolkitFixDriftResponse\"\xd5\n" +
-	"\n" +
+	"\x17ToolkitFixDriftResponse\"\x9a\v\n" +
 	"\bSnapshot\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12-\n" +
 	"\x06result\x18\x02 \x01(\v2\x15.ghhud.v1.FetchResultR\x06result\x129\n" +
@@ -15268,10 +15281,12 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x0fcomment_history\x18\x19 \x03(\v2\x16.ghhud.v1.CommentEventR\x0ecommentHistory\x12\x14\n" +
 	"\x05nudge\x18\x1a \x01(\bR\x05nudge\x12*\n" +
 	"\x11wrapping_up_repos\x18\x1b \x03(\tR\x0fwrappingUpRepos\x12F\n" +
-	"\x11objection_windows\x18\x1c \x03(\v2\x19.ghhud.v1.ObjectionWindowR\x10objectionWindows\x1aJ\n" +
+	"\x11objection_windows\x18\x1c \x03(\v2\x19.ghhud.v1.ObjectionWindowR\x10objectionWindows\x12.\n" +
+	"\x10delegation_pause\x18\x1d \x01(\bH\x00R\x0fdelegationPause\x88\x01\x01\x1aJ\n" +
 	"\vStagesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12%\n" +
-	"\x05value\x18\x02 \x01(\v2\x0f.ghhud.v1.StageR\x05value:\x028\x01\"\x94\x02\n" +
+	"\x05value\x18\x02 \x01(\v2\x0f.ghhud.v1.StageR\x05value:\x028\x01B\x13\n" +
+	"\x11_delegation_pause\"\x94\x02\n" +
 	"\vFetchResult\x12$\n" +
 	"\x05items\x18\x01 \x03(\v2\x0e.ghhud.v1.ItemR\x05items\x12.\n" +
 	"\x06errors\x18\x02 \x03(\v2\x16.ghhud.v1.SectionErrorR\x06errors\x12-\n" +
@@ -16811,6 +16826,7 @@ func file_ghhud_v1_hub_proto_init() {
 		(*SubscribeResponse_Event)(nil),
 		(*SubscribeResponse_Heartbeat)(nil),
 	}
+	file_ghhud_v1_hub_proto_msgTypes[102].OneofWrappers = []any{}
 	file_ghhud_v1_hub_proto_msgTypes[112].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

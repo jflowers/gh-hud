@@ -153,7 +153,7 @@ description: "Task list for delegate-decisions-by-kind"
 
 **Purpose**: Additive API, documentation, and full validation per constitution IV, VI and spec Documentation Impact
 
-- [ ] T046 Expose delegation state to clients additively in `internal/hub/hub.go` and `proto/hud.proto` — add optional fields `delegationPause`, `objectionWindows` without changing existing field meanings per data-model.md Proto / Hub API (FR-024); regenerate via `make proto` and update `internal/api/convert.go` with round-trip test non-zero value
+- [x] T046 Expose delegation state to clients additively in `internal/hub/hub.go` and `proto/hud.proto` — add optional fields `delegationPause`, `objectionWindows` without changing existing field meanings per data-model.md Proto / Hub API (FR-024); regenerate via `make proto` and update `internal/api/convert.go` with round-trip test non-zero value
 - [ ] T047 [P] Update `README.md` with new `[supervisor] delegate` section, allowed/never-delegable table, all five supervisor CLI commands (`pause`, `resume`, `approve <window-id>`, `object <window-id>`, `windows`), the three config keys (`delegate`, `epic_plan_repos`, `objection_window`), and objection window 08:00-20:00 counting rule per spec Documentation Impact
 - [ ] T048 [P] Add `[Unreleased]` entry in `CHANGELOG.md` describing per-kind delegation, `wrap_up` 1-5 bound via `CaseAction.Validate`, epic-plan window, caps, pause, and config-load refusal per spec Documentation Impact
 - [ ] T049 Validate all delegation state survives restart in `internal/dispatch/delegation_state_test.go` — write counters/stamps/pause/windows, simulate restart (reload from disk), assert unchanged per spec SC-012 (FR-023)

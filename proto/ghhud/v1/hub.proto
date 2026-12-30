@@ -918,6 +918,13 @@ message Snapshot {
   // is the decision log's (#1032) and the hub state's story. Older hubs
   // never send it; older clients ignore it.
   repeated ObjectionWindow objection_windows = 28;
+  // delegation_pause is the brake (specs/259, FR-019): true while
+  // `gh-hud supervisor pause` holds — every delegated kind waiting for
+  // the owner, an agreed council settling nothing, open windows frozen
+  // — false once the resume lifts it. The hub vouches it at every
+  // publish; older hubs never send it and clients read the absence as
+  // running, and older clients ignore it (FR-024).
+  optional bool delegation_pause = 29;
 }
 
 message FetchResult {
