@@ -40,6 +40,28 @@ func TestPrintEpics(t *testing.T) {
 	}
 }
 
+// Task 5.3 (epic-pipeline-routing FR-008): epic list names the pipeline
+// an epic's pieces run under and why it was chosen — label, org or
+// default — right under its head line; an epic whose choice failed, or
+// whose labels no check has confirmed, gets no pipeline line at all.
+func TestEpicList_ShowsPipelineReason(t *testing.T) {
+	var b bytes.Buffer
+	approved := time.Date(2026, 11, 13, 9, 30, 0, 0, time.Local)
+	printEpics(&b, []epic.Epic{
+		{Ref: "acme/app#100", Title: "The epic", State: epic.StateApproved, Approved: &approved, ApprovedPlan: "p1",
+			Pipeline: "lean-build", PipelineReason: "label:lean → lean-build",
+			Plan: &epic.Plan{ID: "p1", Sources: []string{"prose"}, Nodes: []epic.Node{
+				{Ref: "acme/app#101", Title: "first", Phase: "Phase 1", State: epic.NodeDone, Note: "PR #9"}}}},
+		{Ref: "acme/app#200", Title: "No pipeline", State: epic.StateApproved, Plan: &epic.Plan{ID: "p2"}},
+	})
+	if !strings.Contains(b.String(), "acme/app#100  The epic  [approved]\n  pipeline lean-build (label:lean → lean-build)\n") {
+		t.Errorf("list lacks the pipeline line:\n%s", b.String())
+	}
+	if strings.Contains(b.String(), "acme/app#200  No pipeline  [approved]\n  pipeline") {
+		t.Errorf("an epic with no pipeline choice got one:\n%s", b.String())
+	}
+}
+
 func TestRunEpicUsage(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runEpic(nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "gh-hud epic approve") {

@@ -690,6 +690,9 @@ func (m *Model) epicLines(w int) []string {
 		head := "  ◆ " + truncatePlain(e.Ref+"  "+e.Title, max(w/2, 30))
 		status, color := epicStatus(e, time.Now())
 		out = append(out, fg.Render(head)+"   "+lipgloss.NewStyle().Foreground(color).Render(truncatePlain(status, max(w-width(head)-3, 10))))
+		if e.Pipeline != "" {
+			out = append(out, dim.Render(truncatePlain(fmt.Sprintf("      pipeline %s (%s)", e.Pipeline, e.PipelineReason), max(w-2, 10))))
+		}
 		if e.Plan == nil {
 			continue
 		}

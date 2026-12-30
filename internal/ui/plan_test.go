@@ -18,6 +18,26 @@ import (
 	"github.com/jflowers/gh-hud/internal/model"
 )
 
+// planTestUI puts a hub serving snap into the model the plan-tab tests
+// use, at the size they use, and hands back its fake and a key presser:
+// press("p") shows the Plan tab.
+func planTestUI(snap hub.Snapshot) (*Model, *hubtest.Fake, func(string)) {
+	fake := &hubtest.Fake{}
+	fake.SetSnap(snap)
+	m := New(config.Default(), fake)
+	m.width, m.height = 160, 30
+	return m, fake, func(k string) { m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}) }
+}
+
+// planViewOfEpic presses p on a hub serving epics and returns the Plan
+// tab it renders, ANSI stripped — for the tests that only read it.
+func planViewOfEpic(t *testing.T, epics ...epic.Epic) string {
+	t.Helper()
+	m, _, key := planTestUI(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{}, Epics: epics})
+	key("p")
+	return ansiRe.ReplaceAllString(m.View(), "")
+}
+
 func TestPlanViewQueueAndReorder(t *testing.T) {
 	pr := func(num int, title string) model.Item {
 		return model.Item{Kind: model.KindPR, Cats: model.CatMy, Repo: "acme/r", Num: num, Title: title,
@@ -189,14 +209,10 @@ func TestPlanShowsEpicsAndApproves(t *testing.T) {
 // a second D finishes it with the plan shown.
 func TestPlanFinishesAnEpic(t *testing.T) {
 	done := time.Now()
-	fake := &hubtest.Fake{}
-	fake.SetSnap(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{},
+	m, fake, key := planTestUI(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{},
 		Epics: []epic.Epic{{Ref: "acme/app#100", Title: "The epic", State: epic.StateApproved, ApprovedPlan: "p7",
 			Complete: &done, Summary: "**Epic finished.** All 1 pieces of plan `p7` are closed: 1 done.\n\nDone:\n- #101 first (PR #9)\n",
 			Plan: &epic.Plan{ID: "p7", Nodes: []epic.Node{{Ref: "acme/app#101", Title: "first", State: epic.NodeDone}}}}}})
-	m := New(config.Default(), fake)
-	m.width, m.height = 160, 30
-	key := func(k string) { m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}) }
 	key("p")
 	view := ansiRe.ReplaceAllString(m.View(), "")
 	for _, want := range []string{"every piece finished: D posts the summary and closes it · 1/1 done",
@@ -317,14 +333,10 @@ func TestPlanShowsDraftedReplies(t *testing.T) {
 // again.
 func TestPlanEpicRunBudgetSpent(t *testing.T) {
 	approved := time.Now().Add(-time.Hour)
-	fake := &hubtest.Fake{}
-	fake.SetSnap(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{},
+	m, fake, key := planTestUI(hub.Snapshot{Seq: 1, Dispatch: true, Res: &model.FetchResult{},
 		Epics: []epic.Epic{{Ref: "acme/app#100", Title: "The epic", State: epic.StateApproved, ApprovedPlan: "p7", Approved: &approved,
 			Runs: 20, RunBudget: 20,
 			Plan: &epic.Plan{ID: "p7", Nodes: []epic.Node{{Ref: "acme/app#101", Title: "first", State: epic.NodeReady}}}}}})
-	m := New(config.Default(), fake)
-	m.width, m.height = 160, 30
-	key := func(k string) { m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}) }
 	key("p")
 	view := ansiRe.ReplaceAllString(m.View(), "")
 	if !strings.Contains(view, "run budget spent (20/20 runs): E approves 20 more") {
@@ -359,6 +371,19 @@ func TestPlanShowsReplans(t *testing.T) {
 	key("Y")
 	if fake.Called("ApproveProposal r1") != 1 {
 		t.Error("Y didn't approve r1")
+	}
+}
+
+// epic-pipeline-routing FR-008: the Plan tab names the pipeline an
+// epic's pieces run under and why it was chosen — label, org or
+// default — under the epic's head line.
+func TestUIEpicPipelineReason(t *testing.T) {
+	approved := time.Now().Add(-time.Hour)
+	view := planViewOfEpic(t, epic.Epic{Ref: "acme/api#42", Title: "Lean epic", State: epic.StateApproved, ApprovedPlan: "p3", Approved: &approved,
+		Pipeline: "lean-build", PipelineReason: "label:lean → lean-build",
+		Plan: &epic.Plan{ID: "p3", Nodes: []epic.Node{{Ref: "acme/api#43", Title: "the piece", State: epic.NodeRunning}}}})
+	if !strings.Contains(view, "pipeline lean-build (label:lean → lean-build)") {
+		t.Errorf("plan view:\n%s", view)
 	}
 }
 
