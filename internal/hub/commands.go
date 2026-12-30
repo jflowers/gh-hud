@@ -552,6 +552,45 @@ func (h *Hub) epicCmd(f func(Dispatcher) error) error {
 	return nil
 }
 
+// windowCmd routes one objection-window act (specs/259, FR-012): the
+// dispatcher settles it, attributed as the case actions are — the
+// caller the trust boundary vouched for rides the context in from the
+// handler's gate (Caller), and a call from inside the hub's own process
+// is named for what it is (CallerLocal) — and the hub publishes after,
+// because an approve sets an epic's plan in motion. The window itself
+// is not in the snapshot yet; the epic's half is what publishing shows.
+func (h *Hub) windowCmd(ctx context.Context, f func(d Dispatcher, who string) error) error {
+	d, err := h.disp()
+	if err != nil {
+		return err
+	}
+	who := Caller(ctx)
+	if who == "" {
+		who = CallerLocal
+	}
+	if err := f(d, who); err != nil {
+		return err
+	}
+	h.publish()
+	return nil
+}
+
+// ApproveObjectionWindow is FR-012's first exit: the owner approves an
+// open window and the plan it holds applies immediately. Thin by design
+// (AP-002) — the dispatcher owns every guard, the apply and the
+// settlement; the hub owns the who and the publish.
+func (h *Hub) ApproveObjectionWindow(ctx context.Context, id string) error {
+	return h.windowCmd(ctx, func(d Dispatcher, who string) error { return d.ApproveObjectionWindow(id, who) })
+}
+
+// ObjectObjectionWindow is FR-012's second exit: the owner objects, and
+// the window closes without applying — the plan stays with the owner,
+// exactly as an elapsed window with an objection never applies
+// (FR-013).
+func (h *Hub) ObjectObjectionWindow(ctx context.Context, id string) error {
+	return h.windowCmd(ctx, func(d Dispatcher, who string) error { return d.ObjectObjectionWindow(id, who) })
+}
+
 // Unqueue removes a task from your queue.
 func (h *Hub) Unqueue(_ context.Context, task dispatch.Task, ref string) error {
 	d, err := h.disp()

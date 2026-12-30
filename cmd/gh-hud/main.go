@@ -73,6 +73,7 @@ func runPreFlagSubcommand(args []string) (code int, ran bool) {
 	}
 	subcommands := map[string]func(args []string) int{
 		"epic":       func(a []string) int { return runEpic(a, os.Stdout, os.Stderr) },
+		"supervisor": func(a []string) int { return runSupervisor(a, os.Stdout, os.Stderr) },
 		"release":    func(a []string) int { return runRelease(a, os.Stdout, os.Stderr) },
 		"branches":   func(a []string) int { return runBranches(a, os.Stdout, os.Stderr) },
 		"decisions":  func(a []string) int { return runDecisions(a, os.Stdout, os.Stderr) },

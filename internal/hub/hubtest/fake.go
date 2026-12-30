@@ -255,6 +255,14 @@ func (f *Fake) ApproveEpic(_ context.Context, ref, planID string) error {
 	return f.call("ApproveEpic %s %s", ref, planID)
 }
 
+func (f *Fake) ApproveObjectionWindow(_ context.Context, id string) error {
+	return f.call("ApproveObjectionWindow %s", id)
+}
+
+func (f *Fake) ObjectObjectionWindow(_ context.Context, id string) error {
+	return f.call("ObjectObjectionWindow %s", id)
+}
+
 func (f *Fake) FinishEpic(_ context.Context, ref, planID string) error {
 	return f.call("FinishEpic %s %s", ref, planID)
 }

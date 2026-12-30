@@ -55,6 +55,11 @@ var agentDenied = map[string]bool{
 	// MCP tool.
 	ghhudv1connect.HubServiceExecuteCaseActionProcedure:   true,
 	ghhudv1connect.HubServiceCancelPendingActionProcedure: true,
+	// Objection windows settle a council-agreed epic plan (specs/259):
+	// the agent that read the hub can never be the one to apply the
+	// plan, or to close the window on it.
+	ghhudv1connect.HubServiceApproveObjectionWindowProcedure: true,
+	ghhudv1connect.HubServiceObjectObjectionWindowProcedure:  true,
 }
 
 func TestEveryProcedureIsDecidedForTheAgent(t *testing.T) {

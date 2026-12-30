@@ -191,6 +191,17 @@ func (d *Dispatcher) ApproveEpic(ref, planID string) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.approveEpicLocked(ref, planID)
+}
+
+// approveEpicLocked is ApproveEpic with the mutex already held, for the
+// one caller that settles more than the epic in the same critical
+// section: an objection window's approve (objection_window.go, FR-012),
+// which flips the window and records the settlement only because the
+// epic it just approved did apply — the two commit together, and a
+// guard that refuses leaves both untouched with the window still open.
+// d.mu is held.
+func (d *Dispatcher) approveEpicLocked(ref, planID string) error {
 	i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == ref })
 	if i < 0 {
 		return fmt.Errorf("%s isn't enrolled", ref)

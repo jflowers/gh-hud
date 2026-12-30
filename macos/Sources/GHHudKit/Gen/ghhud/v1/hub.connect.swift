@@ -163,6 +163,17 @@ public protocol Ghhud_V1_HubServiceClientInterface: Sendable {
     @available(iOS 13, *)
     func `finishEpic`(request: Ghhud_V1_FinishEpicRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_FinishEpicResponse>
 
+    /// Objection windows (specs/259): the hold a delegated epic_plan sits
+    /// in after a council agreed to its plan. Approve applies the plan at
+    /// once; object closes the window without applying (FR-012). Both are
+    /// owner-only — the agent token can't settle a window: the council
+    /// that agreed on the plan can never be the one to apply it.
+    @available(iOS 13, *)
+    func `approveObjectionWindow`(request: Ghhud_V1_ApproveObjectionWindowRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ApproveObjectionWindowResponse>
+
+    @available(iOS 13, *)
+    func `objectObjectionWindow`(request: Ghhud_V1_ObjectObjectionWindowRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_ObjectObjectionWindowResponse>
+
     /// Viewers. They open a terminal window on the hub's machine.
     @available(iOS 13, *)
     func `watch`(request: Ghhud_V1_WatchRequest, headers: Connect.Headers) async -> ResponseMessage<Ghhud_V1_WatchResponse>
@@ -435,6 +446,16 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
     }
 
     @available(iOS 13, *)
+    public func `approveObjectionWindow`(request: Ghhud_V1_ApproveObjectionWindowRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ApproveObjectionWindowResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ApproveObjectionWindow", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `objectObjectionWindow`(request: Ghhud_V1_ObjectObjectionWindowRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_ObjectObjectionWindowResponse> {
+        return await self.client.unary(path: "/ghhud.v1.HubService/ObjectObjectionWindow", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `watch`(request: Ghhud_V1_WatchRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Ghhud_V1_WatchResponse> {
         return await self.client.unary(path: "/ghhud.v1.HubService/Watch", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -565,6 +586,8 @@ public final class Ghhud_V1_HubServiceClient: Ghhud_V1_HubServiceClientInterface
             public static let rereadEpic = Connect.MethodSpec(name: "RereadEpic", service: "ghhud.v1.HubService", type: .unary)
             public static let clearEpicGate = Connect.MethodSpec(name: "ClearEpicGate", service: "ghhud.v1.HubService", type: .unary)
             public static let finishEpic = Connect.MethodSpec(name: "FinishEpic", service: "ghhud.v1.HubService", type: .unary)
+            public static let approveObjectionWindow = Connect.MethodSpec(name: "ApproveObjectionWindow", service: "ghhud.v1.HubService", type: .unary)
+            public static let objectObjectionWindow = Connect.MethodSpec(name: "ObjectObjectionWindow", service: "ghhud.v1.HubService", type: .unary)
             public static let watch = Connect.MethodSpec(name: "Watch", service: "ghhud.v1.HubService", type: .unary)
             public static let watchRun = Connect.MethodSpec(name: "WatchRun", service: "ghhud.v1.HubService", type: .unary)
             public static let openTranscript = Connect.MethodSpec(name: "OpenTranscript", service: "ghhud.v1.HubService", type: .unary)

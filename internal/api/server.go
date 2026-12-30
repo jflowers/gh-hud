@@ -356,6 +356,69 @@ func (s *Server) FinishEpic(ctx context.Context, req *connect.Request[pb.FinishE
 	return reply(&pb.FinishEpicResponse{}, s.b.FinishEpic(ctx, req.Msg.GetRef(), req.Msg.GetPlanId()))
 }
 
+// windowCode says which gRPC code a window guard sentinel takes, the
+// floor contracts/hub-api.md fixes for the window exits (specs/259): a
+// malformed id is INVALID_ARGUMENT (the bounds CheckCaseID's discipline
+// keeps), an unknown window NOT_FOUND, and a window past its exits —
+// elapsed, approved, objected — FAILED_PRECONDITION, first act wins. ok
+// is false for everything else, and toConnect keeps the judgment there,
+// so the apply's own errors — a plan that changed, an epic that went
+// stale — keep the words the dispatcher gave them.
+func windowCode(err error) (code connect.Code, ok bool) {
+	switch {
+	case errors.Is(err, dispatch.ErrBadWindowID):
+		return connect.CodeInvalidArgument, true
+	case errors.Is(err, dispatch.ErrUnknownWindow):
+		return connect.CodeNotFound, true
+	case errors.Is(err, dispatch.ErrWindowNotOpen):
+		return connect.CodeFailedPrecondition, true
+	}
+	return connect.CodeUnknown, false
+}
+
+// replyWindow wraps a window act's response or maps its error through
+// the window's code floor.
+func replyWindow[T any](msg *T, err error) (*connect.Response[T], error) {
+	if err != nil {
+		if code, mapped := windowCode(err); mapped {
+			return nil, connect.NewError(code, err)
+		}
+		return nil, toConnect(err)
+	}
+	return connect.NewResponse(msg), nil
+}
+
+// ApproveObjectionWindow applies the plan an open window holds
+// (specs/259, FR-012). The gate is requireOwnerFor with the window's
+// act named: the council that agreed on the plan can never be the one
+// to apply it — the agent token is denied twice over, the listener's
+// partition and this gate — and a caller no listener vouched for is
+// denied too. Thin by design (AP-002) past the gate: the dispatcher
+// owns the window, the apply and the settlement; the verified caller
+// rides the context into the backend, where the window's Decision
+// record names it.
+func (s *Server) ApproveObjectionWindow(ctx context.Context, req *connect.Request[pb.ApproveObjectionWindowRequest]) (*connect.Response[pb.ApproveObjectionWindowResponse], error) {
+	if err := requireOwnerFor(ctx,
+		"the agent token can't settle an objection window: the window settles as you — the owner approves or objects",
+		"no caller this hub verified: only the owner may settle an objection window"); err != nil {
+		return nil, err
+	}
+	return replyWindow(&pb.ApproveObjectionWindowResponse{}, s.b.ApproveObjectionWindow(ctx, req.Msg.GetId()))
+}
+
+// ObjectObjectionWindow closes an open window without applying
+// (specs/259, FR-012): gated and attributed as its twin, the map aside
+// — nothing applies, so nothing settles into the decision log; the
+// window's own record is the whole of it.
+func (s *Server) ObjectObjectionWindow(ctx context.Context, req *connect.Request[pb.ObjectObjectionWindowRequest]) (*connect.Response[pb.ObjectObjectionWindowResponse], error) {
+	if err := requireOwnerFor(ctx,
+		"the agent token can't settle an objection window: the window settles as you — the owner approves or objects",
+		"no caller this hub verified: only the owner may settle an objection window"); err != nil {
+		return nil, err
+	}
+	return replyWindow(&pb.ObjectObjectionWindowResponse{}, s.b.ObjectObjectionWindow(ctx, req.Msg.GetId()))
+}
+
 func (s *Server) MoveQueued(ctx context.Context, req *connect.Request[pb.MoveQueuedRequest]) (*connect.Response[pb.MoveQueuedResponse], error) {
 	i, err := s.b.MoveQueued(ctx, dispatch.Task(req.Msg.GetTask()), req.Msg.GetRef(), int(req.Msg.GetDelta()))
 	if err != nil {
@@ -485,13 +548,25 @@ func (s *Server) Nudge(ctx context.Context, req *connect.Request[pb.NudgeRequest
 // it, FR-009), and a caller no listener vouched for is denied too, so
 // a check added without vouching fails closed, not open.
 func requireOwner(ctx context.Context) error {
+	return requireOwnerFor(ctx,
+		"the agent token can't run case actions: a case action runs as you — the owner taps, or calls the MCP tool",
+		"no caller this hub verified: only the owner may run case actions")
+}
+
+// requireOwnerFor is requireOwner with both denial lines named by the
+// caller, so another owner-only act — an objection window's exits
+// (specs/259) — says what it is in its refusal instead of borrowing the
+// case actions' words. Same gate, same fail-closed shape: the owner
+// passes, the agent token is refused whatever the listener's partition
+// already said, and a caller no listener vouched for is refused too.
+func requireOwnerFor(ctx context.Context, agentDenied, unverified string) error {
 	switch hub.Caller(ctx) {
 	case hub.CallerOwner:
 		return nil
 	case hub.CallerAgent:
-		return connect.NewError(connect.CodePermissionDenied, errors.New("the agent token can't run case actions: a case action runs as you — the owner taps, or calls the MCP tool"))
+		return connect.NewError(connect.CodePermissionDenied, errors.New(agentDenied))
 	}
-	return connect.NewError(connect.CodePermissionDenied, errors.New("no caller this hub verified: only the owner may run case actions"))
+	return connect.NewError(connect.CodePermissionDenied, errors.New(unverified))
 }
 
 // ExecuteCaseAction runs one of a decision's actions (#322). Thin by

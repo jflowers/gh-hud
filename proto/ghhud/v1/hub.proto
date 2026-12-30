@@ -124,6 +124,14 @@ service HubService {
   // it as completed (gh-hud#22). Every piece must be done or dropped.
   rpc FinishEpic(FinishEpicRequest) returns (FinishEpicResponse);
 
+  // Objection windows (specs/259): the hold a delegated epic_plan sits
+  // in after a council agreed to its plan. Approve applies the plan at
+  // once; object closes the window without applying (FR-012). Both are
+  // owner-only — the agent token can't settle a window: the council
+  // that agreed on the plan can never be the one to apply it.
+  rpc ApproveObjectionWindow(ApproveObjectionWindowRequest) returns (ApproveObjectionWindowResponse);
+  rpc ObjectObjectionWindow(ObjectObjectionWindowRequest) returns (ObjectObjectionWindowResponse);
+
   // Viewers. They open a terminal window on the hub's machine.
   rpc Watch(WatchRequest) returns (WatchResponse);
   rpc WatchRun(WatchRunRequest) returns (WatchRunResponse);
@@ -622,6 +630,18 @@ message FinishEpicRequest {
 }
 
 message FinishEpicResponse {}
+
+message ApproveObjectionWindowRequest {
+  string id = 1; // the window's id: epicPlan|<repo>|<planHash>
+}
+
+message ApproveObjectionWindowResponse {}
+
+message ObjectObjectionWindowRequest {
+  string id = 1; // the window's id: epicPlan|<repo>|<planHash>
+}
+
+message ObjectObjectionWindowResponse {}
 
 message WatchRequest {
   string session_id = 1;

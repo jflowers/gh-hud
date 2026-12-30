@@ -495,6 +495,25 @@ func (c *Client) DropEpic(ctx context.Context, ref string) error {
 	return fromConnect(err)
 }
 
+// ApproveObjectionWindow applies the plan an open window holds
+// (specs/259, FR-012): the window's id is the one the notification
+// names, epicPlan|<repo>|<planHash>.
+func (c *Client) ApproveObjectionWindow(ctx context.Context, id string) error {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	_, err := c.rpc.ApproveObjectionWindow(ctx, connect.NewRequest(&pb.ApproveObjectionWindowRequest{Id: id}))
+	return fromConnect(err)
+}
+
+// ObjectObjectionWindow closes an open window without applying
+// (specs/259, FR-012).
+func (c *Client) ObjectObjectionWindow(ctx context.Context, id string) error {
+	ctx, cancel := withDeadline(ctx, callTimeout)
+	defer cancel()
+	_, err := c.rpc.ObjectObjectionWindow(ctx, connect.NewRequest(&pb.ObjectObjectionWindowRequest{Id: id}))
+	return fromConnect(err)
+}
+
 func (c *Client) RereadEpic(ctx context.Context, ref string) error {
 	ctx, cancel := withDeadline(ctx, callTimeout)
 	defer cancel()

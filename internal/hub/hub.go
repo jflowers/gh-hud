@@ -72,6 +72,15 @@ type Dispatcher interface {
 	RereadEpic(ref string) error
 	ClearEpicGate(ref, piece string) error
 	FinishEpic(ref, planID string) error
+	// ApproveObjectionWindow and ObjectObjectionWindow settle an open
+	// objection window (specs/259, FR-012): approve applies the plan the
+	// window holds at once; object closes the window without applying.
+	// The actor is who the hub's trust boundary vouched for — the caller
+	// the handler gated on — and lands in the window's Decision record;
+	// the dispatcher owns every guard (the id's bounds, the open state,
+	// first act wins) and the sentinels each refusal answers with.
+	ApproveObjectionWindow(id, actor string) error
+	ObjectObjectionWindow(id, actor string) error
 	Approve(id string) error
 	Reject(id string) error
 	// ExecuteCaseAction runs one action of a case's live escalation
@@ -291,6 +300,15 @@ type Backend interface {
 	ClearEpicGate(ctx context.Context, ref, piece string) error
 	// FinishEpic posts a finished epic's summary and closes it, as you.
 	FinishEpic(ctx context.Context, ref, planID string) error
+
+	// Objection windows, by window id (specs/259): approve applies the
+	// plan at once, object closes the window without applying. Both
+	// attribute the act — the caller the trust boundary vouched for
+	// rides the context in from the handler's gate (Caller) and lands in
+	// the window's Decision record — and settle into the epic the plan
+	// belongs to, so the hub publishes after them.
+	ApproveObjectionWindow(ctx context.Context, id string) error
+	ObjectObjectionWindow(ctx context.Context, id string) error
 
 	// Viewers. They open a terminal window on the hub's machine.
 	Watch(ctx context.Context, sessionID string) error

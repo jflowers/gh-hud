@@ -465,6 +465,37 @@ public class HubServiceClient(
 
 
   /**
+   *  Objection windows (specs/259): the hold a delegated epic_plan sits
+   *  in after a council agreed to its plan. Approve applies the plan at
+   *  once; object closes the window without applying (FR-012). Both are
+   *  owner-only — the agent token can't settle a window: the council
+   *  that agreed on the plan can never be the one to apply it.
+   */
+  override suspend fun approveObjectionWindow(request: ApproveObjectionWindowRequest, headers: Headers): ResponseMessage<ApproveObjectionWindowResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ApproveObjectionWindow",
+      io.github.jflowers.ghhud.api.v1.ApproveObjectionWindowRequest::class,
+      io.github.jflowers.ghhud.api.v1.ApproveObjectionWindowResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  override suspend fun objectObjectionWindow(request: ObjectObjectionWindowRequest, headers: Headers): ResponseMessage<ObjectObjectionWindowResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "ghhud.v1.HubService/ObjectObjectionWindow",
+      io.github.jflowers.ghhud.api.v1.ObjectObjectionWindowRequest::class,
+      io.github.jflowers.ghhud.api.v1.ObjectObjectionWindowResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
    *  Viewers. They open a terminal window on the hub's machine.
    */
   override suspend fun watch(request: WatchRequest, headers: Headers): ResponseMessage<WatchResponse> = client.unary(

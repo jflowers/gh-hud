@@ -171,6 +171,17 @@ public interface HubServiceClientInterface {
   public suspend fun finishEpic(request: FinishEpicRequest, headers: Headers = emptyMap()): ResponseMessage<FinishEpicResponse>
 
   /**
+   *  Objection windows (specs/259): the hold a delegated epic_plan sits
+   *  in after a council agreed to its plan. Approve applies the plan at
+   *  once; object closes the window without applying (FR-012). Both are
+   *  owner-only — the agent token can't settle a window: the council
+   *  that agreed on the plan can never be the one to apply it.
+   */
+  public suspend fun approveObjectionWindow(request: ApproveObjectionWindowRequest, headers: Headers = emptyMap()): ResponseMessage<ApproveObjectionWindowResponse>
+
+  public suspend fun objectObjectionWindow(request: ObjectObjectionWindowRequest, headers: Headers = emptyMap()): ResponseMessage<ObjectObjectionWindowResponse>
+
+  /**
    *  Viewers. They open a terminal window on the hub's machine.
    */
   public suspend fun watch(request: WatchRequest, headers: Headers = emptyMap()): ResponseMessage<WatchResponse>

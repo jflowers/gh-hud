@@ -1,8 +1,11 @@
 package dispatch
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
@@ -311,6 +314,170 @@ func (d *Dispatcher) notifyObjectionWindow(w ObjectionWindow, hook func(Objectio
 	}
 	if err := hook(w); err != nil {
 		d.logger()("dispatch: telling the owner that objection window %s opened failed: %v; the window stays open and counts", w.ID, err)
+	}
+}
+
+// The window's exits (FR-012): the errors a refusal answers with, the
+// shape of the act the window's Decision field records, and the two
+// paths themselves — approve, which applies the plan at once, and
+// object, which closes the window without applying.
+var (
+	// ErrBadWindowID is the malformed window id: not the
+	// epicPlan|<repo>|<planHash> shape objectionWindowID mints. It is
+	// raised before any lookup — the same discipline ErrBadCaseID gives
+	// a case id — so an id that never names a window never reads one
+	// either, and the errors carry the sanitized echo, never raw bytes.
+	ErrBadWindowID = errors.New("invalid window id")
+	// ErrUnknownWindow is the id that names no registered window: one
+	// that already settled, or one this hub never opened. A follower
+	// answers it for every id — its windows live in the owner's process
+	// alone.
+	ErrUnknownWindow = errors.New("unknown window")
+	// ErrWindowNotOpen is a window past its exits — elapsed, approved or
+	// objected. The states are one-way (data-model.md), so a second act
+	// on a settled window answers this instead of acting again: the
+	// first act wins, the same rule a case action's claim takes.
+	ErrWindowNotOpen = errors.New("window isn't open")
+)
+
+// parseObjectionWindowID validates a window id as the CLI hands it in:
+// exactly the epicPlan|<repo>|<planHash> shape objectionWindowID mints,
+// within the bounds every id surface shares (CheckCaseID: non-empty, at
+// most maxCaseID runes, no control characters — a window id is the same
+// kind|repo|check composite a case id is). It runs before any lookup,
+// so the guards after it never see what escapes can hide, and its
+// errors carry the sanitized echo (AuditEcho), never the raw bytes.
+func parseObjectionWindowID(id string) error {
+	if err := CheckCaseID(id); err != nil {
+		return fmt.Errorf("%w: %w", ErrBadWindowID, err)
+	}
+	parts := strings.Split(id, "|")
+	if len(parts) != 3 || parts[0] != objectionWindowIDPrefix || parts[1] == "" || parts[2] == "" {
+		return fmt.Errorf("%w: want %s|<repo>|<planHash> (id: %s)", ErrBadWindowID, objectionWindowIDPrefix, AuditEcho(id))
+	}
+	return nil
+}
+
+// windowDecision renders the owner's act for the window's Decision field
+// (data-model.md ObjectionWindow.decision): "<verb> by <actor> at
+// <RFC3339 UTC>" — approve or object, the actor the trust boundary
+// vouched for (the hub hands the caller's name in; the dispatcher never
+// mints one), and the moment of the act off the injected Clock, in UTC
+// so the record reads the same from every zone it's opened in.
+func windowDecision(verb, actor string, at time.Time) string {
+	return fmt.Sprintf("%s by %s at %s", verb, actor, at.UTC().Format(time.RFC3339))
+}
+
+// objectionWindowLocked finds the registered window by id. d.mu is held.
+func (d *Dispatcher) objectionWindowLocked(id string) *ObjectionWindow {
+	i := slices.IndexFunc(d.objectionWindows, func(o ObjectionWindow) bool { return o.ID == id })
+	if i < 0 {
+		return nil
+	}
+	return &d.objectionWindows[i]
+}
+
+// ApproveObjectionWindow is FR-012's first exit: the owner approves an
+// open window and the plan it holds applies immediately, counted hours
+// or not. The window must be open — a settled one answers
+// ErrWindowNotOpen, the states being one-way — and the apply is
+// ApproveEpic's own, run in the same critical section
+// (approveEpicLocked) so the epic, the window and the settlement commit
+// together: a guard that refuses — the plan changed, the epic went
+// stale, the run budget already spent — leaves every record untouched
+// and the window open, so the owner can reread, retry or object. Fail
+// closed, first act wins.
+//
+// The apply settles into the durable log through the same capture every
+// delegated apply lands in (specs/258, recordDecisionLocked):
+// SettledByCouncil — the council's agreed verdict is what applied, the
+// owner's approve being the trigger, never the settler — paired with
+// SettlementApplied, the pairing FR-004 refuses to let drift. A failed
+// append is logged, never returned: the apply stands, and an error here
+// would report an approved plan as failed.
+func (d *Dispatcher) ApproveObjectionWindow(id, actor string) error {
+	if err := parseObjectionWindowID(id); err != nil {
+		return err
+	}
+	if !d.owns() {
+		return d.followerErr()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	w := d.objectionWindowLocked(id)
+	if w == nil {
+		return fmt.Errorf("%w: %s", ErrUnknownWindow, id)
+	}
+	if w.State != WindowStateOpen {
+		return fmt.Errorf("%w: it's %s", ErrWindowNotOpen, w.State)
+	}
+	if err := d.approveEpicLocked(w.EpicRef, w.PlanHash); err != nil {
+		return err
+	}
+	w.State = WindowStateApproved
+	w.Decision = windowDecision("approve", actor, d.windowClock().Now())
+	d.recordWindowSettlementLocked(*w)
+	return nil
+}
+
+// ObjectObjectionWindow is FR-012's second exit: the owner objects, and
+// the window closes without applying — the plan stays with the owner,
+// exactly as an elapsed window with an objection never applies
+// (FR-013). Nothing settles into the decision log: the act recorded is
+// a refusal, not an apply, so the window's own Decision field is the
+// whole record of it (T034), and the epic keeps waiting for the owner.
+func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
+	if err := parseObjectionWindowID(id); err != nil {
+		return err
+	}
+	if !d.owns() {
+		return d.followerErr()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	w := d.objectionWindowLocked(id)
+	if w == nil {
+		return fmt.Errorf("%w: %s", ErrUnknownWindow, id)
+	}
+	if w.State != WindowStateOpen {
+		return fmt.Errorf("%w: it's %s", ErrWindowNotOpen, w.State)
+	}
+	w.State = WindowStateObjected
+	w.Decision = windowDecision("object", actor, d.windowClock().Now())
+	return nil
+}
+
+// recordWindowSettlementLocked settles a window's apply into the durable
+// log (specs/258): the council settled it — its agreed verdict is what
+// applied, the owner's approve the trigger — so SettledByCouncil pairs
+// with SettlementApplied, the pairing FR-004 fixes. The case is the
+// window's plan under the delegated kind — kind|repo|planHash, the
+// shape the log's identity gate requires — not the window's own
+// camelCase id, which stays the CLI's handle alone; the two share repo
+// and plan hash, so a reader joins them. No proposal frames it yet: nil
+// Proposal is the entry for a settlement nothing framed, and Applied
+// carries the decision the apply put in force — the plan's approval on
+// the epic the window holds. d.mu is held.
+func (d *Dispatcher) recordWindowSettlementLocked(w ObjectionWindow) {
+	c := Case{
+		ID:    caseID(CaseKind(delegatedKindEpicPlan), w.Repo, w.PlanHash),
+		Kind:  CaseKind(delegatedKindEpicPlan),
+		Repo:  w.Repo,
+		Check: w.PlanHash,
+	}
+	applied := Decision{
+		Case:    c.ID,
+		Kind:    DecisionKind(delegatedKindEpicPlan),
+		Summary: fmt.Sprintf("approved epic %s's plan %s (window %s)", w.EpicRef, w.PlanHash, w.ID),
+		Decided: d.windowClock().Now(),
+	}
+	if rerr := d.recordDecisionLocked(DecisionSettlement{
+		Case:       c,
+		SettledBy:  SettledByCouncil,
+		Settlement: SettlementApplied,
+		Applied:    &applied,
+	}); rerr != nil {
+		d.logger()("dispatch: the settlement of %s didn't reach the decision log: %v", c.ID, rerr)
 	}
 }
 

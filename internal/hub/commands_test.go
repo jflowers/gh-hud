@@ -109,6 +109,16 @@ func (d *fakeDisp) ClearEpicGate(ref, piece string) error {
 	return nil
 }
 
+func (d *fakeDisp) ApproveObjectionWindow(id, actor string) error {
+	d.record("ApproveObjectionWindow %s %s", id, actor)
+	return nil
+}
+
+func (d *fakeDisp) ObjectObjectionWindow(id, actor string) error {
+	d.record("ObjectObjectionWindow %s %s", id, actor)
+	return nil
+}
+
 func (d *fakeDisp) Approve(id string) error { d.record("Approve %s", id); return nil }
 
 func (d *fakeDisp) Reject(id string) error { d.record("Reject %s", id); return nil }
@@ -703,6 +713,29 @@ func TestEpicCommands(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"EnrollEpic https://github.com/acme/r/issues/1", "ApproveEpic acme/r#1 p1", "RereadEpic acme/r#1", "ClearEpicGate acme/r#1 #2", "FinishEpic acme/r#1 p1", "DropEpic acme/r#1"} {
+		if !slices.Contains(d.Calls(), c) {
+			t.Errorf("no %q in %v", c, d.Calls())
+		}
+	}
+}
+
+// TestWindowExitsNameTheCaller holds the attribution the window acts
+// carry (specs/259, FR-012): who the trust boundary vouched for rides
+// the context into the dispatcher and lands in the window's Decision
+// record — the owner when a listener vouched them, a call from inside
+// the hub's own process named for what it is (local) — the same
+// verdict the case actions' attribution carries (FR-018).
+func TestWindowExitsNameTheCaller(t *testing.T) {
+	d := &fakeDisp{owner: true}
+	h := withItems(t, d)
+	const id = "epicPlan|acme/app|1a2b3c4d"
+	if err := h.ApproveObjectionWindow(WithCaller(t.Context(), CallerOwner), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ObjectObjectionWindow(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"ApproveObjectionWindow " + id + " owner", "ObjectObjectionWindow " + id + " local"} {
 		if !slices.Contains(d.Calls(), c) {
 			t.Errorf("no %q in %v", c, d.Calls())
 		}
