@@ -515,6 +515,7 @@ func RunToPB(r dispatch.Run) *pb.Run {
 		DispatchCorrelation: r.DispatchCorrelation,
 		Epic:                r.Epic,
 		Pipeline:            r.Pipeline,
+		PipelineReason:      r.PipelineReason,
 		Prompt:              r.Prompt,
 		PieceVerdict:        r.PieceVerdict,
 		PieceVerdictWhy:     r.PieceVerdictWhy,
@@ -569,6 +570,7 @@ func RunFromPB(p *pb.Run) dispatch.Run {
 		DispatchCorrelation: p.GetDispatchCorrelation(),
 		Epic:                p.GetEpic(),
 		Pipeline:            p.GetPipeline(),
+		PipelineReason:      p.GetPipelineReason(),
 		Prompt:              p.GetPrompt(),
 		PieceVerdict:        p.GetPieceVerdict(),
 		PieceVerdictWhy:     p.GetPieceVerdictWhy(),
@@ -615,27 +617,31 @@ func stageFromPB(p *pb.Stage) dispatch.Stage {
 
 func planRowToPB(r dispatch.PlanRow) *pb.PlanRow {
 	return &pb.PlanRow{
-		Item:    ItemToPB(r.Item),
-		Task:    string(r.Task),
-		Stage:   stageToPB(r.Stage),
-		Queued:  int64(r.Queued),
-		Note:    r.Note,
-		Missing: r.Missing,
-		Epic:    r.Epic,
-		Rule:    r.Rule,
-		Expires: ts(r.Expires),
+		Item:           ItemToPB(r.Item),
+		Task:           string(r.Task),
+		Stage:          stageToPB(r.Stage),
+		Queued:         int64(r.Queued),
+		Note:           r.Note,
+		Missing:        r.Missing,
+		Epic:           r.Epic,
+		Rule:           r.Rule,
+		Expires:        ts(r.Expires),
+		Pipeline:       r.Pipeline,
+		PipelineReason: r.PipelineReason,
 	}
 }
 
 func planRowFromPB(p *pb.PlanRow) dispatch.PlanRow {
 	r := dispatch.PlanRow{
-		Task:    dispatch.Task(p.GetTask()),
-		Queued:  int(p.GetQueued()),
-		Note:    p.GetNote(),
-		Missing: p.GetMissing(),
-		Epic:    p.GetEpic(),
-		Rule:    p.GetRule(),
-		Expires: fromTS(p.GetExpires()),
+		Task:           dispatch.Task(p.GetTask()),
+		Queued:         int(p.GetQueued()),
+		Note:           p.GetNote(),
+		Missing:        p.GetMissing(),
+		Epic:           p.GetEpic(),
+		Rule:           p.GetRule(),
+		Expires:        fromTS(p.GetExpires()),
+		Pipeline:       p.GetPipeline(),
+		PipelineReason: p.GetPipelineReason(),
 	}
 	if p.GetItem() != nil {
 		r.Item = ItemFromPB(p.GetItem())
@@ -875,6 +881,7 @@ func epicToPB(e epic.Epic) *pb.Epic {
 		Complete: tsPtr(e.Complete), Summary: e.Summary, SummaryComment: e.SummaryComment,
 		Closed: tsPtr(e.Closed), ClosedNote: e.ClosedNote, Held: e.Held,
 		Labels: strs(e.Labels), LabelsKnown: e.LabelsKnown,
+		Pipeline: e.Pipeline, PipelineReason: e.PipelineReason,
 		Runs: int64(e.Runs), RunBudget: int64(e.RunBudget),
 		Replans: mapSlice(e.Replans, replanToPB), ApprovedAdds: strs(e.ApprovedAdds),
 		PiecesDone: tsPtr(e.PiecesDone), WaitsOn: e.WaitsOn, WaitingSince: tsPtr(e.WaitingSince)}
@@ -897,6 +904,7 @@ func epicFromPB(p *pb.Epic) epic.Epic {
 		Complete: fromTSPtr(p.GetComplete()), Summary: p.GetSummary(), SummaryComment: p.GetSummaryComment(),
 		Closed: fromTSPtr(p.GetClosed()), ClosedNote: p.GetClosedNote(), Held: p.GetHeld(),
 		Labels: strs(p.GetLabels()), LabelsKnown: p.GetLabelsKnown(),
+		Pipeline: p.GetPipeline(), PipelineReason: p.GetPipelineReason(),
 		Runs: int(p.GetRuns()), RunBudget: int(p.GetRunBudget()),
 		Replans: mapSlice(p.GetReplans(), replanFromPB), ApprovedAdds: strs(p.GetApprovedAdds()),
 		Wait: epic.Wait{PiecesDone: fromTSPtr(p.GetPiecesDone()), WaitsOn: p.GetWaitsOn(), WaitingSince: fromTSPtr(p.GetWaitingSince())}}

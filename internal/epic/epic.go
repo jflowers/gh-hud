@@ -231,6 +231,16 @@ type Epic struct {
 	// confirmed set — it never acts on missing information.
 	Labels      []string `json:"labels,omitempty"`
 	LabelsKnown bool     `json:"labels_known,omitempty"`
+	// Pipeline is the pipeline its pieces run under, and PipelineReason
+	// why it was chosen — "label:<label> → <pipeline>", "org:<org> →
+	// <pipeline>" or "default" — rendered "pipeline (reason)" in
+	// gh-hud epic list and the Plan tab. Worked out from the config and
+	// the labels above when the hub builds a snapshot, never stored:
+	// both are empty for a choice that failed (its plan's rows and the
+	// runner-unavailable alert say why, and no fallback ran) or for
+	// labels no check has confirmed.
+	Pipeline       string `json:"pipeline,omitempty"`
+	PipelineReason string `json:"pipeline_reason,omitempty"`
 	// Runs is how many runs the epic's pieces have started since the plan
 	// was approved, and RunBudget how many they get ([epics]
 	// max_total_runs; 0: no limit). Worked out from the runs, not stored.

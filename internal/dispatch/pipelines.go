@@ -75,6 +75,49 @@ func (d *Dispatcher) pipelineFor(epicRef string, it model.Item) (string, config.
 	return d.o().Epics.PipelineFor(e.Labels, it.Repo)
 }
 
+// notePipeline fills row's Pipeline and PipelineReason — rendered
+// "pipeline (reason)" in the plan tab (epic-pipeline-routing FR-008) —
+// for a row that runs under epicRef's pipeline. A choice that failed
+// fills neither: the row's stage and the runner-unavailable alert carry
+// why, and no fallback pipeline is tried.
+func (d *Dispatcher) notePipeline(row *PlanRow, epicRef string, it model.Item) {
+	if name, _, why, ok := d.pipelineFor(epicRef, it); ok {
+		row.Pipeline, row.PipelineReason = name, why
+	}
+}
+
+// notePiecePipeline fills row's Pipeline and PipelineReason when it is a
+// piece's PR — one whose steps run under its epic's pipeline — so its
+// plan row says which one. A plain PR's row runs no epic pipeline.
+func (d *Dispatcher) notePiecePipeline(row *PlanRow, it model.Item) {
+	epicRef, ok := d.piecePR(it)
+	if !ok {
+		return
+	}
+	d.notePipeline(row, epicRef, it)
+}
+
+// noteEpicPipeline fills e's Pipeline and PipelineReason — rendered
+// "pipeline (reason)" in gh-hud epic list and the Plan tab
+// (epic-pipeline-routing FR-008) — from the config and the epic's
+// confirmed labels, so a client can show them without the config. The
+// epic's own repo stands in for the org a piece looks up by its own
+// repo; the label choice, which is what [epics.labels] is about, reads
+// no repo at all. Like a plan row's, a choice that failed fills
+// neither field: the plan's rows and the runner-unavailable alert say
+// why instead, and no fallback ran. Labels no check has confirmed pick
+// nothing — routing on them would act on missing information
+// (Constitution III).
+func (d *Dispatcher) noteEpicPipeline(e *epic.Epic) {
+	if !e.LabelsKnown {
+		return
+	}
+	repo, _, _ := epic.ParseRef(e.Ref)
+	if name, _, why, ok := d.o().Epics.PipelineFor(e.Labels, repo); ok {
+		e.Pipeline, e.PipelineReason = name, why
+	}
+}
+
 // stepTask is the task that runs step on it under p: the step itself for
 // "agent", the lean task for an agent's name. why is why the pipeline
 // choice failed, when ok is false. An invalid step, or one whose agent
@@ -150,7 +193,8 @@ func (d *Dispatcher) isPieceStep(task Task, it model.Item) bool {
 }
 
 // startPieceStep starts a PR step on a piece's PR with the runner its
-// epic's pipeline names, and tags the run with the epic and pipeline.
+// epic's pipeline names, and tags the run with the epic, the pipeline
+// and why it was chosen.
 func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Item) (Record, error) {
 	epicRef, _ := d.piecePR(it)
 	name, p, why, ok := d.pipelineFor(epicRef, it)
@@ -167,12 +211,12 @@ func (d *Dispatcher) startPieceStep(ctx context.Context, task Task, it model.Ite
 	if err != nil {
 		return rec, err
 	}
-	return d.tagRun(rec, epicRef, name), nil
+	return d.tagRun(rec, epicRef, name, why), nil
 }
 
 // startLeanPiece starts a piece's issue step as the lean task run, with
 // the epic's context in its prompt's note and no plan file.
-func (d *Dispatcher) startLeanPiece(ctx context.Context, e epic.Epic, n epic.Node, row PlanRow, run Task, pipeline string) (Record, error) {
+func (d *Dispatcher) startLeanPiece(ctx context.Context, e epic.Epic, n epic.Node, row PlanRow, run Task, pipeline, reason string) (Record, error) {
 	if err := d.leanRunnable(ctx, run); err != nil {
 		return Record{}, err
 	}
@@ -185,7 +229,7 @@ func (d *Dispatcher) startLeanPiece(ctx context.Context, e epic.Epic, n epic.Nod
 	if err != nil {
 		return rec, err
 	}
-	return d.tagRun(rec, e.Ref, pipeline), nil
+	return d.tagRun(rec, e.Ref, pipeline, reason), nil
 }
 
 // leanNote is a lean run's prompt note from its dispatch arguments: the
@@ -260,14 +304,16 @@ func pieceNote(e epic.Epic, n epic.Node, resume string) string {
 	return s
 }
 
-// tagRun records the epic and pipeline a run started under.
-func (d *Dispatcher) tagRun(rec Record, epicRef, pipeline string) Record {
-	rec.Epic, rec.Pipeline = epicRef, pipeline
+// tagRun records the epic, the pipeline a run started under, and why it
+// was chosen, on the record and in the state file.
+func (d *Dispatcher) tagRun(rec Record, epicRef, pipeline, reason string) Record {
+	rec.Epic, rec.Pipeline, rec.PipelineReason = epicRef, pipeline, reason
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for i := range d.records {
 		if sameRecord(d.records[i], rec) {
 			d.records[i].Epic, d.records[i].Pipeline = epicRef, pipeline
+			d.records[i].PipelineReason = reason
 			_ = d.saveStateLocked()
 		}
 	}

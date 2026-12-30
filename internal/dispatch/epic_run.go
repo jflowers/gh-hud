@@ -238,6 +238,7 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 				claims = claims.add(n.Ref, n.Area)
 				used++ // and for this one's run
 			}
+			d.notePipeline(&row, e.Ref, it) // rendered "pipeline (reason)" in the plan tab
 			if row.Note == "" {
 				row.Note = "epic " + e.Ref
 			}
@@ -365,13 +366,13 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 		return Record{}, err
 	}
 	if taskAgent(run) != "" {
-		return d.startLeanPiece(ctx, *e, node, row, run, name)
+		return d.startLeanPiece(ctx, *e, node, row, run, name, why)
 	}
 	rec, err := d.startOpencodePiece(ctx, e, node, row)
 	if err != nil {
 		return rec, err
 	}
-	return d.tagRun(rec, e.Ref, name), nil
+	return d.tagRun(rec, e.Ref, name, why), nil
 }
 
 // startOpencodePiece starts a piece's issue step on opencode, with its
@@ -481,9 +482,14 @@ func piecePlan(e epic.Epic, n epic.Node, resume string) string {
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // EpicsWithRuns is Epics through EpicsWithRuns, with fullsend's runs on
-// the pieces added to runs.
+// the pieces added to runs, and each epic's pipeline noted for the
+// snapshot's clients (epic-pipeline-routing FR-008).
 func (d *Dispatcher) EpicsWithRuns(runs []Run) []epic.Epic {
-	return EpicsWithRuns(d.Epics(), d.withFullsendRuns(runs))
+	es := EpicsWithRuns(d.Epics(), d.withFullsendRuns(runs))
+	for i := range es {
+		d.noteEpicPipeline(&es[i])
+	}
+	return es
 }
 
 // EpicsWithRuns marks the pieces of approved epics that have an agent on

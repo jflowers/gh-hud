@@ -1253,6 +1253,35 @@ public object RunKt {
     public fun clearPieceVerdictWhy() {
       _builder.clearPieceVerdictWhy()
     }
+
+    /**
+     * ```
+     * pipeline_reason: why that pipeline was chosen — "label:<label> →
+     * <pipeline>", "org:<org> → <pipeline>" or "default"; empty outside an
+     * epic or from an older hub.
+     * ```
+     *
+     * `string pipeline_reason = 53 [json_name = "pipelineReason"];`
+     */
+    public var pipelineReason: kotlin.String
+      @kotlin.jvm.JvmName("getPipelineReason")
+        get() = _builder.pipelineReason
+      @kotlin.jvm.JvmName("setPipelineReason")
+        set(value) {
+        _builder.pipelineReason = value
+      }
+    /**
+     * ```
+     * pipeline_reason: why that pipeline was chosen — "label:<label> →
+     * <pipeline>", "org:<org> → <pipeline>" or "default"; empty outside an
+     * epic or from an older hub.
+     * ```
+     *
+     * `string pipeline_reason = 53 [json_name = "pipelineReason"];`
+     */
+    public fun clearPipelineReason() {
+      _builder.clearPipelineReason()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Run.copy(block: `io.github.jflowers.ghhud.api.v1`.RunKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Run =

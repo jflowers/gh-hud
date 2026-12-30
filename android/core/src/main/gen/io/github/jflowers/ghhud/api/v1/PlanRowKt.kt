@@ -255,6 +255,54 @@ public object PlanRowKt {
 
     public val PlanRowKt.Dsl.expiresOrNull: com.google.protobuf.Timestamp?
       get() = _builder.expiresOrNull
+
+    /**
+     * ```
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * ```
+     *
+     * `string pipeline = 10 [json_name = "pipeline"];`
+     */
+    public var pipeline: kotlin.String
+      @kotlin.jvm.JvmName("getPipeline")
+        get() = _builder.pipeline
+      @kotlin.jvm.JvmName("setPipeline")
+        set(value) {
+        _builder.pipeline = value
+      }
+    /**
+     * ```
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * ```
+     *
+     * `string pipeline = 10 [json_name = "pipeline"];`
+     */
+    public fun clearPipeline() {
+      _builder.clearPipeline()
+    }
+
+    /**
+     * `string pipeline_reason = 11 [json_name = "pipelineReason"];`
+     */
+    public var pipelineReason: kotlin.String
+      @kotlin.jvm.JvmName("getPipelineReason")
+        get() = _builder.pipelineReason
+      @kotlin.jvm.JvmName("setPipelineReason")
+        set(value) {
+        _builder.pipelineReason = value
+      }
+    /**
+     * `string pipeline_reason = 11 [json_name = "pipelineReason"];`
+     */
+    public fun clearPipelineReason() {
+      _builder.clearPipelineReason()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.PlanRow.copy(block: `io.github.jflowers.ghhud.api.v1`.PlanRowKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.PlanRow =

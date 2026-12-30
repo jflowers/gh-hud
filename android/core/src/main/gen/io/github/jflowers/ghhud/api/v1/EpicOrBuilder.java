@@ -604,4 +604,44 @@ public interface EpicOrBuilder extends
    * @return The labelsKnown.
    */
   boolean getLabelsKnown();
+
+  /**
+   * <pre>
+   * pipeline: the pipeline its pieces run under, and pipeline_reason why
+   * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
+   * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
+   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * failed: the plan's rows and the runner-unavailable alert say why.
+   * </pre>
+   *
+   * <code>string pipeline = 33 [json_name = "pipeline"];</code>
+   * @return The pipeline.
+   */
+  java.lang.String getPipeline();
+  /**
+   * <pre>
+   * pipeline: the pipeline its pieces run under, and pipeline_reason why
+   * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
+   * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
+   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * failed: the plan's rows and the runner-unavailable alert say why.
+   * </pre>
+   *
+   * <code>string pipeline = 33 [json_name = "pipeline"];</code>
+   * @return The bytes for pipeline.
+   */
+  com.google.protobuf.ByteString
+      getPipelineBytes();
+
+  /**
+   * <code>string pipeline_reason = 34 [json_name = "pipelineReason"];</code>
+   * @return The pipelineReason.
+   */
+  java.lang.String getPipelineReason();
+  /**
+   * <code>string pipeline_reason = 34 [json_name = "pipelineReason"];</code>
+   * @return The bytes for pipelineReason.
+   */
+  com.google.protobuf.ByteString
+      getPipelineReasonBytes();
 }
