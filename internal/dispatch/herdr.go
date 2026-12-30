@@ -310,15 +310,15 @@ func herdrRunText(ctx context.Context, m Machine, args ...string) (string, error
 const dispatchPermission = `{"external_directory":{"*":"deny","/tmp/**":"allow","/private/tmp/**":"allow","/var/tmp/**":"allow","/private/var/tmp/**":"allow","/var/folders/**":"allow","/private/var/folders/**":"allow"}}`
 
 // herdrPaneReady waits until a fresh tab's shell executes commands end to
-// end, and exports dispatchPermission there. herdr rejects `agent start`
-// against a pane it considers not yet shell-ready, so dispatch probes the
-// shell before starting the agent. The literal $RANDOM is typed into the
-// pane and only the shell-evaluated output can match the wait regex; the
-// probe runs only after the export succeeded. With bot set the pane also
-// switches to the bot account, and answers errBotToken when it can't.
-// With rules set it points opencode at the org-names rule (orgrules.go).
-func herdrPaneReady(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup) error {
-	_ = herdrPaneRun(ctx, m, paneID, paneSetup(bot, setup)) // wait-output below tells
+// end, and types the pre-built setup line (paneSetupForMajor) there. herdr
+// rejects `agent start` against a pane it considers not yet shell-ready,
+// so dispatch probes the shell before starting the agent. The literal
+// $RANDOM is typed into the pane and only the shell-evaluated output can
+// match the wait regex. A bot line answers errBotToken when it can't
+// switch account; a v2 line answers errV2Confinement when its
+// confinement-carrying half cannot verify (paneSetupResult).
+func herdrPaneReady(ctx context.Context, m Machine, paneID, line string) error {
+	_ = herdrPaneRun(ctx, m, paneID, line) // wait-output below tells
 	raw, err := herdrRun(ctx, m, "pane", "wait-output", paneID, "--regex", "ghhud-[0-9]+-(ready|notoken|noconfine)", "--timeout", "15000")
 	if err != nil {
 		return err
@@ -363,24 +363,53 @@ const headlessQuestions = `export AUTO_QUESTION_HEADLESS=1 AUTO_QUESTION_ESCALAT
 // the fleet pins a supervisor release with that fix.
 const supervisorRepairOnly = `export OPENCODE_SUPERVISOR_MODE=repair-only`
 
-// paneSetup is the shell line typed into a fresh dispatch pane. Every pane
-// loads agent-env first, so its current keys win over the herdr server's
-// (#119); a plain pane then drops the bot token. A bot pane
+// paneSetup is the shell line typed into a fresh v1 dispatch pane. Every
+// pane loads agent-env first, so its current keys win over the herdr
+// server's (#119); a plain pane then drops the bot token. A bot pane
 // prints -notoken instead of the ready probe when it can't switch account,
 // so the agent never starts as the operator. The line names the variable
 // and never holds its value, so the pane transcript stays clean. The
 // dispatch's setup (instructions, trial variables; agentsetup.go) is
-// exported after agent-env, so nothing there drops it.
+// exported after agent-env, so nothing there drops it. v2 dispatches get
+// v2PaneSetup instead — this line is v1's, byte-for-byte (FR-009).
 func paneSetup(bot bool, setup agentSetup) string {
 	line := "export OPENCODE_PERMISSION=" + shellQuote(dispatchPermission) + " && " + headlessQuestions + "; " + supervisorRepairOnly + "; " + agentEnvLoad
 	if x := setup.paneExports(); x != "" {
 		line += "; " + x
 	}
+	return line + "; " + paneTail(bot)
+}
+
+// paneTail is the end of every pane setup line: a plain pane drops the
+// bot token after agent-env has loaded (agent-env carries it too; a plain
+// pane runs as you), a bot pane switches account or prints -notoken so
+// the agent never starts as the operator. Both tails always succeed —
+// every branch ends in an echo — so a v2 line's verdict reflects only
+// the confinement-carrying parts before them.
+func paneTail(bot bool) string {
 	if !bot {
-		// agent-env carries the bot token too; a plain pane runs as you.
-		return line + "; unset " + botTokenVar + " && echo ghhud-$RANDOM-ready"
+		return "unset " + botTokenVar + " && echo ghhud-$RANDOM-ready"
 	}
-	return line + `; if [ -n "$` + botTokenVar + `" ] && [ -x "` + botGuardDir + `/gh" ]; then ` + botExport + ` && echo ghhud-$RANDOM-ready; else echo ghhud-$RANDOM-notoken; fi`
+	return `if [ -n "$` + botTokenVar + `" ] && [ -x "` + botGuardDir + `/gh" ]; then ` + botExport + ` && echo ghhud-$RANDOM-ready; else echo ghhud-$RANDOM-notoken; fi`
+}
+
+// paneSetupForMajor branches the pane setup line on the opencode major the
+// dispatch will run (design D2/D4). v1 keeps paneSetup byte-for-byte
+// (FR-009); v2 gets the config-file confinement line. Building the line
+// before the tab opens means a v2 setup that cannot be built — an
+// unscannable checkout, a payload without its deny rule — refuses the
+// dispatch with no tab or pane to clean up (FR-007). Unknown majors fail
+// closed; supportedMajor rejects them earlier, and this seam fail-closes
+// on its own.
+func paneSetupForMajor(major int, bot bool, setup agentSetup, checkoutDir string) (string, error) {
+	switch major {
+	case 1:
+		return paneSetup(bot, setup), nil
+	case 2:
+		return v2PaneSetup(bot, setup, checkoutDir)
+	default:
+		return "", fmt.Errorf("opencode major %d: no pane setup defined", major)
+	}
 }
 
 // herdrPaneText reads the tail of a pane's transcript (plain text).

@@ -994,3 +994,42 @@ func TestSessionList_PinnedBinary(t *testing.T) {
 			s.ID, s.Title, s.Directory, work)
 	}
 }
+
+// TestDispatchLocalProbeFailureRefuses pins the local runner's pre-start
+// gate (FR-007): a version probe that fails refuses the launch before any
+// process starts, instead of falling back to the v1 shape — which would
+// skip the v2 confinement gate and export OPENCODE_PERMISSION, a variable
+// v2 ignores, on a machine that may be running v2. The herdr path
+// (majorFor) fails closed on the same event. Skipped under -short: the
+// probe spawns a subprocess.
+func TestDispatchLocalProbeFailureRefuses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns subprocesses")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "opencode-broken")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GH_HUD_OPENCODE_BIN", script)
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(filepath.Join(state, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(Options{Root: t.TempDir(), StateDir: state, Runner: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	co := ghws.Checkout{Workspace: "acme", Dir: t.TempDir()}
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 7}
+	rec, err := d.dispatchLocal(TaskReview, it, co, "gh-review-7", nil, "review", "", false, agentSetup{})
+	if err == nil || !strings.HasPrefix(err.Error(), "start opencode: opencode version probe: ") {
+		t.Fatalf("dispatchLocal error = %v; want the version-probe refusal", err)
+	}
+	if rec.Runner != "" || rec.PID != 0 {
+		t.Errorf("refused dispatch returned a record: %+v", rec)
+	}
+	if len(d.records) != 0 {
+		t.Errorf("refused dispatch recorded %d run(s); want none", len(d.records))
+	}
+}

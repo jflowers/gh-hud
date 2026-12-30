@@ -1548,13 +1548,20 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	}
 	// The version decides the run's argv and env (FR-004/FR-005), so it
 	// is probed before either is built — agentArgs dispatches on it and
-	// localEnvForMajor branches on it. A probe failure keeps major 1,
-	// the historical fallback, but a probed major this hub cannot serve
-	// refuses the launch rather than running a guessed shape (D1).
+	// localEnvForMajor branches on it. A probe that fails, or names no
+	// usable major, refuses the launch (FR-007): a fallback to major 1
+	// would build the v1 shape and skip the v2 confinement gate below on
+	// a machine that may be running v2 — the herdr path (majorFor) fails
+	// closed on the same event. A probed major this hub cannot serve
+	// still refuses rather than running a guessed shape (D1).
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	out, probeErr := localOpencodeVersion(ctx)
 	cancel()
-	maj := majorFromProbe(out, probeErr)
+	maj, err := majorFromProbe(out, probeErr)
+	if err != nil {
+		f.Close()
+		return Record{}, fmt.Errorf("start opencode: %w", err)
+	}
 	if err := supportedMajor(maj); err != nil {
 		f.Close()
 		return Record{}, fmt.Errorf("start opencode: %w", err)
@@ -1562,18 +1569,28 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	// The orphan bound is validated before the run starts (FR-008): an
 	// invalid configured value refuses the dispatch naming the value.
 	// Only v2 reads it — a v1 dispatch's setup is unchanged (FR-009);
-	// localOrphanBound holds both halves.
-	bound, err := localOrphanBound(maj)
+	// orphanBoundForMajor holds both halves.
+	bound, err := orphanBoundForMajor(maj)
 	if err != nil {
 		f.Close()
 		return Record{}, fmt.Errorf("dispatch setup: %w", err)
+	}
+	// Confinement is a pre-start gate on v2 (FR-007): a machine this hub
+	// cannot prove confined refuses here, before any process starts —
+	// the local runner is the hub's own machine, so the probe's verdict
+	// is the pane's verdict too.
+	if maj == 2 {
+		if err := d.ensureV2Confinement(context.Background(), d.localMachine()); err != nil {
+			f.Close()
+			return Record{}, fmt.Errorf("dispatch setup: %w", err)
+		}
 	}
 	argv := agentArgs(modeRun, maj, d.o().Agent, title, name, args, 0)
 	cmd := exec.Command(opencodeBinary(), argv...)
 	if runsAsBot(task, it) {
 		cmd = botCommand(opencodeBinary(), argv)
 	}
-	if env, err := setup.localEnvForMajor(maj); err != nil {
+	if env, err := setup.localEnvForMajor(maj, co.Dir); err != nil {
 		f.Close()
 		return Record{}, fmt.Errorf("agent setup: %w", err)
 	} else if len(env) > 0 {
@@ -1654,11 +1671,25 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 	if err != nil {
 		return Record{}, err
 	}
+	// The orphan bound is validated before the run starts (FR-008) —
+	// only v2 reads it, a v1 dispatch's setup is unchanged (FR-009);
+	// orphanBoundForMajor holds both halves — and the pane setup line is
+	// built before the tab opens: a v2 setup that cannot be built — an
+	// unscannable checkout, a payload without its deny rule — refuses the
+	// dispatch with no tab or pane to clean up.
+	bound, err := orphanBoundForMajor(major)
+	if err != nil {
+		return Record{}, fmt.Errorf("dispatch setup: %w", err)
+	}
+	line, err := paneSetupForMajor(major, runsAsBot(task, it), setup, co.Dir)
+	if err != nil {
+		return Record{}, fmt.Errorf("dispatch setup: %w", err)
+	}
 	wsID, paneID, err := herdrOpenTab(ctx, m, co, task, it)
 	if err != nil {
 		return Record{}, err
 	}
-	if err := herdrPanePrepared(ctx, m, paneID, runsAsBot(task, it), setup, it.Ref()); err != nil {
+	if err := herdrPanePrepared(ctx, m, paneID, line, it.Ref()); err != nil {
 		return Record{}, err
 	}
 	mode := d.modeFor(m)
@@ -1698,6 +1729,8 @@ func (d *Dispatcher) dispatchHerdr(ctx context.Context, task Task, it model.Item
 		Arm:         setup.Arm,
 		Ripwire:     setup.Ripwire,
 		LegendSeen:  setup.LegendSeen,
+		Major:       major,
+		OrphanBound: bound,
 	}
 	if mode == modeTUI {
 		rec.Mode = modeTUI
@@ -1776,10 +1809,13 @@ func herdrOpenTab(ctx context.Context, m Machine, co ghws.Checkout, task Task, i
 
 // herdrPanePrepared readies the pane for its agent, closing the pane on
 // failure: a pane left behind keeps its TUI running with no record, and its
-// agent marks the checkout busy for later dispatches. A missing bot token
-// is reported through botTokenError, naming the machine and ref.
-func herdrPanePrepared(ctx context.Context, m Machine, paneID string, bot bool, setup agentSetup, ref string) error {
-	if err := herdrPaneReady(ctx, m, paneID, bot, setup); err != nil {
+// agent marks the checkout busy for later dispatches. The setup line
+// arrives pre-built (paneSetupForMajor) so a build failure refuses before
+// any pane exists; this step's failures are the pane's own — a missing bot
+// token is reported through botTokenError, naming the machine and ref, a
+// failed confinement check through errV2Confinement.
+func herdrPanePrepared(ctx context.Context, m Machine, paneID, line, ref string) error {
+	if err := herdrPaneReady(ctx, m, paneID, line); err != nil {
 		closePane(ctx, m, paneID)
 		if errors.Is(err, errBotToken) {
 			return botTokenError(m, ref)

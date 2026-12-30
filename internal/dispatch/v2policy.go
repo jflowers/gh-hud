@@ -1,7 +1,7 @@
 package dispatch
 
 import (
-	"context"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -75,23 +75,14 @@ func v2ToolPolicyRules() []v2PermissionRule {
 	return rules
 }
 
-// v2AllPermissionRules composes the path rules (v2PermissionRules) and the tool
-// policy rules into one ordered payload. Path rules come first (deny-all then
-// six allowances, per v2PermissionRules) so last-match-wins keeps the tmp
-// allowances effective; read rules are next to deny external absolute paths
-// (FR-001 symlink/traversal via canonical external path) while allowing internal
-// relative reads; symlink-escape rules are next (FR-001) to deny any checkout-internal
-// symlink that resolves outside the checkout; tool denies are appended last so they
-// are not shadowed by any later allowance — a deny that is last for its action stays enforced.
-func v2AllPermissionRules() ([]v2PermissionRule, error) {
-	return v2AllPermissionRulesForDir("")
-}
-
-// v2AllPermissionRulesForDir is the checkout-aware variant that also denies
-// any symlink escapes found under checkoutDir (FR-001). When checkoutDir is
-// empty it behaves like v2AllPermissionRules; a checkout that cannot be
-// scanned at all fails closed (a v2ConfinementError) rather than shipping a
-// payload without its symlink layer.
+// v2AllPermissionRulesForDir composes the ordered rule array one v2 config
+// carries: path rules first (deny-all then the /tmp-family allowances, per
+// v2PermissionRules) so last-match-wins keeps the allowances effective; read
+// rules next to deny external absolute reads while allowing internal relative
+// reads; the checkout's symlink-escape denies next (FR-001); the explicit tool
+// denies last so no later allowance shadows them. An empty checkoutDir skips
+// the symlink scan; a checkout that cannot be scanned at all fails closed (a
+// v2ConfinementError) rather than shipping a payload without its symlink layer.
 func v2AllPermissionRulesForDir(checkoutDir string) ([]v2PermissionRule, error) {
 	pathRules, err := v2PermissionRules()
 	if err != nil {
@@ -298,252 +289,105 @@ func v2PermissionRules() ([]v2PermissionRule, error) {
 	return rules, nil
 }
 
-// v2PermissionPayload marshals the v2 config JSON that carries the
-// dispatch confinement. It is small and self-contained: $schema plus the
-// permissions array derived from dispatchPermission and the explicit v2 tool
-// policy (design D3, FR-003). Opencode v2 loads it from the project config
-// file (.opencode/opencode.json) for every session — primary and subagent
-// alike — so inheritance is via the file, not via env (design D2, FR-001).
-// The payload composes path rules (deny-all then allowances) and tool denies
-// (appended last so last-match-wins keeps them enforced); the JSON is the
-// security-critical artifact TestV2PermissionRules and TestV2ToolPolicy pin.
-func v2PermissionPayload() ([]byte, error) {
-	rules, err := v2AllPermissionRules()
-	if err != nil {
-		return nil, err
-	}
+// v2ConfigPayload marshals the one config JSON a v2 dispatch carries
+// (FR-004): the permissions array from v2AllPermissionRulesForDir plus the
+// dispatch's instruction files, so one file holds both — two files would
+// clobber each other, since OPENCODE_CONFIG points at a single document
+// and opencode merges it like a project config. The verification needle is
+// the serialized deny-all rule, built explicitly rather than taken as
+// rules[0] so it holds whatever order the rules arrive in, and a payload
+// that does not embed it fails closed before any pane or process sees it.
+// The needle is also what the pane line greps for before exporting
+// OPENCODE_CONFIG: a fixed byte sequence a pre-existing permissive config
+// cannot contain by accident, unlike the bare "external_directory" word.
+func v2ConfigPayload(rules []v2PermissionRule, instructions []string) ([]byte, string, error) {
 	cfg := struct {
-		Schema      string             `json:"$schema"`
-		Permissions []v2PermissionRule `json:"permissions"`
+		Schema       string             `json:"$schema"`
+		Permissions  []v2PermissionRule `json:"permissions"`
+		Instructions []string           `json:"instructions,omitempty"`
 	}{
-		Schema:      "https://opencode.ai/config.json",
-		Permissions: rules,
+		Schema:       "https://opencode.ai/config.json",
+		Permissions:  rules,
+		Instructions: instructions,
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("marshal v2 permissions: %w", err)
+		return nil, "", fmt.Errorf("marshal v2 config: %w", err)
 	}
-	return b, nil
+	needle, err := json.Marshal(v2PermissionRule{Action: "external_directory", Resource: "*", Effect: v2EffectDeny})
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal v2 deny rule: %w", err)
+	}
+	if !bytes.Contains(b, needle) {
+		return nil, "", &v2ConfinementError{reason: "v2 config payload carries no deny-all rule"}
+	}
+	return b, string(needle), nil
 }
-func v2PermissionPayloadForDir(checkoutDir string) ([]byte, error) {
+
+// v2DispatchConfigFile builds and writes the one config file a v2 dispatch
+// carries — the deny list plus the dispatch's home-expanded instructions —
+// outside the checkout, returning its path and verification needle. The pane
+// line (v2PaneSetup) and the local runner (v2LocalEnv) share it: for v2 both
+// run on the hub's own machine, so one writer keeps the two deliveries
+// byte-identical, and neither the checkout nor the pane transcript ever
+// carries the payload.
+func v2DispatchConfigFile(checkoutDir string, instructions []string) (string, string, error) {
+	expanded, err := v2ExpandInstructions(instructions)
+	if err != nil {
+		return "", "", err
+	}
 	rules, err := v2AllPermissionRulesForDir(checkoutDir)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
-	cfg := struct {
-		Schema      string             `json:"$schema"`
-		Permissions []v2PermissionRule `json:"permissions"`
-	}{
-		Schema:      "https://opencode.ai/config.json",
-		Permissions: rules,
-	}
-	b, err := json.Marshal(cfg)
+	payload, needle, err := v2ConfigPayload(rules, expanded)
 	if err != nil {
-		return nil, fmt.Errorf("marshal v2 permissions: %w", err)
+		return "", "", err
 	}
-	return b, nil
-}
-
-// v2PermissionExport returns the shell fragment that confines a v2 dispatch
-// in checkoutDir. It is the v2 equivalent of the v1
-// `export OPENCODE_PERMISSION=...` line (design D2, FR-001/FR-002): it
-// writes the permissions payload atomically — temp file then rename, mode
-// 0600, as FR-004 requires — and verifies it in-pane with a fixed-string
-// grep for the payload's exact deny-all rule before the agent starts;
-// a failed verification exits non-zero so the agent never runs
-// unconfined. The verification needle is a byte sequence derived from
-// this payload, not a bare "external_directory" substring — any
-// pre-existing config with a permissive rule contains that word and
-// would spoof both the skip decision and the final checks. The
-// fragment is self-contained and redacted: on failure it prints a
-// generic reason without absolute paths (FR-007), and it never logs
-// the payload.
-//
-// For the local test harness the file is also written directly via Go
-// (os) before the shell verification runs, so an isolated temp dir that
-// never had a config still gets confined without relying on jq/python.
-// When a config already exists (e.g. the probe's providers), the existing
-// JSON is merged — permissions replaced, other keys preserved — so the
-// provider/mock setup is not clobbered.
-//
-// Subagents inherit via the file: every opencode session in the project
-// reads .opencode/opencode.json (and opencode.json at the root, which the
-// probe proved), so the primary's deny list confines subagents too
-// (design D2, probe 1.2 subagent-deny).
-func v2PermissionExport(checkoutDir string) (string, error) {
-	if checkoutDir == "" {
-		return "", fmt.Errorf("v2 permission export: checkout dir is empty")
-	}
-	payload, err := v2PermissionPayloadForDir(checkoutDir)
+	path, err := writeV2DispatchConfig(payload, needle)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	// Go-side write for the test harness / local machine: merge into any
-	// existing config so providers are not lost, write atomically 0600.
-	// For a remote checkout the same dir is not local, so the shell
-	// fallback below also writes the payload.
-	if err := writeV2ConfigFile(checkoutDir, payload); err != nil {
-		// A remote path will fail locally (no such dir) — the shell
-		// fallback will handle it. For the test harness a local temp dir
-		// always succeeds, so only remote failures reach here.
-		_ = err
-	}
-	// The verification needle is the serialized deny-all rule from this
-	// payload: a distinctive exact byte sequence (grep -F) that a
-	// permissive pre-existing config cannot contain by accident, unlike
-	// the bare "external_directory" word. shellQuote keeps it one
-	// argument; the first rule is the deny-all by the payload's
-	// deny-first construction (TestV2ToolPolicy pins it).
-	var p struct {
-		Permissions []v2PermissionRule `json:"permissions"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return "", fmt.Errorf("parse v2 payload: %w", err)
-	}
-	if len(p.Permissions) == 0 {
-		return "", fmt.Errorf("v2 permission payload carries no rules")
-	}
-	needle, err := json.Marshal(p.Permissions[0])
-	if err != nil {
-		return "", fmt.Errorf("marshal v2 deny rule: %w", err)
-	}
-	qDir := shellQuote(checkoutDir)
-	qJSON := shellQuote(string(payload))
-	qNeedle := shellQuote(string(needle))
-	// In-pane write+verification: if the file already contains the deny
-	// rule (Go-side write succeeded for a local checkout) skip the printf;
-	// otherwise write the payload atomically (tmp then mv, 0600) for a
-	// remote checkout. Then mirror to .opencode and grep both; a failed
-	// verification exits non-zero so the agent never starts unconfined.
-	fragment := "cd -- " + qDir + " && (grep -qF -- " + qNeedle + " opencode.json 2>/dev/null || { printf '%s' " + qJSON + " > opencode.json.tmp && chmod 0600 opencode.json.tmp && mv -f opencode.json.tmp opencode.json; }) && mkdir -p .opencode && cp opencode.json .opencode/opencode.json && { grep -qF -- " + qNeedle + " opencode.json && grep -qF -- " + qNeedle + " .opencode/opencode.json; } || exit 1"
-	return fragment, nil
-}
-
-// writeV2ConfigFile merges payload (which carries $schema+permissions) into
-// any existing opencode.json at checkoutDir, preserving providers/agents,
-// and writes it atomically 0600 to both opencode.json and
-// .opencode/opencode.json (both locations opencode v2 reads).
-func writeV2ConfigFile(checkoutDir string, payload []byte) error {
-	// payload is {"$schema":..., "permissions":[...]}. Extract permissions.
-	var p struct {
-		Permissions []v2PermissionRule `json:"permissions"`
-	}
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return fmt.Errorf("parse v2 payload: %w", err)
-	}
-	// Read existing config if present.
-	target := filepath.Join(checkoutDir, "opencode.json")
-	existing := map[string]json.RawMessage{}
-	if b, err := os.ReadFile(target); err == nil && len(b) != 0 {
-		_ = json.Unmarshal(b, &existing)
-	}
-	// Set/replace permissions and $schema.
-	permsRaw, _ := json.Marshal(p.Permissions)
-	existing["permissions"] = permsRaw
-	schemaRaw, _ := json.Marshal("https://opencode.ai/config.json")
-	existing["$schema"] = schemaRaw
-	merged, err := json.MarshalIndent(existing, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal v2 config: %w", err)
-	}
-	// Atomic write to opencode.json.
-	if err := atomicWriteFile(target, merged, 0o600); err != nil {
-		return err
-	}
-	// Mirror to .opencode/opencode.json.
-	dotDir := filepath.Join(checkoutDir, ".opencode")
-	if err := os.MkdirAll(dotDir, 0o700); err != nil {
-		return fmt.Errorf("mkdir .opencode: %w", err)
-	}
-	dotTarget := filepath.Join(dotDir, "opencode.json")
-	if err := atomicWriteFile(dotTarget, merged, 0o600); err != nil {
-		return err
-	}
-	return nil
-}
-
-// atomicWriteFile writes data to path atomically — temp file then rename,
-// mode 0600, as FR-004 requires.
-func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Chmod(tmpName, mode); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	return nil
-}
-
-// permissionExportForMajor branches the permission export on major, as
-// ocversion.go detects it (design D2, D4). v1 keeps OPENCODE_PERMISSION
-// byte-for-byte; v2 uses the config-file mechanism. Unknown majors fail
-// closed (FR-007).
-func permissionExportForMajor(major int, checkoutDir string) (string, error) {
-	switch major {
-	case 1:
-		return "export OPENCODE_PERMISSION=" + shellQuote(dispatchPermission), nil
-	case 2:
-		return v2PermissionExport(checkoutDir)
-	default:
-		return "", fmt.Errorf("opencode major %d: no permission export defined", major)
-	}
-}
-
-// permissionExport is the Dispatcher entry that version-dispatches the
-// permission export on the machine's detected major (ocversion.go's
-// majorFor, design D1). It fails closed when the version cannot be
-// determined, and its error is redacted (FR-007).
-func (d *Dispatcher) permissionExport(ctx context.Context, m Machine, checkoutDir string) (string, error) {
-	major, err := d.majorFor(ctx, m)
-	if err != nil {
-		return "", fmt.Errorf("v2 permission: opencode version on %s: %w", principalDesc(m), err)
-	}
-	s, err := permissionExportForMajor(major, checkoutDir)
-	if err != nil {
-		return "", err
-	}
-	return s, nil
+	return path, needle, nil
 }
 
 // v2PaneSetup builds the full pane setup line for a v2 dispatch in
-// checkoutDir. It replaces the v1 OPENCODE_PERMISSION export with the v2
-// config-file export and keeps headless, supervisor and agent-env
-// handling identical so v1 tests stay green. The line is verified in-pane
-// (grep) before the agent starts and the config file is what subagents
-// inherit.
+// checkoutDir — the v2 counterpart of paneSetup (design D2, FR-004). The
+// deny list and the dispatch's instructions ride one untracked config file
+// written outside the checkout and pointed at by OPENCODE_CONFIG, which v2
+// merges like a project config: every session in the pane — subagents
+// included — is confined, and the checkout keeps no gh-hud-written config.
+// v2 does not document OPENCODE_PERMISSION, so nothing exports it here. The
+// file is written hub-side (v2 panes exist only on the hub's own machine; a
+// remote v2 dispatch refuses at this line's build, when the symlink scan
+// cannot reach the checkout), which keeps the payload out of the pane
+// transcript entirely and the line small enough to type before the shell is
+// up (identity_test's tty bound). The pane still verifies confinement
+// itself before the agent starts: the config must carry the deny-all
+// needle at export time, and the confinement-carrying half sits in a braced
+// group whose failure prints ghhud-*-noconfine instead of the ready probe,
+// so a setup that cannot verify refuses the dispatch (FR-007) rather than
+// starting an agent unconfined. headless, supervisor and agent-env handling
+// match v1; their failure is tolerated, so only the braced group can answer
+// noconfine, and the line never carries an absolute home path.
 func v2PaneSetup(bot bool, setup agentSetup, checkoutDir string) (string, error) {
-	v2Export, err := v2PermissionExport(checkoutDir)
+	if checkoutDir == "" {
+		return "", &v2ConfinementError{reason: "v2 dispatch has no checkout dir"}
+	}
+	configPath, needle, err := v2DispatchConfigFile(checkoutDir, setup.Instructions)
 	if err != nil {
 		return "", err
 	}
-	line := v2Export + " && " + headlessQuestions + "; " + supervisorRepairOnly + "; " + agentEnvLoad
-	if x, err := setup.paneExportsForMajor(2); err != nil {
-		return "", err
-	} else if x != "" {
-		line += "; " + x
+	// Same user, same machine: the file Go just wrote is the one the pane
+	// exports. The grep at export time is the pane's own fail-closed check —
+	// the payload the agent will load still carries the deny-all rule, or
+	// the dispatch refuses.
+	qPath := shellQuote(configPath)
+	frag := `grep -qF -- ` + shellQuote(needle) + ` ` + qPath + ` && export OPENCODE_CONFIG=` + qPath
+	inner := []string{frag}
+	if env := setup.v2PaneEnv(); env != "" {
+		inner = append(inner, env)
 	}
-	if !bot {
-		return line + "; unset " + botTokenVar + " && echo ghhud-$RANDOM-ready", nil
-	}
-	return line + `; if [ -n "$` + botTokenVar + `" ] && [ -x "` + botGuardDir + `/gh" ]; then ` + botExport + ` && echo ghhud-$RANDOM-ready; else echo ghhud-$RANDOM-notoken; fi`, nil
+	inner = append(inner, paneTail(bot))
+	return headlessQuestions + "; " + supervisorRepairOnly + "; " + agentEnvLoad + "; { " + strings.Join(inner, " && ") + "; } || echo ghhud-$RANDOM-noconfine", nil
 }

@@ -29,6 +29,14 @@ const (
 	orphanBoundEnv = "GH_HUD_DISPATCH_ORPHAN_BOUND"
 )
 
+// v2GateSubprocessBound bounds every subprocess call the subagent gate
+// makes — the liveness read and the orphan-bound interrupt alike (the
+// read must answer, and the interrupt gates the reap: reapGatedRun runs
+// it before finishRecord, which is what clears the busy mark, so a hung
+// call must not wedge the busy mark and hold the checkout open until
+// the hub restarts). A var so tests can shorten it.
+var v2GateSubprocessBound = 30 * time.Second
+
 // parseOrphanBound validates an orphan bound value before it reaches a
 // run (FR-008): an unset or empty value uses the default, a zero,
 // negative or over-cap value refuses naming the value, and an
@@ -58,11 +66,12 @@ func orphanBoundFromEnv(getenv func(string) string) (time.Duration, error) {
 	return parseOrphanBound(getenv(orphanBoundEnv))
 }
 
-// localOrphanBound is the bound a local dispatch carries into its
-// record (FR-008): only v2 reads it — a v1 dispatch's setup is
-// unchanged (FR-009) — and an invalid configured value refuses the
-// dispatch naming the value, before the run starts.
-func localOrphanBound(major int) (time.Duration, error) {
+// orphanBoundForMajor is the bound a dispatch carries into its record
+// (FR-008): only v2 reads it — a v1 dispatch's setup is unchanged
+// (FR-009) — and an invalid configured value refuses the dispatch naming
+// the value, before the run starts. Both runners validate through it;
+// herdr dispatches too, whose records now carry it.
+func orphanBoundForMajor(major int) (time.Duration, error) {
 	if major != 2 {
 		return 0, nil
 	}
@@ -188,11 +197,15 @@ func v2PromptsActive(promptListing string) (bool, error) {
 
 // subagentsActiveV2 reads subagent liveness from OpenCode's own session
 // state (FR-008): the sessions under the run's session id, then each
-// descendant's prompt state, through `opencode api` against the
-// machine's running server. An unreadable listing is an error — never a
-// clean "inactive" — so a run stays live until its orphan bound
-// decides. Session ids are validated before they reach a command or an
-// API path (FR-007).
+// descendant's prompt state, through `opencode --standalone api`. The
+// flag is measured against the pinned binary: without it the api command
+// starts and waits on the shared background service — a lasting side
+// effect a dispatch machine must not grow — while --standalone spins an
+// ephemeral private server (measured at ~0.3s, nothing left behind), the
+// same discipline sessionListOut and v2ExportChildSession follow. An
+// unreadable listing is an error — never a clean "inactive" — so a run
+// stays live until its orphan bound decides. Session ids are validated
+// before they reach a command or an API path (FR-007).
 func subagentsActiveV2(ctx context.Context, m Machine, dir, id string) (bool, error) {
 	bin := "opencode"
 	if m.Local {
@@ -210,7 +223,7 @@ func v2SessionLiveness(ctx context.Context, run func(context.Context, string, ..
 	if err := validateSessionID("session", id); err != nil {
 		return false, fmt.Errorf("subagents: %w", err)
 	}
-	out, err := run(ctx, dir, bin, "api", "GET", "/api/session")
+	out, err := run(ctx, dir, bin, "--standalone", "api", "GET", "/api/session")
 	if err != nil {
 		return false, fmt.Errorf("list sessions: %w", err)
 	}
@@ -222,7 +235,7 @@ func v2SessionLiveness(ctx context.Context, run func(context.Context, string, ..
 		if err := validateSessionID("subagent session", sid); err != nil {
 			return false, fmt.Errorf("subagents: %w", err)
 		}
-		out, err := run(ctx, dir, bin, "api", "GET", "/api/session/"+sid+"/prompt")
+		out, err := run(ctx, dir, bin, "--standalone", "api", "GET", "/api/session/"+sid+"/prompt")
 		if err != nil {
 			return false, fmt.Errorf("subagent prompts: %w", err)
 		}
@@ -251,12 +264,13 @@ func interruptV2Session(ctx context.Context, m Machine, dir, id string) error {
 
 // v2InterruptSession is interruptV2Session's core against an injected
 // runner: validate the id (FR-007), then POST the server's interrupt
-// endpoint for it.
+// endpoint for it. Standalone like the liveness reads, so a hung
+// cancellation call needs no background service either.
 func v2InterruptSession(ctx context.Context, run func(context.Context, string, ...string) (string, error), bin, dir, id string) error {
 	if err := validateSessionID("session", id); err != nil {
 		return fmt.Errorf("interrupt subagent: %w", err)
 	}
-	if _, err := run(ctx, dir, bin, "api", "POST", "/api/session/"+id+"/interrupt"); err != nil {
+	if _, err := run(ctx, dir, bin, "--standalone", "api", "POST", "/api/session/"+id+"/interrupt"); err != nil {
 		return fmt.Errorf("interrupt subagent: %w", err)
 	}
 	return nil
@@ -318,25 +332,43 @@ func (d *Dispatcher) gateSubagents(r Record, k string, closePane bool) bool {
 // (the reap decision, the busy marks, the bound's clock) happens under
 // the same lock as the reap, so a pane that closes between the liveness
 // read and the reap is finished as a terminal outcome, never as an
-// orphan-bound expiry.
+// orphan-bound expiry. A session lookup that cannot be read is
+// unreadable like a liveness read that cannot (FR-008): it holds the
+// run to its bound, and only a lookup that reads clean and finds
+// nothing is a genuine no-session terminal.
 //
 // The clock (subagentSince) runs only while liveness is unreadable: a
 // reporting subagent — healthy or not — resets it on every successful
 // read, so the bound never cuts short work that is still answering.
+//
+// Every non-terminal outcome is logged (constitution III: a wait is
+// visible with its reason) — a hold with working subagents, a failed
+// read held to the bound, the bound's expiry, and a failed interrupt —
+// so an operator watching a held run can tell the gate from a stuck
+// pane. The lines carry the run key, the step, and the read's error;
+// the refusal path stays FR-007-redacted separately.
 func (d *Dispatcher) gateSubagentRead(r Record, k string, closePane, orphaned bool) {
-	ctx, cancel := context.WithTimeout(d.bgCtx(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(d.bgCtx(), v2GateSubprocessBound)
 	defer cancel()
 	m := d.machineFor(r.Machine)
 	id := r.SessionID
+	lookupMiss := ""
 	if id == "" {
-		id, _, _ = d.sessionIDFor(ctx, m, r, r.Agent != "")
+		id, lookupMiss, _ = d.sessionIDFor(ctx, m, r, r.Agent != "")
 	}
 	var active bool
 	var err error
 	if id != "" {
 		active, err = d.subagentsActive(ctx, m, r.Dir, id)
+	} else if lookupMiss != "" {
+		// The session listing could not be read: unreadable, not
+		// absent (FR-008). finishRecord records the same miss as a
+		// fail-closed outcome; the gate must not reap early on the
+		// very leg the orphan bound exists to absorb — only a lookup
+		// that reads clean and finds nothing is a genuine no-session.
+		err = fmt.Errorf("resolve session: %s", lookupMiss)
 	}
-	terminal := id == "" || (err == nil && !active)
+	terminal := (id == "" && lookupMiss == "") || (err == nil && !active)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.subagentBusy[k] = false
@@ -348,21 +380,36 @@ func (d *Dispatcher) gateSubagentRead(r Record, k string, closePane, orphaned bo
 		delete(d.subagentSince, k)
 		d.reapGatedRun(r, k, closePane, nil)
 	case err == nil:
-		// A reporting subagent: healthy, so the clock resets.
+		// A reporting subagent: healthy, so the clock resets. The hold
+		// is logged so the gate is visible as the reason the run is
+		// still live (constitution III).
 		delete(d.subagentSince, k)
+		d.logger()("dispatch: v2 subagent gate holding %s: a subagent session is still working", k)
 	case orphaned:
 		// The bound elapsed on unreadable liveness: the subagent is
 		// orphaned-terminal. Cancellation is propagated (best effort)
 		// and the reap keeps the primary agent's recorded work (FR-008).
 		delete(d.subagentSince, k)
+		d.logger()("dispatch: v2 subagent gate: %s orphan bound elapsed; interrupting the subagent session and reaping", k)
 		d.reapGatedRun(r, k, closePane, func() {
 			if d.interruptV2 != nil && id != "" {
-				_ = d.interruptV2(context.Background(), m, r.Dir, id)
+				// Bounded by the gate's subprocess bound: the interrupt
+				// gates this reap — finishRecord, which clears the busy
+				// mark, runs only after it returns — so a hung
+				// cancellation call must not wedge the busy mark and
+				// hold the checkout open until the hub restarts.
+				ictx, icancel := context.WithTimeout(d.bgCtx(), v2GateSubprocessBound)
+				defer icancel()
+				if ierr := d.interruptV2(ictx, m, r.Dir, id); ierr != nil {
+					d.logger()("dispatch: v2 subagent gate: %s subagent interrupt failed: %v", k, ierr)
+				}
 			}
 		})
 	default:
 		// Unreadable, within the bound: stay live. The clock keeps
-		// running from the first unreadable sighting.
+		// running from the first unreadable sighting, and the hold is
+		// logged with its reason and its deadline.
+		d.logger()("dispatch: v2 subagent gate holding %s: liveness read failed: %v; holding until the orphan bound (%s) elapses", k, err, r.orphanBoundOrDefault())
 	}
 	d.signalGate()
 }
@@ -370,7 +417,9 @@ func (d *Dispatcher) gateSubagentRead(r Record, k string, closePane, orphaned bo
 // reapGatedRun finishes a gated run exactly once, guarded by tuiBusy so
 // observeAgents and resolveTUISession never finish the same record
 // twice. d.mu must be held. interrupt, when non-nil, runs inside the
-// reap goroutine before the finish.
+// reap goroutine before the finish, bounded by v2GateSubprocessBound —
+// the interrupt delays the reap by at most that bound instead of
+// wedging the busy mark until the hub restarts.
 func (d *Dispatcher) reapGatedRun(r Record, k string, closePane bool, interrupt func()) {
 	if d.tuiBusy[k] {
 		return

@@ -1,3 +1,5 @@
+//go:build linux
+
 package dispatch
 
 // TestV2TUIHeadlessAttach drives the version-dispatched launch and
@@ -7,7 +9,8 @@ package dispatch
 // back through the versioned listing and export, and a finished dispatch
 // judges completed from its transcript. Everything runs inside an empty
 // per-subtest world (v2ProbeEnv), so no test touches the operator's own
-// opencode, gh or git state.
+// opencode, gh or git state. The pinned binary is linux-x64, so this file
+// builds only on linux.
 //
 // The scripted model is an openai-compatible SSE mock answering "probed"
 // (the wire shape the pinned binary accepted during the live probes), and
@@ -319,7 +322,7 @@ func v2World(t *testing.T, bin, providerURL string) (root, work string) {
 // or git state, and every session read back was made in the world.
 func isolateWorld(t *testing.T, root string) {
 	t.Helper()
-	for _, s := range v2ProbeEnv(root, false) {
+	for _, s := range v2ProbeEnv(root, false, "") {
 		k, v, _ := strings.Cut(s, "=")
 		t.Setenv(k, v)
 	}
@@ -404,7 +407,7 @@ func runV2Headless(t *testing.T, bin, root, work string, argv []string) (int, st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Dir = work
-	cmd.Env = v2ProbeEnv(root, false)
+	cmd.Env = v2ProbeEnv(root, false, "")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -428,7 +431,7 @@ func startV2Serve(t *testing.T, bin, root, work string, port int, password strin
 	argv := agentArgs(modeTUI, 2, "build", "unused", "probe", nil, port)
 	cmd := exec.Command(bin, argv...)
 	cmd.Dir = work
-	cmd.Env = append(v2ProbeEnv(root, false), "OPENCODE_SERVER_PASSWORD="+password)
+	cmd.Env = append(v2ProbeEnv(root, false, ""), "OPENCODE_SERVER_PASSWORD="+password)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out bytes.Buffer
 	cmd.Stdout = &out

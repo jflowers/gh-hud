@@ -1266,11 +1266,16 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 	cmd := exec.CommandContext(ctx, "sh", "-c", supervisorShell, "sh", spec.Prompt) //nolint:gosec // fixed script; the prompt is an argument
 	cmd.Dir = spec.Dir
 	// Branch supervisor config env on detected major (design D4, FR-004).
-	// v1 keeps legacy env byte-for-byte; v2 uses v2 equivalents. Probe failure
-	// defaults to v1 so existing installs stay green; unknown majors fail closed
-	// with a redacted reason (FR-007).
+	// v1 keeps legacy env byte-for-byte; v2 uses v2 equivalents. A probe
+	// that fails, or names no usable major, refuses the run (FR-007): a
+	// fallback to major 1 would build the v1 env on a machine that may be
+	// running v2, whose confinement this gate never verified. Unknown
+	// majors fail closed with a redacted reason (FR-007).
 	probeOut, probeErr := localOpencodeVersion(ctx)
-	maj := majorFromProbe(probeOut, probeErr)
+	maj, err := majorFromProbe(probeOut, probeErr)
+	if err != nil {
+		return nil, err
+	}
 	cfgEnv, err := supervisorEnvForMajor(maj, spec.ConfigDir)
 	if err != nil {
 		return nil, err

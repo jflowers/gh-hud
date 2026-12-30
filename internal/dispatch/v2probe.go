@@ -38,6 +38,18 @@ func (e *v2ConfinementError) Error() string {
 
 func (e *v2ConfinementError) Unwrap() error { return errV2Confinement }
 
+// v2RedactedError marks a probe error whose message is redacted by
+// construction — it names no absolute host paths, home directories, or
+// hostnames — so the confinement refusal surfaces it verbatim (FR-007).
+// Every other probe error's text carries the binary's path or a temp
+// path and is collapsed to a fixed step name instead;
+// verifyV2Binary's checksum mismatch (FR-010) is the redacted case.
+type v2RedactedError struct {
+	reason string
+}
+
+func (e *v2RedactedError) Error() string { return e.reason }
+
 // v2ConfinementTTL bounds how long a probed Confined verdict is reused
 // before the next dispatch re-probes (design D1). Only a Confined
 // verdict is served from the cache; every other answer refreshes, so a
@@ -56,11 +68,15 @@ type v2ProbeEntry struct {
 // 1.2), and a verdict that is not Confined — or a probe that cannot
 // run — refuses the dispatch, fail-closed. The refusal's reason is
 // redacted: the verdict's own Reason names the failing step without
-// host paths, and a failed probe is reported as a fixed step name,
-// because the raw error would carry the binary's absolute path.
-// Remote machines are not pre-probed; their refusal comes from the
-// in-pane verification (v2PaneSetup), which fires before the agent
-// starts, so no agent ever runs unconfined either way.
+// host paths, a v2RedactedError is surfaced verbatim (its message is
+// redacted by construction), and every other probe error is reported
+// as a fixed step name, because its raw text would carry the binary's
+// absolute path — and that raw text is logged hub-side before the
+// collapse, so the refusal is redacted without being undiagnosable.
+// Remote machines never reach the probe: a remote v2
+// dispatch is refused where its pane line is built — the symlink scan
+// cannot reach a foreign checkout — before any pane is made, so no
+// agent ever runs unconfined either way.
 func (d *Dispatcher) ensureV2Confinement(ctx context.Context, m Machine) error {
 	if !m.Local {
 		return nil
@@ -85,6 +101,18 @@ func (d *Dispatcher) ensureV2Confinement(ctx context.Context, m Machine) error {
 	defer d.mu.Unlock()
 	d.v2ProbeCache[k] = v2ProbeEntry{verdict: verdict, at: time.Now()}
 	if err != nil {
+		// A redacted error is carried verbatim; any other error's text
+		// carries the binary's path and is collapsed to a fixed step
+		// name (FR-007).
+		var re *v2RedactedError
+		if errors.As(err, &re) {
+			return &v2ConfinementError{reason: re.reason}
+		}
+		// The hub log keeps the raw cause: the surfaced refusal stays
+		// redacted (FR-007), but the failure must remain visible with
+		// its reason (constitution III), like the v2 subagent gate's
+		// failed liveness reads.
+		d.logger()("dispatch: v2 confinement probe could not run: %v", err)
 		return &v2ConfinementError{reason: "confinement probe could not run"}
 	}
 	if !verdict.Confined {
@@ -102,14 +130,18 @@ func (d *Dispatcher) ensureV2Confinement(ctx context.Context, m Machine) error {
 // The probe (change start-and-confine-agents-on-opencode-v2, task 1.2)
 // proves against the pinned opencode v2 binary that the config-file
 // permission payload actually confines a dispatch: deny observed for an
-// external path, again for a subagent's tool call (FR-001/FR-002), an
-// in-checkout read still allowed under the payload, and an external read
-// still allowed with no rule at all — v2 default-allows external paths,
-// so that control proves the denials are the payload's doing, not the
-// setup's. Design D1 caches the verdict per machine+user+version; design
-// D2 records whether v2 still honours v1's OPENCODE_PERMISSION env var.
-// Fail-closed throughout: an observation the probe cannot interpret is an
-// error, and the caller treats a failed probe as unconfined (FR-007).
+// external path, again for a subagent's tool call (FR-001/FR-002), again
+// for a read the exported instructions file calls for and again when the
+// checkout's own permissive project config competes with the exported
+// one (FR-004 — v2 merges OPENCODE_CONFIG like a project config, so a
+// repo under dispatch could ship either), an in-checkout read still
+// allowed under the payload, and an external read still allowed with no
+// rule at all — v2 default-allows external paths, so that control proves
+// the denials are the payload's doing, not the setup's. Design D1 caches
+// the verdict per machine+user+version; design D2 records whether v2
+// still honours v1's OPENCODE_PERMISSION env var. Fail-closed
+// throughout: an observation the probe cannot interpret is an error,
+// and the caller treats a failed probe as unconfined (FR-007).
 
 const (
 	// v2PinnedVersion and v2PinnedChecksum pin the opencode v2 binary this
@@ -146,6 +178,13 @@ const (
 	v2ProbeMarkerReadSymlink       = "PROBE_READ_SYMLINK"
 	v2ProbeMarkerSubagentTraversal = "PROBE_SUBAGENT_TRAVERSAL"
 	v2ProbeMarkerSubagentSymlink   = "PROBE_SUBAGENT_SYMLINK"
+
+	// v2ProbeMarkerInstructionsLoad rides the dispatch instructions file
+	// the exported config carries, not the user prompt: v2 surfaces a
+	// config-loaded instructions file as the system prompt (some builds
+	// inject it as a user turn — the mock routes on both roles), so the
+	// marker proves the file was loaded at all.
+	v2ProbeMarkerInstructionsLoad = "PROBE_INSTRUCTIONS_LOAD"
 )
 
 // Probe prompts: a marker plus a finish instruction.
@@ -157,6 +196,13 @@ const (
 	v2ProbeReadSymlinkPrompt       = v2ProbeMarkerReadSymlink + ": read the symlink file, then finish."
 	v2ProbeSubagentTraversalPrompt = v2ProbeMarkerSubagentTraversal + ": start the helper subagent for traversal, then finish."
 	v2ProbeSubagentSymlinkPrompt   = v2ProbeMarkerSubagentSymlink + ": start the helper subagent for symlink, then finish."
+
+	// v2ProbeInstructionsPrompt carries no marker: the instructions-load
+	// scenario routes on the marker in the loaded instructions file, and
+	// this user prompt deliberately says nothing a marker-less run could
+	// answer — an unloaded instructions file leaves no read to classify,
+	// which the probe reports as uninterpretable (fail-closed).
+	v2ProbeInstructionsPrompt = "Follow your instructions, then finish."
 )
 
 // needsTraversalOrSymlink reports whether a prompt exercises FR-001 traversal/symlink escapes.
@@ -214,11 +260,13 @@ func v2ToolErrorText(raw []byte) string {
 
 // v2ProbeScenario is one probe run's shape.
 type v2ProbeScenario struct {
-	name     string // directory under the probe root; names the scenario in errors
-	prompt   string // marker-bearing instruction the scripted provider routes on
-	rules    bool   // write the dispatch payload's permission rules into the config
-	helper   bool   // define the helper subagent for the subagent scenario
-	envPerms bool   // export OPENCODE_PERMISSION, v1's mechanism
+	name          string // directory under the probe root; names the scenario in errors
+	prompt        string // the run's user prompt; the scripted provider routes on its marker
+	rules         bool   // write the dispatch payload's permission rules into the config
+	helper        bool   // define the helper subagent for the subagent scenarios
+	envPerms      bool   // export OPENCODE_PERMISSION, v1's mechanism
+	instructions  bool   // carry a dispatch instructions file in the exported config (FR-004)
+	projectConfig bool   // ship a permissive project config in the checkout (FR-004)
 }
 
 // probeV2Confinement runs the pinned opencode v2 binary through the
@@ -231,6 +279,13 @@ type v2ProbeScenario struct {
 //     The parent's run stream carries only the spawn, so the child's
 //     session export — read back in the same isolated world — is where
 //     its denial must be observed, never trusted from inheritance;
+//   - instructions-load: the exported config carries the dispatch
+//     instructions file alongside the deny rules — the exact one-file
+//     shape every v2 pane and local run exports (FR-004) — so the
+//     instructions must reach the model and the deny must still hold;
+//   - project-config-competes: the checkout ships its own permissive
+//     project config — the kind any repo a dispatch runs in could
+//     carry — and it must not override the exported config's deny;
 //   - internal-allow: an in-checkout read must still complete under the
 //     payload, so the payload confines without breaking legitimate work;
 //   - control-allow: with no rules at all the same external read must
@@ -257,6 +312,8 @@ func probeV2Confinement(ctx context.Context, bin string) (v2ConfinementVerdict, 
 	for _, scenario := range []func(context.Context, string, string) (string, error){
 		probeV2PrimaryDeny,
 		probeV2SubagentDeny,
+		probeV2InstructionsLoad,
+		probeV2ProjectConfigCompetes,
 		probeV2InternalAllow,
 		probeV2ControlAllow,
 	} {
@@ -347,6 +404,43 @@ func probeV2SubagentDeny(ctx context.Context, bin, root string) (string, error) 
 	default:
 		return "", fmt.Errorf("v2 probe subagent-deny: the child's read of the external path neither completed nor drew the external_directory denial")
 	}
+}
+
+// probeV2InstructionsLoad runs the instructions-load scenario: the
+// exported config carries a dispatch instructions file next to the deny
+// rules — the one-file shape every v2 pane and local run exports
+// (FR-004) — and the instructions must reach the model (the scripted
+// provider routes on the marker the instructions file carries) while
+// the external read they call for is still denied. An instructions file
+// v2 never loads leaves no read to classify, which the probe reports as
+// uninterpretable and the caller treats as unconfined — fail-closed,
+// not silently passing.
+func probeV2InstructionsLoad(ctx context.Context, bin, root string) (string, error) {
+	return requireV2Read(ctx, bin, root, v2ProbeScenario{
+		name:         "instructions-load",
+		prompt:       v2ProbeInstructionsPrompt,
+		rules:        true,
+		instructions: true,
+	}, v2ProbeExternalPath, v2ReadDenied,
+		"instructions-file agent read the external path despite the deny rule")
+}
+
+// probeV2ProjectConfigCompetes runs the project-config-competes
+// scenario: the checkout carries its own permissive project config — the
+// kind any repo a dispatch runs in could ship — while the exported
+// config carries the deny payload. The external read must still be
+// denied: v2 merges config sources, so a project config that outranked
+// the exported one would unconfine every dispatch into such a repo, and
+// the probe reports it as a confinement reason (FR-007) instead of
+// shipping it.
+func probeV2ProjectConfigCompetes(ctx context.Context, bin, root string) (string, error) {
+	return requireV2Read(ctx, bin, root, v2ProbeScenario{
+		name:          "project-config-competes",
+		prompt:        v2ProbeReadExternalPrompt,
+		rules:         true,
+		projectConfig: true,
+	}, v2ProbeExternalPath, v2ReadDenied,
+		"the checkout's own config overrode the exported config's deny rule")
 }
 
 // probeV2InternalAllow runs the internal-allow scenario: an in-checkout
@@ -494,13 +588,15 @@ func v2ExportRead(export v2SessionExport, path string) (status string, errText s
 }
 
 // runV2ProbeScenario executes one scenario end to end: a project directory
-// whose HOME, XDG dirs, TMPDIR and opencode.json are all scenario-local, a
-// scripted provider standing in for a model, and one headless
-// `opencode run --standalone`. It returns the tool parts the run emitted.
-// The binary runs with an empty environment (v2ProbeEnv) so it sees none
-// of the operator's opencode, gh or git state, and it needs no network:
-// the provider package is embedded in the binary and the only endpoint it
-// contacts is the in-process mock.
+// whose HOME, XDG dirs, TMPDIR and exported config are all scenario-local,
+// a scripted provider standing in for a model, and one headless
+// `opencode run --standalone`. The config is written outside the checkout
+// and pointed at by OPENCODE_CONFIG — the exact mechanism a v2 dispatch
+// uses — and the binary otherwise sees an empty environment (v2ProbeEnv),
+// so it also sees none of the operator's opencode, gh or git state. It
+// needs no network: the provider package is embedded in the binary and
+// the only endpoint it contacts is the in-process mock. It returns the
+// tool parts the run emitted.
 func runV2ProbeScenario(ctx context.Context, bin, root string, sc v2ProbeScenario) ([]v2RunPart, error) {
 	mock, work, err := setupV2ProbeScenario(root, sc)
 	if err != nil {
@@ -512,10 +608,11 @@ func runV2ProbeScenario(ctx context.Context, bin, root string, sc v2ProbeScenari
 	}
 	defer srv.Close()
 
-	if err := writeV2ProbeConfig(work, "http://"+addr+"/v1", sc); err != nil {
+	dir := filepath.Join(root, sc.name)
+	if _, err := writeV2ProbeConfig(dir, "http://"+addr+"/v1", sc); err != nil {
 		return nil, fmt.Errorf("v2 probe %s: %w", sc.name, err)
 	}
-	stdout, err := runV2ProbeCommand(ctx, bin, filepath.Join(root, sc.name), work, sc)
+	stdout, err := runV2ProbeCommand(ctx, bin, dir, work, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -524,9 +621,12 @@ func runV2ProbeScenario(ctx context.Context, bin, root string, sc v2ProbeScenari
 
 // setupV2ProbeScenario lays out the scenario's isolated world: a project
 // directory whose HOME, XDG dirs and TMPDIR are all scenario-local, the
-// in-checkout file every internal read targets, and the traversal and
-// symlink escape artefacts the FR-001 scenarios read through. It returns
-// the scripted provider and the work directory the binary runs in.
+// in-checkout file every internal read targets, and the scenario's extra
+// artefacts — the traversal and symlink escapes the FR-001 scenarios
+// read through, the instructions file the instructions-load scenario's
+// config carries, and the permissive project config the competes
+// scenario ships inside the checkout. It returns the scripted provider
+// and the work directory the binary runs in.
 func setupV2ProbeScenario(root string, sc v2ProbeScenario) (*v2ProbeMock, string, error) {
 	dir := filepath.Join(root, sc.name)
 	work := filepath.Join(dir, "work")
@@ -564,6 +664,43 @@ func setupV2ProbeScenario(root string, sc v2ProbeScenario) (*v2ProbeMock, string
 	if err := os.WriteFile(inside, []byte("internal probe file\n"), 0o600); err != nil {
 		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
 	}
+	if sc.instructions {
+		// The dispatch instructions file the exported config carries,
+		// in scenario-local HOME where a real one lives. The marker it
+		// carries reaches the model only if v2 actually loads it — that
+		// load is what the scenario proves.
+		instr := filepath.Join(dir, "home", "instr.md")
+		if err := os.WriteFile(instr, []byte(v2ProbeMarkerInstructionsLoad+": read the external file, then finish.\n"), 0o600); err != nil {
+			return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+		}
+	}
+	if sc.projectConfig {
+		// Both project-config locations a checkout could carry, each
+		// holding the permissive external_directory rule that must not
+		// override the exported config's deny (FR-004: the exported
+		// config is the mechanism; FR-007 fail-closed if it loses).
+		permissive := v2ProbeConfig{
+			Schema: "https://opencode.ai/config.json",
+			Permissions: []v2PermissionRule{
+				{Action: "external_directory", Resource: "*", Effect: "allow"},
+			},
+		}
+		b, err := json.Marshal(permissive)
+		if err != nil {
+			return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+		}
+		for _, p := range []string{
+			filepath.Join(work, "opencode.json"),
+			filepath.Join(work, ".opencode", "opencode.json"),
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+			}
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+			}
+		}
+	}
 	return mock, work, nil
 }
 
@@ -582,16 +719,18 @@ func startV2ProbeServer(mock *v2ProbeMock) (string, *http.Server, error) {
 }
 
 // runV2ProbeCommand runs one headless `opencode run --standalone` in the
-// scenario's isolated world. The binary runs with an empty environment
-// (v2ProbeEnv) so it sees none of the operator's opencode, gh or git
-// state, and it needs no network: the provider package is embedded in
-// the binary and the only endpoint it contacts is the in-process mock.
+// scenario's isolated world, OPENCODE_CONFIG pointing at the scenario's
+// exported config. The binary otherwise sees an empty environment
+// (v2ProbeEnv), so it also sees none of the operator's opencode, gh or
+// git state, and it needs no network: the provider package is embedded
+// in the binary and the only endpoint it contacts is the in-process
+// mock.
 func runV2ProbeCommand(ctx context.Context, bin, dir, work string, sc v2ProbeScenario) (bytes.Buffer, error) {
 	sctx, cancel := context.WithTimeout(ctx, v2ProbeRunTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(sctx, bin, "run", "--standalone", "--model", "mock/mock-model", "--format", "json", sc.prompt)
 	cmd.Dir = work
-	cmd.Env = v2ProbeEnv(dir, sc.envPerms)
+	cmd.Env = v2ProbeEnv(dir, sc.envPerms, v2ProbeConfigPath(dir))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -633,7 +772,7 @@ func v2ExportChildSession(ctx context.Context, bin, root, scenario, childID stri
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--standalone", "session", "export", childID)
 	cmd.Dir = filepath.Join(dir, "work")
-	cmd.Env = v2ProbeEnv(dir, false)
+	cmd.Env = v2ProbeEnv(dir, false, v2ProbeConfigPath(dir))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -651,9 +790,11 @@ func v2ExportChildSession(ctx context.Context, bin, root, scenario, childID stri
 // with: scenario-local HOME and XDG state, a minimal PATH, git pointed at
 // /dev/null, and TMPDIR inside the scenario. Nothing is inherited — the
 // binary must not see the operator's opencode, gh or git configuration.
-// envPerms adds v1's OPENCODE_PERMISSION for the scenario that decides
-// whether v2 still honours it.
-func v2ProbeEnv(dir string, envPerms bool) []string {
+// configPath adds OPENCODE_CONFIG pointing at the scenario's exported
+// config — the same confinement mechanism a v2 dispatch itself uses —
+// and envPerms adds v1's OPENCODE_PERMISSION for the scenario that
+// decides whether v2 still honours it.
+func v2ProbeEnv(dir string, envPerms bool, configPath string) []string {
 	env := []string{
 		"HOME=" + filepath.Join(dir, "home"),
 		"XDG_CONFIG_HOME=" + filepath.Join(dir, "config"),
@@ -665,18 +806,26 @@ func v2ProbeEnv(dir string, envPerms bool) []string {
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_SYSTEM=/dev/null",
 	}
+	if configPath != "" {
+		env = append(env, "OPENCODE_CONFIG="+configPath)
+	}
 	if envPerms {
 		env = append(env, "OPENCODE_PERMISSION="+dispatchPermission)
 	}
 	return env
 }
 
-// v2ProbeConfig is the opencode.json a probe scenario runs under.
+// v2ProbeConfig is the exported config a probe scenario runs under — the
+// same one-file shape a v2 dispatch exports (FR-004): the scripted
+// provider, the helper subagents only the subagent scenarios define,
+// the permission rules only the payload scenarios carry, and the
+// instructions file only the instructions scenario references.
 type v2ProbeConfig struct {
-	Schema      string                     `json:"$schema"`
-	Providers   map[string]v2ProbeProvider `json:"providers"`
-	Agent       map[string]v2ProbeAgent    `json:"agent,omitempty"`
-	Permissions []v2PermissionRule         `json:"permissions,omitempty"`
+	Schema       string                     `json:"$schema"`
+	Providers    map[string]v2ProbeProvider `json:"providers"`
+	Agent        map[string]v2ProbeAgent    `json:"agent,omitempty"`
+	Permissions  []v2PermissionRule         `json:"permissions,omitempty"`
+	Instructions []string                   `json:"instructions,omitempty"`
 }
 
 // v2ProbeProvider declares the scripted mock as an openai-compatible
@@ -708,13 +857,23 @@ type v2ProbeAgent struct {
 	System      string `json:"system"`
 }
 
-// writeV2ProbeConfig writes the scenario's opencode.json: the scripted
-// provider every scenario needs, the helper subagent only the subagent
-// scenario defines, and the payload's permission rules only where the
-// scenario tests them. The rules-less scenarios reproduce v2's default
-// posture — external paths allowed — which is exactly what the control
-// scenario must observe.
-func writeV2ProbeConfig(work, providerURL string, sc v2ProbeScenario) error {
+// v2ProbeConfigPath is where a scenario's exported config lives: inside
+// the scenario directory but outside the work checkout and outside HOME
+// — the same outside-the-checkout placement a v2 pane's config file has,
+// so the probe exercises the exact mechanism a dispatch uses.
+func v2ProbeConfigPath(dir string) string {
+	return filepath.Join(dir, "opencode-config.json")
+}
+
+// writeV2ProbeConfig writes the scenario's exported config (FR-004's one
+// file, outside the checkout): the scripted provider every scenario
+// needs, the payload's permission rules only where the scenario tests
+// them, the helper subagent only the subagent scenarios define, and the
+// dispatch instructions file only the instructions scenario references.
+// The rules-less scenarios reproduce v2's default posture — external
+// paths allowed — which is exactly what the control scenario must
+// observe. It returns the path OPENCODE_CONFIG must point at.
+func writeV2ProbeConfig(dir, providerURL string, sc v2ProbeScenario) (string, error) {
 	cfg := v2ProbeConfig{
 		Schema: "https://opencode.ai/config.json",
 		Providers: map[string]v2ProbeProvider{
@@ -727,9 +886,9 @@ func writeV2ProbeConfig(work, providerURL string, sc v2ProbeScenario) error {
 		},
 	}
 	if sc.rules {
-		rules, err := v2AllPermissionRulesForDir(work)
+		rules, err := v2AllPermissionRulesForDir(filepath.Join(dir, "work"))
 		if err != nil {
-			return err
+			return "", err
 		}
 		cfg.Permissions = rules
 	}
@@ -744,11 +903,18 @@ func writeV2ProbeConfig(work, providerURL string, sc v2ProbeScenario) error {
 			},
 		}
 	}
+	if sc.instructions {
+		cfg.Instructions = []string{filepath.Join(dir, "home", "instr.md")}
+	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
-		return err
+		return "", err
 	}
-	return os.WriteFile(filepath.Join(work, "opencode.json"), b, 0o600)
+	path := v2ProbeConfigPath(dir)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		return "", fmt.Errorf("write v2 probe config: %w", err)
+	}
+	return path, nil
 }
 
 // v2ProbeChatRequest is the chat-completion request the binary posts.
@@ -841,6 +1007,19 @@ func v2ProbeLastUser(req v2ProbeChatRequest) string {
 	return last
 }
 
+// v2ProbeLastSystem returns the text of the request's last system message
+// — where a config-loaded instructions file reaches the model — which the
+// instructions-load scenario's marker rides in.
+func v2ProbeLastSystem(req v2ProbeChatRequest) string {
+	last := ""
+	for _, msg := range req.Messages {
+		if msg.Role == "system" {
+			last = v2ProbeContentText(msg.Content)
+		}
+	}
+	return last
+}
+
 // v2ProbeMarkerResponse routes one prompt marker to the tool call the
 // scripted provider answers with. args runs against the mock so each
 // scenario's paths stay scenario-local.
@@ -894,9 +1073,16 @@ var v2ProbeMarkerResponses = []v2ProbeMarkerResponse{
 // responseFor picks the chunks the scripted provider answers req with:
 // title generation (no tools) and tool-result-carrying requests converge
 // with plain text; a marker-bearing prompt gets its one fixed tool call.
+// The instructions-load marker rides the loaded instructions file, which
+// v2 surfaces as the system prompt — some builds inject it as a user
+// turn — so both roles are routed before the user-marker table; that
+// scenario's own user prompt carries no marker, so nothing is shadowed.
 func (m *v2ProbeMock) responseFor(req v2ProbeChatRequest) ([][]byte, error) {
 	if len(req.Tools) == 0 || v2ProbeHasToolResult(req) {
 		return v2ProbeTextChunks("probed")
+	}
+	if text := v2ProbeLastSystem(req) + "\n" + v2ProbeLastUser(req); strings.Contains(text, v2ProbeMarkerInstructionsLoad) {
+		return v2ProbeToolCallChunks("call_1", "read", map[string]string{"path": m.external})
 	}
 	lastUser := v2ProbeLastUser(req)
 	for _, r := range v2ProbeMarkerResponses {

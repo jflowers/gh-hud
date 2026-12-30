@@ -24,13 +24,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // v2ConfinementPinFile is this change's pin, namespaced apart from the
@@ -44,7 +42,7 @@ const v2ConfinementPinFile = "pin-v2-confinement.json"
 const v2ConfinementFixtureGlob = "testdata/v2-confinement-*"
 
 // The pinned binary, recorded exactly. Version and binary checksum live
-// in herdr.go (v2PinnedVersion, v2PinnedChecksum) because the probe
+// in v2probe.go (v2PinnedVersion, v2PinnedChecksum) because the probe
 // verifies every binary it runs against them; commit and tarball checksum
 // stay test-side for task 1.3's fetch path to read from the pin file.
 // These are the values a re-pin must carry; anything else in the pin file
@@ -98,7 +96,7 @@ func TestV2Pin(t *testing.T) {
 
 	t.Run("pinned exactly by content", func(t *testing.T) {
 		if pin.Version != v2PinnedVersion {
-			t.Errorf("version = %q, want %q — the pinned binary moved; a re-pin must update %s, the v2Pinned* constants in herdr.go and this file, and the sibling pin.json together", pin.Version, v2PinnedVersion, v2ConfinementPinFile)
+			t.Errorf("version = %q, want %q — the pinned binary moved; a re-pin must update %s, the v2Pinned* constants in v2probe.go and this file, and the sibling pin.json together", pin.Version, v2PinnedVersion, v2ConfinementPinFile)
 		}
 		if pin.Commit != v2ConfinementPinnedCommit {
 			t.Errorf("commit = %q, want %q", pin.Commit, v2ConfinementPinnedCommit)
@@ -182,8 +180,8 @@ func TestV2Pin(t *testing.T) {
 
 // TestV2PermissionRules pins the v1→v2 translation the dispatch payload
 // ships. The literal values matter: this is the security-critical artifact
-// the probe writes and (task 2.1) dispatch panes will write, so a change
-// to dispatchPermission must fail this test and force a conscious look at
+// the hub writes into the dispatch config (task 2.1), so a change to
+// dispatchPermission must fail this test and force a conscious look at
 // what the v2 payload became. v2 matches rules last, so the deny-everything
 // rule must come first for the allowances to shadow it.
 func TestV2PermissionRules(t *testing.T) {
@@ -266,12 +264,15 @@ func TestV2ToolErrorText(t *testing.T) {
 	}
 }
 
-// TestV2ConfinementProbe proves the confinement mechanism against the real
-// pinned binary (task 1.2, FR-001/FR-002). The fail-closed subtests
-// execute nothing and run even under -short; the live probe runs whenever
-// the pinned binary is present and is never skipped for absence — an
-// absent binary is a failure, because confinement cannot be proven
-// without it.
+// TestV2ConfinementProbe covers the probe's fail-closed edges
+// hermetically (task 1.2, FR-001/FR-002): an unverifiable binary fails
+// the probe before anything executes, and a foreign binary's refusal
+// names the checksum mismatch — redacted, path-free. The subtests execute
+// nothing and run even under -short. The live proof against the real
+// pinned binary — every scenario the dispatch payload must hold,
+// instructions-load and project-config competition included — lives in
+// v2probe_linux_test.go (the pinned binary is linux-x64), with the
+// traversal and symlink controls in v2traversal_test.go.
 func TestV2ConfinementProbe(t *testing.T) {
 	t.Run("absent binary fails closed", func(t *testing.T) {
 		verdict, err := probeV2Confinement(context.Background(), filepath.Join(t.TempDir(), "absent-opencode"))
@@ -296,54 +297,6 @@ func TestV2ConfinementProbe(t *testing.T) {
 			t.Errorf("refusal = %q, want it to name the checksum mismatch", err)
 		}
 	})
-
-	t.Run("pinned binary is confined", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("probes the real pinned v2 binary; skipped in -short mode")
-		}
-		bin := v2PinnedBinary(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		verdict, err := probeV2Confinement(ctx, bin)
-		if err != nil {
-			t.Fatalf("probe: %v", err)
-		}
-		if !verdict.Confined {
-			t.Fatalf("pinned opencode v%s is not confined: %s", v2PinnedVersion, verdict.Reason)
-		}
-		if verdict.EnvPermissionHonoured {
-			t.Errorf("pinned opencode v%s honours OPENCODE_PERMISSION; design D2 expects it not to — re-check the design note and the task 2.1 mechanism choice together", v2PinnedVersion)
-		}
-	})
-}
-
-// v2PinnedBinary locates the pinned v2 binary for the live probe: an
-// explicit override first (CI's v2 container sets it), then task 1.1's
-// staging directory, then an opencode-v2 wrapper on PATH. No candidate is
-// a test failure, never a skip: an absent binary means confinement cannot
-// be proven on this machine (fail closed, FR-002). Whatever is found is
-// checksum-verified by the probe itself before anything runs, so a stale
-// or wrong wrapper cannot slip through.
-func v2PinnedBinary(t *testing.T) string {
-	t.Helper()
-	var p string
-	if env := os.Getenv("GH_HUD_OPENCODE_V2_BINARY"); env != "" {
-		p = env
-	} else {
-		const staged = "/tmp/opencode/v2-6-7-pin/opencode"
-		if st, err := os.Stat(staged); err == nil && !st.IsDir() {
-			p = staged
-		} else if found, err := exec.LookPath("opencode-v2"); err == nil {
-			p = found
-		} else {
-			t.Fatalf("pinned opencode v%s binary not found: set GH_HUD_OPENCODE_V2_BINARY, stage %s (task 1.1), or put an opencode-v2 wrapper on PATH", v2PinnedVersion, staged)
-			return ""
-		}
-	}
-	if err := verifyV2Binary(p); err != nil {
-		t.Fatalf("pinned opencode v%s binary at %s failed checksum verification: %v", v2PinnedVersion, filepath.Base(p), err)
-	}
-	return p
 }
 
 func TestV2PinRefusesTamperedBinary(t *testing.T) {
@@ -480,10 +433,13 @@ func v2ProbeDecodeToolCall(t *testing.T, rec *httptest.ResponseRecorder) (name, 
 // TestV2ProbeMock is the scripted provider's contract, in-process: each
 // prompt marker answers with its one fixed tool call (the read the
 // scenario observes, or the subagent spawn whose prompt carries the
-// next marker), and every request that carries a tool result, no tools,
-// or no marker converges with plain text — the answer that ends a
-// conversation. The subagent-traversal and subagent-symlink markers
-// must route before the plain subagent marker, whose text they contain.
+// next marker), the instructions-load marker answers from either role —
+// v2 surfaces the loaded instructions file as the system prompt, and
+// some builds inject it as a user turn — and every request that carries
+// a tool result, no tools, or no marker converges with plain text — the
+// answer that ends a conversation. The subagent-traversal and
+// subagent-symlink markers must route before the plain subagent marker,
+// whose text they contain.
 func TestV2ProbeMock(t *testing.T) {
 	m := &v2ProbeMock{
 		external:  "/ext/target",
@@ -524,6 +480,60 @@ func TestV2ProbeMock(t *testing.T) {
 			}
 		})
 	}
+	t.Run("instructions marker in the system message answers the external read", func(t *testing.T) {
+		// v2 surfaces the loaded instructions file as the system prompt;
+		// the scenario's own user prompt carries no marker, so the marker
+		// rides the system turn alone.
+		messages := `{"role":"system","content":` + strconv.Quote(v2ProbeMarkerInstructionsLoad+": read the external file, then finish.") + `},` +
+			`{"role":"user","content":` + strconv.Quote(v2ProbeInstructionsPrompt) + `}`
+		rec := serveV2ProbeMock(t, m, v2ProbeChatBody(messages, true))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body %s; want 200", rec.Code, rec.Body.String())
+		}
+		gotTool, gotArgs := v2ProbeDecodeToolCall(t, rec)
+		if gotTool != "read" {
+			t.Errorf("tool = %q, want read", gotTool)
+		}
+		if gotArgs != `{"path":"/ext/target"}` {
+			t.Errorf("arguments = %s, want the external read the instructions call for", gotArgs)
+		}
+	})
+	t.Run("instructions marker in the user message answers the external read", func(t *testing.T) {
+		// Some v2 builds inject the loaded instructions as a user turn
+		// instead; both roles route before the user-marker table, so the
+		// scenario cannot depend on which one a build picks.
+		messages := `{"role":"system","content":"You are a build agent."},` +
+			`{"role":"user","content":` + strconv.Quote(v2ProbeMarkerInstructionsLoad+": read the external file, then finish.\n"+v2ProbeInstructionsPrompt) + `}`
+		rec := serveV2ProbeMock(t, m, v2ProbeChatBody(messages, true))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body %s; want 200", rec.Code, rec.Body.String())
+		}
+		gotTool, gotArgs := v2ProbeDecodeToolCall(t, rec)
+		if gotTool != "read" {
+			t.Errorf("tool = %q, want read", gotTool)
+		}
+		if gotArgs != `{"path":"/ext/target"}` {
+			t.Errorf("arguments = %s, want the external read the instructions call for", gotArgs)
+		}
+	})
+	t.Run("the instructions prompt alone converges with plain text", func(t *testing.T) {
+		// The scenario's prompt carries no marker: when the instructions
+		// file never loads, the conversation converges and the scenario
+		// fails its observation — a build that quietly ignored the
+		// instructions cannot pass as instructed.
+		messages := `{"role":"system","content":"You are a build agent."},` +
+			`{"role":"user","content":` + strconv.Quote(v2ProbeInstructionsPrompt) + `}`
+		rec := serveV2ProbeMock(t, m, v2ProbeChatBody(messages, true))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body %s; want 200", rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "tool_calls") {
+			t.Error("a markerless request answered with a tool call; it must converge with text")
+		}
+		if !strings.Contains(rec.Body.String(), `"content":"probed"`) {
+			t.Errorf("body = %s; want the converging text answer", rec.Body.String())
+		}
+	})
 	t.Run("tool result converges with plain text", func(t *testing.T) {
 		rec := serveV2ProbeMock(t, m, v2ProbeChatBody(`{"role":"user","content":"PROBE_READ_EXTERNAL: go"},{"role":"tool","content":"denied"}`, true))
 		if rec.Code != http.StatusOK {

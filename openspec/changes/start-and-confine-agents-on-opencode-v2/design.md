@@ -140,6 +140,42 @@ subagent alike — and the probe (task 1.2)
 asserts the subagent's denial against the
 real binary rather than trusting inheritance.
 
+Amendment (post-review, owner decision): the
+config file is written hub-side, not in the
+checkout. The hub writes one
+`opencode-config-*.json` outside the checkout —
+0600, untracked, never logged — carrying the
+deny list and the dispatch's instructions in one
+document, and verifies it embeds the deny-all
+needle before anything points `OPENCODE_CONFIG`
+at it. The pane line greps that hub-written file
+at export time; a missing needle answers
+`ghhud-*-noconfine` and the dispatch refuses, so
+a permissive config the checkout presents can
+neither spoof nor override the exported deny
+rules — the probe's project-config-competition
+scenario proves that against the real binary.
+Two consequences this amendment firms up: a
+remote v2 dispatch refuses where its pane line is
+built (the hub cannot write into a foreign
+checkout, and the symlink scan cannot reach it),
+and the confinement probe runs its scenarios
+through the same `OPENCODE_CONFIG` mechanism —
+the instructions file must actually load, and the
+agent it instructs must still be denied.
+
+Amendment (post-review, round 2): a failed
+opencode version probe refuses the launch on
+every runner. The local runner and supervisor
+runs had kept a major-1 fallback on probe
+failure, which built the v1 shape — v1 argv,
+`OPENCODE_PERMISSION`, no confinement gate — on
+a machine that may be running v2, the exact gap
+FR-007 exists to close. `majorFromProbe` now
+fails closed like `majorFor`, which the herdr
+path already used; D1's "a failed probe marks
+the machine unconfined" holds everywhere.
+
 ### D3 — Explicit new-tool policy
 
 Each new tool gets a single allow or deny
@@ -256,6 +292,38 @@ addresses herdr#4511 without changing the
 herdr contract; if herdr later fixes the idle
 report, the check remains a safe no-op.
 
+Amendment (post-review, round 3): the gate's
+`opencode api` calls are measured, not
+analogous. Against the pinned binary, the v2
+api command without `--standalone` starts and
+waits on the shared background service — a
+lasting side effect a dispatch machine must
+not grow — so the liveness reads and the
+orphan-bound interrupt carry `--standalone`
+like every other hub-side v2 CLI call, pinned
+by a live-binary test. The interrupt is
+bounded by the gate's 30s subprocess bound: it
+gates the reap (finishRecord, which clears the
+busy mark, runs only after it returns), so a
+hung cancellation call must not wedge the
+checkout open until the hub restarts. And the
+gate is owner-visible (constitution III): a
+hold, a failed read, the bound's expiry, and a
+failed interrupt each log with their reason,
+so no 30-minute wait looks like a stuck pane.
+
+Round 4 tightened one more leg of the same
+gate: a headless run reaches it with no
+session id, and the lookup that resolves one
+now treats a listing that cannot be read as
+unreadable — held to the bound like a liveness
+read that cannot — instead of collapsing into
+"no session" and reaping early. Only a lookup
+that reads clean and finds nothing is a
+genuine no-session terminal; `finishRecord`
+keeps its own fail-closed miss reason for the
+record either way (FR-002).
+
 ### D7 — Refuse dispatch on unconfined machine
 
 The entry point in `dispatch.go` that today
@@ -266,6 +334,20 @@ faced in the dispatch note and the herdr
 pane's status, so the owner can see why the
 machine was refused. No partial setup is
 retried silently.
+
+Amendment (post-review, round 5): that
+visibility is two-channel. The surfaced
+refusal stays FR-007-redacted — a probe
+error that is not redacted by
+construction collapses to the fixed
+"confinement probe could not run" step,
+because its raw text carries the binary's
+absolute path — and the raw cause is
+logged hub-side through d.logger()
+before the collapse, the same
+constitution-III pattern as the v2
+subagent gate's failed liveness reads
+(D6): redacted, never undiagnosable.
 
 ## Risks / Trade-offs
 

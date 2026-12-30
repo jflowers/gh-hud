@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,16 +9,20 @@ import (
 )
 
 // TestV2AgentSetup verifies the v2 pane and local config mapping in
-// agentsetup.go is version-dispatched (task 2.3, FR-004, design D4): the v2
-// pane fragment writes the instructions JSON straight into a mktemp'd 0600
-// file — single-stage, no predictable .tmp second file — and exports
-// OPENCODE_CONFIG, the legacy config env names map to their v2 equivalents
-// with the legacy absent when both are honoured, v1 setup stays
-// byte-for-byte unchanged, and unknown majors fail closed without leaking
-// absolute paths. It is the pane/local sibling of TestV2SupervisorConfig's
-// supervisor mapping.
+// agentsetup.go is version-dispatched (task 2.3, FR-004, design D4): the
+// hub writes the merged config — deny list plus instructions — outside the
+// checkout, the pane line only verifies and exports OPENCODE_CONFIG (the
+// payload never rides a shell), the legacy config env names map to their
+// v2 equivalents with the legacy absent when both are honoured, v1 setup
+// stays byte-for-byte unchanged, and unknown majors fail closed without
+// leaking absolute paths. It is the pane/local sibling of
+// TestV2SupervisorConfig's supervisor mapping.
 func TestV2AgentSetup(t *testing.T) {
-	t.Run("v2 pane exports write instructions file and export v2 env", func(t *testing.T) {
+	t.Run("v2 pane line exports the hub-written config, not a payload", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("TMPDIR", t.TempDir())
+		checkout := t.TempDir()
 		s := agentSetup{
 			Instructions: []string{
 				"$HOME/.config/gh-hud/instructions.md",
@@ -28,52 +33,94 @@ func TestV2AgentSetup(t *testing.T) {
 				"OPENCODE_CONFIG_DIR=/custom",
 			},
 		}
-		frag, err := s.paneExportsForMajor(2)
+		line, err := v2PaneSetup(false, s, checkout)
 		if err != nil {
-			t.Fatalf("paneExportsForMajor(2): %v", err)
+			t.Fatalf("v2PaneSetup: %v", err)
 		}
-		// mktemp'd file (created 0600, unpredictable name), written in
-		// place — no predictable .tmp second stage — verified in-pane
-		// before the agent starts, then exported.
+		// The pane verifies the hub-written file, then exports the v2
+		// mechanism — nothing else touches the file.
 		for _, want := range []string{
-			"mktemp",
-			"grep -q instructions",
+			"grep -qF -- ",
 			"export OPENCODE_CONFIG=",
 		} {
-			if !strings.Contains(frag, want) {
-				t.Errorf("fragment missing %q: %q", want, frag)
+			if !strings.Contains(line, want) {
+				t.Errorf("line missing %q: %q", want, line)
 			}
 		}
-		// The write stays single-stage: reverting to a predictable
-		// "$f.tmp" second file (chmod+rename) would reintroduce the
-		// symlink-race window the mktemp'd name exists to avoid.
-		if strings.Contains(frag, "$f.tmp") {
-			t.Errorf("fragment writes a predictable .tmp stage: %q", frag)
-		}
-		if strings.Contains(frag, "chmod 0600") {
-			t.Errorf("fragment chmods a second stage: %q", frag)
-		}
-		// The shell-quoted instructions payload: $HOME/ stays literal for
-		// the pane (opencode expands it), per v2InstructionsFilePayload.
-		wantPayload := `'{"instructions":["$HOME/.config/gh-hud/instructions.md","/opt/shared/instructions.md"]}'`
-		if !strings.Contains(frag, wantPayload) {
-			t.Errorf("fragment missing quoted payload %s: %q", wantPayload, frag)
-		}
 		// Env entries ride the same translation: v2 names, shell-quoted.
-		if want := `export OPENCODE_CONFIG_PROJECT_DISABLE='1'`; !strings.Contains(frag, want) {
-			t.Errorf("fragment missing %q: %q", want, frag)
+		if want := `export OPENCODE_CONFIG_PROJECT_DISABLE='1'`; !strings.Contains(line, want) {
+			t.Errorf("line missing %q: %q", want, line)
 		}
-		if want := `export OPENCODE_CONFIG_DIR='/custom'`; !strings.Contains(frag, want) {
-			t.Errorf("fragment missing %q: %q", want, frag)
+		if want := `export OPENCODE_CONFIG_DIR='/custom'`; !strings.Contains(line, want) {
+			t.Errorf("line missing %q: %q", want, line)
 		}
-		// FR-004: the legacy mechanism is absent when v2 honours both —
+		// The pane writes nothing: no mktemp, no chmod, no second stage —
+		// the config file exists before the line is ever typed.
+		for _, gone := range []string{"mktemp", "chmod", "$f.tmp"} {
+			if strings.Contains(line, gone) {
+				t.Errorf("line writes a file in-pane (%q): %q", gone, line)
+			}
+		}
+		// FR-004: the legacy mechanisms are absent when v2 honours both —
 		// the pane/agent parity of TestV2SupervisorConfig's "v2 legacy
 		// absent when both honoured" case.
-		if strings.Contains(frag, "OPENCODE_CONFIG_CONTENT") {
-			t.Errorf("fragment exports legacy OPENCODE_CONFIG_CONTENT, want absent: %q", frag)
+		for _, gone := range []string{
+			"OPENCODE_CONFIG_CONTENT",
+			"OPENCODE_DISABLE_PROJECT_CONFIG",
+			"OPENCODE_PERMISSION",
+		} {
+			if strings.Contains(line, gone) {
+				t.Errorf("line exports %q, want absent: %q", gone, line)
+			}
 		}
-		if strings.Contains(frag, "OPENCODE_DISABLE_PROJECT_CONFIG") {
-			t.Errorf("fragment exports legacy OPENCODE_DISABLE_PROJECT_CONFIG, want absent: %q", frag)
+		// The instructions ride the file, never the line: neither the
+		// literal instruction paths nor the expanded home path may reach
+		// the pane transcript (FR-007).
+		if strings.Contains(line, "instructions.md") {
+			t.Errorf("line carries instruction paths: %q", line)
+		}
+		if strings.Contains(line, home) {
+			t.Errorf("line carries the expanded home path (FR-007): %q", line)
+		}
+		// The config the line points at carries the setup's instructions,
+		// home-expanded, plus the deny list — one file for both (FR-004).
+		const marker = "export OPENCODE_CONFIG="
+		i := strings.Index(line, marker)
+		if i < 0 {
+			t.Fatalf("line missing %q: %q", marker, line)
+		}
+		rest := line[i+len(marker):]
+		end := strings.Index(rest, " && ")
+		if end < 0 {
+			t.Fatalf("line ends at the export: %q", line)
+		}
+		cfgPath := strings.Trim(rest[:end], "'") // shellQuote single-quotes the path
+		data, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatalf("read the config the line exports: %v", err)
+		}
+		var cfg struct {
+			Schema       string             `json:"$schema"`
+			Permissions  []v2PermissionRule `json:"permissions"`
+			Instructions []string           `json:"instructions"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			t.Fatalf("config json: %v", err)
+		}
+		wantInstr := []string{
+			filepath.Join(home, ".config/gh-hud/instructions.md"),
+			"/opt/shared/instructions.md",
+		}
+		if len(cfg.Instructions) != len(wantInstr) {
+			t.Fatalf("instructions = %v, want %v", cfg.Instructions, wantInstr)
+		}
+		for i := range wantInstr {
+			if cfg.Instructions[i] != wantInstr[i] {
+				t.Errorf("instruction %d = %q, want %q", i, cfg.Instructions[i], wantInstr[i])
+			}
+		}
+		if len(cfg.Permissions) == 0 {
+			t.Errorf("config = %s, want the deny list beside the instructions", data)
 		}
 	})
 
@@ -134,7 +181,7 @@ func TestV2AgentSetup(t *testing.T) {
 				"OPENCODE_CONFIG_DIR=/custom",
 			},
 		}
-		env, err := s.localEnvForMajor(2)
+		env, err := s.localEnvForMajor(2, t.TempDir())
 		if err != nil {
 			t.Fatalf("localEnvForMajor(2): %v", err)
 		}
@@ -161,12 +208,30 @@ func TestV2AgentSetup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read config: %v", err)
 		}
+		var cfg struct {
+			Permissions  []v2PermissionRule `json:"permissions"`
+			Instructions []string           `json:"instructions"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			t.Fatalf("config json: %v", err)
+		}
 		// $HOME/-prefixed instructions expand to the real home (os
-		// expands them here, not the pane's shell); absolute paths stay
-		// as they are.
-		want := `{"instructions":["` + filepath.Join(home, ".config/gh-hud/instructions.md") + `","/opt/shared/instructions.md"]}`
-		if string(data) != want {
-			t.Errorf("config contents = %s, want %s", data, want)
+		// expands them here, not a shell); absolute paths stay as they
+		// are; and the deny list rides the same file (one file, FR-004).
+		wantInstr := []string{
+			filepath.Join(home, ".config/gh-hud/instructions.md"),
+			"/opt/shared/instructions.md",
+		}
+		if len(cfg.Instructions) != len(wantInstr) {
+			t.Fatalf("instructions = %v, want %v", cfg.Instructions, wantInstr)
+		}
+		for i := range wantInstr {
+			if cfg.Instructions[i] != wantInstr[i] {
+				t.Errorf("instruction %d = %q, want %q", i, cfg.Instructions[i], wantInstr[i])
+			}
+		}
+		if len(cfg.Permissions) == 0 {
+			t.Errorf("config = %s, want the deny list beside the instructions", data)
 		}
 		if !containsEnv(env, "OPENCODE_CONFIG_PROJECT_DISABLE=1") {
 			t.Errorf("env = %v, want translated disable entry", env)
@@ -185,7 +250,7 @@ func TestV2AgentSetup(t *testing.T) {
 		}
 	})
 
-	t.Run("v2 local env without instructions returns translated env only", func(t *testing.T) {
+	t.Run("v2 local env without instructions still writes the config", func(t *testing.T) {
 		tmp := t.TempDir()
 		t.Setenv("TMPDIR", tmp)
 		s := agentSetup{
@@ -194,24 +259,43 @@ func TestV2AgentSetup(t *testing.T) {
 				"OPENCODE_CONFIG_DIR=/custom",
 			},
 		}
-		env, err := s.localEnvForMajor(2)
+		env, err := s.localEnvForMajor(2, t.TempDir())
 		if err != nil {
 			t.Fatalf("localEnvForMajor(2): %v", err)
 		}
-		want := []string{
-			"OPENCODE_CONFIG_PROJECT_DISABLE=1",
-			"OPENCODE_CONFIG_DIR=/custom",
+		var cfgPath string
+		for _, kv := range env {
+			if val, ok := strings.CutPrefix(kv, "OPENCODE_CONFIG="); ok {
+				cfgPath = val
+			}
 		}
-		if !equalEnvs(env, want) {
-			t.Errorf("env = %v, want exactly %v", env, want)
+		if cfgPath == "" {
+			t.Fatalf("env = %v, want an OPENCODE_CONFIG entry: without instructions the deny list still needs the file", env)
 		}
-		// No instructions means no config file: TMPDIR stays empty.
+		data, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatalf("read config: %v", err)
+		}
+		var cfg struct {
+			Permissions  []v2PermissionRule `json:"permissions"`
+			Instructions []string           `json:"instructions"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			t.Fatalf("config json: %v", err)
+		}
+		if len(cfg.Permissions) == 0 {
+			t.Errorf("config = %s, want the deny list", data)
+		}
+		if cfg.Instructions != nil {
+			t.Errorf("instructions = %v, want none (omitempty keeps the file pure confinement)", cfg.Instructions)
+		}
+		// Exactly one file: the config, nothing else.
 		entries, err := os.ReadDir(tmp)
 		if err != nil {
 			t.Fatalf("read TMPDIR: %v", err)
 		}
-		if len(entries) != 0 {
-			t.Errorf("TMPDIR has %d entries, want none: %v", len(entries), entries)
+		if len(entries) != 1 {
+			t.Errorf("TMPDIR has %d entries, want the single config: %v", len(entries), entries)
 		}
 	})
 
@@ -227,23 +311,23 @@ func TestV2AgentSetup(t *testing.T) {
 				"OPENCODE_CONFIG_DIR=/custom",
 			},
 		}
-		pane, err := s.paneExportsForMajor(1)
+		pane, err := paneSetupForMajor(1, false, s, "")
 		if err != nil {
-			t.Fatalf("paneExportsForMajor(1): %v", err)
+			t.Fatalf("paneSetupForMajor(1): %v", err)
 		}
-		if want := s.paneExports(); pane != want {
-			t.Errorf("paneExportsForMajor(1) = %q, want paneExports() %q", pane, want)
+		if want := paneSetup(false, s); pane != want {
+			t.Errorf("paneSetupForMajor(1) = %q, want paneSetup() %q", pane, want)
 		}
-		// Pin the v1 mechanism so a paneExports change cannot slip past
+		// Pin the v1 mechanism so a paneSetup change cannot slip past
 		// the comparison: v1 keeps the legacy exports untranslated.
 		if !strings.Contains(pane, "OPENCODE_CONFIG_CONTENT=") {
-			t.Errorf("v1 pane export = %q, want legacy OPENCODE_CONFIG_CONTENT", pane)
+			t.Errorf("v1 pane line = %q, want legacy OPENCODE_CONFIG_CONTENT", pane)
 		}
 		if want := `OPENCODE_DISABLE_PROJECT_CONFIG='1'`; !strings.Contains(pane, want) {
-			t.Errorf("v1 pane export = %q, want untranslated legacy disable export %q", pane, want)
+			t.Errorf("v1 pane line = %q, want untranslated legacy disable export %q", pane, want)
 		}
 
-		local, err := s.localEnvForMajor(1)
+		local, err := s.localEnvForMajor(1, t.TempDir())
 		if err != nil {
 			t.Fatalf("localEnvForMajor(1): %v", err)
 		}
@@ -264,18 +348,18 @@ func TestV2AgentSetup(t *testing.T) {
 			Instructions: []string{"/home/secret/instructions.md"},
 			Env:          []string{"OPENCODE_CONFIG_DIR=/tmp/secret"},
 		}
-		_, err := s.paneExportsForMajor(3)
+		_, err := paneSetupForMajor(3, false, s, "")
 		if err == nil {
-			t.Fatal("paneExportsForMajor(3) succeeded, want error")
+			t.Fatal("paneSetupForMajor(3) succeeded, want error")
 		}
 		msg := err.Error()
-		if !strings.Contains(msg, "no config export defined") {
-			t.Errorf("pane error = %q, want to contain %q", msg, "no config export defined")
+		if !strings.Contains(msg, "no pane setup defined") {
+			t.Errorf("pane error = %q, want to contain %q", msg, "no pane setup defined")
 		}
 		if strings.Contains(msg, "/tmp") || strings.Contains(msg, "/home") {
 			t.Errorf("pane error = %q, must not leak absolute host path (FR-007)", msg)
 		}
-		_, err = s.localEnvForMajor(3)
+		_, err = s.localEnvForMajor(3, "")
 		if err == nil {
 			t.Fatal("localEnvForMajor(3) succeeded, want error")
 		}
@@ -289,14 +373,14 @@ func TestV2AgentSetup(t *testing.T) {
 	})
 }
 
-// TestWriteV2LocalConfig is the local config contract: the payload
-// lands in a temp file readable only by the owner, byte-for-byte, and
-// the verification the agent setup depends on passes for it.
-func TestWriteV2LocalConfig(t *testing.T) {
-	payload := []byte(`{"instructions":["do the thing"]}`)
-	path, err := writeV2LocalConfig(payload)
+// TestWriteV2DispatchConfig is the dispatch config contract: the payload
+// lands in a temp file readable only by the owner, byte-for-byte, and a
+// payload that fails verification leaves no file behind.
+func TestWriteV2DispatchConfig(t *testing.T) {
+	payload := []byte(`{"$schema":"https://opencode.ai/config.json","permissions":[` + v2DenyAllNeedle + `]}`)
+	path, err := writeV2DispatchConfig(payload, v2DenyAllNeedle)
 	if err != nil {
-		t.Fatalf("writeV2LocalConfig: %v", err)
+		t.Fatalf("writeV2DispatchConfig: %v", err)
 	}
 	defer os.Remove(path)
 	data, err := os.ReadFile(path)
@@ -318,46 +402,68 @@ func TestWriteV2LocalConfig(t *testing.T) {
 	}
 	t.Run("unwritable temp dir refuses", func(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
-		_, err := writeV2LocalConfig(payload)
+		_, err := writeV2DispatchConfig(payload, v2DenyAllNeedle)
 		if err == nil {
-			t.Fatal("writeV2LocalConfig succeeded with no temp dir; want a refusal")
+			t.Fatal("writeV2DispatchConfig succeeded with no temp dir; want a refusal")
 		}
 		if !strings.Contains(err.Error(), "create temp config") {
 			t.Errorf("refusal = %q; want it to name the temp config", err)
 		}
 	})
-}
-
-// TestVerifyV2LocalConfig is the verification contract: a config
-// carrying the instructions marker passes and one without it — or a
-// missing file — refuses without naming the path.
-func TestVerifyV2LocalConfig(t *testing.T) {
-	t.Run("config carrying instructions passes", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{"instructions":["x"]}`), 0o600); err != nil {
-			t.Fatalf("write: %v", err)
+	t.Run("payload without the needle refuses and leaves no file", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("TMPDIR", tmp)
+		bare := []byte(`{"$schema":"https://opencode.ai/config.json","permissions":[]}`)
+		_, err := writeV2DispatchConfig(bare, v2DenyAllNeedle)
+		if err == nil {
+			t.Fatal("writeV2DispatchConfig accepted a payload without the deny-all needle; want a refusal")
 		}
-		if err := verifyV2LocalConfig(path); err != nil {
-			t.Errorf("verifyV2LocalConfig = %v; want nil", err)
+		if want := "v2 config not verified"; !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal = %q; want it to name the verification (%q)", err, want)
+		}
+		if strings.Contains(err.Error(), tmp) {
+			t.Errorf("refusal = %q; must not leak the path (FR-007)", err)
+		}
+		entries, err := os.ReadDir(tmp)
+		if err != nil {
+			t.Fatalf("read TMPDIR: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("TMPDIR has %d entries after a failed verification, want none: %v", len(entries), entries)
 		}
 	})
-	t.Run("config without instructions refuses", func(t *testing.T) {
+}
+
+// TestVerifyV2DispatchConfig is the verification contract: a config
+// carrying the deny-all needle passes and one without it — or a missing
+// file — refuses without naming the path.
+func TestVerifyV2DispatchConfig(t *testing.T) {
+	t.Run("config carrying the needle passes", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(`{"other":[]}`), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(`{"permissions":[`+v2DenyAllNeedle+`]}`), 0o600); err != nil {
 			t.Fatalf("write: %v", err)
 		}
-		err := verifyV2LocalConfig(path)
+		if err := verifyV2DispatchConfig(path, v2DenyAllNeedle); err != nil {
+			t.Errorf("verifyV2DispatchConfig = %v; want nil", err)
+		}
+	})
+	t.Run("config without the needle refuses", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, []byte(`{"permissions":[]}`), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		err := verifyV2DispatchConfig(path, v2DenyAllNeedle)
 		if err == nil {
-			t.Fatal("verifyV2LocalConfig accepted a config without instructions; want a refusal")
+			t.Fatal("verifyV2DispatchConfig accepted a config without the needle; want a refusal")
 		}
 		if strings.Contains(err.Error(), path) {
 			t.Errorf("refusal = %q; must not leak the path (FR-007)", err)
 		}
 	})
 	t.Run("missing file refuses", func(t *testing.T) {
-		err := verifyV2LocalConfig(filepath.Join(t.TempDir(), "absent.json"))
+		err := verifyV2DispatchConfig(filepath.Join(t.TempDir(), "absent.json"), v2DenyAllNeedle)
 		if err == nil {
-			t.Fatal("verifyV2LocalConfig accepted a missing file; want a refusal")
+			t.Fatal("verifyV2DispatchConfig accepted a missing file; want a refusal")
 		}
 	})
 }

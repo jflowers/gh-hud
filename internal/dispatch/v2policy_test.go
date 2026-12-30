@@ -2,8 +2,9 @@
 // (task 2.2, FR-003, design D3): session, worktree, opencode_api and execute
 // are all denied, unknown tools fail closed, and the denies render into the
 // v2 permission payload alongside the path rules. The payload is the
-// security-critical artifact the pane setup writes and verifies before the
-// agent starts, and subagents inherit via the file (design D2).
+// security-critical artifact the hub writes outside the checkout and the
+// pane verifies before the agent starts, and subagents inherit via the
+// file (design D2).
 package dispatch
 
 import (
@@ -15,6 +16,21 @@ import (
 	"strings"
 	"testing"
 )
+
+// v2TestPayload builds the payload bytes the dispatch config file carries,
+// the same way v2DispatchConfigFile does minus the file write.
+func v2TestPayload(t *testing.T) []byte {
+	t.Helper()
+	rules, err := v2AllPermissionRulesForDir("")
+	if err != nil {
+		t.Fatalf("v2AllPermissionRulesForDir: %v", err)
+	}
+	payload, _, err := v2ConfigPayload(rules, nil)
+	if err != nil {
+		t.Fatalf("v2ConfigPayload: %v", err)
+	}
+	return payload
+}
 
 // TestV2ToolPolicy proves the v2 tool policy renders each new tool as denied,
 // that an unlisted tool is denied (fail closed), and that the composed payload
@@ -35,10 +51,7 @@ func TestV2ToolPolicy(t *testing.T) {
 	}
 
 	t.Run("each new v2 tool is denied", func(t *testing.T) {
-		payload, err := v2PermissionPayload()
-		if err != nil {
-			t.Fatalf("v2PermissionPayload: %v", err)
-		}
+		payload := v2TestPayload(t)
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &raw); err != nil {
 			t.Fatalf("payload json: %v", err)
@@ -99,10 +112,7 @@ func TestV2ToolPolicy(t *testing.T) {
 			}
 		}
 		// An unlisted tool must never have an allow rule in the payload.
-		payload, err := v2PermissionPayload()
-		if err != nil {
-			t.Fatalf("v2PermissionPayload: %v", err)
-		}
+		payload := v2TestPayload(t)
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &raw); err != nil {
 			t.Fatalf("payload json: %v", err)
@@ -123,10 +133,7 @@ func TestV2ToolPolicy(t *testing.T) {
 	})
 
 	t.Run("composed payload still contains path rules", func(t *testing.T) {
-		payload, err := v2PermissionPayload()
-		if err != nil {
-			t.Fatalf("v2PermissionPayload: %v", err)
-		}
+		payload := v2TestPayload(t)
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &raw); err != nil {
 			t.Fatalf("payload json: %v", err)
@@ -195,15 +202,12 @@ func TestV2ToolPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("v2AllPermissionRules composes correctly", func(t *testing.T) {
-		all, err := v2AllPermissionRules()
+	t.Run("v2AllPermissionRulesForDir composes the payload's order", func(t *testing.T) {
+		all, err := v2AllPermissionRulesForDir("")
 		if err != nil {
-			t.Fatalf("v2AllPermissionRules: %v", err)
+			t.Fatalf("v2AllPermissionRulesForDir: %v", err)
 		}
-		payload, err := v2PermissionPayload()
-		if err != nil {
-			t.Fatalf("v2PermissionPayload: %v", err)
-		}
+		payload := v2TestPayload(t)
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &raw); err != nil {
 			t.Fatalf("payload json: %v", err)
@@ -416,11 +420,11 @@ func TestV2SymlinkEscapeRules(t *testing.T) {
 		if want := "checkout could not be scanned"; !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal = %q; want it to name the scan failure", err)
 		}
-		// The refusal must propagate to the dispatch entry point: the
-		// export is what permissionExportForMajor(2) builds, so a
-		// looping root refuses the dispatch, not just the scan.
-		if _, err := v2PermissionExport(loop); !errors.Is(err, errV2Confinement) {
-			t.Errorf("v2PermissionExport refusal = %v; want it wrapped in errV2Confinement", err)
+		// The refusal must propagate to the dispatch entry point: the pane
+		// line is what paneSetupForMajor(2) builds, so a looping root
+		// refuses the dispatch, not just the scan.
+		if _, err := v2PaneSetup(false, agentSetup{}, loop); !errors.Is(err, errV2Confinement) {
+			t.Errorf("v2PaneSetup refusal = %v; want it wrapped in errV2Confinement", err)
 		}
 	})
 }

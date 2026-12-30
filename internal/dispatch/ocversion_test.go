@@ -355,9 +355,11 @@ func TestVersionAtUse_PinnedBinary(t *testing.T) {
 }
 
 // TestMajorFromProbe pins the pre-start probe reduction both local
-// launchers dispatch on (dispatchLocal, runOpencodeSupervisor): every
-// way a probe can fail to name a usable major keeps major 1, the
-// historical fallback, and a named major travels through unchanged.
+// launchers dispatch on (dispatchLocal, runOpencodeSupervisor): a named
+// major travels through unchanged — an unsupported one still reaches
+// supportedMajor — while every way a probe can fail to name a usable
+// major is an error, so the caller refuses the launch instead of
+// building a v1 shape that skips the v2 confinement gate (FR-007).
 func TestMajorFromProbe(t *testing.T) {
 	probeErr := errors.New("probe failed")
 	cases := []struct {
@@ -365,17 +367,28 @@ func TestMajorFromProbe(t *testing.T) {
 		out      string
 		probeErr error
 		want     int
+		wantErr  string
 	}{
-		{"named v2 major", "opencode 2.6.7\n", nil, 2},
-		{"named v1 major", "1.14.2\n", nil, 1},
-		{"named v3 major travels on for supportedMajor", "opencode 3.0.0\n", nil, 3},
-		{"probe error falls back to 1", "", probeErr, 1},
-		{"no version in output falls back to 1", "opencode: command failed\n", nil, 1},
+		{"named v2 major", "opencode 2.6.7\n", nil, 2, ""},
+		{"named v1 major", "1.14.2\n", nil, 1, ""},
+		{"named v3 major travels on for supportedMajor", "opencode 3.0.0\n", nil, 3, ""},
+		{"probe error refuses", "", probeErr, 0, "opencode version probe: probe failed"},
+		{"no version in output refuses", "opencode: command failed\n", nil, 0, "opencode version probe: named no version"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := majorFromProbe(tc.out, tc.probeErr); got != tc.want {
-				t.Errorf("majorFromProbe(%q, %v) = %d, want %d", tc.out, tc.probeErr, got, tc.want)
+			got, err := majorFromProbe(tc.out, tc.probeErr)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("majorFromProbe(%q, %v) = %d, %v; want %d, nil", tc.out, tc.probeErr, got, err, tc.want)
+				}
+				if got != tc.want {
+					t.Errorf("majorFromProbe(%q, %v) = %d, want %d", tc.out, tc.probeErr, got, tc.want)
+				}
+				return
+			}
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("majorFromProbe(%q, %v) = %d, %v; want error %q", tc.out, tc.probeErr, got, err, tc.wantErr)
 			}
 		})
 	}
