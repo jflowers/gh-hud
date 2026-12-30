@@ -1443,6 +1443,49 @@ func TestWindowExits_FollowerRefuses(t *testing.T) {
 // test never reads the machine's (constitution VI) — UTC and determined,
 // so no fallback flag and the arithmetic stays legible.
 
+// TestOpenObjectionWindows_ListsTheOpenHolds pins the read the
+// snapshot's windows ride (T033): only the holds still counting answer,
+// oldest opened first — the list is what still waits for the owner,
+// never the history the registry also keeps — and the answer is a copy,
+// so what a caller does to it never reaches the registry. Two holds
+// opened at the same instant order by id, so the list is deterministic
+// for every registry that can exist.
+func TestOpenObjectionWindows_ListsTheOpenHolds(t *testing.T) {
+	older := ObjectionWindow{
+		ID: "epicPlan|acme/app|1a2b3c4d", EpicRef: "acme/app#7", Repo: "acme/app", PlanHash: "1a2b3c4d",
+		OpenedAt:        time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC),
+		CountedDuration: 4 * time.Hour,
+		State:           WindowStateOpen,
+	}
+	newer := older
+	newer.ID, newer.EpicRef, newer.Repo, newer.PlanHash = "epicPlan|acme/lib|2b3c4d5e", "acme/lib#4", "acme/lib", "2b3c4d5e"
+	newer.OpenedAt = older.OpenedAt.Add(time.Hour)
+	settled := older
+	settled.ID, settled.EpicRef, settled.Repo, settled.PlanHash = "epicPlan|acme/old|3d4e5f6a", "acme/old#2", "acme/old", "3d4e5f6a"
+	settled.State = WindowStateApproved
+	settled.Decision = "approve by jay at 2026-12-30T10:00:00Z"
+	d := &Dispatcher{
+		objectionWindows: []ObjectionWindow{newer, settled, older},
+		delegationClock:  fixedClock{now: newer.OpenedAt},
+	}
+	got := d.OpenObjectionWindows()
+	if len(got) != 2 || got[0].ID != older.ID || got[1].ID != newer.ID {
+		t.Fatalf("OpenObjectionWindows = %+v, want the two open holds oldest first", got)
+	}
+	if got[0] != older || got[1] != newer {
+		t.Errorf("the holds came back changed: %+v", got)
+	}
+	// The answer is a copy: closing one through it never touches the registry.
+	got[0].State = WindowStateObjected
+	if w, ok := windowInStore(d, older.ID); !ok || w.State != WindowStateOpen {
+		t.Errorf("the registry's hold = %+v (found %v), want still open", w, ok)
+	}
+	// Empty answers nil, the shape every caller of an empty list reads.
+	if got := (&Dispatcher{}).OpenObjectionWindows(); got != nil {
+		t.Errorf("no registry = %+v, want nil", got)
+	}
+}
+
 // TestEvaluateObjectionWindows_AppliesTheElapsedPlan holds FR-013 whole:
 // a window whose counted time has run its duration with no objection
 // applies its plan on the tick that observes it, in one motion — the

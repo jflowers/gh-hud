@@ -643,6 +643,33 @@ message ObjectObjectionWindowRequest {
 
 message ObjectObjectionWindowResponse {}
 
+// ObjectionWindow is the wire form of dispatch.ObjectionWindow (specs/259):
+// the hold a delegated epic_plan sits in before it may apply. The record
+// rides whole — the same one the hub's state file keeps — so the state
+// words (dispatch.WindowState) and the id `gh-hud supervisor approve` and
+// `object` take cross unrenamed. The snapshot carries open windows alone;
+// a settled window's story is the decision log's (#1032).
+message ObjectionWindow {
+  string id = 1; // epicPlan|<repo>|<planHash>
+  string epic_ref = 2; // owner/repo#N
+  string repo = 3; // owner/name
+  string plan_hash = 4;
+  google.protobuf.Timestamp opened_at = 5;
+  // counted_duration is how long the window runs before the plan applies
+  // unopposed — the config's objection_window, default 4h — counted
+  // 08:00-20:00 in the owner's zone.
+  google.protobuf.Duration counted_duration = 6;
+  // state is open while it rides the snapshot: the words the state file
+  // and the supervisor CLI share (dispatch.WindowState).
+  string state = 7;
+  // tz_fallback_utc records that the count runs in UTC because the
+  // owner's zone could not be determined.
+  bool tz_fallback_utc = 8;
+  // decision records the owner's act once there was one; empty while the
+  // window only counts.
+  string decision = 9;
+}
+
 message WatchRequest {
   string session_id = 1;
 }
@@ -850,6 +877,12 @@ message Snapshot {
   // runs. The hub drops the repo once the RPC returns. Older hubs
   // never send it; older clients ignore it.
   repeated string wrapping_up_repos = 27;
+  // objection_windows are the open holds (specs/259): one per delegated
+  // epic_plan waiting out its counted hours, oldest opened first. Only
+  // open windows ride — what still needs your answer; a settled window
+  // is the decision log's (#1032) and the hub state's story. Older hubs
+  // never send it; older clients ignore it.
+  repeated ObjectionWindow objection_windows = 28;
 }
 
 message FetchResult {

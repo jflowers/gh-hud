@@ -466,6 +466,37 @@ func (d *Dispatcher) ObjectObjectionWindow(id, actor string) error {
 	return nil
 }
 
+// OpenObjectionWindows answers the open holds (specs/259, FR-010..012):
+// the windows still counting toward their CountedDuration, oldest opened
+// first, copied out under the registry's lock. The hub's publish reads it
+// for the snapshot's ObjectionWindows — the list `gh-hud supervisor
+// windows` and every client of the snapshot answers from — so a hold
+// that needs the owner's answer carries its whole record: the id approve
+// and object take, the epic, the plan, when it opened and how long it
+// runs. Settled windows stay in the registry and its durable file — and
+// an apply's settlement in the decision log (specs/258) — but never the
+// snapshot: the list is what still waits, bounded by the delegations in
+// flight, never the history. Reading asks for no ownership — a follower
+// answers its own registry, empty, its windows living in the owner's
+// process alone.
+func (d *Dispatcher) OpenObjectionWindows() []ObjectionWindow {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []ObjectionWindow
+	for _, w := range d.objectionWindows {
+		if w.State == WindowStateOpen {
+			out = append(out, w)
+		}
+	}
+	slices.SortFunc(out, func(a, b ObjectionWindow) int {
+		if c := a.OpenedAt.Compare(b.OpenedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
 // EvaluateObjectionWindows is the tick's half of the window (FR-013, spec
 // US3 #6): the pass every hub refresh runs over the open windows. A
 // window whose counted time has reached its CountedDuration with no

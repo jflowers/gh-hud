@@ -91,6 +91,14 @@ type Dispatcher interface {
 	// the log; a follower's tick answers nothing, its windows living in
 	// the owner's process alone.
 	EvaluateObjectionWindows() []string
+	// OpenObjectionWindows is the read half of the window (specs/259):
+	// the open holds, oldest opened first — what the snapshot's
+	// ObjectionWindows publishes at every pass, and `gh-hud supervisor
+	// windows` lists. Settled windows never ride it: their story is the
+	// decision log's (#1032) and the state file's. Reading asks for no
+	// ownership — a follower answers its own empty registry, its windows
+	// living in the owner's process alone.
+	OpenObjectionWindows() []dispatch.ObjectionWindow
 	Approve(id string) error
 	Reject(id string) error
 	// ExecuteCaseAction runs one action of a case's live escalation
@@ -542,6 +550,15 @@ type Snapshot struct {
 	// can disable their Wrap Up affordance meanwhile. Sorted; empty
 	// when none runs. Projected from the live markers at publish.
 	WrappingUp []string
+
+	// ObjectionWindows are the open holds (specs/259): one per delegated
+	// epic_plan waiting out its counted hours, oldest opened first; nil
+	// without a dispatcher. Projected from the dispatcher's registry at
+	// publish, like Cases and Queue — a hold that needs the owner's
+	// answer rides the snapshot whole, so `gh-hud supervisor windows`
+	// and the apps' clients read it without another ask. Only open
+	// windows ride; a settled one is the decision log's story (#1032).
+	ObjectionWindows []dispatch.ObjectionWindow
 
 	// ConfigWarnings are problems with config.toml that didn't stop it
 	// loading (config.Config.Warnings).
@@ -1176,10 +1193,12 @@ func (h *Hub) publish() {
 		cases      []dispatch.Case
 		alertCases []dispatch.Case
 		epics      []epic.Epic
+		windows    []dispatch.ObjectionWindow
 	)
 	if d := h.opts.Dispatcher; d != nil {
 		queue = d.Queue()
 		cases = d.Cases()
+		windows = d.OpenObjectionWindows()
 		// supervisor-claude-backend-FR-006: the epic, piece and finding
 		// items a Claude failure left waiting ride with the alerts only
 		// — they aren't cases the rules raised, so the snapshot's Cases
@@ -1210,6 +1229,7 @@ func (h *Hub) publish() {
 	h.snap.Stages = stages
 	h.snap.Plan, h.snap.Queue = plan, queue
 	h.snap.Cases, h.snap.Epics = cases, epics
+	h.snap.ObjectionWindows = windows
 	h.snap.WrappingUp = wrapping
 	snap := h.snap
 	h.mu.Unlock()
