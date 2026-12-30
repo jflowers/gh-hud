@@ -664,3 +664,334 @@ func TestObjectionWindowPersist_FollowerNeverWrites(t *testing.T) {
 		t.Errorf("%s exists, want none: a follower never writes the owner's state (FR-023)", delegationWindowsName)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// the brake's durability (T040, FR-019, FR-023, SC-012)
+//
+
+// assertDelegationPause pins the brake's file whole — content and mode — the
+// same read-back contract the ledgers hold: what a restart would load is what
+// the file says, so a persist that never ran, or wrote another shape, fails
+// here.
+func assertDelegationPause(t *testing.T, stateDir string, want delegationPauseRecord) {
+	t.Helper()
+	path := delegationPausePath(stateDir)
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	if got := st.Mode().Perm(); got != 0o600 {
+		t.Errorf("%s mode = %o, want 0600 (FR-023)", path, got)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var got delegationPauseRecord
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("%s doesn't parse: %v", path, err)
+	}
+	if got.Paused != want.Paused || !got.At.Equal(want.At) {
+		t.Errorf("pause = %s, want {paused:%t at:%v}", data, want.Paused, want.At)
+	}
+}
+
+// TestPauseDelegation_WritesTheBrakeDurable pins the write half of the
+// brake's durability (T040, FR-019, FR-023): a pull sets the flag the
+// refusal leg reads, stamps the moment off the injected Clock, and writes
+// {paused, at} whole through atomicfile, mode 0600. Delete the flag set and
+// the refusal assert fails; delete the persist and the read-back fails; move
+// the stamp off the Clock and the at assert fails.
+func TestPauseDelegation_WritesTheBrakeDurable(t *testing.T) {
+	t.Run("a pull writes {paused, at} whole", func(t *testing.T) {
+		pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		d := newTestDispatcher(t, "refuse")
+		d.delegationClock = fixedClock{now: pulled}
+		if refusal := d.delegatedPauseRefusal(); refusal != "" {
+			t.Fatalf("refusal before the pull = %q, want none", refusal)
+		}
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		assertDelegationPause(t, d.opts.StateDir, delegationPauseRecord{Paused: true, At: pulled})
+		if refusal := d.delegatedPauseRefusal(); refusal != delegationPausedReason {
+			t.Errorf("refusal after the pull = %q, want %q", refusal, delegationPausedReason)
+		}
+	})
+
+	t.Run("a second pull re-stamps the brake", func(t *testing.T) {
+		first := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		second := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+		d := newTestDispatcher(t, "refuse")
+		d.delegationClock = fixedClock{now: first}
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		d.delegationClock = fixedClock{now: second}
+		if err := d.PauseDelegation(); err != nil {
+			t.Fatalf("pause again: %v", err)
+		}
+		assertDelegationPause(t, d.opts.StateDir, delegationPauseRecord{Paused: true, At: second})
+	})
+}
+
+// TestPauseDelegation_SurvivesTheRestart holds SC-012 for the brake (FR-019,
+// spec Assumptions: a restart does not clear pause): a hub that stops paused
+// leaves {paused, at} on disk, and a hub that starts over the same state dir
+// boots the brake back — still held, pulled at the same instant — with the
+// refusal leg reading it. Delete the persist and the restarted hub boots
+// unpaused; delete the load and the flag never comes back. A record saying
+// paused:false boots unpaused: the file's word, never its existence, is what
+// holds the brake.
+func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{Root: t.TempDir(), Dirty: "refuse", StateDir: dir}
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	d1, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1.delegationClock = fixedClock{now: pulled}
+	if err := d1.PauseDelegation(); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	assertDelegationPause(t, dir, delegationPauseRecord{Paused: true, At: pulled})
+	d1.Close()
+
+	// The hub over the same state dir boots the brake back whole (SC-012):
+	// the restarted flag is the one that was left, and the guard reads it.
+	d2, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2.mu.Lock()
+	paused, at := d2.delegationPaused, d2.delegationPausedAt
+	d2.mu.Unlock()
+	if !paused || !at.Equal(pulled) {
+		t.Fatalf("the restarted hub = paused:%t at:%v, want the brake held at %v", paused, at, pulled)
+	}
+	if refusal := d2.delegatedPauseRefusal(); refusal != delegationPausedReason {
+		t.Errorf("refusal after the restart = %q, want %q: a restart never clears the brake", refusal, delegationPausedReason)
+	}
+	d2.Close()
+
+	// A record the owner's resume would leave — paused:false — boots
+	// unpaused: the load reads the record, never assumes the brake.
+	if err := os.WriteFile(delegationPausePath(dir),
+		[]byte(`{"paused":false,"at":"`+pulled.Format(time.RFC3339)+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d3, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d3.mu.Lock()
+	paused = d3.delegationPaused
+	d3.mu.Unlock()
+	if paused {
+		t.Error("paused = true over {paused:false}, want the record's word: only a paused record holds the brake")
+	}
+	d3.Close()
+}
+
+// TestPauseDelegation_AFailedWriteStillSetsTheBrakeAndReports pins the
+// failure stance the pull takes (SC-012's discipline, the record's stance):
+// when delegation_pause.json cannot be written, the brake still holds for the
+// running hub — the flag was set before the write and is never undone — and
+// the error comes back naming the file with its cause, so the owner learns a
+// restart would lose the pause. Only the restart loses what the file never
+// got.
+func TestPauseDelegation_AFailedWriteStillSetsTheBrakeAndReports(t *testing.T) {
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	d := newTestDispatcher(t, "refuse")
+	d.delegationClock = fixedClock{now: pulled}
+	// A directory where the pause file would be makes its write fail (the
+	// rename lands on a directory) — the same blockage the counters and
+	// windows failure tests use.
+	if err := os.Mkdir(delegationPausePath(d.opts.StateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := d.PauseDelegation()
+	if err == nil {
+		t.Fatalf("pause = nil, want the write to fail")
+	}
+	if !strings.Contains(err.Error(), delegationPauseName) {
+		t.Errorf("error = %v, want it to name %s", err, delegationPauseName)
+	}
+	if refusal := d.delegatedPauseRefusal(); refusal != delegationPausedReason {
+		t.Errorf("refusal after the failed write = %q, want %q: the brake holds whatever the disk did", refusal, delegationPausedReason)
+	}
+}
+
+// TestPauseDelegation_FollowerNeverPauses pins the ownership half of the
+// brake's write (FR-023's "when hub owns dispatch"): a second gh-hud on the
+// same state dir never took the lock, so its pull answers errFollower, sets
+// no flag in its own memory, and writes nothing — a follower must not reach a
+// file the owner would overwrite, nor brake a delegation it cannot apply.
+// Delete the guard and the follower's pull creates the file.
+func TestPauseDelegation_FollowerNeverPauses(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{Root: t.TempDir(), Dirty: "refuse", StateDir: dir}
+	owner, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := owner.Owner(); !ok {
+		t.Fatal("the first dispatcher does not own dispatch")
+	}
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	follower, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	follower.delegationClock = fixedClock{now: pulled}
+	if err := follower.PauseDelegation(); !errors.Is(err, errFollower) {
+		t.Fatalf("pause = %v, want errFollower: a follower never pulls the owner's brake", err)
+	}
+	follower.mu.Lock()
+	paused := follower.delegationPaused
+	follower.mu.Unlock()
+	if paused {
+		t.Error("the follower's flag = true, want none: a refused pull sets nothing")
+	}
+	if _, err := os.Stat(delegationPausePath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s exists, want none: a follower never writes the owner's state (FR-023)", delegationPauseName)
+	}
+}
+
+// TestParseDelegationPause_OnlyAPlainRecordLiftsTheBrake pins the parse's
+// strictness (the load's fail-closed stance, FR-019): the brake lifts only
+// on a record that plainly says paused:false; a record that never names
+// paused, bytes that don't parse, or an at that doesn't parse all refuse,
+// leaving the load to hold the brake. Pure on purpose — the discipline is
+// the seam, not the disk.
+func TestParseDelegationPause_OnlyAPlainRecordLiftsTheBrake(t *testing.T) {
+	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	held := `{"paused":true,"at":"` + pulled.Format(time.RFC3339) + `"}`
+	lifted := `{"paused":false,"at":"` + pulled.Format(time.RFC3339) + `"}`
+	for _, tc := range []struct {
+		desc string
+		data string
+		want delegationPauseRecord
+		err  bool
+	}{
+		{"a held brake round-trips", held, delegationPauseRecord{Paused: true, At: pulled}, false},
+		{"a lifted brake round-trips", lifted, delegationPauseRecord{At: pulled}, false},
+		{"a record that never says paused refuses", `{"at":"` + pulled.Format(time.RFC3339) + `"}`, delegationPauseRecord{}, true},
+		{"an empty record refuses", `{}`, delegationPauseRecord{}, true},
+		{"bytes that don't parse refuse", `{`, delegationPauseRecord{}, true},
+		{"an at that doesn't parse refuses", `{"paused":false,"at":"not-a-time"}`, delegationPauseRecord{}, true},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			got, err := parseDelegationPause([]byte(tc.data))
+			if tc.err {
+				if err == nil {
+					t.Fatalf("parse(%s) = %+v, nil, want the refusal", tc.data, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parse(%s): %v", tc.data, err)
+			}
+			if got.Paused != tc.want.Paused || !got.At.Equal(tc.want.At) {
+				t.Errorf("parse(%s) = %+v, want %+v", tc.data, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead pins the
+// one stance the brake takes that the ledgers don't (FR-019, spec
+// Assumptions): a hub boots unpaused only over a plain {paused:false}
+// record — or no file at all, a first run that logs nothing. A pause file
+// that cannot be read, or doesn't plainly say paused, boots the hub with the
+// brake held and a warning naming the file, because an unreadable pause read
+// as clear is a restart clearing the brake — exactly what the emergency
+// brake exists to prevent. Delete a fail-closed set and its case boots
+// unpaused.
+func TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead(t *testing.T) {
+	newOver := func(t *testing.T, dir string) (*Dispatcher, []string) {
+		t.Helper()
+		var logs []string
+		opts := Options{Root: t.TempDir(), Dirty: "refuse", StateDir: dir,
+			Logf: func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }}
+		d, err := New(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		return d, logs
+	}
+
+	t.Run("a first run over no file starts unpaused, quietly", func(t *testing.T) {
+		d, logs := newOver(t, t.TempDir())
+		d.mu.Lock()
+		paused := d.delegationPaused
+		d.mu.Unlock()
+		if paused {
+			t.Error("paused = true over no file, want a first run unpaused")
+		}
+		if len(logs) != 0 {
+			t.Errorf("logs = %q, want none: nothing was ever pulled, nothing went wrong", logs)
+		}
+	})
+
+	t.Run("a plain lifted record starts unpaused", func(t *testing.T) {
+		dir := t.TempDir()
+		lifted := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		if err := os.WriteFile(delegationPausePath(dir),
+			[]byte(`{"paused":false,"at":"`+lifted.Format(time.RFC3339)+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d, logs := newOver(t, dir)
+		d.mu.Lock()
+		paused, at := d.delegationPaused, d.delegationPausedAt
+		d.mu.Unlock()
+		if paused {
+			t.Error("paused = true over {paused:false}, want the record's word")
+		}
+		if !at.Equal(lifted) {
+			t.Errorf("at = %v, want the record whole: %v", at, lifted)
+		}
+		if len(logs) != 0 {
+			t.Errorf("logs = %q, want none: the record is what the load expects", logs)
+		}
+	})
+
+	t.Run("a record that doesn't parse holds the brake, with the warning", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(delegationPausePath(dir), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d, logs := newOver(t, dir)
+		d.mu.Lock()
+		paused := d.delegationPaused
+		d.mu.Unlock()
+		if !paused {
+			t.Error("paused = false over an unparsable record, want the brake held")
+		}
+		if len(logs) != 1 || !strings.Contains(logs[0], delegationPauseName) {
+			t.Errorf("logs = %q, want the one warning naming %s", logs, delegationPauseName)
+		}
+	})
+
+	t.Run("a record that cannot be read holds the brake, with the warning", func(t *testing.T) {
+		dir := t.TempDir()
+		// A directory where the pause file would be makes its read fail
+		// (the read lands on a directory) — the same blockage the
+		// failed-write tests use on the write end.
+		if err := os.Mkdir(delegationPausePath(dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		d, logs := newOver(t, dir)
+		d.mu.Lock()
+		paused := d.delegationPaused
+		d.mu.Unlock()
+		if !paused {
+			t.Error("paused = false over an unreadable record, want the brake held")
+		}
+		if len(logs) != 1 || !strings.Contains(logs[0], delegationPauseName) {
+			t.Errorf("logs = %q, want the one warning naming %s", logs, delegationPauseName)
+		}
+	})
+}

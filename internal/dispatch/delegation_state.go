@@ -96,21 +96,27 @@ func (d *Dispatcher) delegationZone() *time.Location {
 }
 
 // loadDelegationStateLocked is the boot pass over the delegated state:
-// the daily counters, the per-case stamps and the objection windows a
-// restart must not lose (FR-023, SC-012) come back before any pass can
-// act, so a hub that restarts mid-day keeps spending the same daily
-// budget, a case whose facts already applied once cannot apply again,
-// and a window that was open when the hub stopped is open when it
-// starts — its count continues from OpenedAt against the Clock, and its
-// exits answer exactly as they did. A file that isn't there is a first
-// run — the state starts empty — and one that doesn't parse keeps the
-// hub running on fresh in-memory state with the warning saying so: a
-// torn file must not block the hub's whole auto pass, and the loss is
-// bounded — the caps enforce from Phase 6, the day rolls over, and a
-// lost window fails closed, its plan waiting for the owner (the
-// decision log's skip-corrupt-visible stance). Loading only reads, so a
-// follower runs it too; New is the only caller, before the dispatcher
-// is shared.
+// the daily counters, the per-case stamps, the pause flag and the objection
+// windows a restart must not lose (FR-023, SC-012) come back before any pass
+// can act, so a hub that restarts mid-day keeps spending the same daily
+// budget, a case whose facts already applied once cannot apply again, a hub
+// that stopped paused starts paused — a restart never clears the brake
+// (FR-019, spec Assumptions) — and a window that was open when the hub
+// stopped is open when it starts — its count continues from OpenedAt against
+// the Clock, and its exits answer exactly as they did. A file that isn't
+// there is a first run — the state starts empty — and one that doesn't parse
+// keeps the hub running on fresh in-memory state with the warning saying so:
+// a torn file must not block the hub's whole auto pass, and the loss is
+// bounded — the caps enforce from Phase 6, the day rolls over, and a lost
+// window fails closed, its plan waiting for the owner (the decision log's
+// skip-corrupt-visible stance). The pause file takes the one stance the
+// ledgers don't, because its loss is the one loss nothing bounds: a pause
+// that cannot be read, or that doesn't plainly say paused:false, holds the
+// brake rather than lifting it — an unreadable pause read as clear is a
+// restart clearing the brake, exactly what the emergency brake exists to
+// prevent — until the owner's explicit resume (FR-021) rewrites the record.
+// Loading only reads, so a follower runs it too; New is the only caller,
+// before the dispatcher is shared.
 func (d *Dispatcher) loadDelegationStateLocked() {
 	if data, err := os.ReadFile(delegationCountersPath(d.o().StateDir)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -136,6 +142,18 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 			d.delegationStamps = stamps
 		}
 	}
+	if data, err := os.ReadFile(delegationPausePath(d.o().StateDir)); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			d.delegationPaused = true
+			d.logger()("dispatch: %s couldn't be read, so delegation stays paused: %v", delegationPauseName, err)
+		}
+	} else if pause, err := parseDelegationPause(data); err != nil {
+		d.delegationPaused = true
+		d.logger()("dispatch: %s doesn't parse, so delegation stays paused until the owner resumes: %v", delegationPauseName, err)
+	} else {
+		d.delegationPaused = pause.Paused
+		d.delegationPausedAt = pause.At
+	}
 	if data, err := os.ReadFile(delegationWindowsPath(d.o().StateDir)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			d.logger()("dispatch: %s couldn't be read, so the objection windows start from none: %v", delegationWindowsName, err)
@@ -148,6 +166,84 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 			d.objectionWindows = windows
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// the emergency brake's durable half (FR-019, FR-023, SC-012)
+//
+
+// delegationPauseRecord is delegation_pause.json's whole shape (data-model.md
+// Storage Layout, FR-023): {paused, at} — the emergency brake and the moment
+// it was pulled. Paused is ApplyGuard's flag (FR-019, FR-020): while true
+// every delegated kind behaves as non-delegated, and only the owner's
+// explicit resume (FR-021) — which writes this same record with
+// paused:false — lifts it. At is when the brake was pulled, read off the
+// injected Clock (constitution VI) and kept through a restart, so the record
+// a hub boots from is the record the pull wrote (SC-012). The field names are
+// the durable contract: an operator reading the file, or a later hub loading
+// it, sees exactly the words the data model fixed.
+type delegationPauseRecord struct {
+	// Paused is the ApplyGuard's emergency brake: true while every
+	// delegated kind must behave as non-delegated (FR-019).
+	Paused bool `json:"paused"`
+	// At is when the brake was pulled — or, once resume writes it, when it
+	// was lifted — stamped off the injected Clock.
+	At time.Time `json:"at"`
+}
+
+// parseDelegationPause reads the brake's record with the strictness its
+// fail-closed stance needs: the load holds the brake on anything it cannot
+// read (FR-019, spec Assumptions), so the parse must refuse a record that
+// never says paused at all — {} or an at with no paused beside it — rather
+// than letting the field's zero value read as an unpaused hub. A record that
+// names paused plainly and parses whole is the record: the flag governs, and
+// anything else — a name it lacks, bytes that don't parse, an at that
+// doesn't — is a held brake, never a lifted one. Pure on purpose: the
+// discipline is what the table test pins, and the load seam stays a
+// read-and-assign like its siblings.
+func parseDelegationPause(data []byte) (delegationPauseRecord, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return delegationPauseRecord{}, fmt.Errorf("the record doesn't parse: %w", err)
+	}
+	if _, ok := raw["paused"]; !ok {
+		return delegationPauseRecord{}, errors.New("the record doesn't say paused")
+	}
+	var pause delegationPauseRecord
+	if err := json.Unmarshal(data, &pause); err != nil {
+		return delegationPauseRecord{}, fmt.Errorf("the record doesn't parse: %w", err)
+	}
+	return pause, nil
+}
+
+// PauseDelegation is FR-019's emergency brake: the owner act that stops all
+// delegation at once. The flag it sets makes every delegated kind behave as
+// non-delegated — delegatedPauseRefusal (delegation.go) refuses every
+// delegated apply before any other guard leg runs, so council agreement
+// applies nothing (FR-020) and every case waits for the owner — and it is
+// durable: written whole to delegation_pause.json as {paused: true, at: the
+// moment the brake was pulled, read off the injected Clock (constitution
+// VI)} through atomicfile — temp file then rename, mode 0600 — under d.mu
+// (FR-023), and loaded back at New (loadDelegationStateLocked), so a restart
+// never clears it: only the owner's explicit resume (FR-021) lifts a brake a
+// pull set (spec Assumptions). Pulling an already-paused delegation re-pulls
+// the brake — the flag stays true and at moves to the newest pull, the same
+// record a fresh pull writes. The flag is set before the write and never
+// undone by its failure — the brake must hold for the running hub whatever
+// the disk did — so the returned error is the persist alone, its cause kept:
+// it says a restart would lose the pause, not that the pause failed. A
+// follower answers errFollower and writes nothing: its process cannot apply
+// a delegation, and a file it wrote would be one the owner overwrites. The
+// supervisor pause command reaches this through the hub.
+func (d *Dispatcher) PauseDelegation() error {
+	if !d.owns() {
+		return d.followerErr()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.delegationPaused = true
+	d.delegationPausedAt = d.windowClock().Now()
+	return d.saveDelegationPauseLocked()
 }
 
 // recordDelegatedApplyLocked is the persist half of every delegated
@@ -225,6 +321,24 @@ func (d *Dispatcher) saveDelegationStampsLocked() error {
 	}
 	if err := atomicfile.Write(delegationCasesPath(d.o().StateDir), data); err != nil {
 		return fmt.Errorf("write %s: %w", delegationCasesName, err)
+	}
+	return nil
+}
+
+// saveDelegationPauseLocked rewrites the brake's record whole through
+// atomicfile — temp file then rename, mode 0600 (FR-023) — cause preserved
+// like the ledgers above. The caller never undoes the flag on failure: the
+// returned error reports the file alone, and the brake the memory holds
+// governs the running hub until a restart loses what the file never got
+// (SC-012). Caller holds d.mu.
+func (d *Dispatcher) saveDelegationPauseLocked() error {
+	rec := delegationPauseRecord{Paused: d.delegationPaused, At: d.delegationPausedAt}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", delegationPauseName, err)
+	}
+	if err := atomicfile.Write(delegationPausePath(d.o().StateDir), data); err != nil {
+		return fmt.Errorf("write %s: %w", delegationPauseName, err)
 	}
 	return nil
 }
