@@ -1313,8 +1313,12 @@ machine's herdr answered), and the Agents tab lists the versions on its own line
 (`local opencode 1.14.2 · lap1 opencode 2.0.0 · lap2 opencode ?`, `?` =
 not known yet or opencode didn't answer). A worker's version is asked in
 the same ssh round trip as its checkout scan, the hub's with a local
-`opencode --version`, at most every 5 minutes each. Each run records the
-version its machine had when it started; the run view shows it, and
+`opencode --version`, at most every 5 minutes each. Sessions and exports
+parse per version — v1 and v2 both, keyed by machine and user so two
+users sharing a host can run different majors — and a read whose shape
+neither parser knows, or whose version probe fails, is judged unknown
+with its reason, never ok. Each run records the version its machine had
+when it started; the run view shows it, and
 `gh-hud status` / `gh-hud runs --json` and the hub API carry both.
 
 `9` opens the Workspaces tab (its count is the number of ready
