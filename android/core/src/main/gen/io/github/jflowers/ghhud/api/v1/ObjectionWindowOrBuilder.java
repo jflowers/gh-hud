@@ -170,4 +170,71 @@ public interface ObjectionWindowOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDecisionBytes();
+
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   * @return Whether the bankedCount field is set.
+   */
+  boolean hasBankedCount();
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   * @return The bankedCount.
+   */
+  com.google.protobuf.Duration getBankedCount();
+
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   * @return Whether the countFrom field is set.
+   */
+  boolean hasCountFrom();
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   * @return The countFrom.
+   */
+  com.google.protobuf.Timestamp getCountFrom();
+
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   * @return Whether the frozenAt field is set.
+   */
+  boolean hasFrozenAt();
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   * @return The frozenAt.
+   */
+  com.google.protobuf.Timestamp getFrozenAt();
 }

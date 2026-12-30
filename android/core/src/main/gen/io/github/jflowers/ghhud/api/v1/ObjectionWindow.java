@@ -589,6 +589,232 @@ public  final class ObjectionWindow extends
 
   }
 
+  public static final int BANKED_COUNT_FIELD_NUMBER = 10;
+  private com.google.protobuf.Duration bankedCount_;
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   */
+  @java.lang.Override
+  public boolean hasBankedCount() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Duration getBankedCount() {
+    return bankedCount_ == null ? com.google.protobuf.Duration.getDefaultInstance() : bankedCount_;
+  }
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   */
+  private void setBankedCount(com.google.protobuf.Duration value) {
+    java.util.Objects.requireNonNull(value);
+    bankedCount_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeBankedCount(com.google.protobuf.Duration value) {
+    java.util.Objects.requireNonNull(value);
+    if (bankedCount_ != null &&
+        bankedCount_ != com.google.protobuf.Duration.getDefaultInstance()) {
+      bankedCount_ =
+        com.google.protobuf.Duration.newBuilder(bankedCount_).mergeFrom(value).buildPartial();
+    } else {
+      bankedCount_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * banked_count is the counted time the window had banked when
+   * delegation's emergency brake froze it: the whole count while it
+   * stands frozen, the head start once the owner resumed (FR-020).
+   * Zero while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+   */
+  private void clearBankedCount() {
+    bankedCount_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int COUNT_FROM_FIELD_NUMBER = 11;
+  private com.google.protobuf.Timestamp countFrom_;
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   */
+  @java.lang.Override
+  public boolean hasCountFrom() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getCountFrom() {
+    return countFrom_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : countFrom_;
+  }
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   */
+  private void setCountFrom(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    countFrom_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeCountFrom(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (countFrom_ != null &&
+        countFrom_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      countFrom_ =
+        com.google.protobuf.Timestamp.newBuilder(countFrom_).mergeFrom(value).buildPartial();
+    } else {
+      countFrom_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * count_from is the instant the count resumes from after a freeze
+   * lifted; unset while the window never froze.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+   */
+  private void clearCountFrom() {
+    countFrom_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
+  }
+
+  public static final int FROZEN_AT_FIELD_NUMBER = 12;
+  private com.google.protobuf.Timestamp frozenAt_;
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   */
+  @java.lang.Override
+  public boolean hasFrozenAt() {
+    return ((bitField0_ & 0x00000010) != 0);
+  }
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   */
+  @java.lang.Override
+  public com.google.protobuf.Timestamp getFrozenAt() {
+    return frozenAt_ == null ? com.google.protobuf.Timestamp.getDefaultInstance() : frozenAt_;
+  }
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   */
+  private void setFrozenAt(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    frozenAt_ = value;
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeFrozenAt(com.google.protobuf.Timestamp value) {
+    java.util.Objects.requireNonNull(value);
+    if (frozenAt_ != null &&
+        frozenAt_ != com.google.protobuf.Timestamp.getDefaultInstance()) {
+      frozenAt_ =
+        com.google.protobuf.Timestamp.newBuilder(frozenAt_).mergeFrom(value).buildPartial();
+    } else {
+      frozenAt_ = value;
+    }
+    bitField0_ |= 0x00000010;
+  }
+  /**
+   * <pre>
+   * frozen_at is the instant the brake froze this window; set exactly
+   * while it stands frozen — state stays open. Unset while not frozen.
+   * </pre>
+   *
+   * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+   */
+  private void clearFrozenAt() {
+    frozenAt_ = null;
+    bitField0_ = (bitField0_ & ~0x00000010);
+  }
+
   public static io.github.jflowers.ghhud.api.v1.ObjectionWindow parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1272,6 +1498,249 @@ public  final class ObjectionWindow extends
       return this;
     }
 
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    @java.lang.Override
+    public boolean hasBankedCount() {
+      return instance.hasBankedCount();
+    }
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Duration getBankedCount() {
+      return instance.getBankedCount();
+    }
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    public Builder setBankedCount(com.google.protobuf.Duration value) {
+      copyOnWrite();
+      instance.setBankedCount(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    public Builder setBankedCount(
+        com.google.protobuf.Duration.Builder builderForValue) {
+      copyOnWrite();
+      instance.setBankedCount(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    public Builder mergeBankedCount(com.google.protobuf.Duration value) {
+      copyOnWrite();
+      instance.mergeBankedCount(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];</code>
+     */
+    public Builder clearBankedCount() {  copyOnWrite();
+      instance.clearBankedCount();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    @java.lang.Override
+    public boolean hasCountFrom() {
+      return instance.hasCountFrom();
+    }
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getCountFrom() {
+      return instance.getCountFrom();
+    }
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    public Builder setCountFrom(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setCountFrom(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    public Builder setCountFrom(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCountFrom(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    public Builder mergeCountFrom(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeCountFrom(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];</code>
+     */
+    public Builder clearCountFrom() {  copyOnWrite();
+      instance.clearCountFrom();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    @java.lang.Override
+    public boolean hasFrozenAt() {
+      return instance.hasFrozenAt();
+    }
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    @java.lang.Override
+    public com.google.protobuf.Timestamp getFrozenAt() {
+      return instance.getFrozenAt();
+    }
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    public Builder setFrozenAt(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.setFrozenAt(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    public Builder setFrozenAt(
+        com.google.protobuf.Timestamp.Builder builderForValue) {
+      copyOnWrite();
+      instance.setFrozenAt(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    public Builder mergeFrozenAt(com.google.protobuf.Timestamp value) {
+      copyOnWrite();
+      instance.mergeFrozenAt(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * </pre>
+     *
+     * <code>.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];</code>
+     */
+    public Builder clearFrozenAt() {  copyOnWrite();
+      instance.clearFrozenAt();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.ObjectionWindow)
   }
   @java.lang.Override
@@ -1298,10 +1767,14 @@ public  final class ObjectionWindow extends
             "state_",
             "tzFallbackUtc_",
             "decision_",
+            "bankedCount_",
+            "countFrom_",
+            "frozenAt_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0208\b\u0007\t\u0208";
+              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u1009\u0000\u0006\u1009\u0001\u0007\u0208\b\u0007\t\u0208\n\u1009" +
+              "\u0002\u000b\u1009\u0003\f\u1009\u0004";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

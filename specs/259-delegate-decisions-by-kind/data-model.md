@@ -69,6 +69,9 @@ Time-bounded hold for `epic_plan`.
 | `countedDuration` | `time.Duration` | Default 4h counted |
 | `state` | `WindowState` | `open` `elapsed` `approved` `objected` |
 | `tzFallbackUTC` | `bool` | True when owner TZ undetermined, fell back to UTC |
+| `bankedCount` | `time.Duration` | Counted time banked at the pause (FR-020): the count while frozen, the head start after resume. Omitted while never frozen |
+| `countFrom` | `time.Time` | Anchor the count resumes from after a freeze lifted (the lift instant). Omitted until a resume |
+| `frozenAt` | `time.Time` | The freeze instant; set exactly while frozen — `state` stays `open`. Omitted while not frozen |
 | `decision` | `string` | `approve` or `object` + actor + timestamp |
 
 **State transitions**:
@@ -77,7 +80,7 @@ Time-bounded hold for `epic_plan`.
 open ──approve──► approved ──► applied
 open ──object──►  objected ──► closed (not applied)
 open ──elapsed(4h counted, no objection)──► elapsed ──► applied
-paused: open ──► frozen (count stops) ──resume──► open
+paused: open ──► frozen (count stops; state stays open) ──resume──► open
 ```
 
 **Counting rule**: Only hours 08:00–20:00 local advance

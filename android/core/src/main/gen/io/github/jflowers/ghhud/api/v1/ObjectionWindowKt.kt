@@ -282,6 +282,138 @@ public object ObjectionWindowKt {
     public fun clearDecision() {
       _builder.clearDecision()
     }
+
+    /**
+     * ```
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];`
+     */
+    public var bankedCount: com.google.protobuf.Duration
+      @kotlin.jvm.JvmName("getBankedCount")
+        get() = _builder.bankedCount
+      @kotlin.jvm.JvmName("setBankedCount")
+        set(value) {
+        _builder.bankedCount = value
+      }
+    /**
+     * ```
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];`
+     */
+    public fun clearBankedCount() {
+      _builder.clearBankedCount()
+    }
+    /**
+     * ```
+     * banked_count is the counted time the window had banked when
+     * delegation's emergency brake froze it: the whole count while it
+     * stands frozen, the head start once the owner resumed (FR-020).
+     * Zero while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Duration banked_count = 10 [json_name = "bankedCount"];`
+     * @return Whether the bankedCount field is set.
+     */
+    public fun hasBankedCount(): kotlin.Boolean {
+      return _builder.hasBankedCount()
+    }
+
+    public val ObjectionWindowKt.Dsl.bankedCountOrNull: com.google.protobuf.Duration?
+      get() = _builder.bankedCountOrNull
+
+    /**
+     * ```
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];`
+     */
+    public var countFrom: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getCountFrom")
+        get() = _builder.countFrom
+      @kotlin.jvm.JvmName("setCountFrom")
+        set(value) {
+        _builder.countFrom = value
+      }
+    /**
+     * ```
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];`
+     */
+    public fun clearCountFrom() {
+      _builder.clearCountFrom()
+    }
+    /**
+     * ```
+     * count_from is the instant the count resumes from after a freeze
+     * lifted; unset while the window never froze.
+     * ```
+     *
+     * `.google.protobuf.Timestamp count_from = 11 [json_name = "countFrom"];`
+     * @return Whether the countFrom field is set.
+     */
+    public fun hasCountFrom(): kotlin.Boolean {
+      return _builder.hasCountFrom()
+    }
+
+    public val ObjectionWindowKt.Dsl.countFromOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.countFromOrNull
+
+    /**
+     * ```
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * ```
+     *
+     * `.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];`
+     */
+    public var frozenAt: com.google.protobuf.Timestamp
+      @kotlin.jvm.JvmName("getFrozenAt")
+        get() = _builder.frozenAt
+      @kotlin.jvm.JvmName("setFrozenAt")
+        set(value) {
+        _builder.frozenAt = value
+      }
+    /**
+     * ```
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * ```
+     *
+     * `.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];`
+     */
+    public fun clearFrozenAt() {
+      _builder.clearFrozenAt()
+    }
+    /**
+     * ```
+     * frozen_at is the instant the brake froze this window; set exactly
+     * while it stands frozen — state stays open. Unset while not frozen.
+     * ```
+     *
+     * `.google.protobuf.Timestamp frozen_at = 12 [json_name = "frozenAt"];`
+     * @return Whether the frozenAt field is set.
+     */
+    public fun hasFrozenAt(): kotlin.Boolean {
+      return _builder.hasFrozenAt()
+    }
+
+    public val ObjectionWindowKt.Dsl.frozenAtOrNull: com.google.protobuf.Timestamp?
+      get() = _builder.frozenAtOrNull
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.ObjectionWindow.copy(block: `io.github.jflowers.ghhud.api.v1`.ObjectionWindowKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.ObjectionWindow =
@@ -292,4 +424,13 @@ public val io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder.openedAtOrNu
 
 public val io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder.countedDurationOrNull: com.google.protobuf.Duration?
   get() = if (hasCountedDuration()) getCountedDuration() else null
+
+public val io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder.bankedCountOrNull: com.google.protobuf.Duration?
+  get() = if (hasBankedCount()) getBankedCount() else null
+
+public val io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder.countFromOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasCountFrom()) getCountFrom() else null
+
+public val io.github.jflowers.ghhud.api.v1.ObjectionWindowOrBuilder.frozenAtOrNull: com.google.protobuf.Timestamp?
+  get() = if (hasFrozenAt()) getFrozenAt() else null
 

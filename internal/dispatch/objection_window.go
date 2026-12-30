@@ -94,6 +94,28 @@ type ObjectionWindow struct {
 	// zone — and the fallback stays in the record so it remains
 	// auditable.
 	TZFallbackUTC bool `json:"tz_fallback_utc"`
+	// BankedCount is the counted time the window had banked when
+	// delegation's emergency brake froze it (FR-020): zero while the
+	// window never froze, the whole count while it stands frozen —
+	// countedElapsed answers the bank alone — and the head start the
+	// live count adds to once the owner resumed, so the paused hours
+	// never re-count and the count continues where the freeze stopped
+	// it (data-model.md ObjectionWindow.state's paused transition).
+	BankedCount time.Duration `json:"banked_count,omitempty"`
+	// CountFrom is the anchor the count measures from once a freeze
+	// lifted: the instant the brake came off, so [CountFrom, the
+	// tick) is the only span the resumed count measures. Nil while
+	// the window never froze — OpenedAt is the anchor then
+	// (windowAnchor).
+	CountFrom *time.Time `json:"count_from,omitempty"`
+	// FrozenAt is the instant the brake froze this window: non-nil
+	// exactly while it stands frozen, nil again once a resume's first
+	// evaluation lifted the freeze — and never set at all for a
+	// window no brake caught. It is the window's own record of the
+	// freeze, not the brake's: delegation_pause.json holds the
+	// brake's latest instant, and a window frozen across a re-pull
+	// keeps the instant that froze it.
+	FrozenAt *time.Time `json:"frozen_at,omitempty"`
 	// Decision records the owner's act once there was one: approve
 	// or object, with the actor and the timestamp (FR-012, FR-013).
 	// Empty while the window only counts.
@@ -511,17 +533,26 @@ func (d *Dispatcher) OpenObjectionWindows() []ObjectionWindow {
 // window and the settlement commit together — the same motion
 // ApproveObjectionWindow makes — and a guard that refuses leaves every
 // record untouched and the window open, fail closed: the next refresh
-// evaluates it again, and the owner's object stays the way out. The
-// flip is durable before the settle is taken, the same windows write
+// evaluates it again, and the owner's object stays the way out. While
+// delegation's brake holds (FR-019, FR-020), each open window freezes
+// at the brake's instant before the walk reads it
+// (syncWindowFreezeLocked): the count banks and stands still, and a
+// window whose banked count has met its duration does not apply — the
+// apply is a delegated act, and the brake refuses every delegated act —
+// so the tick answers the line that says it waits for the owner's
+// resume, one per refresh, and the first evaluation after the resume
+// applies. The flip is durable before the settle is taken, the same
+// windows write
 // the approve exit makes (FR-023), so a restart never re-applies a plan
 // whose window already elapsed. A window the owner objected to never
 // applies (FR-013): its state is past open, and the walk reads open
 // windows alone. The elapse is not the owner's act, so the window's
 // Decision stays empty — the state itself is the record. It answers one
-// line per window that elapsed — the apply it made, or the refusal that
-// left it open — for the hub's log, and nothing for the windows still
-// counting. The return is nil for a follower, which never writes the
-// owner's state: the windows live in the owner's process alone.
+// line per window that elapsed — the apply it made, the refusal that
+// left it open, or the brake's hold that waits for the resume — for the
+// hub's log, and nothing for the windows still counting. The return is
+// nil for a follower, which never writes the owner's state: the windows
+// live in the owner's process alone.
 func (d *Dispatcher) EvaluateObjectionWindows() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -537,7 +568,15 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 		if w.State != WindowStateOpen {
 			continue
 		}
+		d.syncWindowFreezeLocked(w)
 		if d.countedElapsed(w) < w.CountedDuration {
+			continue
+		}
+		if d.delegationPaused {
+			// The brake holds: the apply is a delegated act, and the
+			// brake refuses every delegated act (FR-019) — the window
+			// stays open, saying it waits, so the owner sees the hold.
+			msgs = append(msgs, fmt.Sprintf("objection window %s reached its counted duration but delegation is paused: it applies when the owner resumes", w.ID))
 			continue
 		}
 		if err := d.approveEpicLocked(w.EpicRef, w.PlanHash); err != nil {
@@ -550,6 +589,75 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 		msgs = append(msgs, fmt.Sprintf("applied %s's plan %s: objection window %s elapsed with no objection", w.EpicRef, w.PlanHash, w.ID))
 	}
 	return msgs
+}
+
+// syncWindowFreezeLocked moves an open window across the brake's edge
+// (FR-020): the freeze and the thaw, each observed by the tick, never a
+// timer's. A window the brake finds counting banks its counted time at
+// the brake's instant — BankedCount adds what [the anchor, the brake)
+// counted to the bank it already holds, so a window frozen twice, a
+// pause a week after the first, keeps every cycle's hours, and FrozenAt
+// takes the instant itself — and the count stands there for as long as
+// the brake holds: countedElapsed answers the bank whole, so the paused
+// hours advance nothing. A window the first unpaused tick finds frozen
+// resumes where it froze: CountFrom anchors the count at the lift — the
+// delegationPausedAt the owner's resume wrote (FR-021), the tick's own
+// reading for a record without a usable one — so the frozen interval
+// never re-counts and the next counted hour is the first one after the
+// lift. Both moves persist whole (FR-023), under the same d.mu the tick
+// holds: a restart loads a window frozen exactly as the brake left it,
+// and the brake's own record being durable, the pair re-derives the
+// same bank — the freeze is idempotent, so a tick that already froze,
+// and a hub that rebooted into the same pause, bank the same hours. The
+// brake is observed, never interrupting: a pause no tick saw — pulled
+// and lifted between two refreshes — froze nothing, and its hours count
+// like any others, the same granularity the elapse itself has (FR-013:
+// the evaluation that observes it). Only open windows move; the walk
+// reads them alone, and a settled window is past freezing exactly as it
+// is past applying. d.mu is held.
+func (d *Dispatcher) syncWindowFreezeLocked(w *ObjectionWindow) {
+	if d.delegationPaused {
+		if w.FrozenAt != nil {
+			return // already frozen: the bank stands
+		}
+		brake := d.delegationPausedAt
+		if brake.IsZero() {
+			// A brake pulled without its stamp — a flag a test set by
+			// hand, a record that lost its at — still freezes, off the
+			// tick's own clock.
+			brake = d.windowClock().Now()
+		}
+		loc, _ := d.windowZone()
+		w.BankedCount += countedBetween(windowAnchor(w), brake, loc)
+		w.FrozenAt = &brake
+		d.persistObjectionWindowsLocked()
+		return
+	}
+	if w.FrozenAt == nil {
+		return // in step with the brake: counting, never frozen
+	}
+	lift := d.delegationPausedAt
+	if !lift.After(*w.FrozenAt) {
+		// No lift the window can use — a resume that stamped nothing,
+		// or one older than the freeze — so counting resumes from this
+		// tick rather than an instant the record cannot vouch for.
+		lift = d.windowClock().Now()
+	}
+	w.CountFrom = &lift
+	w.FrozenAt = nil
+	d.persistObjectionWindowsLocked()
+}
+
+// windowAnchor is where the window's live count measures from: OpenedAt,
+// or — once a freeze has lifted — CountFrom, the instant the brake came
+// off. The freeze banks against the same anchor the live count measures,
+// so the two can never disagree about where a segment began and
+// double-count or drop an hour between them.
+func windowAnchor(w *ObjectionWindow) time.Time {
+	if w.CountFrom != nil {
+		return *w.CountFrom
+	}
+	return w.OpenedAt
 }
 
 // recordWindowSettlementLocked settles a window's apply into the durable
@@ -603,19 +711,26 @@ const (
 )
 
 // countedElapsed reports how much of the window's life has counted toward
-// its CountedDuration (FR-010): the measure of [OpenedAt, the Clock's
-// per-tick reading) that falls inside local hours 08:00–20:00 — time
-// outside that range does not advance the window (spec US3 #2, SC-006).
-// Each evaluation resolves the owner's zone through the TzLoader and the
-// instant through the Clock, so a test pins both instead of waiting out a
-// wall (constitution VI); no timer goroutine drives the count — the hub's
-// existing refresh calls it per tick, reusing the polling budget (R-07).
-// A zone that could not be determined counts in UTC and sets the window's
-// TZFallbackUTC: counting proceeds — the window must not stall on a
-// missing zone — and the fallback stays in the record, auditable
-// (data-model.md ObjectionWindow.tzFallbackUTC, R-07). Once set the flag
-// is never cleared: a window that counted hours under UTC keeps saying so
-// even after a later evaluation's zone resolved. The measure is raw, not
+// its CountedDuration (FR-010): the bank a freeze left behind
+// (BankedCount, zero while the window never froze) plus the measure of
+// [the anchor, the Clock's per-tick reading) that falls inside local
+// hours 08:00–20:00 — time outside that range does not advance the window
+// (spec US3 #2, SC-006), the anchor being OpenedAt, or CountFrom once a
+// freeze lifted (windowAnchor), so the frozen interval never re-counts.
+// While the brake holds the window frozen — FrozenAt non-nil — the bank
+// is the whole answer and the Clock's reading advances nothing (FR-020,
+// syncWindowFreezeLocked): the count stops with the brake and resumes
+// where it stopped, never from the wall. Each evaluation resolves the
+// owner's zone through the TzLoader and the instant through the Clock, so
+// a test pins both instead of waiting out a wall (constitution VI); no
+// timer goroutine drives the count — the hub's existing refresh calls it
+// per tick, reusing the polling budget (R-07). A zone that could not be
+// determined counts in UTC and sets the window's TZFallbackUTC: counting
+// proceeds — the window must not stall on a missing zone — and the
+// fallback stays in the record, auditable (data-model.md
+// ObjectionWindow.tzFallbackUTC, R-07). Once set the flag is never
+// cleared: a window that counted hours under UTC keeps saying so even
+// after a later evaluation's zone resolved. The measure is raw, not
 // clamped to CountedDuration — the caller's compare decides the window
 // has elapsed (FR-013, T031) — and a nil window counts nothing: there is
 // no record to measure, and a zero count leaves the plan with the owner.
@@ -627,7 +742,12 @@ func (d *Dispatcher) countedElapsed(w *ObjectionWindow) time.Duration {
 	if fallbackUTC {
 		w.TZFallbackUTC = true
 	}
-	return countedBetween(w.OpenedAt, d.windowClock().In(loc), loc)
+	if w.FrozenAt != nil {
+		// The brake holds: the bank is the count (FR-020) — the paused
+		// hours advance nothing, whatever the Clock says.
+		return w.BankedCount
+	}
+	return w.BankedCount + countedBetween(windowAnchor(w), d.windowClock().In(loc), loc)
 }
 
 // countedBetween measures how much of [start, end) counts: the time whose
