@@ -2241,7 +2241,10 @@ public  final class Epic extends
    * pipeline: the pipeline its pieces run under, and pipeline_reason why
    * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
    * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * gh-hud epic list and the Plan tab. The label choice reads no
+   * repo; the org fallback resolves from the epic issue's own repo, a
+   * stand-in: a piece of a cross-org epic runs its own repo's choice,
+   * on its plan row and run record. Both empty for a choice that
    * failed: the plan's rows and the runner-unavailable alert say why.
    * </pre>
    *
@@ -2257,7 +2260,10 @@ public  final class Epic extends
    * pipeline: the pipeline its pieces run under, and pipeline_reason why
    * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
    * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * gh-hud epic list and the Plan tab. The label choice reads no
+   * repo; the org fallback resolves from the epic issue's own repo, a
+   * stand-in: a piece of a cross-org epic runs its own repo's choice,
+   * on its plan row and run record. Both empty for a choice that
    * failed: the plan's rows and the runner-unavailable alert say why.
    * </pre>
    *
@@ -2274,7 +2280,10 @@ public  final class Epic extends
    * pipeline: the pipeline its pieces run under, and pipeline_reason why
    * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
    * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * gh-hud epic list and the Plan tab. The label choice reads no
+   * repo; the org fallback resolves from the epic issue's own repo, a
+   * stand-in: a piece of a cross-org epic runs its own repo's choice,
+   * on its plan row and run record. Both empty for a choice that
    * failed: the plan's rows and the runner-unavailable alert say why.
    * </pre>
    *
@@ -2292,7 +2301,10 @@ public  final class Epic extends
    * pipeline: the pipeline its pieces run under, and pipeline_reason why
    * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
    * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * gh-hud epic list and the Plan tab. The label choice reads no
+   * repo; the org fallback resolves from the epic issue's own repo, a
+   * stand-in: a piece of a cross-org epic runs its own repo's choice,
+   * on its plan row and run record. Both empty for a choice that
    * failed: the plan's rows and the runner-unavailable alert say why.
    * </pre>
    *
@@ -2307,7 +2319,10 @@ public  final class Epic extends
    * pipeline: the pipeline its pieces run under, and pipeline_reason why
    * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
    * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-   * gh-hud epic list and the Plan tab. Both empty for a choice that
+   * gh-hud epic list and the Plan tab. The label choice reads no
+   * repo; the org fallback resolves from the epic issue's own repo, a
+   * stand-in: a piece of a cross-org epic runs its own repo's choice,
+   * on its plan row and run record. Both empty for a choice that
    * failed: the plan's rows and the runner-unavailable alert say why.
    * </pre>
    *
@@ -4755,7 +4770,10 @@ public  final class Epic extends
      * pipeline: the pipeline its pieces run under, and pipeline_reason why
      * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
      * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * gh-hud epic list and the Plan tab. The label choice reads no
+     * repo; the org fallback resolves from the epic issue's own repo, a
+     * stand-in: a piece of a cross-org epic runs its own repo's choice,
+     * on its plan row and run record. Both empty for a choice that
      * failed: the plan's rows and the runner-unavailable alert say why.
      * </pre>
      *
@@ -4771,7 +4789,10 @@ public  final class Epic extends
      * pipeline: the pipeline its pieces run under, and pipeline_reason why
      * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
      * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * gh-hud epic list and the Plan tab. The label choice reads no
+     * repo; the org fallback resolves from the epic issue's own repo, a
+     * stand-in: a piece of a cross-org epic runs its own repo's choice,
+     * on its plan row and run record. Both empty for a choice that
      * failed: the plan's rows and the runner-unavailable alert say why.
      * </pre>
      *
@@ -4788,7 +4809,10 @@ public  final class Epic extends
      * pipeline: the pipeline its pieces run under, and pipeline_reason why
      * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
      * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * gh-hud epic list and the Plan tab. The label choice reads no
+     * repo; the org fallback resolves from the epic issue's own repo, a
+     * stand-in: a piece of a cross-org epic runs its own repo's choice,
+     * on its plan row and run record. Both empty for a choice that
      * failed: the plan's rows and the runner-unavailable alert say why.
      * </pre>
      *
@@ -4807,7 +4831,10 @@ public  final class Epic extends
      * pipeline: the pipeline its pieces run under, and pipeline_reason why
      * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
      * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * gh-hud epic list and the Plan tab. The label choice reads no
+     * repo; the org fallback resolves from the epic issue's own repo, a
+     * stand-in: a piece of a cross-org epic runs its own repo's choice,
+     * on its plan row and run record. Both empty for a choice that
      * failed: the plan's rows and the runner-unavailable alert say why.
      * </pre>
      *
@@ -4824,7 +4851,10 @@ public  final class Epic extends
      * pipeline: the pipeline its pieces run under, and pipeline_reason why
      * it was chosen — "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; →
      * &lt;pipeline&gt;" or "default" — rendered "pipeline (reason)" in
-     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * gh-hud epic list and the Plan tab. The label choice reads no
+     * repo; the org fallback resolves from the epic issue's own repo, a
+     * stand-in: a piece of a cross-org epic runs its own repo's choice,
+     * on its plan row and run record. Both empty for a choice that
      * failed: the plan's rows and the runner-unavailable alert say why.
      * </pre>
      *

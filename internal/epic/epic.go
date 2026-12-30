@@ -234,7 +234,10 @@ type Epic struct {
 	// Pipeline is the pipeline its pieces run under, and PipelineReason
 	// why it was chosen — "label:<label> → <pipeline>", "org:<org> →
 	// <pipeline>" or "default" — rendered "pipeline (reason)" in
-	// gh-hud epic list and the Plan tab. Worked out from the config and
+	// gh-hud epic list and the Plan tab. The label choice reads no
+	// repo; the org fallback resolves from the epic issue's own repo, a
+	// stand-in: a piece of a cross-org epic runs its own repo's choice,
+	// on its plan row and run record. Worked out from the config and
 	// the labels above when the hub builds a snapshot, never stored:
 	// both are empty for a choice that failed (its plan's rows and the
 	// runner-unavailable alert say why, and no fallback ran) or for
