@@ -8,8 +8,6 @@ package dispatch
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -75,21 +73,11 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	m := d.machineFor(r.Machine)
-	id := r.SessionID
-	// lookupMiss mirrors finishRecord's: a record id outside the ses_
-	// shape is refused before `opencode export` (FR-004), and a listing
-	// that can't be read fails closed with its own reason (FR-002), so the
-	// reread records why the session list was unreadable instead of
-	// reporting "no session found" from a list that was never parsed.
-	lookupMiss, missUnreachable := "", false
-	if id != "" && !sessionID.MatchString(id) {
-		lookupMiss = fmt.Sprintf("bad session id %q", id)
-	} else if id == "" {
-		var err error
-		if id, err = d.findSession(ctx, m, r); err != nil {
-			lookupMiss, missUnreachable = err.Error(), errors.Is(err, errUnreachable)
-		}
-	}
+	// sessionIDFor's lookupMiss is why no id came out (FR-004, FR-002),
+	// mirroring finishRecord's: the reread records why the session list
+	// was unreadable instead of reporting "no session found" from a list
+	// that was never parsed.
+	id, lookupMiss, missUnreachable := d.sessionIDFor(ctx, m, r, false)
 	var o outcome
 	if lookupMiss == "" {
 		o = d.readOutcome(ctx, m, r.Dir, id)
@@ -101,7 +89,19 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 		in := d.inspect(ctx, m, r)
 		insp = &in
 	}
+	d.applyReread(r, o, id, busyKey, insp)
+	if !o.unreachable {
+		d.invalidateAgents()
+	}
+}
 
+// applyReread writes a reread outcome onto its record, saves state and
+// frees the reread's busy slot: a still-unread run keeps its transcript
+// unreadable and backs off its next try; one that answered is finished
+// like any other. The record keeps the session id as sessionIDFor
+// resolved it. The busy slot is freed under mu, so the pass that queued
+// this reread can't requeue it while the write is in flight.
+func (d *Dispatcher) applyReread(r Record, o outcome, id, busyKey string, insp *inspection) {
 	now := time.Now().UTC()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -138,9 +138,6 @@ func (d *Dispatcher) rereadRecord(r Record, busyKey string) {
 		applyFinding(rec, o)
 	}
 	_ = d.saveStateLocked()
-	if !o.unreachable {
-		d.invalidateAgents()
-	}
 }
 
 // ranSince reports whether another run has started in r's checkout since

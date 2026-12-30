@@ -536,7 +536,8 @@ func TestUnknownShapeIsUnknown(t *testing.T) {
 // judgeSession reads a v2 export through the same branches as a v1 one:
 // the decoder folds v2 into the canonical v1 view (design D3), so every
 // captured scenario lands where its v1 twin does — and the session-level
-// error on v2's terminal idle message still fails the run (FR-005).
+// error on v2's terminal idle message still fails the run (FR-005),
+// whether a turn came before it or the idle error is the whole session.
 func TestJudgeSession_V2Exports(t *testing.T) {
 	const cancelled = "a person must decide: the non-interactive run cancelled its question"
 	for _, c := range []struct {
@@ -556,6 +557,7 @@ func TestJudgeSession_V2Exports(t *testing.T) {
 		{"child", v2ExportText(t, "opencode-v2-export-child.json"), 1, cancelled, true, cancelled, nil, nil},
 		{"invalid child id", v2ExportText(t, "opencode-v2-export-invalid-id.json"), 0, "", false, "", []string{"ses_d3c1f61b3ffe7H32KIHCLBr437"}, []string{`bad subagent session id "ses_bad-id!"`}},
 		{"idle error", `{"messages":[{"type":"user"},{"type":"assistant","finish":"stop","content":[{"type":"text","text":"done"}]},{"type":"idle","error":{"type":"api.timeout","message":"the run timed out"}}]}`, 1, "api.timeout: the run timed out", false, "", nil, nil},
+		{"idle error only", `{"messages":[{"type":"idle","error":{"type":"api.timeout","message":"the run timed out"}}]}`, 1, "api.timeout: the run timed out", false, "", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o, err := judgeSession(c.out)
