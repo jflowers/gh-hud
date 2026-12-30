@@ -121,8 +121,10 @@ func pieceRuns(ref string, since time.Time, runs []Run, now time.Time) (mine []R
 
 // epicRows are the plan rows of approved epics' pieces: ready ones next
 // (within the epic's limit) or waiting, running ones, and the ones that
-// need you. skip holds refs the plan already shows.
-func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef map[string]model.Item) []PlanRow {
+// need you. es are the approved epics the plan build already resolved,
+// the one pass it shares with its auto rows; skip holds refs the plan
+// already shows.
+func (d *Dispatcher) epicRows(es []epic.Epic, runs []Run, queued, skip map[string]bool, byRef map[string]model.Item) []PlanRow {
 	now := time.Now()
 	ep := d.o().Epics
 	maxActive, maxRuns := ep.MaxActive, ep.MaxRuns
@@ -136,7 +138,7 @@ func (d *Dispatcher) epicRows(runs []Run, queued, skip map[string]bool, byRef ma
 	budget := ep.RunBudget()
 	runs = d.withFullsendRuns(runs)
 	var rows []PlanRow
-	for _, e := range d.approvedEpics() {
+	for _, e := range es {
 		used := 0 // runs started since approval, and the ones about to
 		type piece struct {
 			n    epic.Node
