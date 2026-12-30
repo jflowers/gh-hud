@@ -715,47 +715,14 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	if apply {
 		p.Status = ProposalApplied
 		// 259-US4 (T038): a delegated apply runs the ApplyGuard's whole
-		// sequence — the pause check, the facts re-check, both caps, the
-		// apply, then the ledger spend — through the one serialized seam
-		// every delegated kind shares (applyDelegated, delegation.go),
-		// never a copy of the comparisons here, so of two applies racing
-		// in the same second the second waits and sees the first's
-		// increments instead of re-spending the last slot. A refresh
-		// landing mid-run is the drift the re-check catches: the council
-		// agreed over what the case was, and the apply spends that
-		// agreement only while the case still is that; the daily cap
-		// bounds the repo's spend for the day, so the sixth delegated
-		// apply refuses and waits for the rollover or the owner's hand;
-		// and the case cap holds the case to one apply per facts, so the
-		// same facts never settle twice — a facts change is what
-		// re-enables one more. Any refusal fails closed — nothing
-		// applies, nothing spends, the proposal carries the reason, the
-		// case waits for the owner. The other paths never reach the
-		// seam: act mode and the owner's own taps keep acceptDecision's
-		// checks; the guard bounds delegated applies alone.
+		// sequence through the one serialized seam every delegated kind
+		// shares (settleCaseDecision → applyDelegated, delegation.go);
+		// the owner's own paths keep acceptDecision's checks. Any
+		// refusal fails closed — nothing applies, nothing spends, the
+		// proposal carries the reason, the case waits for the owner.
 		var refusal string
 		var applyErr error
-		if delegated {
-			refusal, applyErr = d.applyDelegated(c.Repo, c.ID, dec.Facts, func() error {
-				if aerr := d.acceptDecision(dec); aerr != nil {
-					return aerr
-				}
-				// acceptDecision stamps its own copy when it stores the
-				// decision; this copy is what the settlement's record
-				// freezes, so it carries the same moment.
-				dec.Decided = time.Now()
-				applied = &dec
-				return nil
-			})
-		} else {
-			applyErr = d.acceptDecision(dec)
-			if applyErr == nil {
-				// The settlement's record freezes this copy, the same
-				// moment the delegated path carries.
-				dec.Decided = time.Now()
-				applied = &dec
-			}
-		}
+		applied, refusal, applyErr = d.settleCaseDecision(c, dec, delegated)
 		if refusal != "" {
 			p.Status, p.Note = ProposalRefused, refusal
 		} else if applyErr != nil {
@@ -778,6 +745,51 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// mutex is held, so the locked capture is the one to call.
 	d.recordRuleSettlementLocked(p, c, brief, applied)
 	d.mu.Unlock()
+}
+
+// settleCaseDecision is runCase's apply half (259-US4, T038). A
+// delegated apply runs the ApplyGuard's whole sequence — the pause
+// check, the facts re-check, both caps, the apply, then the ledger
+// spend — through the one serialized seam every delegated kind shares
+// (applyDelegated, delegation.go), never a copy of the comparisons
+// here, so of two applies racing in the same second the second waits
+// and sees the first's increments instead of re-spending the last
+// slot. A refresh landing mid-run is the drift the re-check catches:
+// the council agreed over what the case was, and the apply spends that
+// agreement only while the case still is that; the daily cap bounds the
+// repo's spend for the day, so the sixth delegated apply refuses and
+// waits for the rollover or the owner's hand; and the case cap holds
+// the case to one apply per facts, so the same facts never settle twice
+// — a facts change is what re-enables one more. The owner's own paths
+// never reach the seam: act mode and the owner's own taps keep
+// acceptDecision's checks; the guard bounds delegated applies alone.
+// The returned applied is the decision the settlement's record freezes,
+// or nil when nothing applied; refusal is the guard's reason — not an
+// error, and nothing spent — and err the apply's own failure. Either
+// way runCase refuses the proposal: the case waits for the owner.
+func (d *Dispatcher) settleCaseDecision(c Case, dec Decision, delegated bool) (applied *Decision, refusal string, err error) {
+	if delegated {
+		refusal, err = d.applyDelegated(c.Repo, c.ID, dec.Facts, func() error {
+			if aerr := d.acceptDecision(dec); aerr != nil {
+				return aerr
+			}
+			// acceptDecision stamps its own copy when it stores the
+			// decision; this copy is what the settlement's record
+			// freezes, so it carries the same moment.
+			dec.Decided = time.Now()
+			applied = &dec
+			return nil
+		})
+		return applied, refusal, err
+	}
+	err = d.acceptDecision(dec)
+	if err == nil {
+		// The settlement's record freezes this copy, the same moment
+		// the delegated path carries.
+		dec.Decided = time.Now()
+		applied = &dec
+	}
+	return applied, "", err
 }
 
 // councilVerdictNote is the fragment a pending proposal's note carries

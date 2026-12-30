@@ -58,6 +58,36 @@ func TestSetOptions(t *testing.T) {
 	}
 }
 
+// TestSetOptions_ReDerivesDelegableKinds pins the swap's derived state
+// (259): the convene allowlist follows the delegate list through
+// SetOptions — a reload is what the next convene sees — widening to the
+// three kinds the config vocabulary names and narrowing back to none,
+// the fail-closed default an emptied delegate list restores. The
+// council tests' delegate() rides this same path; this test is the one
+// that maps to SetOptions alone, so deleting the re-derivation fails
+// here (constitution VI).
+func TestSetOptions_ReDerivesDelegableKinds(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	next := d.o()
+	next.Supervisor.Delegate = []string{string(DecideLinkFix), string(CaseActionWrapUp), delegatedKindEpicPlan}
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap", restart)
+	}
+	if got, want := d.liveDelegableKinds(), []string{supKindCase, supKindRelease, supKindEpic}; !slices.Equal(got, want) {
+		t.Errorf("delegableKinds = %v, want %v", got, want)
+	}
+	// An emptied list is a live narrowing: no kind convenes — the same
+	// fail-closed default a fresh dispatcher starts with.
+	next = d.o()
+	next.Supervisor.Delegate = nil
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap", restart)
+	}
+	if got := d.liveDelegableKinds(); len(got) != 0 {
+		t.Errorf("delegableKinds = %v, want none: an emptied delegate list stops the convene", got)
+	}
+}
+
 func TestSetOptionsRacesReads(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.opts.Tasks = queueTasks()

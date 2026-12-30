@@ -590,21 +590,7 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 	}
 	wireRollouts(disp, toolkitNow)
 	h = hub.New(hopts)
-	// The window-opened notification (259 FR-011): the dispatcher owns
-	// the objection window, the hub owns the alert, and this is where
-	// they meet — the dispatcher is built first, so the path is a setter
-	// rather than an option, and a config reload can't drop it. The
-	// closure's nil is the hub's own truth: its post cannot fail
-	// delivery (the notifier is fire-and-forget, the events in-memory),
-	// so there is no error to report; the dispatcher's hook still
-	// carries one, and its warning path is what a failing channel would
-	// ride (spec edge case).
-	if disp != nil {
-		disp.SetObjectionWindowNotifier(func(w dispatch.ObjectionWindow) error {
-			h.ObjectionWindowNotify(w)
-			return nil
-		})
-	}
+	wireObjectionWindowNotifier(disp, h)
 	quiet = func(ctx context.Context) {
 		for fleetCoord != nil && fleetCoord.Busy() {
 			select {
@@ -626,6 +612,25 @@ func buildHub(cfg *config.Config, cfgPath string, client *gh.Client, stateDir st
 func wireRollouts(disp *dispatch.Dispatcher, now func() *toolkit.Coordinator) {
 	if disp != nil {
 		disp.SetRollouts(toolkitRollouts{now: now})
+	}
+}
+
+// wireObjectionWindowNotifier joins the dispatcher that owns the
+// objection window with the hub that owns the alert (259 FR-011): the
+// dispatcher is built first, so the path is a setter rather than an
+// option, and a config reload can't drop it. The closure's nil is the
+// hub's own truth: its post cannot fail delivery (the notifier is
+// fire-and-forget, the events in-memory), so there is no error to
+// report; the dispatcher's hook still carries one, and its warning path
+// is what a failing channel would ride (spec edge case). A nil
+// dispatcher — dispatch.New failed — leaves the setter uncalled, the
+// nil-guard every other wiring here applies.
+func wireObjectionWindowNotifier(disp *dispatch.Dispatcher, h *hub.Hub) {
+	if disp != nil {
+		disp.SetObjectionWindowNotifier(func(w dispatch.ObjectionWindow) error {
+			h.ObjectionWindowNotify(w)
+			return nil
+		})
 	}
 }
 

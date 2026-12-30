@@ -51,6 +51,25 @@ func (d *Dispatcher) SetOptions(o Options) (restart []string) {
 
 	d.optsMu.Lock()
 	defer d.optsMu.Unlock()
+	d.reconcileRetiredMachinesLocked(cur, o)
+	if !reflect.DeepEqual(o, cur) {
+		d.opts = o
+		// the convene allowlist is derived state: it follows the
+		// delegate list it translates (delegation.go), so the swap
+		// re-derives it and a reload is what the next convene sees
+		d.delegableKinds = delegateSupKinds(o.Supervisor.Delegate)
+	}
+	return restart
+}
+
+// reconcileRetiredMachinesLocked moves the reload's machine set into
+// the retirement bookkeeping: a machine the reload removed retires —
+// it stays reachable for runs already on it, it just gets no new work
+// — and a machine the reload brought back un-retires. cur is what the
+// options held before the swap, o what they hold after. The caller
+// holds optsMu: retired is its to guard, and machineFor's read side
+// takes the same lock's RLock.
+func (d *Dispatcher) reconcileRetiredMachinesLocked(cur, o Options) {
 	for _, m := range cur.Machines {
 		if !slices.ContainsFunc(o.Machines, func(n Machine) bool { return n.Name == m.Name }) &&
 			!slices.ContainsFunc(d.retired, func(n Machine) bool { return n.Name == m.Name }) {
@@ -60,12 +79,4 @@ func (d *Dispatcher) SetOptions(o Options) (restart []string) {
 	d.retired = slices.DeleteFunc(d.retired, func(m Machine) bool {
 		return slices.ContainsFunc(o.Machines, func(n Machine) bool { return n.Name == m.Name })
 	})
-	if !reflect.DeepEqual(o, cur) {
-		d.opts = o
-		// the convene allowlist is derived state: it follows the
-		// delegate list it translates (delegation.go), so the swap
-		// re-derives it and a reload is what the next convene sees
-		d.delegableKinds = delegateSupKinds(o.Supervisor.Delegate)
-	}
-	return restart
 }
