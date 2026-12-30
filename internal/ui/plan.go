@@ -690,9 +690,7 @@ func (m *Model) epicLines(w int) []string {
 		head := "  ◆ " + truncatePlain(e.Ref+"  "+e.Title, max(w/2, 30))
 		status, color := epicStatus(e, time.Now())
 		out = append(out, fg.Render(head)+"   "+lipgloss.NewStyle().Foreground(color).Render(truncatePlain(status, max(w-width(head)-3, 10))))
-		if e.Pipeline != "" {
-			out = append(out, dim.Render(truncatePlain(fmt.Sprintf("      pipeline %s (%s)", e.Pipeline, e.PipelineReason), max(w-2, 10))))
-		}
+		out = append(out, epicPipelineLines(e, w)...)
 		if e.Plan == nil {
 			continue
 		}
@@ -735,6 +733,17 @@ func (m *Model) epicLines(w int) []string {
 		}
 	}
 	return out
+}
+
+// epicPipelineLines renders the dim line naming the pipeline an epic's
+// pieces run under, and why it was chosen — label, org or default — under
+// its head line; an epic with no pipeline choice renders no line.
+func epicPipelineLines(e epic.Epic, w int) []string {
+	if e.Pipeline == "" {
+		return nil
+	}
+	dim := lipgloss.NewStyle().Foreground(cDim)
+	return []string{dim.Render(truncatePlain(fmt.Sprintf("      pipeline %s (%s)", e.Pipeline, e.PipelineReason), max(w-2, 10)))}
 }
 
 // epicSummaryLines show the comment a finished epic closes with, so D

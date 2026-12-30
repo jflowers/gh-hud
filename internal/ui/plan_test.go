@@ -387,6 +387,61 @@ func TestUIEpicPipelineReason(t *testing.T) {
 	}
 }
 
+// The Plan tab's epic rows: an epic still reading its plan renders its head
+// and nothing under it, a proposed follow-up piece shows under its epic, and
+// an epic with more open pieces than epicShown lists six then counts the
+// rest, each piece's areas on its line.
+func TestPlanEpicShowsOpenPieces(t *testing.T) {
+	approved := time.Now().Add(-time.Hour)
+	nodes := make([]epic.Node, 7)
+	for i := range nodes {
+		nodes[i] = epic.Node{Ref: fmt.Sprintf("acme/app#%d", 100+i), Title: fmt.Sprintf("piece %d", i), State: epic.NodeWaiting}
+	}
+	nodes[0].Area = []string{"ui", "api"}
+	view := planViewOfEpic(t,
+		epic.Epic{Ref: "acme/app#300", Title: "still reading", State: epic.StateReading},
+		epic.Epic{Ref: "acme/app#100", Title: "many pieces", State: epic.StateApproved, ApprovedPlan: "p1", Approved: &approved,
+			Replans: []epic.Replan{{ID: "r2", Kind: epic.ReplanFollowUp, Piece: "acme/app#102", Title: "the follow-up", Why: "PR #9 did it.", Status: epic.ReplanPending}},
+			Plan:    &epic.Plan{ID: "p1", Nodes: nodes}})
+	for _, want := range []string{
+		"still reading", "reading the plan…",
+		`? supervisor proposes: new piece "the follow-up", from #102: Y approve · N reject`,
+		"PR #9 did it.",
+		"piece 0  [ui, api]",
+		"#105", "+1 more (gh-hud epic list)",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("plan view missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "#106") {
+		t.Errorf("a piece past epicShown listed:\n%s", view)
+	}
+}
+
+// epic-pipeline-routing FR-008: the helper's guard keeps an epic with no
+// pipeline choice silent — no "pipeline  ()" line for an epic whose choice
+// failed, or whose labels no check has confirmed.
+func TestEpicPipelineLines_ChoiceAndNoChoice(t *testing.T) {
+	cases := []struct {
+		name string
+		e    epic.Epic
+		want string
+	}{
+		{name: "chosen by label", e: epic.Epic{Pipeline: "lean-build", PipelineReason: "label:lean → lean-build"},
+			want: "      pipeline lean-build (label:lean → lean-build)"},
+		{name: "no choice", e: epic.Epic{}, want: ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := ansiRe.ReplaceAllString(strings.Join(epicPipelineLines(c.e, 80), "\n"), "")
+			if got != c.want {
+				t.Errorf("epicPipelineLines(%+v, 80) rendered %q, want %q", c.e, got, c.want)
+			}
+		})
+	}
+}
+
 // TestPlanCaseCardNamesActionPRNumbers (#322, T018/FR-016): a case card
 // names the PRs its decision's actions carry — "#N" beside the count —
 // so the owner sees scope before tapping; a case whose decision carries

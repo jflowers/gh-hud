@@ -242,9 +242,7 @@ func printEpics(w io.Writer, epics []epic.Epic) {
 			fmt.Fprintln(w)
 		}
 		fmt.Fprintf(w, "%s  %s  [%s]\n", e.Ref, e.Title, e.State)
-		if e.Pipeline != "" {
-			fmt.Fprintf(w, "  pipeline %s (%s)\n", e.Pipeline, e.PipelineReason)
-		}
+		printEpicPipeline(w, e)
 		if e.Error != "" {
 			fmt.Fprintf(w, "  error: %s\n", e.Error)
 		}
@@ -326,6 +324,16 @@ func printEpics(w io.Writer, epics []epic.Epic) {
 			fmt.Fprintf(w, "    gh-hud epic accept %s, or gh-hud epic reject %s\n", r.ID, r.ID)
 		}
 	}
+}
+
+// printEpicPipeline writes the pipeline an epic's pieces run under, and
+// why it was chosen — label, org or default — under its head line; an epic
+// with no pipeline choice gets no line at all.
+func printEpicPipeline(w io.Writer, e epic.Epic) {
+	if e.Pipeline == "" {
+		return
+	}
+	fmt.Fprintf(w, "  pipeline %s (%s)\n", e.Pipeline, e.PipelineReason)
 }
 
 // replanLine says what a proposed change to a plan does.
