@@ -985,6 +985,73 @@ func TestLoadSupervisorDelegate_NonString(t *testing.T) {
 	}
 }
 
+// FR-009's load half: an epic_plan_repos entry that isn't an owner/name
+// repo — the shape dispatch's actionRepo gives a case action's repo,
+// mirrored in config as epicPlanRepo — fails Load with the exact error
+// naming the entry and its position, so a typo'd allowlist is visible
+// before any council convenes instead of silently never matching a
+// plan. The list loads clean shaped whatever its case, an empty list
+// is the none-eligible default (FR-009), and a duplicate — set
+// notation, not a duplicate delegate kind (FR-005) — loads clean too.
+func TestLoadSupervisorEpicPlanRepos(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	load := func(body string) (*Config, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(path)
+	}
+	for _, tc := range []struct{ repos, want string }{
+		// A bare name: not a repo an epic plan lives in.
+		{`["app"]`, `supervisor epic_plan_repos[0] = "app": want owner/name`},
+		// The empty entry, the shape's tightest refusal.
+		{`[""]`, `supervisor epic_plan_repos[0] = "": want owner/name`},
+		// The slash must cut two non-empty sides...
+		{`["/app"]`, `supervisor epic_plan_repos[0] = "/app": want owner/name`},
+		{`["acme/"]`, `supervisor epic_plan_repos[0] = "acme/": want owner/name`},
+		// ...exactly once: a second slash means this isn't owner/name.
+		{`["acme/app/extra"]`, `supervisor epic_plan_repos[0] = "acme/app/extra": want owner/name`},
+		// The GitHub charset only: a character outside it names no repo.
+		{`["acme/app!"]`, `supervisor epic_plan_repos[0] = "acme/app!": want owner/name`},
+		// Whitespace is not trimmed either: a padded paste names
+		// nothing, the stray-paste rule the delegate key shares (R-04).
+		{`[" acme/app"]`, `supervisor epic_plan_repos[0] = " acme/app": want owner/name`},
+		{`["acme/app "]`, `supervisor epic_plan_repos[0] = "acme/app ": want owner/name`},
+		// A bad entry past a good one names its own position.
+		{`["acme/app", "acme"]`, `supervisor epic_plan_repos[1] = "acme": want owner/name`},
+	} {
+		if _, err := load("[supervisor]\nepic_plan_repos = " + tc.repos + "\n"); err == nil || err.Error() != tc.want {
+			t.Errorf("epic_plan_repos = %s: err = %v\nwant %q", tc.repos, err, tc.want)
+		}
+	}
+	// Every shape the regex takes loads clean — case, digits, dots,
+	// hyphens and underscores are GitHub's own charset — and the list
+	// survives Load unchanged.
+	c, err := load("[supervisor]\nepic_plan_repos = [\"acme/app\", \"Acme-Inc/app_v2.2026\"]\n")
+	if err != nil || !slices.Equal(c.Supervisor.EpicPlanRepos, []string{"acme/app", "Acme-Inc/app_v2.2026"}) {
+		t.Errorf("clean repos: err %v repos %v", err, c.Supervisor.EpicPlanRepos)
+	}
+	// An explicit empty list is the none-eligible default (FR-009), the
+	// same non-error an empty delegate is (FR-002) — not a misconfig.
+	if c, err := load("[supervisor]\nepic_plan_repos = []\n"); err != nil || len(c.Supervisor.EpicPlanRepos) != 0 {
+		t.Errorf("empty repos: err %v repos %v, want none and no error", err, c.Supervisor.EpicPlanRepos)
+	}
+	// A duplicate still matches the shape — the list is membership set
+	// notation, unlike the duplicate delegate kind FR-005 refuses — and
+	// Load keeps it as written.
+	if c, err := load("[supervisor]\nepic_plan_repos = [\"acme/app\", \"acme/app\"]\n"); err != nil ||
+		!slices.Equal(c.Supervisor.EpicPlanRepos, []string{"acme/app", "acme/app"}) {
+		t.Errorf("duplicate repo: err %v repos %v", err, c.Supervisor.EpicPlanRepos)
+	}
+	// A valid delegate entry doesn't mask a bad repo: the two checks
+	// are independent, and the error names which one refused.
+	if _, err := load("[supervisor]\ndelegate = [\"epic_plan\"]\nepic_plan_repos = [\"app\"]\n"); err == nil ||
+		err.Error() != `supervisor epic_plan_repos[0] = "app": want owner/name` {
+		t.Errorf("delegated bad repo: err %v, want the owner/name refusal", err)
+	}
+}
+
 // [supervisor.kinds.<kind>] picks the harness and model per kind of
 // supervisor run (supervisor-claude-backend-FR-001): a kind left unset
 // keeps today's behavior, agent must be exactly "claude" or "opencode"
