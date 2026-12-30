@@ -108,8 +108,8 @@ under [Unreleased] until a release tags them.
   picks the harness and model per kind of supervisor run (`case`,
   `release`, `epic`, `piece`, `finding`, `replies`, `summary`); a kind
   left out runs opencode as before. A claude run is isolated (its own
-  login under `supervisor/claude/`, the answer schema, the untrusted-text
-  rule) and gated by `[agents.claude]`'s allowlist: an uncovered repo
+  config under `supervisor/claude/`, the answer schema, the untrusted-text
+  rule), logs in with the hub's `CLAUDE_CODE_OAUTH_TOKEN` as a lean run does, and gated by `[agents.claude]`'s allowlist: an uncovered repo
   runs opencode with a logged reason. Claude's own failures — not logged
   in, not installed, rate-limited, timeout, OOM, a schema-invalid answer
   — wait on the case — or, for the `epic`, `piece` and `finding` kinds,

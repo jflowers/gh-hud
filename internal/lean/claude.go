@@ -55,12 +55,14 @@ func SupervisorArgs(cfg config.AgentConfig, session, title, rules, schema, promp
 
 // SupervisorEnv is the environment a Claude supervisor run starts from:
 // lean's scrubbing, then the supervisor's own isolation. What the run
-// may see of the hub's credentials is explicit, never inherited: the
-// CLI's config moves to the isolated dir (configDir — a CLAUDE_CONFIG_DIR
-// or CLAUDE_CODE_OAUTH_TOKEN the hub itself runs under would change who
-// the run is and who pays for it, so both go, and the run logs in with
-// the CLI's own login stored in that dir), and every GH* and GITHUB*
-// variable goes too, so no hub gh credential rides along implicitly.
+// may see of the hub's credentials is explicit: the CLI's config moves
+// to the isolated dir (configDir replaces a CLAUDE_CONFIG_DIR the hub
+// itself runs under, so none of the user's settings load), and every
+// GH* and GITHUB* variable goes, so no hub gh credential rides along
+// implicitly. CLAUDE_CODE_OAUTH_TOKEN stays, as it does for a lean run:
+// it is the CLI's own long-lived login, which a login stored in
+// configDir (used when the token isn't set) would have to repeat and
+// renew by hand.
 // SupervisorTokenExport puts the one token the run's read-only gh
 // allowlist needs back, as the wrapper's shell line — the value never
 // passes through gh-hud, which an env slice here would make it do.
@@ -69,15 +71,14 @@ func SupervisorArgs(cfg config.AgentConfig, session, title, rules, schema, promp
 // reach a log line or a state file (FR-002).
 func SupervisorEnv(env []string, configDir string, dropTokens ...string) []string {
 	out := Env(env, dropTokens...)
-	// Env keeps CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN for a lean
-	// run (the CLI's own login); the supervisor's run starts from its own
-	// dir instead, so both are dropped here rather than trusted to be
-	// absent from the hub's environment.
+	// Env keeps CLAUDE_CONFIG_DIR for a lean run; the supervisor's run
+	// starts from its own dir instead, so the hub's is dropped here
+	// rather than trusted to be absent from the hub's environment.
 	out = slices.DeleteFunc(out, func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		// GH* and GITHUB* are separate prefixes: GITHUB_TOKEN doesn't
 		// start with "GH", so both are named (FR-002).
-		return k == "CLAUDE_CONFIG_DIR" || k == "CLAUDE_CODE_OAUTH_TOKEN" ||
+		return k == "CLAUDE_CONFIG_DIR" ||
 			strings.HasPrefix(k, "GH") || strings.HasPrefix(k, "GITHUB")
 	})
 	if configDir != "" { // "" is the caller's wiring error; set nothing rather than point the CLI at ""

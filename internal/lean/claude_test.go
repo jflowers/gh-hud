@@ -76,7 +76,8 @@ func TestSupervisorArgs_NoSchemaOmitsFlag(t *testing.T) {
 }
 
 // The scrubbed env: the hub's Anthropic keys and Claude session settings
-// are gone, the prior config dir is replaced by the isolated one, every
+// are gone, the CLI's login token stays, the prior config dir is replaced
+// by the isolated one, every
 // GH* and GITHUB* credential goes (the wrapper's shell line puts the one
 // token back), and what dropTokens names never arrives. An empty
 // configDir sets nothing rather than point the CLI at "". (FR-002.)
@@ -85,7 +86,8 @@ func TestSupervisorEnv_ScrubbedAndIsolated(t *testing.T) {
 		"HOME=/home/u",
 		"ANTHROPIC_API_KEY=sk-keepout",
 		"ANTHROPIC_BASE_URL=https://evil.example",
-		"CLAUDE_CODE_OAUTH_TOKEN=oauth-keepout",
+		"CLAUDE_CODE_ENTRYPOINT=cli",
+		"CLAUDE_CODE_OAUTH_TOKEN=login",
 		"CLAUDE_CONFIG_DIR=/home/u/.claude",
 		"GITHUB_TOKEN=ghp-keepout",
 		"GH_HOST=github.example.com",
@@ -97,6 +99,7 @@ func TestSupervisorEnv_ScrubbedAndIsolated(t *testing.T) {
 	got := SupervisorEnv(env, "/state/supervisor/claude", "UF_DIVISOR_GH_TOKEN")
 	want := []string{
 		"HOME=/home/u",
+		"CLAUDE_CODE_OAUTH_TOKEN=login",
 		"PATH=/usr/bin",
 		"CLAUDE_CONFIG_DIR=/state/supervisor/claude",
 	}
