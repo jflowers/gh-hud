@@ -109,7 +109,9 @@ under [Unreleased] until a release tags them.
     the leg does. `TestPinFixtureIntegrity` — `TestV2FixtureIntegrity`
     grown to cover both pins — fails closed when a pin file breaks its
     contract or a fixture drifts from its SHA, and in a matrix leg, when
-    the tarball doesn't hash to the pin's checksum.
+    the leg's downloaded tarball doesn't hash to the leg's own pin
+    (`OPENCODE_PIN` names the pin the `OPENCODE_TARBALL` download belongs
+    to, so a leg never checks the other pin's tarball).
   - Spec: `openspec/changes/test-dispatch-against-a-pinned-opencode/specs/dispatch-opencode-ci/spec.md`
 - The hub keeps a durable log of every supervisor decision (#1032): each
   settlement — approved or rejected by you, applied by a rule or the

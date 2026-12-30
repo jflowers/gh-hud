@@ -216,6 +216,7 @@ jobs:
         env:
           PIN: ${{ matrix.pin }}
           ORIGIN: ${{ matrix.origin }}
+          PIN_NAME: ${{ matrix.opencode }}
         run: |
           # dispatch-opencode download/verify steps — task 1.3 of
           # openspec/changes/test-dispatch-against-a-pinned-opencode (gh-hud#1104).
@@ -227,10 +228,17 @@ jobs:
           #   ORIGIN - the ONE allowlisted official origin this pin's url must use
           #            exactly: "github.com/anomalyco/opencode" (v2) or
           #            "registry.npmjs.org" (v1)
+          #   PIN_NAME - this leg's pin name ("v1" or "v2"), exported as
+          #            OPENCODE_PIN so TestPinFixtureIntegrity checks
+          #            OPENCODE_TARBALL against the leg's own pin only
           # Exposes for later steps:
           #   PATH             - $RUNNER_TEMP/opencode-<version>/bin prepended
           #   OPENCODE_TARBALL - the verified download, for TestPinFixtureIntegrity's
-          #                      tarball subtest (mirrors the Go check)
+          #                      tarball subtest (mirrors the Go check), checked
+          #                      only against the pin OPENCODE_PIN names
+          #   OPENCODE_PIN     - this leg's pin name (v1 or v2): one leg downloads
+          #                      one tarball, which can never hash to the other
+          #                      pin's checksum, so the test scopes the check to it
           #   OPENCODE_BIN     - the pinned binary itself. The session, export and
           #                      permission tests run their real-binary paths only
           #                      when it is set (task 3.3); production code never
@@ -242,6 +250,7 @@ jobs:
 
           PIN_FILE="${PIN:?PIN (pin file path) must be set}"
           ORIGIN="${ORIGIN:?ORIGIN (allowlisted origin) must be set}"
+          PIN_NAME="${PIN_NAME:?PIN_NAME (matrix leg pin name) must be set}"
           RUNNER_TEMP="${RUNNER_TEMP:-$(mktemp -d)}"
           [ -f "$PIN_FILE" ] || fail "pin file $PIN_FILE not found"
 
@@ -363,8 +372,11 @@ jobs:
           echo "$GOT" | grep -qF "$VERSION" || \
             fail "opencode --version printed '$GOT', expected the pinned $VERSION"
           [ -n "${GITHUB_ENV:-}" ] && {
-            echo "OPENCODE_TARBALL=$TARBALL" >> "$GITHUB_ENV"
-            echo "OPENCODE_BIN=$BINDIR/opencode" >> "$GITHUB_ENV"
+            {
+              echo "OPENCODE_TARBALL=$TARBALL"
+              echo "OPENCODE_PIN=$PIN_NAME"
+              echo "OPENCODE_BIN=$BINDIR/opencode"
+            } >> "$GITHUB_ENV"
           } || true
           echo "dispatch-opencode: pinned opencode $VERSION ready at $BINDIR (tarball $TARBALL)"
       # The whole package, not a -run filter: every test that spawns opencode
@@ -372,6 +384,9 @@ jobs:
       # so this is the phase-4 checkpoint verbatim — go test -race -shuffle=on
       # ./internal/dispatch under both pins. Real-binary tests skip when
       # OPENCODE_BIN is unset; the rest run as they do in the plain test job.
+      # TestPinFixtureIntegrity checks the OPENCODE_TARBALL download against
+      # the pin OPENCODE_PIN names — this leg's own — so a leg never compares
+      # its one tarball against the other pin's checksum.
       - name: Test dispatch
         run: go test -race -shuffle=on ./internal/dispatch
 

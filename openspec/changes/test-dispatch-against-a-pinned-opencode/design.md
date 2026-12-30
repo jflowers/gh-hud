@@ -125,7 +125,15 @@ extracts `opencode` to a temp `bin/` dir —
 failing closed on entries with absolute paths,
 `..` components, or symlinks escaping the
 extraction root — and prepends it to `PATH`. The
-`test` job that runs
+leg also exports `OPENCODE_TARBALL` with
+`OPENCODE_PIN`, its own pin's name, so
+`TestPinFixtureIntegrity` re-checks the download
+against the leg's own pin only — one leg downloads
+one tarball, which can never hash to the other
+pin's checksum, so an unscoped check would fail
+every leg in CI. Local runs set neither env var
+and skip the download check while the committed
+fixtures still verify. The `test` job that runs
 `go test ./...` keeps its current shape; the matrix
 job runs only the dispatch packages that need a
 binary (`go test -run TestSession|TestExport|
