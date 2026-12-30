@@ -38,8 +38,9 @@ type RunUsage struct {
 	RipwireCalls int `json:"ripwire_calls,omitempty"`
 	// Sessions is how many sessions were read (1 + subagents).
 	Sessions int `json:"sessions"`
-	// Partial: a subagent session couldn't be read, or there were more
-	// than maxUsageSessions, so the sums are low.
+	// Partial: a subagent session couldn't be read, one's id was
+	// refused at extraction, or there were more than maxUsageSessions,
+	// so the sums are low.
 	Partial bool `json:"partial,omitempty"`
 }
 
@@ -161,21 +162,20 @@ func runUsageFromLean(u *lean.Usage) *RunUsage {
 var ripwireCommand = regexp.MustCompile(`(^|[;&|(]|\$\(|\b(?:exec|env|time|command)\s)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:\S*/)?ripwire(?:\s|$|[;&|)])`)
 
 // add sums one session's export into u and returns its subagent
-// sessions, in order. It decodes through exportedSession — the same
-// canonical view judgeSession reads — so both majors fold the same way
-// (design D3), and an id only state.input carries never reaches a child
-// export: normalizeV2 folds metadata alone, the same choice
-// childSessions makes for the outcome.
-func (u *RunUsage) add(out string) ([]string, error) {
-	if i := strings.Index(out, "{"); i > 0 {
-		out = out[i:] // tolerate login-shell noise before the JSON
-	}
-	var s exportedSession
-	if err := json.Unmarshal([]byte(out), &s); err != nil {
-		return nil, fmt.Errorf("opencode export: %w", err)
+// sessions, in order, and the ones it refused, with reasons (FR-007).
+// It decodes through exportedSession — the same canonical view
+// judgeSession reads — so both majors fold the same way (design D3),
+// and an id only state.input carries never reaches a child export:
+// normalizeV2 folds metadata alone, the same choice childSessions
+// makes for the outcome. An id outside the ses_ shape is refused at
+// extraction — reported in drops, never queued — so a broken child id
+// can't ask the walk for an export (FR-007).
+func (u *RunUsage) add(out string) (children, drops []string, err error) {
+	s, err := parseExport(out)
+	if err != nil {
+		return nil, nil, err
 	}
 	u.Sessions++
-	var children []string
 	for _, m := range s.Messages {
 		if m.Info.Role == "assistant" {
 			u.Steps++
@@ -199,17 +199,35 @@ func (u *RunUsage) add(out string) ([]string, error) {
 			// Background subagents spend tokens too, so unlike
 			// childSessions this takes them. isTaskTool spans both majors'
 			// tool names (design D4).
-			if id := p.State.Metadata.SessionID; isTaskTool(p.Tool) && id != "" && !slices.Contains(children, id) {
-				children = append(children, id)
+			if id := p.State.Metadata.SessionID; isTaskTool(p.Tool) && id != "" {
+				if err := validateSessionID("subagent session", id); err != nil {
+					drops = append(drops, err.Error())
+					continue
+				}
+				if !slices.Contains(children, id) {
+					children = append(children, id)
+				}
 			}
 		}
 	}
-	return children, nil
+	return children, drops, nil
 }
 
 // sessionID is the shape of an opencode session id, checked before one
-// goes into sessionTree's SQL.
+// reaches a command, a listing's match, or sessionTree's SQL.
 var sessionID = regexp.MustCompile(`^ses_[A-Za-z0-9]+$`)
+
+// validateSessionID refuses an id outside the ses_ shape before it
+// reaches a command, path or query (FR-004, FR-007): what names the id —
+// "session" or "subagent session" — is the caller's, so the refusal says
+// which kind refused. One helper, so every path that checks an id says it
+// the same way.
+func validateSessionID(what, id string) error {
+	if !sessionID.MatchString(id) {
+		return fmt.Errorf("bad %s id %q", what, id)
+	}
+	return nil
+}
 
 // sessionTree lists every session under id, at any depth, oldest first,
 // from opencode's own database (`opencode db`). The task tool's subagents
@@ -217,8 +235,8 @@ var sessionID = regexp.MustCompile(`^ses_[A-Za-z0-9]+$`)
 // review councils, from dispatch_review_runs — show nowhere in it: only
 // their parent_id ties them to the run.
 func sessionTree(ctx context.Context, m Machine, dir, id string) ([]string, error) {
-	if !sessionID.MatchString(id) {
-		return nil, fmt.Errorf("session tree: bad session id %q", id)
+	if err := validateSessionID("session", id); err != nil {
+		return nil, fmt.Errorf("session tree: %w", err)
 	}
 	bin := "opencode"
 	if m.Local {
@@ -266,9 +284,12 @@ func parseSessionTree(out string) ([]string, error) {
 // marks the usage partial; nil when out itself doesn't parse.
 func (d *Dispatcher) readUsage(ctx context.Context, m Machine, dir, id, out string) *RunUsage {
 	u := &RunUsage{}
-	queue, err := u.add(out)
+	queue, rootDrops, err := u.add(out)
 	if err != nil {
 		return nil
+	}
+	if len(rootDrops) > 0 {
+		u.Partial = true // a refused subagent's spend isn't in the sums
 	}
 	if d.sessionTree != nil {
 		tree, err := d.sessionTree(ctx, m, dir, id)
@@ -294,10 +315,13 @@ func (d *Dispatcher) readUsage(ctx context.Context, m Machine, dir, id, out stri
 			u.Partial = true
 			continue
 		}
-		kids, err := u.add(raw)
+		kids, kidDrops, err := u.add(raw)
 		if err != nil {
 			u.Partial = true
 			continue
+		}
+		if len(kidDrops) > 0 {
+			u.Partial = true // a refused subagent's spend isn't in the sums
 		}
 		queue = append(queue, kids...)
 	}

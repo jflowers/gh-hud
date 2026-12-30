@@ -241,34 +241,29 @@ type exportedSession struct {
 	Messages []exportedMessage `json:"messages"`
 }
 
-// exportedMessage is one message of an export. The v1 tags are canonical;
-// a v2 message carries role, finish, error, model, cost and tokens at the
-// top level and calls its part array content — the fields after Parts are
-// additive v2, and a v1 export leaves them zero.
+// exportedInfo is a message's info in the v1 shape: how the turn ended,
+// what it cost, and the error that stopped it. normalizeV2 folds v2's
+// top-level copies of the same fields here so both majors judge and sum
+// one shape (design D3).
+type exportedInfo struct {
+	Role   string          `json:"role"`
+	Error  json.RawMessage `json:"error"`
+	Finish string          `json:"finish"`
+	// The model an assistant message came from.
+	ProviderID string `json:"providerID"`
+	ModelID    string `json:"modelID"`
+	// What the turn cost and spent.
+	Cost   float64         `json:"cost"`
+	Tokens *exportedTokens `json:"tokens"`
+}
+
+// exportedMessage is one message of an export, in the v1 shape. The v2
+// wire shape — type at the top level, content for parts — has its own
+// types (v2WireSession and below); what lands here has already been
+// folded, so these tags stay exactly v1's.
 type exportedMessage struct {
-	Info struct {
-		Role   string          `json:"role"`
-		Error  json.RawMessage `json:"error"`
-		Finish string          `json:"finish"`
-		// The model an assistant message came from.
-		ProviderID string `json:"providerID"`
-		ModelID    string `json:"modelID"`
-		// What the turn cost and spent. v1 nested both under info;
-		// normalizeV2 moves v2's top-level copy here so the usage walk
-		// sums one shape (design D3).
-		Cost   float64         `json:"cost"`
-		Tokens *exportedTokens `json:"tokens"`
-	} `json:"info"`
+	Info  exportedInfo   `json:"info"`
 	Parts []exportedPart `json:"parts"`
-	// v2: type replaces info.role; finish, error, model, cost and tokens
-	// sit at the top level; content holds what v1 called parts.
-	Type    string          `json:"type"`
-	Finish  string          `json:"finish"`
-	Error   json.RawMessage `json:"error"`
-	Model   *exportedModel  `json:"model"`
-	Cost    float64         `json:"cost"`
-	Tokens  *exportedTokens `json:"tokens"`
-	Content []exportedPart  `json:"content"`
 }
 
 // exportedModel is the model a v2 message names.
@@ -278,8 +273,8 @@ type exportedModel struct {
 }
 
 // exportedTokens is the token accounting a message reports: v1 nested it
-// under info, v2 carries it at the top level; normalizeV2 moves v2's
-// under info so the usage walk sums one shape.
+// under info, v2 carries it at the top level; both decode here, and
+// normalizeV2 puts v2's under info so the usage walk sums one shape.
 type exportedTokens struct {
 	Input     int64 `json:"input"`
 	Output    int64 `json:"output"`
@@ -290,17 +285,19 @@ type exportedTokens struct {
 	} `json:"cache"`
 }
 
-// exportedPart is one part of a message: text carries its text; a tool
-// call carries its name — v1's tool key, v2's name — and its state.
+// exportedPart is one part of a message, in the v1 shape: text carries
+// its text; a tool call carries its name under tool and its state. v2's
+// part shape — name, capital-D metadata keys — lives in v2WirePart and
+// folds into this view (v2WireMessage.canonical).
 type exportedPart struct {
 	Type  string `json:"type"`
 	Text  string `json:"text"`
 	Tool  string `json:"tool"`
-	Name  string `json:"name"`
 	State struct {
 		Status string `json:"status"`
-		// v2's follow-up subagent calls address an existing child here —
-		// a failed first call leaves its id nowhere else.
+		// A follow-up subagent call addresses an existing child here —
+		// a failed first call leaves its id nowhere else. Both majors
+		// key it sessionID.
 		Input struct {
 			SessionID string `json:"sessionID"`
 			// The command a bash tool call ran; the usage walk counts
@@ -309,15 +306,93 @@ type exportedPart struct {
 		} `json:"input"`
 		Metadata struct {
 			AutoQuestion *autoQuestionMeta `json:"autoQuestion"`
-			// task/subagent tool: the child session. v1 wrote sessionId;
-			// v2 renamed it sessionID (capital D).
-			SessionID   string `json:"sessionId"`
-			SessionIDV2 string `json:"sessionID"`
-			Background  bool   `json:"background"`
+			// task/subagent tool: the child session. v1 wrote sessionId,
+			// lowercase d; v2WirePart carries v2's capital-D copy.
+			SessionID  string `json:"sessionId"`
+			Background bool   `json:"background"`
 		} `json:"metadata"`
 		// v2 nests a tool error under state; v1 carried errors flat.
 		Error json.RawMessage `json:"error"`
 	} `json:"state"`
+}
+
+// v2WireSession is a v2 export as it arrives on the wire. It exists only
+// to be folded into the canonical v1 view, so its types carry the v2
+// tags alone — type at the top level, content for parts, capital-D
+// metadata keys — and share no field with exportedMessage/exportedPart.
+type v2WireSession struct {
+	Messages []v2WireMessage `json:"messages"`
+}
+
+// v2WireMessage is one v2 message: type replaces info.role; finish,
+// error, model, cost and tokens sit at the top level; content holds
+// what v1 called parts.
+type v2WireMessage struct {
+	Type    string          `json:"type"`
+	Finish  string          `json:"finish"`
+	Error   json.RawMessage `json:"error"`
+	Model   *exportedModel  `json:"model"`
+	Cost    float64         `json:"cost"`
+	Tokens  *exportedTokens `json:"tokens"`
+	Content []v2WirePart    `json:"content"`
+}
+
+// v2WirePart is one part of a v2 message: a tool call carries its name
+// under name, and state.metadata keys the child session with a
+// capital-D sessionID — v1 wrote it lowercase-d. The auto-question
+// plugin's metadata rides along unchanged, for the day a v2 plugin
+// writes it.
+type v2WirePart struct {
+	Type  string `json:"type"`
+	Text  string `json:"text"`
+	Name  string `json:"name"`
+	State struct {
+		Status string `json:"status"`
+		Input  struct {
+			SessionID string `json:"sessionID"`
+			// The command a bash tool call ran; the usage walk counts
+			// ripwire calls from it.
+			Command string `json:"command"`
+		} `json:"input"`
+		Metadata struct {
+			AutoQuestion *autoQuestionMeta `json:"autoQuestion"`
+			SessionID    string            `json:"sessionID"`
+			Background   bool              `json:"background"`
+		} `json:"metadata"`
+		// v2 nests a tool error under state; v1 carried errors flat.
+		Error json.RawMessage `json:"error"`
+	} `json:"state"`
+}
+
+// canonical folds a v2 wire message into the v1-shaped view judgeSession
+// and the usage walk read. The assignments are field by field: v2's
+// state.metadata carries the same keys with different case, so its
+// struct is identical in shape but not in tag, and Go will not assign
+// the two wholesale.
+func (m v2WireMessage) canonical() exportedMessage {
+	info := exportedInfo{
+		Role:   m.Type,
+		Error:  m.Error,
+		Finish: m.Finish,
+		Cost:   m.Cost,
+		Tokens: m.Tokens,
+	}
+	if m.Model != nil {
+		info.ProviderID, info.ModelID = m.Model.ProviderID, m.Model.ID
+	}
+	out := exportedMessage{Info: info}
+	for _, p := range m.Content {
+		cp := exportedPart{Type: p.Type, Text: p.Text, Tool: p.Name}
+		cp.State.Status = p.State.Status
+		cp.State.Input.SessionID = p.State.Input.SessionID
+		cp.State.Input.Command = p.State.Input.Command
+		cp.State.Metadata.AutoQuestion = p.State.Metadata.AutoQuestion
+		cp.State.Metadata.SessionID = p.State.Metadata.SessionID
+		cp.State.Metadata.Background = p.State.Metadata.Background
+		cp.State.Error = p.State.Error
+		out.Parts = append(out.Parts, cp)
+	}
+	return out
 }
 
 // UnmarshalJSON decodes an `opencode export` from v1 or v2 into the
@@ -336,14 +411,19 @@ func (s *exportedSession) UnmarshalJSON(b []byte) error {
 	if !v1 && !v2 {
 		return errUnknownShape
 	}
+	if !v1 { // v2: decode the wire shape and fold it into the view
+		var raw v2WireSession
+		if err := json.Unmarshal(b, &raw); err != nil {
+			return err
+		}
+		s.Messages = normalizeV2(raw.Messages)
+		return nil
+	}
 	var raw struct {
 		Messages []exportedMessage `json:"messages"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
-	}
-	if !v1 { // v2: fold it into the canonical view
-		raw.Messages = normalizeV2(raw.Messages)
 	}
 	s.Messages = raw.Messages
 	return nil
@@ -375,49 +455,52 @@ func exportDiscriminators(b []byte) (v1, v2 bool, err error) {
 	return v1, v2, nil
 }
 
-// normalizeV2 folds a decoded v2 export into the canonical v1 view: role,
-// finish, error, model, cost and tokens move under info, content becomes
-// parts with the tool name under tool, and metadata.sessionID (capital D)
-// becomes the canonical sessionId. v2 also ends every session with an idle
-// bookkeeping message that is no conversational turn; those are dropped
-// so the last-message logic reads the last real turn — but a session-level
-// error an idle message carries lands on the turn before it, where the
-// existing error branch fails the run (FR-005).
-func normalizeV2(msgs []exportedMessage) []exportedMessage {
-	for i := range msgs {
-		m := &msgs[i]
-		m.Info.Role = m.Type
-		m.Info.Finish = m.Finish
-		m.Info.Error = m.Error
-		if m.Model != nil {
-			m.Info.ProviderID, m.Info.ModelID = m.Model.ProviderID, m.Model.ID
-		}
-		m.Info.Cost = m.Cost
-		if m.Tokens != nil {
-			m.Info.Tokens = m.Tokens
-		}
-		m.Parts = m.Content
-		for j := range m.Parts {
-			p := &m.Parts[j]
-			if p.Tool == "" {
-				p.Tool = p.Name
-			}
-			if p.State.Metadata.SessionID == "" {
-				p.State.Metadata.SessionID = p.State.Metadata.SessionIDV2
-			}
-		}
+// parseExport decodes an `opencode export` into the canonical view,
+// tolerating login-shell noise before the JSON. judgeSession and the
+// usage walk both go through it — one decode, so a shape is judged and
+// summed by the same rule — and the wrap keeps errUnknownShape
+// checkable with errors.Is.
+func parseExport(out string) (exportedSession, error) {
+	if i := strings.Index(out, "{"); i > 0 {
+		out = out[i:] // tolerate login-shell noise before the JSON
 	}
-	out := msgs[:0]
+	var s exportedSession
+	if err := json.Unmarshal([]byte(out), &s); err != nil {
+		return exportedSession{}, fmt.Errorf("opencode export: %w", err)
+	}
+	return s, nil
+}
+
+// normalizeV2 folds a decoded v2 export into the canonical v1 view:
+// role, finish, error, model, cost and tokens move under info, content
+// becomes parts with the tool name under tool, and metadata.sessionID
+// (capital D) becomes the canonical sessionId (v2WireMessage.canonical).
+// v2 also ends every session with an idle bookkeeping message that is
+// no conversational turn; those are dropped so the last-message logic
+// reads the last real turn — but a session-level error an idle message
+// carries lands on the turn before it, where the existing error branch
+// fails the run (FR-005). An idle error with no turn before it is the
+// session itself — a run that died before its first message — so it
+// folds into an assistant message carrying the error rather than
+// dropping to "empty session" and hiding why (FR-005).
+func normalizeV2(msgs []v2WireMessage) []exportedMessage {
+	var out []exportedMessage
 	for _, m := range msgs {
-		if m.Info.Role != "idle" {
-			out = append(out, m)
+		if m.Type != "idle" {
+			out = append(out, m.canonical())
 			continue
 		}
-		if e := strings.TrimSpace(string(m.Info.Error)); e != "" && e != "null" && len(out) > 0 {
-			last := &out[len(out)-1]
-			if le := strings.TrimSpace(string(last.Info.Error)); le == "" || le == "null" {
-				last.Info.Error = m.Info.Error
-			}
+		if e := strings.TrimSpace(string(m.Error)); e == "" || e == "null" {
+			continue
+		}
+		if len(out) == 0 {
+			m.Type = "assistant"
+			out = append(out, m.canonical())
+			continue
+		}
+		last := &out[len(out)-1]
+		if le := strings.TrimSpace(string(last.Info.Error)); le == "" || le == "null" {
+			last.Info.Error = m.Error
 		}
 	}
 	return out
@@ -503,8 +586,8 @@ func (s exportedSession) childSessions() (ids, drops []string) {
 			if id == "" || md.Background {
 				continue
 			}
-			if !sessionID.MatchString(id) {
-				drops = append(drops, fmt.Sprintf("bad subagent session id %q", id))
+			if err := validateSessionID("subagent session", id); err != nil {
+				drops = append(drops, err.Error())
 				continue
 			}
 			if !slices.Contains(ids, id) {
@@ -530,71 +613,90 @@ func humanNeededReason(q *autoQuestionMeta) string {
 // summaryMax caps the stored final message.
 const summaryMax = 4000
 
+// sessionModel is the model the run used: the newest assistant message
+// that names one ("" when none does).
+func sessionModel(s exportedSession) string {
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if info := s.Messages[i].Info; info.Role == "assistant" && info.ModelID != "" {
+			return strings.TrimPrefix(info.ProviderID+"/"+info.ModelID, "/")
+		}
+	}
+	return ""
+}
+
+// sessionSummary is the session's last non-empty assistant text part,
+// truncated for storage, with the finding line it may end on parsed out
+// (findings.go): finding when it parsed, findingErr when it didn't.
+func sessionSummary(s exportedSession) (summary string, finding *Finding, findingErr error) {
+	for i := len(s.Messages) - 1; i >= 0 && summary == ""; i-- {
+		if s.Messages[i].Info.Role != "assistant" {
+			continue
+		}
+		for j := len(s.Messages[i].Parts) - 1; j >= 0; j-- {
+			if p := s.Messages[i].Parts[j]; p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+				summary = truncateRunes(strings.TrimSpace(p.Text), summaryMax)
+				if f, ok, err := parseFindingLine(p.Text); ok {
+					findingErr = err
+					if err == nil {
+						finding = &f
+					}
+				}
+				return summary, finding, findingErr
+			}
+		}
+	}
+	return "", nil, nil
+}
+
+// sessionFailReason is why the session counts as failed ("" when it
+// ended cleanly): it failed unless it ends in an assistant message that
+// carries no error.
+func sessionFailReason(s exportedSession) string {
+	if len(s.Messages) == 0 {
+		return "empty session"
+	}
+	last := s.Messages[len(s.Messages)-1].Info
+	if last.Role != "assistant" {
+		return "session ended on a " + last.Role + " message"
+	}
+	if e := strings.TrimSpace(string(last.Error)); e != "" && e != "null" {
+		return errorText(last.Error)
+	}
+	if last.Finish == "error" {
+		return "assistant finished with an error"
+	}
+	return ""
+}
+
 // judgeSession reads an exported session: it failed unless it ends in an
 // assistant message that carries no error. The summary is the last
 // non-empty assistant text part.
 func judgeSession(out string) (outcome, error) {
-	if i := strings.Index(out, "{"); i > 0 {
-		out = out[i:] // tolerate login-shell noise before the JSON
-	}
-	var s exportedSession
-	if err := json.Unmarshal([]byte(out), &s); err != nil {
+	s, err := parseExport(out)
+	if err != nil {
 		if errors.Is(err, errUnknownShape) {
 			// Fail closed (FR-009): an export in a shape neither decoder
 			// knows is unknown — never ok, and not worth a retry — so it
 			// comes back as an outcome, not an error.
 			return outcome{reason: "unknown export shape: the messages match neither the v1 nor the v2 export layout"}, nil
 		}
-		return outcome{}, fmt.Errorf("opencode export: %w", err)
+		return outcome{}, err
 	}
 	var o outcome
-	for i := len(s.Messages) - 1; i >= 0 && o.model == ""; i-- {
-		if info := s.Messages[i].Info; info.Role == "assistant" && info.ModelID != "" {
-			o.model = strings.TrimPrefix(info.ProviderID+"/"+info.ModelID, "/")
-		}
-	}
-	for i := len(s.Messages) - 1; i >= 0 && o.summary == ""; i-- {
-		if s.Messages[i].Info.Role != "assistant" {
-			continue
-		}
-		for j := len(s.Messages[i].Parts) - 1; j >= 0; j-- {
-			if p := s.Messages[i].Parts[j]; p.Type == "text" && strings.TrimSpace(p.Text) != "" {
-				o.summary = truncateRunes(strings.TrimSpace(p.Text), summaryMax)
-				if f, ok, err := parseFindingLine(p.Text); ok {
-					o.findingErr = err
-					if err == nil {
-						o.finding = &f
-					}
-				}
-				break
-			}
-		}
-	}
-	failed := false
-	switch {
-	case len(s.Messages) == 0:
-		failed, o.reason = true, "empty session"
-	default:
-		last := s.Messages[len(s.Messages)-1].Info
-		e := strings.TrimSpace(string(last.Error))
-		switch {
-		case last.Role != "assistant":
-			failed, o.reason = true, "session ended on a "+last.Role+" message"
-		case e != "" && e != "null":
-			failed, o.reason = true, errorText(last.Error)
-		case last.Finish == "error":
-			failed, o.reason = true, "assistant finished with an error"
-		}
-	}
+	o.model = sessionModel(s)
+	o.summary, o.finding, o.findingErr = sessionSummary(s)
+	reason := sessionFailReason(s)
+	failed := reason != ""
 	// A run that stopped on a tool call it wrote out as text never ran it
 	// (#9): it ends cleanly while waiting on, say, a question nobody was
 	// asked. The supervisor plugin nudges most of these back; one that
 	// still ends this way needs you.
 	if !failed && len(s.Messages) > 0 {
 		if tool, ok := textToolCall(s.lastText()); ok {
-			failed, o.reason = true, "stopped on "+tool+" tool call written as text, never run"
+			failed, reason = true, "stopped on "+tool+" tool call written as text, never run"
 		}
 	}
+	o.reason = reason
 	// A run whose last question was handed to a person didn't finish its
 	// job, however cleanly it ended: it needs you, not a success.
 	if q := s.lastQuestion(); q != nil && q.V == 1 && q.HumanNeeded {
@@ -792,10 +894,72 @@ func (d *Dispatcher) findSession(ctx context.Context, m Machine, r Record) (stri
 			id, best = s.ID, s.Created
 		}
 	}
-	if id != "" && !sessionID.MatchString(id) {
-		return "", fmt.Errorf("find session: bad session id %q", id)
+	if id != "" {
+		if err := validateSessionID("session", id); err != nil {
+			return "", fmt.Errorf("find session: %w", err)
+		}
 	}
 	return id, nil
+}
+
+// sessionIDFor is the session id a finished run's outcome is read from:
+// the record's when it carries one, else the listing's oldest match.
+// lookupMiss is why none came out of the record or the listing (""
+// when one did): a record id outside the ses_ shape is refused before
+// it reaches `opencode export` (FR-004) — and stays on the record, so
+// the refusal can be seen — and a listing that could not be read —
+// failed probe, unknown shape — fails closed with its own reason
+// (FR-002), so the run records unknown instead of reporting "no session
+// found" from a list that was never parsed. missUnreachable marks the
+// one miss that also leaves the record unread for a later reread.
+// skipFind skips the listing: a lean run asks nothing of it.
+func (d *Dispatcher) sessionIDFor(ctx context.Context, m Machine, r Record, skipFind bool) (id, lookupMiss string, missUnreachable bool) {
+	id = r.SessionID
+	if id != "" {
+		if err := validateSessionID("session", id); err != nil {
+			return id, err.Error(), false
+		}
+		return id, "", false
+	}
+	if skipFind {
+		return "", "", false
+	}
+	var err error
+	if id, err = d.findSession(ctx, m, r); err != nil {
+		return "", err.Error(), errors.Is(err, errUnreachable)
+	}
+	return id, "", false
+}
+
+// mergeExitCode folds the runner's process exit status into the outcome:
+// a non-zero exit is a failure whatever the transcript says, and a
+// runner-reported status outranks an unreadable transcript.
+func mergeExitCode(o outcome, exitCode *int) outcome {
+	if exitCode == nil {
+		return o
+	}
+	if *exitCode != 0 || o.code == nil {
+		o.code = exitCode
+		if *exitCode != 0 && o.reason == "" {
+			o.reason = fmt.Sprintf("opencode exited %d", *exitCode)
+		}
+	}
+	return o
+}
+
+// settleOutcome folds what happened around the run into its outcome: a
+// cancelled run takes the moot reason and reports what its cleanup left
+// (moot.go); a live one keeps its posted-review check (reviewposted.go).
+// It returns the settled outcome, whether the run was cancelled, and the
+// discard note.
+func (d *Dispatcher) settleOutcome(ctx context.Context, m Machine, r Record, o outcome) (outcome, bool, string) {
+	cancelled, moot := d.cancelledRecord(r)
+	if !cancelled {
+		d.checkReviewPosted(ctx, r, &o)
+		return o, false, ""
+	}
+	o = cancelOutcome(o, moot)
+	return o, true, d.discardCancelled(ctx, m, r)
 }
 
 // finishRecord records a finished dispatch: outcome and final message from
@@ -807,25 +971,8 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	m := d.machineFor(r.Machine)
-	id := r.SessionID
+	id, lookupMiss, missUnreachable := d.sessionIDFor(ctx, m, r, r.Agent != "")
 	var o outcome
-	// lookupMiss is why no session id the outcome could be read from came
-	// out of the record or the listing: a record id outside the ses_ shape
-	// is refused before it reaches `opencode export` (FR-004), and a
-	// listing that could not be read — failed probe, unknown shape — fails
-	// closed with its own reason (FR-002), so the run records unknown
-	// instead of the outcome read below reporting "no session found" from
-	// a list that was never parsed. An unreachable machine is the one miss
-	// that also marks the record unread for a later reread.
-	lookupMiss, missUnreachable := "", false
-	if id != "" && !sessionID.MatchString(id) {
-		lookupMiss = fmt.Sprintf("bad session id %q", id)
-	} else if id == "" && r.Agent == "" {
-		var err error
-		if id, err = d.findSession(ctx, m, r); err != nil {
-			lookupMiss, missUnreachable = err.Error(), errors.Is(err, errUnreachable)
-		}
-	}
 	switch {
 	case r.Agent != "":
 		o = readLean(ctx, r, d.leanMaxRun(), func(ctx context.Context, path string, w io.Writer) error { return leanStream(ctx, m, path, w) }, d.leanPull)
@@ -834,25 +981,11 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	default:
 		o = outcome{reason: lookupMiss, unreachable: missUnreachable}
 	}
-	if exitCode != nil {
-		if *exitCode != 0 || o.code == nil {
-			o.code = exitCode
-			if *exitCode != 0 && o.reason == "" {
-				o.reason = fmt.Sprintf("opencode exited %d", *exitCode)
-			}
-		}
-	}
+	o = mergeExitCode(o, exitCode)
 	if closePane {
 		_, _ = herdrRun(ctx, m, "pane", "close", r.PaneID)
 	}
-	discard := ""
-	cancelled, moot := d.cancelledRecord(r)
-	if cancelled {
-		o = cancelOutcome(o, moot)
-		discard = d.discardCancelled(ctx, m, r)
-	} else {
-		d.checkReviewPosted(ctx, r, &o)
-	}
+	o, cancelled, discard := d.settleOutcome(ctx, m, r, o)
 	failed := ""
 	if o.code != nil && *o.code != 0 {
 		failed = o.reason
@@ -865,9 +998,21 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	if r.Agent != "" && !cancelled {
 		o = d.judgeLeanAfter(ctx, m, r, o, insp)
 	}
+	d.applyFinished(r, o, id, insp)
+	d.invalidateAgents()
+	if r.Machine == "" {
+		d.invalidateScan(r.Dir)
+	}
+}
 
+// applyFinished writes a finished run's outcome onto its record, saves
+// state and frees the pane's busy slot. The record keeps the session id
+// as sessionIDFor resolved it — a refused shape included, so the refusal
+// is visible in the record (FR-004).
+func (d *Dispatcher) applyFinished(r Record, o outcome, id string, insp inspection) {
 	now := time.Now().UTC()
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	for i := range d.records {
 		if !sameRecord(d.records[i], r) {
 			continue
@@ -899,11 +1044,6 @@ func (d *Dispatcher) finishRecord(r Record, exitCode *int, closePane bool) {
 	}
 	_ = d.saveStateLocked()
 	delete(d.tuiBusy, paneKey(r.Machine, r.PaneID))
-	d.mu.Unlock()
-	d.invalidateAgents()
-	if r.Machine == "" {
-		d.invalidateScan(r.Dir)
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1344,10 +1484,10 @@ func (d *Dispatcher) Transcript(ctx context.Context, r Run) (string, error) {
 		}
 		return lean.Transcript(log)
 	}
-	if !sessionID.MatchString(r.SessionID) {
+	if err := validateSessionID("session", r.SessionID); err != nil {
 		// FR-004: the record's session id reaches `opencode export` argv;
 		// one outside the ses_ shape is refused before any command runs.
-		return "", fmt.Errorf("bad session id %q", r.SessionID)
+		return "", err
 	}
 	return d.export(ctx, d.machineFor(r.Machine), r.Dir, r.SessionID)
 }

@@ -860,11 +860,14 @@ func TestV2EndToEnd(t *testing.T) {
 
 // TestV1Fixtures guards the v1 contract the way TestV2FixtureIntegrity
 // pins the v2 corpus (task 5.2): every testdata/opencode-*.json fixture
-// pin.json does not claim must decode through the shared decoder — the
-// one the outcome and the usage walk both read — with every message
-// nesting its role under info and no top-level type. Today no v1 fixture
-// is committed (v1 exports live inline in the tests), so an empty corpus
-// passes with a note; the guard bites the day one lands (FR-010).
+// pin.json does not claim must be v1 at the wire — every message nesting
+// its role under info and carrying no top-level type — and must decode
+// through the shared decoder, the one the outcome and the usage walk
+// both read. The shape check runs on the raw bytes: the shared decoder
+// folds v2 into the v1 view, so after the fold no field says which
+// major an export came from. Today no v1 fixture is committed (v1
+// exports live inline in the tests), so an empty corpus passes with a
+// note; the guard bites the day one lands (FR-010).
 func TestV1Fixtures(t *testing.T) {
 	var pin struct {
 		Fixtures map[string]string `json:"fixtures"`
@@ -890,15 +893,36 @@ func TestV1Fixtures(t *testing.T) {
 			t.Errorf("read fixture %s: %v", f, err)
 			continue
 		}
+		var probe struct {
+			Messages []struct {
+				Info *struct {
+					Role string `json:"role"`
+				} `json:"info"`
+				Type string `json:"type"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(b, &probe); err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		bad := false
+		for i, m := range probe.Messages {
+			role := ""
+			if m.Info != nil {
+				role = m.Info.Role
+			}
+			if role == "" || m.Type != "" {
+				t.Errorf("%s: message %d is not v1 (info.role %q, type %q), want the role nested under info and no top-level type", f, i, role, m.Type)
+				bad = true
+			}
+		}
+		if bad {
+			continue
+		}
 		var s exportedSession
 		if err := json.Unmarshal(b, &s); err != nil {
 			t.Errorf("%s: %v", f, err)
 			continue
-		}
-		for i, m := range s.Messages {
-			if m.Info.Role == "" || m.Type != "" {
-				t.Errorf("%s: message %d folded as v2 (info.role %q, type %q), want v1", f, i, m.Info.Role, m.Type)
-			}
 		}
 		v1 = append(v1, filepath.Base(f))
 	}

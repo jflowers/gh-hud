@@ -60,9 +60,9 @@ func TestRipwireCommand(t *testing.T) {
 func TestReadUsage(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	sessions := map[string]string{
-		"c1": usageExport([][5]int64{{10, 1, 0, 100, 0}}, []string{"ripwire . --defs=X"}, "c3", "c2"),
-		"c2": usageExport([][5]int64{{20, 2, 0, 200, 5}}, nil),
-		"c3": usageExport([][5]int64{{30, 3, 1, 300, 0}}, []string{"go test ./..."}),
+		"ses_c1": usageExport([][5]int64{{10, 1, 0, 100, 0}}, []string{"ripwire . --defs=X"}, "ses_c3", "ses_c2"),
+		"ses_c2": usageExport([][5]int64{{20, 2, 0, 200, 5}}, nil),
+		"ses_c3": usageExport([][5]int64{{30, 3, 1, 300, 0}}, []string{"go test ./..."}),
 	}
 	var read []string
 	d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
@@ -72,7 +72,7 @@ func TestReadUsage(t *testing.T) {
 		}
 		return "", errors.New("no session " + id)
 	}
-	root := usageExport([][5]int64{{100, 10, 5, 1000, 50}, {1, 1, 0, 0, 0}}, []string{"ripwire .", "git status"}, "c1", "bg:c2")
+	root := usageExport([][5]int64{{100, 10, 5, 1000, 50}, {1, 1, 0, 0, 0}}, []string{"ripwire .", "git status"}, "ses_c1", "bg:ses_c2")
 	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root)
 	want := RunUsage{
 		Input: 161, Output: 17, Reasoning: 6, CacheRead: 1600, CacheWrite: 55, Cost: 2.5,
@@ -81,14 +81,14 @@ func TestReadUsage(t *testing.T) {
 	if u == nil || *u != want {
 		t.Fatalf("usage = %+v\nwant    %+v", u, want)
 	}
-	if got := strings.Join(read, ","); got != "c1,c2,c3" {
-		t.Errorf("sessions read %s, want c1,c2,c3 once each", got)
+	if got := strings.Join(read, ","); got != "ses_c1,ses_c2,ses_c3" {
+		t.Errorf("sessions read %s, want ses_c1,ses_c2,ses_c3 once each", got)
 	}
 	if u.Total() != 161+17+6+1600+55 {
 		t.Errorf("Total = %d", u.Total())
 	}
 
-	delete(sessions, "c3")
+	delete(sessions, "ses_c3")
 	if u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root); u == nil || !u.Partial || u.Sessions != 3 {
 		t.Fatalf("unreadable subagent: usage = %+v, want partial over 3 sessions", u)
 	}
@@ -104,10 +104,10 @@ func TestReadUsage(t *testing.T) {
 func TestReadUsageSessionTree(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	sessions := map[string]string{
-		"t1":  usageExport([][5]int64{{10, 1, 0, 0, 0}}, []string{"ripwire . --for=x"}),
-		"t2":  usageExport([][5]int64{{20, 2, 0, 0, 0}}, nil, "t2a"),
-		"t2a": usageExport([][5]int64{{30, 3, 0, 0, 0}}, nil),
-		"c1":  usageExport([][5]int64{{40, 4, 0, 0, 0}}, nil),
+		"ses_t1":  usageExport([][5]int64{{10, 1, 0, 0, 0}}, []string{"ripwire . --for=x"}),
+		"ses_t2":  usageExport([][5]int64{{20, 2, 0, 0, 0}}, nil, "ses_t2a"),
+		"ses_t2a": usageExport([][5]int64{{30, 3, 0, 0, 0}}, nil),
+		"ses_c1":  usageExport([][5]int64{{40, 4, 0, 0, 0}}, nil),
 	}
 	var read []string
 	d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
@@ -117,9 +117,9 @@ func TestReadUsageSessionTree(t *testing.T) {
 	var treeOf string
 	d.sessionTree = func(_ context.Context, _ Machine, _, id string) ([]string, error) {
 		treeOf = id
-		return []string{"ses_root", "t1", "t2", "t2a"}, nil
+		return []string{"ses_root", "ses_t1", "ses_t2", "ses_t2a"}, nil
 	}
-	root := usageExport([][5]int64{{100, 10, 0, 0, 0}}, nil, "c1", "t2")
+	root := usageExport([][5]int64{{100, 10, 0, 0, 0}}, nil, "ses_c1", "ses_t2")
 	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root)
 	if treeOf != "ses_root" {
 		t.Errorf("tree listed under %q, want the run's own session", treeOf)
@@ -127,8 +127,8 @@ func TestReadUsageSessionTree(t *testing.T) {
 	if u == nil || u.Input != 200 || u.Sessions != 5 || u.RipwireCalls != 1 || u.Partial {
 		t.Fatalf("usage = %+v, want 200 input over 5 sessions, 1 ripwire call, not partial", u)
 	}
-	if got := strings.Join(read, ","); got != "c1,t2,t1,t2a" {
-		t.Errorf("sessions read %s, want c1,t2,t1,t2a once each", got)
+	if got := strings.Join(read, ","); got != "ses_c1,ses_t2,ses_t1,ses_t2a" {
+		t.Errorf("sessions read %s, want ses_c1,ses_t2,ses_t1,ses_t2a once each", got)
 	}
 
 	// A tree that can't be listed still sums what the exports name.
@@ -170,6 +170,55 @@ func TestSessionTreeRejectsBadID(t *testing.T) {
 	}
 }
 
+// TestAddRefusesBadSessionID is FR-007 on the usage walk: the ids a
+// session's task calls carry in metadata go into the walk's queue, so
+// one outside the ses_ shape is refused there — reported in drops,
+// never handed to an export — and the usage is marked partial, because
+// the refused subagent's spend is not in the sums.
+func TestAddRefusesBadSessionID(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		children  []string
+		want      []string
+		wantDrops []string
+	}{
+		{"valid queued", []string{"ses_ok"}, []string{"ses_ok"}, nil},
+		{"bad refused", []string{"x'; rm -rf /"}, nil, []string{`bad subagent session id "x'; rm -rf /"`}},
+		{"both", []string{"bad", "ses_ok"}, []string{"ses_ok"}, []string{`bad subagent session id "bad"`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			var exported []string
+			d.export = func(_ context.Context, _ Machine, _, id string) (string, error) {
+				exported = append(exported, id)
+				return usageExport(nil, nil), nil
+			}
+			root := usageExport([][5]int64{{1, 1, 0, 0, 0}}, nil, c.children...)
+			u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", root)
+			if u == nil {
+				t.Fatal("usage = nil, want a partial sum")
+			}
+			if !slices.Equal(exported, c.want) {
+				t.Errorf("sessions exported %v, want %v: a refused id must never reach an export", exported, c.want)
+			}
+			if u.Partial != (c.wantDrops != nil) {
+				t.Errorf("partial = %v, want %v: a refused subagent's spend is uncounted", u.Partial, c.wantDrops != nil)
+			}
+			// add is the walk's queue builder; pin its two returns directly.
+			children, drops, err := (&RunUsage{}).add(root)
+			if err != nil {
+				t.Fatalf("add: %v", err)
+			}
+			if !slices.Equal(children, c.want) {
+				t.Errorf("children = %v, want %v", children, c.want)
+			}
+			if !slices.Equal(drops, c.wantDrops) {
+				t.Errorf("drops = %v, want %v", drops, c.wantDrops)
+			}
+		})
+	}
+}
+
 // TestReadUsageCap stops at maxUsageSessions and says the sums are low.
 func TestReadUsageCap(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
@@ -178,7 +227,7 @@ func TestReadUsageCap(t *testing.T) {
 		n++
 		return usageExport([][5]int64{{1, 0, 0, 0, 0}}, nil, id+"a", id+"b"), nil
 	}
-	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", usageExport(nil, nil, "x"))
+	u := d.readUsage(context.Background(), d.localMachine(), "/w", "ses_root", usageExport(nil, nil, "ses_x"))
 	if u == nil || !u.Partial || u.Sessions != maxUsageSessions || n != maxUsageSessions-1 {
 		t.Fatalf("usage = %+v after %d exports; want partial at %d sessions", u, n, maxUsageSessions)
 	}
@@ -190,7 +239,7 @@ func TestReadOutcomeUsage(t *testing.T) {
 	d.export = func(context.Context, Machine, string, string) (string, error) {
 		return usageExport([][5]int64{{7, 3, 0, 0, 0}}, []string{"ripwire ."}), nil
 	}
-	o := d.readOutcome(context.Background(), d.localMachine(), "/w", "p")
+	o := d.readOutcome(context.Background(), d.localMachine(), "/w", "ses_p")
 	if o.usage == nil || o.usage.Input != 7 || o.usage.Output != 3 || o.usage.RipwireCalls != 1 {
 		t.Fatalf("outcome usage = %+v", o.usage)
 	}
@@ -216,7 +265,7 @@ func TestReadOutcomeUsageBudget(t *testing.T) {
 	}
 	parent, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	o := d.readOutcome(parent, d.localMachine(), "/w", "p")
+	o := d.readOutcome(parent, d.localMachine(), "/w", "ses_p")
 	want := RunUsage{Input: 1, Cost: 0.5, Steps: 2, ToolCalls: 2, Sessions: 1, Partial: true}
 	if o.usage == nil || *o.usage != want {
 		t.Fatalf("usage = %+v, want %+v", o.usage, want)
@@ -329,7 +378,7 @@ func TestUsageSession_V2Exports(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			u := &RunUsage{}
-			children, err := u.add(v2ExportText(t, c.fixture))
+			children, drops, err := u.add(v2ExportText(t, c.fixture))
 			if err != nil {
 				t.Fatalf("add(%s): %v", c.fixture, err)
 			}
@@ -339,12 +388,15 @@ func TestUsageSession_V2Exports(t *testing.T) {
 			if !slices.Equal(children, c.children) {
 				t.Errorf("children = %v, want %v", children, c.children)
 			}
+			if drops != nil {
+				t.Errorf("drops = %v, want none: every id the corpus's exports carry in metadata is well-formed", drops)
+			}
 		})
 	}
 	// FR-009 through the usage path: the discriminators are shared, so
 	// the shape exportedSession refuses, add refuses too — the walk never
 	// sums a misparsed export.
-	if _, err := (&RunUsage{}).add(`{"messages":[{}]}`); !errors.Is(err, errUnknownShape) {
+	if _, _, err := (&RunUsage{}).add(`{"messages":[{}]}`); !errors.Is(err, errUnknownShape) {
 		t.Errorf("add(unknown shape) = %v, want errUnknownShape", err)
 	}
 }

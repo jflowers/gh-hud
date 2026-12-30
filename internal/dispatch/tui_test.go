@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -314,6 +315,56 @@ func TestFinishTUIOutcome(t *testing.T) {
 }
 
 func intPtr(n int) *int { return &n }
+
+// TestResolveTUISession_FailClosed is FR-004/FR-002 on the TUI's session
+// link: resolveTUISession asks the listing and links whatever id comes
+// back, so a probe that fails, a listing that can't be read, or a match
+// whose id is outside the ses_ shape leaves the record unlinked — never
+// linked to a broken id a later transcript read would have to refuse —
+// and every path frees the pane's busy slot.
+func TestResolveTUISession_FailClosed(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Now().UTC().Add(-time.Minute)
+	rec := Record{Runner: "herdr", Mode: modeTUI, Machine: "lap1", PaneID: "w1:p2", Dir: dir, StartedAt: start}
+	created := start.Add(-time.Second).UnixMilli()
+	listed := func(ids ...string) string {
+		entries := make([]string, len(ids))
+		for i, id := range ids {
+			entries[i] = fmt.Sprintf(`{"id":%q,"title":"t","updated":%d,"created":%d,"directory":%q}`, id, created, created, dir)
+		}
+		return "[" + strings.Join(entries, ",") + "]"
+	}
+	for _, c := range []struct {
+		name     string
+		probeErr error
+		list     string
+		wantID   string
+	}{
+		{"probe fails", errors.New("ssh lap1: no route to host"), "", ""},
+		{"no session found", nil, "[]", ""},
+		{"bad id match", nil, listed(`x'; rm -rf /`), ""},
+		{"found", nil, listed("ses_1"), "ses_1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.ocLocal = func(context.Context) (string, error) { return "2.6.7", c.probeErr }
+			d.sessionListOut = func(context.Context, Machine, string) (string, error) { return c.list, nil }
+			d.records = []Record{rec}
+			k := paneKey(rec.Machine, rec.PaneID)
+			d.tuiBusy = map[string]bool{k: true}
+			d.resolveTUISession(rec)
+			if got := d.snapshot()[0].SessionID; got != c.wantID {
+				t.Errorf("SessionID = %q, want %q", got, c.wantID)
+			}
+			d.mu.Lock()
+			busy := d.tuiBusy[k]
+			d.mu.Unlock()
+			if busy {
+				t.Error("tuiBusy: the pane's busy slot was not freed")
+			}
+		})
+	}
+}
 
 // A repo without the scaffold has no /uf.* commands; the TUI's command
 // request then fails with a bare 500, so the list is read first.
