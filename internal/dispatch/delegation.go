@@ -252,3 +252,36 @@ type ApplyGuard struct {
 	// must not clear it.
 	Paused bool
 }
+
+// factsChangedReason is the refusal a moved-facts apply carries
+// (FR-014): the owner-facing string data-model.md pins, naming the
+// facts a difference was seen in — the PR set, the base commit, the
+// state stamp — so the note on a refused proposal says what moved,
+// not just that something did. Every leg of the re-check refuses with
+// it: a fact that changed, or a case the refresh no longer shows.
+const factsChangedReason = "facts changed (prs base_oid stamp)"
+
+// recheckDelegatedFacts is FR-014's facts re-check, the leg of the
+// ApplyGuard every delegated apply runs before anything moves: the
+// case's live facts, re-derived from the latest refresh (d.Cases),
+// against the facts the proposal was built on, compared as Fingerprints
+// so the PRs' listing order never reads as a difference (the edge case
+// data-model.md pins). The case itself missing from the refresh refuses
+// the same way — a release whose latest moved is a different case id —
+// so a proposal can never apply over facts the refresh no longer shows.
+// It returns "" when the facts hold and the refusal reason when they
+// don't; the comparison lives here alone, the single source of truth
+// the apply paths invoke — never a copy of the Fingerprint logic beside
+// a call site — and the full guard evaluation (the pause check, the
+// caps, FR-015 through FR-019) grows around this seam in T035. The
+// caller holds no locks; the snapshot read takes its own.
+func (d *Dispatcher) recheckDelegatedFacts(id string, proposalFacts CaseFacts) string {
+	live, ok := caseByID(d.Cases(), id)
+	if !ok {
+		return factsChangedReason
+	}
+	if live.fingerprint() != proposalFacts.fingerprint() {
+		return factsChangedReason
+	}
+	return ""
+}

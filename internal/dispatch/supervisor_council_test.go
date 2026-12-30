@@ -1762,6 +1762,59 @@ func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.
 	}
 }
 
+// TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved pins
+// FR-014's re-check from inside the flow that owns the apply: the owner
+// delegated link_fix, the council agreed for that choice, and a refresh
+// landed while the run stood parked — the base commit moved under the
+// shared case — so the apply refuses with the one reason every
+// moved-facts apply carries and the case waits for the owner. Delete the
+// re-check call in runCase and the refusal flips to applied;
+// TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode is the
+// paired positive over the same fixture with the facts holding. The
+// act-mode leg never reaches the re-check — acceptDecision's own checks
+// govern it — so this test drives the delegation, not the mode.
+func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenFactsMoved(t *testing.T) {
+	f := &gatedDriftFake{
+		answers: councilUnanimousAnswers(),
+		parked:  make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	_, _, items := osvItems("m1")
+	d.AutoMerge(context.Background(), items)
+	// The run is parked on its own answer, holding the case as it
+	// stood: base m1. A refresh lands — the same base-commit move a
+	// real push brings — and the live case now says m2.
+	<-f.parked
+	_, _, moved := osvItems("m2")
+	d.updateTrain(moved)
+	close(f.release)
+	p := settled(t, d)
+	if p.Status != ProposalRefused || p.Note != factsChangedReason {
+		t.Fatalf("proposal = %+v, want refused with %q: the facts moved under the council's agreement (FR-014)", p, factsChangedReason)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix: the refusal is the guard's, not the council's", p.CouncilVerdict)
+	}
+	// Nothing applied: the case carries no live decision, the owner
+	// reads the refusal as the proposal's note, and no settlement
+	// lands in the durable log.
+	if cs := d.Cases(); len(cs) != 1 || cs[0].Decision != nil {
+		t.Errorf("cases = %+v, want the one case without the decision applied", cs)
+	}
+	d.mu.Lock()
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(notes) != 1 ||
+		notes[0] != "supervisor proposal for acme/r OSV refused: "+factsChangedReason {
+		t.Errorf("notes = %q, want the refused proposal's note naming the moved facts", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a moved-facts apply settles nothing (FR-007)", entries)
+	}
+}
+
 // TestSupervisorWithCouncil_DelegateGovernsOverActMode pins R-02 from
 // the wiring: mode = "act" beside a non-empty delegate list governs
 // nothing. The owner delegated wrap_up alone, so an agreed link_fix

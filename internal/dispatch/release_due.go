@@ -499,12 +499,24 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	// wrap_up choice, so the epic opens through the owner's own path —
 	// WrapUpRelease, never the generic case-action runner, which refuses
 	// release actions. It runs after the filing because it reads the
-	// case as filed. Success settles the council's apply into the
-	// durable log (258 FR-004, FR-007); a refusal fails closed — the
-	// proposal stays as filed, Wrap Up First… is still the owner's to
-	// tap, the note says why the epic didn't open, and nothing settles.
+	// case as filed, and only after the facts re-check holds: the apply
+	// spends the council's agreement only while the case still is what
+	// the answer was built on (FR-014, below). Success settles the
+	// council's apply into the durable log (258 FR-004, FR-007); a
+	// refusal fails closed — the proposal stays as filed, Wrap Up
+	// First… is still the owner's to tap, the note says why the epic
+	// didn't open, and nothing settles.
 	if delegated {
-		if ref, werr := d.WrapUpRelease(ctx, c.ID); werr != nil {
+		// 259-US2 (FR-014): the re-check every delegated kind shares
+		// (delegation.go), never a copy of the comparison here. A
+		// release landing mid-run is the drift this catches: the
+		// latest moved, so the case the council agreed over is
+		// already another case's past.
+		if reason := d.recheckDelegatedFacts(c.ID, dec.Facts); reason != "" {
+			d.mu.Lock()
+			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %s", rc.Repo, reason))
+			d.mu.Unlock()
+		} else if ref, werr := d.WrapUpRelease(ctx, c.ID); werr != nil {
 			d.mu.Lock()
 			d.supNotes = append(d.supNotes, fmt.Sprintf("release due for %s: the council's wrap-up didn't open: %v", rc.Repo, werr))
 			d.mu.Unlock()
