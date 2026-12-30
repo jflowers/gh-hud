@@ -9326,7 +9326,10 @@ type Epic struct {
 	// pipeline: the pipeline its pieces run under, and pipeline_reason why
 	// it was chosen — "label:<label> → <pipeline>", "org:<org> →
 	// <pipeline>" or "default" — rendered "pipeline (reason)" in
-	// gh-hud epic list and the Plan tab. Both empty for a choice that
+	// gh-hud epic list and the Plan tab. The label choice reads no
+	// repo; the org fallback resolves from the epic issue's own repo, a
+	// stand-in: a piece of a cross-org epic runs its own repo's choice,
+	// on its plan row and run record. Both empty for a choice that
 	// failed: the plan's rows and the runner-unavailable alert say why.
 	Pipeline       string `protobuf:"bytes,33,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
 	PipelineReason string `protobuf:"bytes,34,opt,name=pipeline_reason,json=pipelineReason,proto3" json:"pipeline_reason,omitempty"`

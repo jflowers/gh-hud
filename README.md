@@ -2327,6 +2327,12 @@ lean = "lean-build"   # an epic labeled lean runs lean-build
   a piece run the supervisor reviewed keeps `piece_verdict` and
   `piece_verdict_why`. `gh-hud runs -json` and the hub API carry them,
   so runs can be compared by pipeline and harness.
+- **The epic's line.** `gh-hud epic list` and the Plan tab also head
+  each epic with the choice, rendered `pipeline (reason)`. The label
+  choice reads no repo; the org fallback resolves from the epic
+  issue's own repo, a stand-in for the per-piece choice — a piece of
+  a cross-org epic runs its own repo's choice, on its row and its
+  runs' records.
 
 Config warns, and still loads, about an unknown step or runner,
 `review` not on `"agent"`, `"fullsend"` on a PR step, an agent that
