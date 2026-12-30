@@ -690,13 +690,15 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// while the owner delegates nothing (actModeGoverns); a non-empty
 	// delegate list governs instead — act mode is ignored (R-02) — and
 	// a delegated link_fix applies on the agreement alone when the
-	// council agreed for that choice (ShouldDelegate, FR-006). A
+	// council agreed for that choice (ShouldDelegate, FR-006), bounded
+	// at the apply below by the facts re-check (FR-014). A
 	// dissent, a failed reviewer or a short council waits for the owner
 	// carrying the sanitized one-line summary. A council that never met
 	// — a kind the owner never listed — leaves the pre-council gate
 	// untouched.
 	act := d.actModeGoverns()
 	apply := dec.Kind == DecideEscalate || act
+	delegated := false
 	if err == nil {
 		if verdict, convened := d.conveneCouncil(ctx, d.liveDelegableKinds(), councilConveneInput{
 			Kind:    supKindCase,
@@ -705,14 +707,32 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 			Options: []string{string(DecideLinkFix), string(DecideEscalate)},
 		}); convened {
 			p.CouncilVerdict = &verdict
-			apply = (verdict.Kind == councilVerdictAgreed && act) ||
-				(dec.Kind == DecideLinkFix && d.ShouldDelegate(string(DecideLinkFix), verdict.Kind, verdict.Choice))
+			delegated = dec.Kind == DecideLinkFix && d.ShouldDelegate(string(DecideLinkFix), verdict.Kind, verdict.Choice)
+			apply = (verdict.Kind == councilVerdictAgreed && act) || delegated
 		}
 	}
 	var applied *Decision
 	if apply {
 		p.Status = ProposalApplied
-		if aerr := d.acceptDecision(dec); aerr != nil {
+		// 259-US2 (FR-014): a delegated apply re-checks the case's live
+		// facts against the ones the proposal was built on before
+		// anything moves, through the one re-check every delegated kind
+		// shares (delegation.go) — never a copy of the comparison here.
+		// A refresh landing mid-run is the drift this catches: the
+		// council agreed over what the case was, and the apply spends
+		// that agreement only while the case still is that. A refusal
+		// fails closed — nothing applies, the proposal carries the
+		// reason, the case waits for the owner. The other legs never
+		// reach it: act mode and the owner's own taps keep
+		// acceptDecision's checks; the re-check bounds delegated
+		// applies alone.
+		recheck := ""
+		if delegated {
+			recheck = d.recheckDelegatedFacts(c.ID, dec.Facts)
+		}
+		if recheck != "" {
+			p.Status, p.Note = ProposalRefused, recheck
+		} else if aerr := d.acceptDecision(dec); aerr != nil {
 			p.Status, p.Note = ProposalRefused, aerr.Error()
 		} else {
 			// acceptDecision stamps its own copy when it stores the

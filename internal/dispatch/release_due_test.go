@@ -639,10 +639,13 @@ func TestRelease20261226ReplayGetsV0_8_1(t *testing.T) {
 // two-vendor quorum, the owner delegates the given list, and the fake
 // GitHub serves the wrap-up's reads and posts — the same seams
 // TestWrapUpRelease drives, behind the run that proposes instead of a
-// filed proposal.
-func delegatedReleaseSetup(t *testing.T, delegateList []string, answers [][]byte) (*Dispatcher, *wrapGitHub, *fakeSupervisor, Case, releaseCase) {
+// filed proposal. The run seam is the caller's: the ungated tests hand a
+// fakeSupervisor's queue, and a test that must hold the run open — to
+// move the facts under it — hands its own gated fake. The snapshot
+// source returns with them, for the test that moves the release.
+func delegatedReleaseSetup(t *testing.T, delegateList []string, run func(context.Context, supervisorSpec) ([]byte, error)) (*Dispatcher, *wrapGitHub, *fakeRelSrc, Case, releaseCase) {
 	t.Helper()
-	d, _ := releaseDispatcher(t, dueRepo())
+	d, src := releaseDispatcher(t, dueRepo())
 	d.opts.HumanGate = "human-gate"
 	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose", TimeoutSecs: 30,
 		Model: "anthropic/claude-sonnet-4", Council: councilTwoVendors()}
@@ -654,8 +657,7 @@ func delegatedReleaseSetup(t *testing.T, delegateList []string, answers [][]byte
 	}
 	g := &wrapGitHub{issues: issues}
 	d.ghREST, d.ghPost, d.ghMutate = g.rest, g.post, g.mutate
-	f := &fakeSupervisor{answers: answers}
-	d.supervisorRun = f.run
+	d.supervisorRun = run
 	next := d.o()
 	next.Supervisor.Delegate = delegateList
 	if restart := d.SetOptions(next); len(restart) != 0 {
@@ -666,7 +668,7 @@ func delegatedReleaseSetup(t *testing.T, delegateList []string, answers [][]byte
 	d.supRunning = map[string]bool{c.ID: true}
 	rc := d.train.release[c.ID]
 	d.mu.Unlock()
-	return d, g, f, c, rc
+	return d, g, src, c, rc
 }
 
 // TestRunReleaseCase_DelegatedWrapUpOpensTheEpic pins US2 #2's happy path
@@ -678,11 +680,12 @@ func delegatedReleaseSetup(t *testing.T, delegateList []string, answers [][]byte
 // log. Delete the convene, the ShouldDelegate gate, the WrapUpRelease
 // hand-off or the settlement capture and a check fails.
 func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
-	d, g, f, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, [][]byte{
+	f := &fakeSupervisor{answers: [][]byte{
 		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
 		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
 		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
-	})
+	}}
+	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
 	d.runReleaseCase(c, rc)
 
 	// The proposal: applied as release proposals always file, carrying
@@ -759,11 +762,12 @@ func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 // apply records no history (FR-007), it just leaves the work with the
 // owner.
 func TestRunReleaseCase_DelegatedWrapUpFailsClosed(t *testing.T) {
-	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, [][]byte{
+	f := &fakeSupervisor{answers: [][]byte{
 		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
 		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
 		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
-	})
+	}}
+	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
 	g.mu.Lock()
 	delete(g.issues, "repos/acme/tool/issues/12")
 	g.mu.Unlock()
@@ -790,6 +794,70 @@ func TestRunReleaseCase_DelegatedWrapUpFailsClosed(t *testing.T) {
 	}
 	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
 		t.Fatalf("entries = %+v, want none: a refused apply settles nothing", entries)
+	}
+}
+
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved pins FR-014's
+// re-check on the release leg: the council agreed for wrap_up, and a
+// release landed while the run stood parked — the latest moved, so the
+// case the agreement was built on is gone from the refresh — so the
+// apply refuses with the one reason every moved-facts apply carries:
+// nothing opens, nothing posts, nothing settles, and the owner reads why.
+// Delete the re-check call in runReleaseCase and WrapUpRelease's own
+// not-found refusal flips the note while the epic still never opens —
+// the exact-note check is what catches it.
+// TestRunReleaseCase_DelegatedWrapUpOpensTheEpic is the paired positive
+// over the same fixture with the facts holding.
+func TestRunReleaseCase_DelegatedWrapUpRefusesWhenFactsMoved(t *testing.T) {
+	f := &gatedDriftFake{
+		answers: [][]byte{
+			answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
+			answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+			answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
+		},
+		parked:  make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	d, g, src, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, f.run)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.runReleaseCase(c, rc)
+	}()
+	// The run is parked on its own answer, holding the case as it
+	// stood: v1.2.0 due. The release lands — the refresh rebuilds the
+	// train over the new snapshot — and the case is gone.
+	<-f.parked
+	released := dueRepo()
+	released.Latest, released.Ahead, released.Pending = "v1.3.0", 0, releases.Pending{}
+	src.snap.Repos = []releases.Repo{released}
+	d.updateTrain(nil)
+	close(f.release)
+	<-done
+
+	// The proposal filed as release proposals always do, carrying the
+	// council's agreement; the apply refused on the facts.
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 || ps[0].Status != ProposalApplied || ps[0].CouncilVerdict == nil ||
+		ps[0].CouncilVerdict.Kind != councilVerdictAgreed || ps[0].CouncilVerdict.Choice != string(CaseActionWrapUp) {
+		t.Fatalf("proposal = %+v, want applied as filed carrying the council's agreement", ps)
+	}
+	if e := d.Epics(); len(e) != 0 {
+		t.Errorf("epics = %+v, want none: the moved-facts wrap-up opened nothing", e)
+	}
+	if len(g.posts) != 0 {
+		t.Errorf("posts = %q, want none: the refusal never reached GitHub", g.posts)
+	}
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/tool: Wrap up #12, #15 first, then release: they finish sync" ||
+		notes[1] != "release due for acme/tool: the council's wrap-up didn't open: "+factsChangedReason {
+		t.Errorf("notes = %q, want the filing then the facts refusal", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a moved-facts apply settles nothing (FR-007)", entries)
 	}
 }
 
@@ -840,8 +908,8 @@ func TestRunReleaseCase_DelegatedAgreementNeverApplies(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			answers := append([][]byte{wrapUpSupervisor}, tc.reviewers...)
-			d, g, f, c, rc := delegatedReleaseSetup(t, tc.delegate, answers)
+			f := &fakeSupervisor{answers: append([][]byte{wrapUpSupervisor}, tc.reviewers...)}
+			d, g, _, c, rc := delegatedReleaseSetup(t, tc.delegate, f.run)
 			d.runReleaseCase(c, rc)
 
 			if e := d.Epics(); len(e) != 0 {

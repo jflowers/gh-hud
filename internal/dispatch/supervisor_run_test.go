@@ -98,6 +98,47 @@ func (f *fakeSupervisor) answersLeft() int {
 	return len(f.answers)
 }
 
+// gatedDriftFake holds the supervisor's own run open until the test
+// releases it, so a test can move a case's facts under a run in flight:
+// the first run parks before it answers — the case and its facts are
+// already captured in the run's arguments — and the parked handshake
+// hands the test the moment to strike, with no lock held to strike
+// under. Closing release lets every run answer from the queue at once;
+// the queued answers agree with each other, so the parallel council
+// fan-out can't shuffle which reply lands on which seat. This is the
+// gated fakeSupervisor the actOSVCase comment names.
+type gatedDriftFake struct {
+	answers [][]byte
+	// parked is the unbuffered handshake: the first run sends and
+	// waits, so the test's receive is the moment the facts may move.
+	parked chan struct{}
+	// release is what the test closes once the facts have moved; the
+	// parked run — and every later one — passes a closed channel at
+	// once.
+	release chan struct{}
+	mu      sync.Mutex
+	seen    bool
+}
+
+func (f *gatedDriftFake) run(_ context.Context, _ supervisorSpec) ([]byte, error) {
+	f.mu.Lock()
+	first := !f.seen
+	f.seen = true
+	f.mu.Unlock()
+	if first {
+		f.parked <- struct{}{}
+		<-f.release
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.answers) == 0 {
+		return nil, nil
+	}
+	out := f.answers[0]
+	f.answers = f.answers[1:]
+	return out, nil
+}
+
 func supervisedDispatcher(t *testing.T, mode string, f *fakeSupervisor) *Dispatcher {
 	t.Helper()
 	d := newTestDispatcher(t, "refuse")
