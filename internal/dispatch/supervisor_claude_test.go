@@ -1428,6 +1428,7 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 	envFile := filepath.Join(t.TempDir(), "env")
 	t.Setenv("FAKE_CLAUDE_OUT", argvFile)
 	t.Setenv("FAKE_CLAUDE_ENV", envFile)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
 
 	state := t.TempDir()
 	cfgDir, err := lean.SupervisorConfigDir(state)
@@ -1508,7 +1509,10 @@ printf '%s\n' "$@" > "$FAKE_CLAUDE_OUT"
 	if !has("GH_TOKEN=" + token) {
 		t.Errorf("env lacks the wrapper's GH_TOKEN export")
 	}
-	for _, forbidden := range []string{"ANTHROPIC_", "UF_DIVISOR_GH_TOKEN=", "GITHUB_", "CLAUDE_CODE_OAUTH_TOKEN"} {
+	if !slices.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=login") {
+		t.Errorf("env lacks the hub's CLAUDE_CODE_OAUTH_TOKEN: the run has no login")
+	}
+	for _, forbidden := range []string{"ANTHROPIC_", "UF_DIVISOR_GH_TOKEN=", "GITHUB_"} {
 		if has(forbidden) {
 			t.Errorf("env carries %s* — the scrubbing or the wrapper's unset missed", forbidden)
 		}

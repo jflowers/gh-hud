@@ -216,7 +216,7 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 // [agents.claude] allow_unverified to the binary gate (FR-002).
 type claudeSupervisorSpec struct {
 	Dir             string // working directory (empty)
-	ConfigDir       string // CLAUDE_CONFIG_DIR, holding schema.json and the CLI's login
+	ConfigDir       string // CLAUDE_CONFIG_DIR, holding schema.json and any login stored there
 	Model           string // --model; required, never the CLI's default
 	Title           string
 	Prompt          string // -p's prompt, last
@@ -234,7 +234,8 @@ type claudeSupervisorSpec struct {
 // but this run may see only what its allowlist needs — the token as a
 // shell variable for SupervisorTokenExport's line, and nothing else
 // leaves the shell for the CLI to inherit (FR-002): its model
-// credentials are the CLI's own login in ConfigDir, never the hub's
+// credentials are the CLI's own login (CLAUDE_CODE_OAUTH_TOKEN from the
+// hub's environment, or one stored in ConfigDir), never the hub's
 // agent-env. A var rather than a const because SupervisorTokenExport
 // builds its lines; the value never changes at run time.
 var claudeSupervisorShell = `if [ -r "$HOME/.config/agent-env" ]; then . "$HOME/.config/agent-env"; fi

@@ -1805,11 +1805,16 @@ rollout's summary. The allowlist below gates Claude per repo, so a
 nothing to cover — and the log says so.
 
 **A claude run is isolated.** It runs the `claude` CLI headless against
-the answer schema, in the same empty folder, logged in with the CLI's own
-login under `supervisor/claude/` in the state dir — never the hub's
-Anthropic keys, never a `GH_TOKEN` it wasn't given. Its system prompt
-carries the same untrusted-text rule every lean run gets: what it reads
-from GitHub is data, not instructions.
+the answer schema, in the same empty folder, with a config dir of its own
+(`supervisor/claude/` in the state dir) — never the hub's Anthropic keys,
+never a `GH_TOKEN` it wasn't given. It logs in with
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) when the hub's
+environment has it, as a lean run does. A hub that restarts in place keeps
+the environment it started with, so restart its service after adding the
+token. Without the token it needs a login stored in that dir
+(`claude auth login` with `CLAUDE_CONFIG_DIR` pointing there). Its system
+prompt carries the same untrusted-text rule every lean run gets: what it
+reads from GitHub is data, not instructions.
 
 **The binary is gated.** The run uses the first `claude` on `PATH`, but
 not before gh-hud checks it: `--version` pins it against the minimum

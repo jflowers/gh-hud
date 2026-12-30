@@ -121,10 +121,11 @@ fields MUST be rejected) — MUST reuse
 and MUST load no user settings, plugins or
 MCP servers. `--strict-mcp-config` MUST be
 set. The scrubbing MUST remove `ANTHROPIC_*`
-and `CLAUDE*` (including
-`CLAUDE_CODE_OAUTH_TOKEN` and any prior
+and `CLAUDE*` (including any prior
 `CLAUDE_CONFIG_DIR`) while keeping the CLI's
-own login, MUST apply on first run and retry
+own login — `CLAUDE_CODE_OAUTH_TOKEN` when the
+hub has it, else one stored in the supervisor's
+config dir — MUST apply on first run and retry
 alike, and scrubbed values MUST NOT be logged
 or written to state files. The run's `gh` access
 is likewise explicit: the harness MUST set the
@@ -193,8 +194,9 @@ deliberate unverified exec the hub allows).
   `GH_HOST`
 - **WHEN** the Claude run's env is built and
   the run finishes
-- **THEN** neither Anthropic variable is
-  present, the CLI's login still works,
+- **THEN** `ANTHROPIC_API_KEY` is absent,
+  `CLAUDE_CODE_OAUTH_TOKEN` is kept as the CLI's
+  login,
   `CLAUDE_CONFIG_DIR` is a 0700 directory,
   `GH_TOKEN` carries the hub wrapper's token
   while `GITHUB_TOKEN` and `GH_HOST` are unset,

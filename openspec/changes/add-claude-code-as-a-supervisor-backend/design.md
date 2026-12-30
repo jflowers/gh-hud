@@ -33,9 +33,9 @@ protocol for lean runs: `Args` builds
 `-p --output-format stream-json` argv with
 `--strict-mcp-config`, `--permission-mode` and
 `--append-system-prompt Boundary`; `Env` scrubs
-`ANTHROPIC_*`/`CLAUDE*` and `CLAUDE_CONFIG_DIR`/
-`CLAUDE_CODE_OAUTH_TOKEN` while keeping the CLI's
-login; `Binary`/`Ready`/`StatusScript` check that
+`ANTHROPIC_*`/`CLAUDE*` while keeping the CLI's
+login (`CLAUDE_CODE_OAUTH_TOKEN` and
+`CLAUDE_CONFIG_DIR`); `Binary`/`Ready`/`StatusScript` check that
 `claude` is installed and logged in; `Launcher`
 and `ProbeScript` cover remote runs. The lean
 agent also carries the Anthropic allowlist:
