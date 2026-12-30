@@ -88,16 +88,6 @@ func (d *Dispatcher) approvedEpics() []epic.Epic {
 	return out
 }
 
-// approvedEpic is the approved epic of ref, if there is one.
-func (d *Dispatcher) approvedEpic(ref string) (epic.Epic, bool) {
-	for _, e := range d.approvedEpics() {
-		if e.Ref == ref {
-			return e, true
-		}
-	}
-	return epic.Epic{}, false
-}
-
 // pieceRuns are the issue runs on a piece since its epic's approval, newest
 // first, and whether one is live. A live run counts whenever it started:
 // approving a re-read plan doesn't stop the pieces already running, so they
@@ -335,7 +325,7 @@ func (d *Dispatcher) noteBudgetSpent(e epic.Epic, budget int) {
 // pieceEpic is the approved epic a plan row's piece belongs to, and the
 // row's node in its plan: the epic the pass planned the row under. An
 // epic that no longer answers to the row's ref — re-read or unapproved
-// since the plan — fails closed the way pipelineFor does, with the
+// since the plan — fails closed the way epicPipeline does, with the
 // runner-unavailable alert and no fallback (epic-pipeline-routing
 // FR-006); an epic that no longer lists the row's node is the older
 // refusal.
@@ -364,7 +354,7 @@ func (d *Dispatcher) startEpicPiece(ctx context.Context, row PlanRow) (Record, e
 	}
 	name, p, why, ok := d.epicPipeline(e, row.Item.Repo)
 	if ok && config.PipelineRunner(p, config.StepIssue) == config.RunnerFullsend {
-		return d.startFullsendPiece(ctx, *e, node, row.Item)
+		return d.startFullsendPiece(ctx, *e, node, row.Item, name, why)
 	}
 	run, err := d.stepTask(name, p, why, ok, config.StepIssue, row.Item)
 	if err != nil {
