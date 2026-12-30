@@ -216,7 +216,7 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 // [agents.claude] allow_unverified to the binary gate (FR-002).
 type claudeSupervisorSpec struct {
 	Dir             string // working directory (empty)
-	ConfigDir       string // CLAUDE_CONFIG_DIR, holding schema.json and any login stored there
+	ConfigDir       string // CLAUDE_CONFIG_DIR, holding any login stored there
 	Model           string // --model; required, never the CLI's default
 	Title           string
 	Prompt          string // -p's prompt, last
