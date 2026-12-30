@@ -1,5 +1,13 @@
 package dispatch
 
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"time"
+)
+
 // Delegation: which supervisor kinds the council may settle without the
 // owner (issue #1035, specs/259-delegate-decisions-by-kind). The old
 // `mode = "act"` was all or nothing — every council-agreed proposal
@@ -32,6 +40,25 @@ package dispatch
 // (FR-023).
 type Fingerprint string
 
+// fingerprint folds the facts into the Fingerprint the ApplyGuard
+// compares and stores: sha256 over
+// sorted(prs) | on_base | base_oid | stamp — the identity data-model.md
+// pins. The PRs are sorted on a copy, never on the facts themselves, so
+// every ordering of the same set folds to one Fingerprint and the slice
+// the caller handed in keeps its order: a difference between
+// fingerprints always means the facts changed, never that the same PRs
+// were listed differently (spec edge case, FR-014, FR-018). The preimage
+// is pinned by test — the Fingerprints in delegation_cases.json outlive
+// the process that wrote them, so the format is a durability contract:
+// a silent change would make every stored fingerprint look stale and
+// silently loosen the once-per-case cap (FR-016, SC-012).
+func (f CaseFacts) fingerprint() Fingerprint {
+	prs := slices.Clone(f.PRs)
+	slices.Sort(prs)
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%v|%t|%s|%s", prs, f.OnBase, f.BaseOID, f.Stamp)))
+	return Fingerprint(hex.EncodeToString(sum[:]))
+}
+
 // DailyCounter is one repo's ledger for the per-repo daily cap: how
 // many council decisions have already applied for the repo on Day
 // (data-model.md DailyCounter, FR-017). Count runs 0..5, the cap
@@ -50,6 +77,24 @@ type DailyCounter struct {
 	// Count is how many delegated applies the repo has spent on Day,
 	// 0..5 per repo per day (FR-015, FR-017).
 	Count int `json:"count"`
+}
+
+// delegationDayKeyFormat is the shape data-model.md pins for
+// DailyCounter.Day: YYYY-MM-DD — the local calendar day as four-digit
+// year, two-digit month, two-digit day (FR-017).
+const delegationDayKeyFormat = "2006-01-02"
+
+// delegationDayKey is the day a DailyCounter counts: the local calendar
+// day t falls on in the owner's zone, keyed YYYY-MM-DD (FR-017). The key
+// comes from t.In(loc) date components — never a Truncate(24h), which
+// slices absolute time at UTC-aligned instants and reads days off for
+// any zone whose midnight is not UTC midnight (research.md R-08) — so
+// the per-repo cap rolls over at the owner's local midnight, and a key
+// different from a counter's Day is the reset that starts the count at
+// zero again (spec US4 #5). loc is the zone TzLoader.Load resolved; it
+// is never nil, and t may carry any location of its own.
+func delegationDayKey(t time.Time, loc *time.Location) string {
+	return t.In(loc).Format(delegationDayKeyFormat)
 }
 
 // ApplyGuard bounds every delegated apply before anything moves
