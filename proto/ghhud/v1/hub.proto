@@ -1138,6 +1138,10 @@ message Run {
   // PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
   string piece_verdict = 51;
   string piece_verdict_why = 52;
+  // pipeline_reason: why that pipeline was chosen — "label:<label> →
+  // <pipeline>", "org:<org> → <pipeline>" or "default"; empty outside an
+  // epic or from an older hub.
+  string pipeline_reason = 53;
 }
 
 // TrialCheck is the ripwire trial's check on a run's work.
@@ -1230,6 +1234,12 @@ message PlanRow {
   string rule = 8;   // the by_label rule (its label) that picks the command
   // A queued start by hand's deadline (QueueEntry.expires).
   google.protobuf.Timestamp expires = 9;
+  // The pipeline a piece's row runs under, and why it was chosen —
+  // "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+  // "default" — rendered "pipeline (reason)" in the plan tab. Empty
+  // for a row that runs no epic pipeline, or when the choice failed.
+  string pipeline = 10;
+  string pipeline_reason = 11;
 }
 
 message QueueEntry {
@@ -1513,6 +1523,13 @@ message Epic {
   // same as unlabelled.
   repeated string labels = 31;
   bool labels_known = 32;
+  // pipeline: the pipeline its pieces run under, and pipeline_reason why
+  // it was chosen — "label:<label> → <pipeline>", "org:<org> →
+  // <pipeline>" or "default" — rendered "pipeline (reason)" in
+  // gh-hud epic list and the Plan tab. Both empty for a choice that
+  // failed: the plan's rows and the runner-unavailable alert say why.
+  string pipeline = 33;
+  string pipeline_reason = 34;
 }
 
 // EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for

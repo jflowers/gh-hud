@@ -318,6 +318,123 @@ func TestPipelineFor(t *testing.T) {
 	}
 }
 
+// FR-008 (epic-pipeline-routing): the plan's rows say which pipeline a
+// piece runs under and why it was chosen — "label:…", "org:…" or
+// "default" — rendered "pipeline (reason)" in the plan tab. A piece's
+// PR carries the same pipeline as its issue row (its steps run under
+// it); a plain PR runs none; and a choice that failed carries neither
+// field: its stage and the runner-unavailable alert say why
+// (FR-004/005), and no fallback pipeline is tried.
+func TestPlan_PipelineReason(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		epicLabels []string
+		org        map[string]string
+		pipeline   string
+		why        string
+	}{
+		{"label beats org", []string{"lean"}, map[string]string{"acme": "agent-heavy"},
+			"lean-build", "label:lean → lean-build"},
+		{"org", nil, map[string]string{"acme": "agent-heavy"},
+			"agent-heavy", "org:acme → agent-heavy"},
+		{"default", nil, nil, config.DefaultPipeline, config.DefaultPipeline},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			d.opts.Epics.Pipelines["agent-heavy"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+			d.opts.Epics.Pipeline = tc.org
+			d.opts.Epics.Labels = map[string]string{"lean": "lean-build"}
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+			d.epics[0].Labels = tc.epicLabels
+
+			r := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+			if r.Pipeline != tc.pipeline || r.PipelineReason != tc.why {
+				t.Errorf("the piece's row = %q (%q), want %q (%q)", r.Pipeline, r.PipelineReason, tc.pipeline, tc.why)
+			}
+		})
+	}
+
+	// A piece's PR row carries the pipeline its steps run under; a
+	// plain PR's row runs no epic pipeline and carries neither field.
+	d := pipelineDispatcher(t)
+	ci := d.opts.Tasks[string(TaskCI)]
+	ci.Auto, ci.Orgs = true, []string{"acme"}
+	d.opts.Tasks[string(TaskCI)] = ci
+	piece := node(2, epic.NodeInProgress)
+	piece.PR = 40
+	withEpic(d, time.Now().Add(-time.Minute), piece)
+	red := func(num int) model.Item {
+		return model.Item{Kind: model.KindPR, Repo: "acme/app", Num: num, URL: "u", CI: model.CIFail, Cats: model.CatMy, Author: "me"}
+	}
+	rows := rowsByRef(d.Plan([]model.Item{red(40), red(41)}, nil))
+	if r := rows["acme/app#40"]; r.Pipeline != "lean-build" || r.PipelineReason != "org:acme → lean-build" {
+		t.Errorf("the piece's PR row = %q (%q), want the org's lean pipeline", r.Pipeline, r.PipelineReason)
+	}
+	if r := rows["acme/app#41"]; r.Pipeline != "" || r.PipelineReason != "" {
+		t.Errorf("the plain PR row = %q (%q), want neither field", r.Pipeline, r.PipelineReason)
+	}
+
+	// A choice that failed — two mapped labels naming different
+	// pipelines — carries neither field: the row's stage and the
+	// runner-unavailable alert say why, and no fallback ran.
+	d = pipelineDispatcher(t)
+	d.opts.Epics.Pipelines["full-build"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+	d.opts.Epics.Labels = map[string]string{"lean": "lean-build", "full": "full-build"}
+	withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+	d.epics[0].Labels = []string{"lean", "full"}
+	r, ok := rowsByRef(d.Plan(nil, nil))["acme/app#2"]
+	if !ok {
+		t.Fatal("the conflicting piece has no plan row")
+	}
+	if r.Pipeline != "" || r.PipelineReason != "" {
+		t.Errorf("a conflicting choice = %q (%q), want neither field", r.Pipeline, r.PipelineReason)
+	}
+}
+
+// FR-008 (epic-pipeline-routing): the snapshot's epics carry the
+// pipeline their pieces run under and why it was chosen — "label:…",
+// "org:…" or "default" — rendered "pipeline (reason)" in gh-hud epic
+// list, so a client can show them without the config. A choice that
+// failed, or labels no check has confirmed, fills neither field, and
+// the stored epic stays clean.
+func TestEpicsWithRuns_NotesPipeline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		set    func(*Dispatcher)
+		labels []string
+		known  bool
+		pipe   string
+		why    string
+	}{
+		{"label", func(d *Dispatcher) { d.opts.Epics.Labels = map[string]string{"lean": "lean-build"} },
+			[]string{"lean"}, true, "lean-build", "label:lean → lean-build"},
+		{"org", nil, nil, true, "lean-build", "org:acme → lean-build"},
+		{"default", func(d *Dispatcher) { d.opts.Epics.Pipeline = nil }, nil, true,
+			config.DefaultPipeline, config.DefaultPipeline},
+		{"conflicting labels", func(d *Dispatcher) {
+			d.opts.Epics.Pipelines["full-build"] = config.Pipeline{"issue": "agent", "ci": "agent"}
+			d.opts.Epics.Labels = map[string]string{"lean": "lean-build", "full": "full-build"}
+		}, []string{"lean", "full"}, true, "", ""},
+		{"unconfirmed labels", nil, []string{"lean"}, false, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := pipelineDispatcher(t)
+			if tc.set != nil {
+				tc.set(d)
+			}
+			withEpic(d, time.Now().Add(-time.Minute), node(2, epic.NodeReady))
+			d.epics[0].Labels, d.epics[0].LabelsKnown = tc.labels, tc.known
+			e := d.EpicsWithRuns(nil)[0]
+			if e.Pipeline != tc.pipe || e.PipelineReason != tc.why {
+				t.Errorf("the epic's pipeline = %q (%q), want %q (%q)", e.Pipeline, e.PipelineReason, tc.pipe, tc.why)
+			}
+			if s := d.Epics()[0]; s.Pipeline != "" || s.PipelineReason != "" {
+				t.Errorf("the stored epic = %q (%q), want it clean", s.Pipeline, s.PipelineReason)
+			}
+		})
+	}
+}
+
 // A piece whose epic's labels no check has confirmed doesn't start on the
 // org pipeline either: no fallback runs, the runner-unavailable alert
 // says why, the row needs you, and the next pass starts nothing.
@@ -551,7 +668,7 @@ func TestPipeline_LeanRunsCount(t *testing.T) {
 }
 
 // A piece on the default pipeline still starts on opencode, and its record
-// names the epic and the pipeline, with no lean prompt.
+// names the epic, the pipeline and why it was chosen, with no lean prompt.
 func TestPipeline_OpencodePieceTagged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")
@@ -580,8 +697,8 @@ func TestPipeline_OpencodePieceTagged(t *testing.T) {
 		t.Fatalf("msgs = %v", msgs)
 	}
 	got := waitRun(t, d)
-	if got.Agent != "" || got.Epic != "acme/app#100" || got.Pipeline != config.DefaultPipeline || got.Prompt != "" {
-		t.Errorf("record = agent %q epic %q pipeline %q prompt %q, want opencode under the default pipeline", got.Agent, got.Epic, got.Pipeline, got.Prompt)
+	if got.Agent != "" || got.Epic != "acme/app#100" || got.Pipeline != config.DefaultPipeline || got.PipelineReason != "default" || got.Prompt != "" {
+		t.Errorf("record = agent %q epic %q pipeline %q (%q) prompt %q, want opencode under the default pipeline", got.Agent, got.Epic, got.Pipeline, got.PipelineReason, got.Prompt)
 	}
 }
 
@@ -667,7 +784,7 @@ func TestPipeline_LeanRunReview(t *testing.T) {
 
 // A lean piece starts as issue@claude in a real checkout: its prompt
 // carries the epic's context and no plan file, and its record names the
-// epic, the pipeline and the prompt.
+// epic, the pipeline, why it was chosen, and the prompt.
 func TestPipeline_LeanPieceStarts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a live child")
@@ -695,8 +812,8 @@ printf '%s\n' '`+leanDone+`'
 		t.Fatalf("msgs = %v", msgs)
 	}
 	got := waitRun(t, d)
-	if got.Agent != "claude" || got.Task != TaskIssue || got.Epic != "acme/app#100" || got.Pipeline != "lean-build" {
-		t.Errorf("record = agent %q task %q epic %q pipeline %q", got.Agent, got.Task, got.Epic, got.Pipeline)
+	if got.Agent != "claude" || got.Task != TaskIssue || got.Epic != "acme/app#100" || got.Pipeline != "lean-build" || got.PipelineReason != "org:acme → lean-build" {
+		t.Errorf("record = agent %q task %q epic %q pipeline %q (%q)", got.Agent, got.Task, got.Epic, got.Pipeline, got.PipelineReason)
 	}
 	if !regexp.MustCompile(`^issue\.md\+piece@[0-9a-f]{8}$`).MatchString(got.Prompt) {
 		t.Errorf("prompt id = %q", got.Prompt)

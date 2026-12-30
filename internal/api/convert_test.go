@@ -370,6 +370,33 @@ func TestRunHarnessFieldsRoundTrip(t *testing.T) {
 	}
 }
 
+// TestConvert_Run pins the run's pipeline reason (epic-pipeline-routing)
+// through a real marshal: the chosen pipeline and why it was chosen
+// survive the wire, and an older hub that doesn't send the reason reads
+// as none.
+func TestConvert_Run(t *testing.T) {
+	in := dispatch.Run{
+		Epic: "acme/app#100", Pipeline: "lean-build",
+		PipelineReason: "label:lean → lean-build",
+	}
+	b, err := proto.Marshal(RunToPB(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pb.Run{}
+	if err := proto.Unmarshal(b, p); err != nil {
+		t.Fatal(err)
+	}
+	if back := RunFromPB(p); back.Epic != in.Epic || back.Pipeline != in.Pipeline || back.PipelineReason != in.PipelineReason {
+		t.Errorf("run did not survive the wire: got %q %q (%q), want %q %q (%q)",
+			back.Epic, back.Pipeline, back.PipelineReason, in.Epic, in.Pipeline, in.PipelineReason)
+	}
+	// An older hub sends no reason: the run reads as before.
+	if r := RunFromPB(&pb.Run{Id: "x"}); r.PipelineReason != "" {
+		t.Errorf("an older hub's run = %+v", r)
+	}
+}
+
 // TestDispatchRecordKeepsPlacement checks the part of a dispatch record
 // that goes on the wire.
 func TestDispatchRecordKeepsPlacement(t *testing.T) {

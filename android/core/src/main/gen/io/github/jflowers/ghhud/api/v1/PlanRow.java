@@ -19,6 +19,8 @@ public  final class PlanRow extends
     note_ = "";
     epic_ = "";
     rule_ = "";
+    pipeline_ = "";
+    pipelineReason_ = "";
   }
   private int bitField0_;
   public static final int ITEM_FIELD_NUMBER = 1;
@@ -484,6 +486,135 @@ public  final class PlanRow extends
   private void clearExpires() {
     expires_ = null;
     bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int PIPELINE_FIELD_NUMBER = 10;
+  private java.lang.String pipeline_;
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @return The pipeline.
+   */
+  @java.lang.Override
+  public java.lang.String getPipeline() {
+    return pipeline_;
+  }
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @return The bytes for pipeline.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPipelineBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(pipeline_);
+  }
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @param value The pipeline to set.
+   */
+  private void setPipeline(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    pipeline_ = value;
+  }
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   */
+  private void clearPipeline() {
+
+    pipeline_ = getDefaultInstance().getPipeline();
+  }
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @param value The bytes for pipeline to set.
+   */
+  private void setPipelineBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    pipeline_ = value.toStringUtf8();
+
+  }
+
+  public static final int PIPELINE_REASON_FIELD_NUMBER = 11;
+  private java.lang.String pipelineReason_;
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @return The pipelineReason.
+   */
+  @java.lang.Override
+  public java.lang.String getPipelineReason() {
+    return pipelineReason_;
+  }
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @return The bytes for pipelineReason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPipelineReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(pipelineReason_);
+  }
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @param value The pipelineReason to set.
+   */
+  private void setPipelineReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    pipelineReason_ = value;
+  }
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   */
+  private void clearPipelineReason() {
+
+    pipelineReason_ = getDefaultInstance().getPipelineReason();
+  }
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @param value The bytes for pipelineReason to set.
+   */
+  private void setPipelineReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    pipelineReason_ = value.toStringUtf8();
+
   }
 
   public static io.github.jflowers.ghhud.api.v1.PlanRow parseFrom(
@@ -1064,6 +1195,139 @@ public  final class PlanRow extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * </pre>
+     *
+     * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+     * @return The pipeline.
+     */
+    @java.lang.Override
+    public java.lang.String getPipeline() {
+      return instance.getPipeline();
+    }
+    /**
+     * <pre>
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * </pre>
+     *
+     * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+     * @return The bytes for pipeline.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPipelineBytes() {
+      return instance.getPipelineBytes();
+    }
+    /**
+     * <pre>
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * </pre>
+     *
+     * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+     * @param value The pipeline to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipeline(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPipeline(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * </pre>
+     *
+     * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPipeline() {
+      copyOnWrite();
+      instance.clearPipeline();
+      return this;
+    }
+    /**
+     * <pre>
+     * The pipeline a piece's row runs under, and why it was chosen —
+     * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+     * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+     * for a row that runs no epic pipeline, or when the choice failed.
+     * </pre>
+     *
+     * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+     * @param value The bytes for pipeline to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipelineBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPipelineBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+     * @return The pipelineReason.
+     */
+    @java.lang.Override
+    public java.lang.String getPipelineReason() {
+      return instance.getPipelineReason();
+    }
+    /**
+     * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+     * @return The bytes for pipelineReason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPipelineReasonBytes() {
+      return instance.getPipelineReasonBytes();
+    }
+    /**
+     * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+     * @param value The pipelineReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipelineReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPipelineReason(value);
+      return this;
+    }
+    /**
+     * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPipelineReason() {
+      copyOnWrite();
+      instance.clearPipelineReason();
+      return this;
+    }
+    /**
+     * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+     * @param value The bytes for pipelineReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipelineReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPipelineReasonBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.PlanRow)
   }
   @java.lang.Override
@@ -1090,11 +1354,13 @@ public  final class PlanRow extends
             "epic_",
             "rule_",
             "expires_",
+            "pipeline_",
+            "pipelineReason_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u1009\u0000\u0002\u0208\u0003" +
-              "\u1009\u0001\u0004\u0002\u0005\u0208\u0006\u0007\u0007\u0208\b\u0208\t\u1009\u0002" +
-              "";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u0208\u0003\u1009\u0001\u0004\u0002\u0005\u0208\u0006\u0007\u0007\u0208\b\u0208" +
+              "\t\u1009\u0002\n\u0208\u000b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

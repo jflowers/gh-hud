@@ -279,10 +279,13 @@ type Record struct {
 	// was there.
 	DispatchCorrelation string `json:"dispatch_correlation,omitempty"`
 	// Epic is, for a run on an approved epic's piece or its PR, the
-	// epic's ref whose pipeline started it, and Pipeline that pipeline's
-	// name (pipelines.go); "" otherwise.
-	Epic     string `json:"epic,omitempty"`
-	Pipeline string `json:"pipeline,omitempty"`
+	// epic's ref whose pipeline started it, Pipeline that pipeline's
+	// name, and PipelineReason why it was chosen — "label:<label> →
+	// <pipeline>", "org:<org> → <pipeline>" or "default" (pipelines.go);
+	// "" otherwise.
+	Epic           string `json:"epic,omitempty"`
+	Pipeline       string `json:"pipeline,omitempty"`
+	PipelineReason string `json:"pipeline_reason,omitempty"`
 	// Prompt is, for a lean run, its prompt file and a short hash of the
 	// full prompt text; "" for opencode runs.
 	Prompt string `json:"prompt,omitempty"`

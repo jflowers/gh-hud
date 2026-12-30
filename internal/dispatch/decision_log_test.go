@@ -714,8 +714,8 @@ func TestDecisionLogEntry_MarshalsSettlementAndApplied(t *testing.T) {
 	// settlement, applied — and stay off the line entirely while empty:
 	// a nil applied is the explicit record that nothing was (FR-005).
 	// The applied decision itself links nothing: what a run's Record
-	// carries — Epic, Pipeline, Prompt, PieceVerdict — never rides an
-	// entry, which holds run ids only (FR-006).
+	// carries — Epic, Pipeline, PipelineReason, Prompt, PieceVerdict —
+	// never rides an entry, which holds run ids only (FR-006).
 	e := baseEntry()
 	e.Settlement = SettlementDifferentChoice
 	e.Applied = &Decision{
@@ -753,7 +753,7 @@ func TestDecisionLogEntry_MarshalsSettlementAndApplied(t *testing.T) {
 	if !ok || len(opts) != 1 || opts[0] != "link" {
 		t.Errorf("marshalled applied.options = %v, want the one option", applied["options"])
 	}
-	for _, key := range []string{"Epic", "Pipeline", "Prompt", "PieceVerdict", "epic", "pipeline", "prompt", "piece_verdict"} {
+	for _, key := range []string{"Epic", "Pipeline", "PipelineReason", "Prompt", "PieceVerdict", "epic", "pipeline", "pipeline_reason", "prompt", "piece_verdict"} {
 		if _, ok := applied[key]; ok {
 			t.Errorf("marshalled applied carries %s: the run's fields never ride an entry (FR-006)", key)
 		}
@@ -4804,12 +4804,12 @@ func TestSC005_AnInBoundTokenNeverReachesDisk(t *testing.T) {
 func TestSC006_NoEntryStoresTheRunInlineOnlyItsID(t *testing.T) {
 	// SC-006: run linkage is not duplicated. The entry carries
 	// run_ids and nothing of the run's body — no Epic, Pipeline,
-	// Prompt or PieceVerdict nested anywhere in the line. The check
-	// walks every key of the stored JSON at every depth — the entry
-	// nests (facts, proposal, actions, opinions, applied), and a
-	// buried field is still a stored one — and refuses the four
-	// names in any casing, while run_ids must be present: the link
-	// exists as ids only (FR-006).
+	// PipelineReason, Prompt or PieceVerdict nested anywhere in the
+	// line. The check walks every key of the stored JSON at every
+	// depth — the entry nests (facts, proposal, actions, opinions,
+	// applied), and a buried field is still a stored one — and
+	// refuses the names in any casing, while run_ids must be present:
+	// the link exists as ids only (FR-006).
 	d := owningDispatcher(t)
 	if err := d.RecordDecision(baseSettlement()); err != nil {
 		t.Fatalf("RecordDecision: %v", err)
@@ -4838,7 +4838,7 @@ func TestSC006_NoEntryStoresTheRunInlineOnlyItsID(t *testing.T) {
 		}
 	}
 	walk(line)
-	for _, forbidden := range []string{"epic", "pipeline", "prompt", "pieceverdict", "piece_verdict"} {
+	for _, forbidden := range []string{"epic", "pipeline", "pipeline_reason", "prompt", "pieceverdict", "piece_verdict"} {
 		if keys[forbidden] {
 			t.Errorf("the stored line holds the key %q: the run's body is not duplicated into the log, only run_ids (SC-006)", forbidden)
 		}

@@ -54,6 +54,7 @@ public  final class Run extends
     prompt_ = "";
     pieceVerdict_ = "";
     pieceVerdictWhy_ = "";
+    pipelineReason_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -2768,6 +2769,83 @@ public  final class Run extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     pieceVerdictWhy_ = value.toStringUtf8();
+
+  }
+
+  public static final int PIPELINE_REASON_FIELD_NUMBER = 53;
+  private java.lang.String pipelineReason_;
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @return The pipelineReason.
+   */
+  @java.lang.Override
+  public java.lang.String getPipelineReason() {
+    return pipelineReason_;
+  }
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @return The bytes for pipelineReason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPipelineReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(pipelineReason_);
+  }
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @param value The pipelineReason to set.
+   */
+  private void setPipelineReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    pipelineReason_ = value;
+  }
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   */
+  private void clearPipelineReason() {
+
+    pipelineReason_ = getDefaultInstance().getPipelineReason();
+  }
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @param value The bytes for pipelineReason to set.
+   */
+  private void setPipelineReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    pipelineReason_ = value.toStringUtf8();
 
   }
 
@@ -5690,6 +5768,85 @@ public  final class Run extends
       return this;
     }
 
+    /**
+     * <pre>
+     * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+     * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+     * epic or from an older hub.
+     * </pre>
+     *
+     * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+     * @return The pipelineReason.
+     */
+    @java.lang.Override
+    public java.lang.String getPipelineReason() {
+      return instance.getPipelineReason();
+    }
+    /**
+     * <pre>
+     * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+     * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+     * epic or from an older hub.
+     * </pre>
+     *
+     * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+     * @return The bytes for pipelineReason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPipelineReasonBytes() {
+      return instance.getPipelineReasonBytes();
+    }
+    /**
+     * <pre>
+     * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+     * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+     * epic or from an older hub.
+     * </pre>
+     *
+     * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+     * @param value The pipelineReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipelineReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPipelineReason(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+     * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+     * epic or from an older hub.
+     * </pre>
+     *
+     * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPipelineReason() {
+      copyOnWrite();
+      instance.clearPipelineReason();
+      return this;
+    }
+    /**
+     * <pre>
+     * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+     * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+     * epic or from an older hub.
+     * </pre>
+     *
+     * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+     * @param value The bytes for pipelineReason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPipelineReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPipelineReasonBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:ghhud.v1.Run)
   }
   @java.lang.Override
@@ -5755,15 +5912,16 @@ public  final class Run extends
             "prompt_",
             "pieceVerdict_",
             "pieceVerdictWhy_",
+            "pipelineReason_",
           };
           java.lang.String info =
-              "\u00000\u0000\u0001\u000140\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u00001\u0000\u0001\u000151\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
               "\u0004\u0208\u0005\u0002\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0007\u000b\u1009" +
               "\u0000\f\u1009\u0001\r\u0208\u000e\u0208\u000f\u0208\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u021a\u0014\u021a\u0015\u0208\u0016\u0007\u0017\u0208\u0018\u0007\u0019" +
               "\u0208\u001a\u0208\u001b\u1009\u0002\u001c\u0208\u001d\u0007\u001e\u0208\u001f\u0208" +
               " \u0208!\u0208\"\u0007#\u1009\u0003$\u0208%\u0208&\u0208\'\u0002(\u0208)\u0002*\u0208" +
-              "+\u1009\u00040\u02081\u02082\u02083\u02084\u0208";
+              "+\u1009\u00040\u02081\u02082\u02083\u02084\u02085\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

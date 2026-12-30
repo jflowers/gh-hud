@@ -115,10 +115,11 @@ type Run struct {
 	EndHead             string
 	Round               int
 	DispatchCorrelation string
-	// Epic, Pipeline, Prompt, PieceVerdict and PieceVerdictWhy are the
-	// Record's (pipelines.go).
+	// Epic, Pipeline, PipelineReason, Prompt, PieceVerdict and
+	// PieceVerdictWhy are the Record's (pipelines.go).
 	Epic            string
 	Pipeline        string
+	PipelineReason  string
 	Prompt          string
 	PieceVerdict    string
 	PieceVerdictWhy string
@@ -193,7 +194,7 @@ func (d *Dispatcher) Runs(ctx context.Context) []Run {
 			Arm: r.Arm, Ripwire: r.Ripwire, LegendSeen: r.LegendSeen, Usage: r.Usage, Trial: r.Trial,
 			Harness: r.Harness, Model: r.Model, Result: r.Result, PR: r.PR, EndHead: r.EndHead,
 			Round: r.Round, DispatchCorrelation: r.DispatchCorrelation,
-			Epic: r.Epic, Pipeline: r.Pipeline, Prompt: r.Prompt, PieceVerdict: r.PieceVerdict, PieceVerdictWhy: r.PieceVerdictWhy,
+			Epic: r.Epic, Pipeline: r.Pipeline, PipelineReason: r.PipelineReason, Prompt: r.Prompt, PieceVerdict: r.PieceVerdict, PieceVerdictWhy: r.PieceVerdictWhy,
 			Finding: r.Finding, FindingNote: r.FindingNote, FindingPending: reviewing[runID(r)],
 		})
 	}

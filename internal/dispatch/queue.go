@@ -319,6 +319,13 @@ type PlanRow struct {
 	// Rule is the by_label rule (its label) that picks the row's command,
 	// e.g. "dewey-distill"; "" for the task's own command.
 	Rule string
+	// Pipeline is the pipeline a piece's row runs under, and
+	// PipelineReason why it was chosen — "label:<label> → <pipeline>",
+	// "org:<org> → <pipeline>" or "default" — which the plan tab renders
+	// as "pipeline (reason)". Both are empty for a row that runs no
+	// epic pipeline, and for a choice that failed: its stage and the
+	// runner-unavailable alert say why instead, and no fallback ran.
+	Pipeline, PipelineReason string
 	// labelsUnknown: an epic piece's row whose labels neither the refresh
 	// nor the epic's status check has read (startEpicPiece won't place it
 	// on a fleet that places by label).
@@ -398,7 +405,9 @@ func (d *Dispatcher) Plan(items []model.Item, runs []Run) []PlanRow {
 			continue // an epic piece hidden here still gets its epic row
 		}
 		seen[ref] = true
-		auto = append(auto, PlanRow{Item: it, Task: st.Task, Stage: st})
+		row := PlanRow{Item: it, Task: st.Task, Stage: st}
+		d.notePiecePipeline(&row, it) // a piece's PR runs under its epic's pipeline
+		auto = append(auto, row)
 	}
 	auto = append(auto, d.epicRows(runs, queued, seen, byRef)...)
 	auto = append(auto, d.liveRows(runs, queued, auto)...)

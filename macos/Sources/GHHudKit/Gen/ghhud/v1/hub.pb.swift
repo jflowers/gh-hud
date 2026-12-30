@@ -3369,6 +3369,14 @@ public nonisolated struct Ghhud_V1_Run: @unchecked Sendable {
     set {_uniqueStorage()._pieceVerdictWhy = newValue}
   }
 
+  /// pipeline_reason: why that pipeline was chosen — "label:<label> →
+  /// <pipeline>", "org:<org> → <pipeline>" or "default"; empty outside an
+  /// epic or from an older hub.
+  public var pipelineReason: String {
+    get {_storage._pipelineReason}
+    set {_uniqueStorage()._pipelineReason = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3596,6 +3604,14 @@ public nonisolated struct Ghhud_V1_PlanRow: Sendable {
   public var hasExpires: Bool {self._expires != nil}
   /// Clears the value of `expires`. Subsequent reads from it will return its default value.
   public mutating func clearExpires() {self._expires = nil}
+
+  /// The pipeline a piece's row runs under, and why it was chosen —
+  /// "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+  /// "default" — rendered "pipeline (reason)" in the plan tab. Empty
+  /// for a row that runs no epic pipeline, or when the choice failed.
+  public var pipeline: String = String()
+
+  public var pipelineReason: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4491,6 +4507,21 @@ public nonisolated struct Ghhud_V1_Epic: @unchecked Sendable {
   public var labelsKnown: Bool {
     get {_storage._labelsKnown}
     set {_uniqueStorage()._labelsKnown = newValue}
+  }
+
+  /// pipeline: the pipeline its pieces run under, and pipeline_reason why
+  /// it was chosen — "label:<label> → <pipeline>", "org:<org> →
+  /// <pipeline>" or "default" — rendered "pipeline (reason)" in
+  /// gh-hud epic list and the Plan tab. Both empty for a choice that
+  /// failed: the plan's rows and the runner-unavailable alert say why.
+  public var pipeline: String {
+    get {_storage._pipeline}
+    set {_uniqueStorage()._pipeline = newValue}
+  }
+
+  public var pipelineReason: String {
+    get {_storage._pipelineReason}
+    set {_uniqueStorage()._pipelineReason = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -11182,7 +11213,7 @@ nonisolated extension Ghhud_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Run"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0\u{1}trial\0\u{2}\u{5}epic\0\u{1}pipeline\0\u{1}prompt\0\u{3}piece_verdict\0\u{3}piece_verdict_why\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}task\0\u{1}ref\0\u{1}repo\0\u{1}num\0\u{1}machine\0\u{1}workspace\0\u{1}dir\0\u{1}status\0\u{1}auto\0\u{3}started_at\0\u{3}finished_at\0\u{3}session_id\0\u{3}pane_id\0\u{3}ws_id\0\u{1}log\0\u{1}reason\0\u{1}summary\0\u{1}left\0\u{1}pushed\0\u{1}branch\0\u{1}cleaned\0\u{1}fingerprint\0\u{3}human_needed\0\u{3}index_health\0\u{1}opencode\0\u{1}finding\0\u{3}finding_note\0\u{3}finding_pending\0\u{1}moot\0\u{1}agent\0\u{1}arm\0\u{1}ripwire\0\u{3}legend_seen\0\u{1}usage\0\u{1}harness\0\u{1}model\0\u{1}result\0\u{1}pr\0\u{3}end_head\0\u{1}round\0\u{3}dispatch_correlation\0\u{1}trial\0\u{2}\u{5}epic\0\u{1}pipeline\0\u{1}prompt\0\u{3}piece_verdict\0\u{3}piece_verdict_why\0\u{3}pipeline_reason\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -11233,6 +11264,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
     var _prompt: String = String()
     var _pieceVerdict: String = String()
     var _pieceVerdictWhy: String = String()
+    var _pipelineReason: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11291,6 +11323,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       _prompt = source._prompt
       _pieceVerdict = source._pieceVerdict
       _pieceVerdictWhy = source._pieceVerdictWhy
+      _pipelineReason = source._pipelineReason
     }
   }
 
@@ -11357,6 +11390,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         case 50: try { try decoder.decodeSingularStringField(value: &_storage._prompt) }()
         case 51: try { try decoder.decodeSingularStringField(value: &_storage._pieceVerdict) }()
         case 52: try { try decoder.decodeSingularStringField(value: &_storage._pieceVerdictWhy) }()
+        case 53: try { try decoder.decodeSingularStringField(value: &_storage._pipelineReason) }()
         default: break
         }
       }
@@ -11513,6 +11547,9 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
       if !_storage._pieceVerdictWhy.isEmpty {
         try visitor.visitSingularStringField(value: _storage._pieceVerdictWhy, fieldNumber: 52)
       }
+      if !_storage._pipelineReason.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pipelineReason, fieldNumber: 53)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11570,6 +11607,7 @@ nonisolated extension Ghhud_V1_Run: SwiftProtobuf.Message, SwiftProtobuf._Messag
         if _storage._prompt != rhs_storage._prompt {return false}
         if _storage._pieceVerdict != rhs_storage._pieceVerdict {return false}
         if _storage._pieceVerdictWhy != rhs_storage._pieceVerdictWhy {return false}
+        if _storage._pipelineReason != rhs_storage._pipelineReason {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -11885,7 +11923,7 @@ nonisolated extension Ghhud_V1_Stage: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 nonisolated extension Ghhud_V1_PlanRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PlanRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}item\0\u{1}task\0\u{1}stage\0\u{1}queued\0\u{1}note\0\u{1}missing\0\u{1}epic\0\u{1}rule\0\u{1}expires\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}item\0\u{1}task\0\u{1}stage\0\u{1}queued\0\u{1}note\0\u{1}missing\0\u{1}epic\0\u{1}rule\0\u{1}expires\0\u{1}pipeline\0\u{3}pipeline_reason\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11902,6 +11940,8 @@ nonisolated extension Ghhud_V1_PlanRow: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 7: try { try decoder.decodeSingularStringField(value: &self.epic) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.rule) }()
       case 9: try { try decoder.decodeSingularMessageField(value: &self._expires) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.pipeline) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.pipelineReason) }()
       default: break
       }
     }
@@ -11939,6 +11979,12 @@ nonisolated extension Ghhud_V1_PlanRow: SwiftProtobuf.Message, SwiftProtobuf._Me
     try { if let v = self._expires {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
     } }()
+    if !self.pipeline.isEmpty {
+      try visitor.visitSingularStringField(value: self.pipeline, fieldNumber: 10)
+    }
+    if !self.pipelineReason.isEmpty {
+      try visitor.visitSingularStringField(value: self.pipelineReason, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -11952,6 +11998,8 @@ nonisolated extension Ghhud_V1_PlanRow: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.epic != rhs.epic {return false}
     if lhs.rule != rhs.rule {return false}
     if lhs._expires != rhs._expires {return false}
+    if lhs.pipeline != rhs.pipeline {return false}
+    if lhs.pipelineReason != rhs.pipelineReason {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -12914,7 +12962,7 @@ nonisolated extension Ghhud_V1_Opinion: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Epic"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0\u{1}release\0\u{3}pieces_done\0\u{3}waits_on\0\u{3}waiting_since\0\u{1}labels\0\u{3}labels_known\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}url\0\u{1}title\0\u{1}enrolled\0\u{1}state\0\u{1}error\0\u{1}plan\0\u{1}approved\0\u{3}approved_plan\0\u{3}checked_at\0\u{1}log\0\u{1}reports\0\u{3}approved_snapshot\0\u{1}changes\0\u{3}status_comment\0\u{3}status_hash\0\u{1}complete\0\u{1}summary\0\u{3}summary_comment\0\u{1}closed\0\u{3}closed_note\0\u{1}held\0\u{1}runs\0\u{3}run_budget\0\u{1}replans\0\u{3}approved_adds\0\u{1}release\0\u{3}pieces_done\0\u{3}waits_on\0\u{3}waiting_since\0\u{1}labels\0\u{3}labels_known\0\u{1}pipeline\0\u{3}pipeline_reason\0")
 
   fileprivate class _StorageClass {
     var _ref: String = String()
@@ -12949,6 +12997,8 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
     var _waitingSince: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
     var _labels: [String] = []
     var _labelsKnown: Bool = false
+    var _pipeline: String = String()
+    var _pipelineReason: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12991,6 +13041,8 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       _waitingSince = source._waitingSince
       _labels = source._labels
       _labelsKnown = source._labelsKnown
+      _pipeline = source._pipeline
+      _pipelineReason = source._pipelineReason
     }
   }
 
@@ -13041,6 +13093,8 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         case 30: try { try decoder.decodeSingularMessageField(value: &_storage._waitingSince) }()
         case 31: try { try decoder.decodeRepeatedStringField(value: &_storage._labels) }()
         case 32: try { try decoder.decodeSingularBoolField(value: &_storage._labelsKnown) }()
+        case 33: try { try decoder.decodeSingularStringField(value: &_storage._pipeline) }()
+        case 34: try { try decoder.decodeSingularStringField(value: &_storage._pipelineReason) }()
         default: break
         }
       }
@@ -13149,6 +13203,12 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
       if _storage._labelsKnown != false {
         try visitor.visitSingularBoolField(value: _storage._labelsKnown, fieldNumber: 32)
       }
+      if !_storage._pipeline.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pipeline, fieldNumber: 33)
+      }
+      if !_storage._pipelineReason.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._pipelineReason, fieldNumber: 34)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13190,6 +13250,8 @@ nonisolated extension Ghhud_V1_Epic: SwiftProtobuf.Message, SwiftProtobuf._Messa
         if _storage._waitingSince != rhs_storage._waitingSince {return false}
         if _storage._labels != rhs_storage._labels {return false}
         if _storage._labelsKnown != rhs_storage._labelsKnown {return false}
+        if _storage._pipeline != rhs_storage._pipeline {return false}
+        if _storage._pipelineReason != rhs_storage._pipelineReason {return false}
         return true
       }
       if !storagesAreEqual {return false}

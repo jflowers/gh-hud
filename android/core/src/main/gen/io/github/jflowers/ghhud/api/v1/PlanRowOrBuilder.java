@@ -134,4 +134,42 @@ public interface PlanRowOrBuilder extends
    * @return The expires.
    */
   com.google.protobuf.Timestamp getExpires();
+
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @return The pipeline.
+   */
+  java.lang.String getPipeline();
+  /**
+   * <pre>
+   * The pipeline a piece's row runs under, and why it was chosen —
+   * "label:&lt;label&gt; → &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or
+   * "default" — rendered "pipeline (reason)" in the plan tab. Empty
+   * for a row that runs no epic pipeline, or when the choice failed.
+   * </pre>
+   *
+   * <code>string pipeline = 10 [json_name = "pipeline"];</code>
+   * @return The bytes for pipeline.
+   */
+  com.google.protobuf.ByteString
+      getPipelineBytes();
+
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @return The pipelineReason.
+   */
+  java.lang.String getPipelineReason();
+  /**
+   * <code>string pipeline_reason = 11 [json_name = "pipelineReason"];</code>
+   * @return The bytes for pipelineReason.
+   */
+  com.google.protobuf.ByteString
+      getPipelineReasonBytes();
 }

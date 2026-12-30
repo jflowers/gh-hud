@@ -7038,8 +7038,12 @@ type Run struct {
 	// PR ("retry", "human" or "drop"), and piece_verdict_why its reason.
 	PieceVerdict    string `protobuf:"bytes,51,opt,name=piece_verdict,json=pieceVerdict,proto3" json:"piece_verdict,omitempty"`
 	PieceVerdictWhy string `protobuf:"bytes,52,opt,name=piece_verdict_why,json=pieceVerdictWhy,proto3" json:"piece_verdict_why,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// pipeline_reason: why that pipeline was chosen — "label:<label> →
+	// <pipeline>", "org:<org> → <pipeline>" or "default"; empty outside an
+	// epic or from an older hub.
+	PipelineReason string `protobuf:"bytes,53,opt,name=pipeline_reason,json=pipelineReason,proto3" json:"pipeline_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -7404,6 +7408,13 @@ func (x *Run) GetPieceVerdict() string {
 func (x *Run) GetPieceVerdictWhy() string {
 	if x != nil {
 		return x.PieceVerdictWhy
+	}
+	return ""
+}
+
+func (x *Run) GetPipelineReason() string {
+	if x != nil {
+		return x.PipelineReason
 	}
 	return ""
 }
@@ -7908,9 +7919,15 @@ type PlanRow struct {
 	Epic    string                 `protobuf:"bytes,7,opt,name=epic,proto3" json:"epic,omitempty"`        // the epic a piece's row comes from (owner/repo#N)
 	Rule    string                 `protobuf:"bytes,8,opt,name=rule,proto3" json:"rule,omitempty"`        // the by_label rule (its label) that picks the command
 	// A queued start by hand's deadline (QueueEntry.expires).
-	Expires       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=expires,proto3" json:"expires,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Expires *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=expires,proto3" json:"expires,omitempty"`
+	// The pipeline a piece's row runs under, and why it was chosen —
+	// "label:<label> → <pipeline>", "org:<org> → <pipeline>" or
+	// "default" — rendered "pipeline (reason)" in the plan tab. Empty
+	// for a row that runs no epic pipeline, or when the choice failed.
+	Pipeline       string `protobuf:"bytes,10,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
+	PipelineReason string `protobuf:"bytes,11,opt,name=pipeline_reason,json=pipelineReason,proto3" json:"pipeline_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PlanRow) Reset() {
@@ -8004,6 +8021,20 @@ func (x *PlanRow) GetExpires() *timestamppb.Timestamp {
 		return x.Expires
 	}
 	return nil
+}
+
+func (x *PlanRow) GetPipeline() string {
+	if x != nil {
+		return x.Pipeline
+	}
+	return ""
+}
+
+func (x *PlanRow) GetPipelineReason() string {
+	if x != nil {
+		return x.PipelineReason
+	}
+	return ""
 }
 
 type QueueEntry struct {
@@ -9290,10 +9321,17 @@ type Epic struct {
 	// routing only acts on a confirmed set: an epic not checked yet, or
 	// whose check couldn't read the issue, has none, which isn't the
 	// same as unlabelled.
-	Labels        []string `protobuf:"bytes,31,rep,name=labels,proto3" json:"labels,omitempty"`
-	LabelsKnown   bool     `protobuf:"varint,32,opt,name=labels_known,json=labelsKnown,proto3" json:"labels_known,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Labels      []string `protobuf:"bytes,31,rep,name=labels,proto3" json:"labels,omitempty"`
+	LabelsKnown bool     `protobuf:"varint,32,opt,name=labels_known,json=labelsKnown,proto3" json:"labels_known,omitempty"`
+	// pipeline: the pipeline its pieces run under, and pipeline_reason why
+	// it was chosen — "label:<label> → <pipeline>", "org:<org> →
+	// <pipeline>" or "default" — rendered "pipeline (reason)" in
+	// gh-hud epic list and the Plan tab. Both empty for a choice that
+	// failed: the plan's rows and the runner-unavailable alert say why.
+	Pipeline       string `protobuf:"bytes,33,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
+	PipelineReason string `protobuf:"bytes,34,opt,name=pipeline_reason,json=pipelineReason,proto3" json:"pipeline_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Epic) Reset() {
@@ -9548,6 +9586,20 @@ func (x *Epic) GetLabelsKnown() bool {
 		return x.LabelsKnown
 	}
 	return false
+}
+
+func (x *Epic) GetPipeline() string {
+	if x != nil {
+		return x.Pipeline
+	}
+	return ""
+}
+
+func (x *Epic) GetPipelineReason() string {
+	if x != nil {
+		return x.PipelineReason
+	}
+	return ""
 }
 
 // EpicRelease is a wrap-up epic's release: piece (owner/repo#N) stands for
@@ -14861,8 +14913,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05ws_id\x18\x10 \x01(\tR\x04wsId\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\bR\ablocked\x12?\n" +
 	"\rblocked_since\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\fblockedSince\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\xdd\n" +
-	"\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\"\x86\v\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x10\n" +
@@ -14916,7 +14967,8 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\bpipeline\x181 \x01(\tR\bpipeline\x12\x16\n" +
 	"\x06prompt\x182 \x01(\tR\x06prompt\x12#\n" +
 	"\rpiece_verdict\x183 \x01(\tR\fpieceVerdict\x12*\n" +
-	"\x11piece_verdict_why\x184 \x01(\tR\x0fpieceVerdictWhy\"\xcf\x01\n" +
+	"\x11piece_verdict_why\x184 \x01(\tR\x0fpieceVerdictWhy\x12'\n" +
+	"\x0fpipeline_reason\x185 \x01(\tR\x0epipelineReason\"\xcf\x01\n" +
 	"\n" +
 	"TrialCheck\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x1f\n" +
@@ -14963,7 +15015,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05Stage\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\x8c\x02\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xd1\x02\n" +
 	"\aPlanRow\x12\"\n" +
 	"\x04item\x18\x01 \x01(\v2\x0e.ghhud.v1.ItemR\x04item\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12%\n" +
@@ -14973,7 +15025,10 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\amissing\x18\x06 \x01(\bR\amissing\x12\x12\n" +
 	"\x04epic\x18\a \x01(\tR\x04epic\x12\x12\n" +
 	"\x04rule\x18\b \x01(\tR\x04rule\x124\n" +
-	"\aexpires\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\"\xcf\x01\n" +
+	"\aexpires\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\x12\x1a\n" +
+	"\bpipeline\x18\n" +
+	" \x01(\tR\bpipeline\x12'\n" +
+	"\x0fpipeline_reason\x18\v \x01(\tR\x0epipelineReason\"\xcf\x01\n" +
 	"\n" +
 	"QueueEntry\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x12\n" +
@@ -15094,7 +15149,7 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x129\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xba\t\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xff\t\n" +
 	"\x04Epic\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x14\n" +
@@ -15133,7 +15188,9 @@ const file_ghhud_v1_hub_proto_rawDesc = "" +
 	"\bwaits_on\x18\x1d \x01(\tR\awaitsOn\x12?\n" +
 	"\rwaiting_since\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\fwaitingSince\x12\x16\n" +
 	"\x06labels\x18\x1f \x03(\tR\x06labels\x12!\n" +
-	"\flabels_known\x18  \x01(\bR\vlabelsKnown\"\x83\x01\n" +
+	"\flabels_known\x18  \x01(\bR\vlabelsKnown\x12\x1a\n" +
+	"\bpipeline\x18! \x01(\tR\bpipeline\x12'\n" +
+	"\x0fpipeline_reason\x18\" \x01(\tR\x0epipelineReason\"\x83\x01\n" +
 	"\vEpicRelease\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x14\n" +

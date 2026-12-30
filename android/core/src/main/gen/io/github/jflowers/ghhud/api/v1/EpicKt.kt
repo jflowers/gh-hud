@@ -1260,6 +1260,56 @@ public object EpicKt {
     public fun clearLabelsKnown() {
       _builder.clearLabelsKnown()
     }
+
+    /**
+     * ```
+     * pipeline: the pipeline its pieces run under, and pipeline_reason why
+     * it was chosen — "label:<label> → <pipeline>", "org:<org> →
+     * <pipeline>" or "default" — rendered "pipeline (reason)" in
+     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * failed: the plan's rows and the runner-unavailable alert say why.
+     * ```
+     *
+     * `string pipeline = 33 [json_name = "pipeline"];`
+     */
+    public var pipeline: kotlin.String
+      @kotlin.jvm.JvmName("getPipeline")
+        get() = _builder.pipeline
+      @kotlin.jvm.JvmName("setPipeline")
+        set(value) {
+        _builder.pipeline = value
+      }
+    /**
+     * ```
+     * pipeline: the pipeline its pieces run under, and pipeline_reason why
+     * it was chosen — "label:<label> → <pipeline>", "org:<org> →
+     * <pipeline>" or "default" — rendered "pipeline (reason)" in
+     * gh-hud epic list and the Plan tab. Both empty for a choice that
+     * failed: the plan's rows and the runner-unavailable alert say why.
+     * ```
+     *
+     * `string pipeline = 33 [json_name = "pipeline"];`
+     */
+    public fun clearPipeline() {
+      _builder.clearPipeline()
+    }
+
+    /**
+     * `string pipeline_reason = 34 [json_name = "pipelineReason"];`
+     */
+    public var pipelineReason: kotlin.String
+      @kotlin.jvm.JvmName("getPipelineReason")
+        get() = _builder.pipelineReason
+      @kotlin.jvm.JvmName("setPipelineReason")
+        set(value) {
+        _builder.pipelineReason = value
+      }
+    /**
+     * `string pipeline_reason = 34 [json_name = "pipelineReason"];`
+     */
+    public fun clearPipelineReason() {
+      _builder.clearPipelineReason()
+    }
   }
 }
 public inline fun io.github.jflowers.ghhud.api.v1.Epic.copy(block: `io.github.jflowers.ghhud.api.v1`.EpicKt.Dsl.() -> kotlin.Unit): io.github.jflowers.ghhud.api.v1.Epic =

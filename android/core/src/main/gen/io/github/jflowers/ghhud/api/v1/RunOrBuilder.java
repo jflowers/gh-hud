@@ -769,4 +769,28 @@ public interface RunOrBuilder extends
    */
   com.google.protobuf.ByteString
       getPieceVerdictWhyBytes();
+
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @return The pipelineReason.
+   */
+  java.lang.String getPipelineReason();
+  /**
+   * <pre>
+   * pipeline_reason: why that pipeline was chosen — "label:&lt;label&gt; →
+   * &lt;pipeline&gt;", "org:&lt;org&gt; → &lt;pipeline&gt;" or "default"; empty outside an
+   * epic or from an older hub.
+   * </pre>
+   *
+   * <code>string pipeline_reason = 53 [json_name = "pipelineReason"];</code>
+   * @return The bytes for pipelineReason.
+   */
+  com.google.protobuf.ByteString
+      getPipelineReasonBytes();
 }

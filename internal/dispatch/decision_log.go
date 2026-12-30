@@ -168,8 +168,8 @@ type DecisionLogEntry struct {
 	// the file (FR-010).
 	Applied *Decision `json:"applied,omitempty"`
 	// RunIDs link the runs behind the decision by id only (FR-006):
-	// everything a run's Record carries — Epic, Pipeline, Prompt,
-	// PieceVerdict — stays on the run, and a reader joins these ids
+	// everything a run's Record carries — Epic, Pipeline, PipelineReason,
+	// Prompt, PieceVerdict — stays on the run, and a reader joins these ids
 	// against Snapshot.runs when it wants the rest (data-model RunLink).
 	// Each id must be ID-like — present and free of whitespace, the
 	// shape runID mints — and is never existence-checked at write time:
@@ -1012,8 +1012,8 @@ type DecisionSettlement struct {
 	// (FR-005). Nil records that nothing was — a rejected proposal.
 	Applied *Decision
 	// RunIDs are the runs behind the settlement, by id only (FR-006):
-	// everything a run's Record carries — Epic, Pipeline, Prompt,
-	// PieceVerdict — stays on the run, and a reader joins these ids
+	// everything a run's Record carries — Epic, Pipeline, PipelineReason,
+	// Prompt, PieceVerdict — stays on the run, and a reader joins these ids
 	// against Snapshot.runs when it wants the rest (data-model
 	// RunLink). The ids are never existence-checked at write time: a
 	// run's retention is independent of the decision's.
