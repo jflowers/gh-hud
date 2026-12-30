@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 	"github.com/jflowers/gh-hud/internal/releases"
 )
@@ -630,6 +631,246 @@ func TestRelease20261226ReplayGetsV0_8_1(t *testing.T) {
 	got := releaseCases(d)
 	if len(got) != 1 || got[0].Supervising || got[0].Decision == nil || got[0].Decision.Summary != want {
 		t.Errorf("case after the answer = %+v, want the decision standing on the case", got)
+	}
+}
+
+// delegatedReleaseSetup builds the release path US2 #2 drives: acme/tool's
+// release is due, the supervisor answers wrap_up, the council holds the
+// two-vendor quorum, the owner delegates the given list, and the fake
+// GitHub serves the wrap-up's reads and posts — the same seams
+// TestWrapUpRelease drives, behind the run that proposes instead of a
+// filed proposal.
+func delegatedReleaseSetup(t *testing.T, delegateList []string, answers [][]byte) (*Dispatcher, *wrapGitHub, *fakeSupervisor, Case, releaseCase) {
+	t.Helper()
+	d, _ := releaseDispatcher(t, dueRepo())
+	d.opts.HumanGate = "human-gate"
+	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose", TimeoutSecs: 30,
+		Model: "anthropic/claude-sonnet-4", Council: councilTwoVendors()}
+	issues := map[string]string{
+		"user":                      `{"login": "you"}`,
+		"repos/acme/tool/issues/12": openIssue(12),
+		"repos/acme/tool/issues/15": openIssue(15),
+		fmt.Sprintf("repos/acme/tool/issues?state=open&per_page=%d&page=1", wrapUpScanPageSize): `[]`,
+	}
+	g := &wrapGitHub{issues: issues}
+	d.ghREST, d.ghPost, d.ghMutate = g.rest, g.post, g.mutate
+	f := &fakeSupervisor{answers: answers}
+	d.supervisorRun = f.run
+	next := d.o()
+	next.Supervisor.Delegate = delegateList
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegate list", restart)
+	}
+	c := releaseCases(d)[0]
+	d.mu.Lock()
+	d.supRunning = map[string]bool{c.ID: true}
+	rc := d.train.release[c.ID]
+	d.mu.Unlock()
+	return d, g, f, c, rc
+}
+
+// TestRunReleaseCase_DelegatedWrapUpOpensTheEpic pins US2 #2's happy path
+// from inside the flow that owns the apply: a wrap_up answer over a
+// delegated kind convenes the release council before anything files, the
+// blinded reviewers pick wrap_up, the proposal files as release proposals
+// always do, and the council's agreement opens the wrap-up epic through
+// the owner's own path — settled as the council's apply in the durable
+// log. Delete the convene, the ShouldDelegate gate, the WrapUpRelease
+// hand-off or the settlement capture and a check fails.
+func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
+	d, g, f, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, [][]byte{
+		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
+	})
+	d.runReleaseCase(c, rc)
+
+	// The proposal: applied as release proposals always file, carrying
+	// the council's agreement for the wrap_up choice.
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 {
+		t.Fatalf("proposals = %+v, want the one wrap-up proposal", ps)
+	}
+	p := ps[0]
+	if p.Status != ProposalApplied || p.CouncilVerdict == nil ||
+		p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != string(CaseActionWrapUp) {
+		t.Fatalf("proposal = %+v, want applied carrying the council's agreement on wrap_up", p)
+	}
+	// The convene: the supervisor's own run plus one per reviewer, each
+	// weighing the release brief and picking between the two actions the
+	// answer carries (R-01) — never the supervisor's own answer.
+	calls := f.calls()
+	if len(calls) != 3 {
+		t.Fatalf("the release made %d harness runs, want the supervisor's and one per reviewer (3)", len(calls))
+	}
+	byModel := map[string]supervisorSpec{}
+	for _, spec := range calls {
+		byModel[spec.Model] = spec
+	}
+	for _, model := range []string{"openai/gpt-4o", "deepseek/deepseek-chat"} {
+		spec, ok := byModel[model]
+		if !ok {
+			t.Fatalf("the %s reviewer never ran; specs: %+v", model, calls)
+		}
+		if !strings.Contains(spec.Prompt, "# A release of acme/tool is due") {
+			t.Errorf("the %s prompt lacks the release brief, so the reviewer did not see the case's facts:\n%s", model, spec.Prompt)
+		}
+		if !strings.Contains(spec.Prompt, "## Options (pick exactly one)\n1. \"wrap_up\"\n2. \"release\"\n") {
+			t.Errorf("the %s prompt lacks the wrap_up/release option list:\n%s", model, spec.Prompt)
+		}
+	}
+	// The epic: opened and enrolled through the owner's own path, leading
+	// to the tag the answer named.
+	e := d.Epics()
+	if len(e) != 1 || e[0].Ref != "acme/tool#202" || e[0].Release == nil ||
+		*e[0].Release != (epic.Release{Repo: "acme/tool", Tag: "v1.3.0", Piece: "acme/tool#201"}) {
+		t.Fatalf("epics = %+v, want the wrap-up epic leading to v1.3.0", e)
+	}
+	if len(g.posts) != 2 ||
+		!strings.Contains(g.posts[0], `"title":"Cut release v1.3.0 of acme/tool"`) ||
+		!strings.Contains(g.posts[1], `"title":"Release acme/tool v1.3.0"`) {
+		t.Errorf("posts = %q, want the release piece and the epic", g.posts)
+	}
+	// The settlement: the council applied it, durably (258 FR-004).
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the council's settlement: %+v", len(entries), entries)
+	}
+	if got := entries[0]; got.SettledBy != SettledByCouncil || got.Settlement != SettlementApplied {
+		t.Errorf("settled %s/%s, want %s/%s: the council's agreement opened the epic",
+			got.SettledBy, got.Settlement, SettledByCouncil, SettlementApplied)
+	}
+	// The notes say what happened, in order: the filing, then the open.
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/tool: Wrap up #12, #15 first, then release: they finish sync" ||
+		notes[1] != "release due for acme/tool: the council's wrap-up opened acme/tool#202" {
+		t.Errorf("notes = %q, want the filing then the opened epic", notes)
+	}
+}
+
+// TestRunReleaseCase_DelegatedWrapUpFailsClosed pins the failure half of
+// the delegated apply: the council agreed, but the wrap-up's own read
+// refused — GitHub 404s the first issue — so the apply fails closed. The
+// proposal stays as filed (Wrap Up First… is still the owner's to tap),
+// the note says why the epic didn't open, and nothing settles: a refused
+// apply records no history (FR-007), it just leaves the work with the
+// owner.
+func TestRunReleaseCase_DelegatedWrapUpFailsClosed(t *testing.T) {
+	d, g, _, c, rc := delegatedReleaseSetup(t, []string{string(CaseActionWrapUp)}, [][]byte{
+		answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:15"}}),
+	})
+	g.mu.Lock()
+	delete(g.issues, "repos/acme/tool/issues/12")
+	g.mu.Unlock()
+	d.runReleaseCase(c, rc)
+
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 || ps[0].Status != ProposalApplied || ps[0].CouncilVerdict == nil ||
+		ps[0].CouncilVerdict.Kind != councilVerdictAgreed {
+		t.Fatalf("proposal = %+v, want applied carrying the council's agreement", ps)
+	}
+	if e := d.Epics(); len(e) != 0 {
+		t.Errorf("epics = %+v, want none: the refused wrap-up opened nothing", e)
+	}
+	if len(g.posts) != 0 {
+		t.Errorf("posts = %q, want none: the read refused before any post", g.posts)
+	}
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/tool: Wrap up #12, #15 first, then release: they finish sync" ||
+		notes[1] != "release due for acme/tool: the council's wrap-up didn't open: reading acme/tool#12: gh: Not Found (HTTP 404) repos/acme/tool/issues/12" {
+		t.Errorf("notes = %q, want the filing then the refusal", notes)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want none: a refused apply settles nothing", entries)
+	}
+}
+
+// TestRunReleaseCase_DelegatedAgreementNeverApplies pins the edges of the
+// release delegation gate: a wrap_up the owner didn't delegate never
+// convenes a council at all, and a council that met but didn't agree for
+// the wrap_up choice — unanimous about releasing, or split — files the
+// proposal with the verdict riding it and opens nothing. No epic, no
+// posts, no settlement: the owner reads the verdict and decides. The
+// reviewer answers within a row agree with each other, so which parallel
+// run pops which queued answer cannot change the outcome.
+func TestRunReleaseCase_DelegatedAgreementNeverApplies(t *testing.T) {
+	wrapUpSupervisor := answer(map[string]any{"kind": "wrap_up", "issues": []int{12, 15}, "summary": "they finish sync"})
+	for _, tc := range []struct {
+		name        string
+		delegate    []string
+		reviewers   [][]byte
+		wantCalls   int
+		wantVerdict CouncilVerdictKind
+		wantChoice  string
+	}{
+		{
+			name:      "a wrap_up the owner didn't delegate never convenes",
+			delegate:  []string{string(DecideLinkFix)},
+			reviewers: nil,
+			wantCalls: 1,
+		},
+		{
+			name:     "a council unanimous about releasing agreed, but not for the wrap_up choice",
+			delegate: []string{string(CaseActionWrapUp)},
+			reviewers: [][]byte{
+				answer(map[string]any{"choice": "release", "reason": "the release is safe now", "evidence": []string{"compare:v1.2.0...main"}}),
+				answer(map[string]any{"choice": "release", "reason": "nothing in flight blocks it", "evidence": []string{"issue:0"}}),
+			},
+			wantCalls:   3,
+			wantVerdict: councilVerdictAgreed,
+			wantChoice:  "release",
+		},
+		{
+			name:     "a dissenting reviewer leaves the wrap-up with the owner",
+			delegate: []string{string(CaseActionWrapUp)},
+			reviewers: [][]byte{
+				answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:12"}}),
+				answer(map[string]any{"choice": "release", "reason": "the release is safe now", "evidence": []string{"compare:v1.2.0...main"}}),
+			},
+			wantCalls:   3,
+			wantVerdict: councilVerdictEscalate,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answers := append([][]byte{wrapUpSupervisor}, tc.reviewers...)
+			d, g, f, c, rc := delegatedReleaseSetup(t, tc.delegate, answers)
+			d.runReleaseCase(c, rc)
+
+			if e := d.Epics(); len(e) != 0 {
+				t.Errorf("epics = %+v, want none: the held wrap-up opened nothing", e)
+			}
+			if len(g.posts) != 0 {
+				t.Errorf("posts = %q, want none: the held wrap-up posted nothing", g.posts)
+			}
+			if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+				t.Errorf("entries = %+v, want none: a held proposal settles nothing", entries)
+			}
+			if calls := f.calls(); len(calls) != tc.wantCalls {
+				t.Errorf("the release made %d harness runs, want %d", len(calls), tc.wantCalls)
+			}
+			d.mu.Lock()
+			ps := append([]Proposal(nil), d.proposals...)
+			d.mu.Unlock()
+			if len(ps) != 1 || ps[0].Status != ProposalApplied {
+				t.Fatalf("proposal = %+v, want applied as filed", ps)
+			}
+			p := ps[0]
+			if tc.wantVerdict == "" {
+				if p.CouncilVerdict != nil {
+					t.Errorf("council verdict = %+v, want none: no council convened", p.CouncilVerdict)
+				}
+			} else if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != tc.wantVerdict || p.CouncilVerdict.Choice != tc.wantChoice {
+				t.Errorf("council verdict = %+v, want %s on %q", p.CouncilVerdict, tc.wantVerdict, tc.wantChoice)
+			}
+		})
 	}
 }
 

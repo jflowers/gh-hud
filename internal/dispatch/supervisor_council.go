@@ -98,9 +98,10 @@ type CouncilVerdictKind string
 const (
 	// councilVerdictAgreed is a unanimous choice among all valid replies
 	// from at least the configured minimum of reviewers. It maps to the
-	// apply path only for a delegable kind while act mode is enabled
-	// (FR-001); that mapping is wiring outside the verdict, which only
-	// says what the council concluded.
+	// apply path only through the wiring outside the verdict — act mode
+	// while the owner delegates nothing, or a delegated kind the council
+	// agreed for (259 US2, FR-006); the verdict itself only says what
+	// the council concluded.
 	councilVerdictAgreed CouncilVerdictKind = "agreed"
 	// councilVerdictEscalate is every other outcome: dissent, a timed-out
 	// or invalid reviewer, or a council short of the minimum. The case
@@ -859,11 +860,13 @@ type councilConveneInput struct {
 
 // conveneCouncil convenes the council over one supervisor proposal
 // (supervisor-council-FR-001, design D1): the I/O half of this file, which
-// the pure verdict never touches. delegableKinds is the epic's
-// delegated-kinds allowlist — a slice a sibling change owns, and a missing
-// or empty one means no kind is delegable, so the council is a fail-closed
-// no-op: nothing convenes and the proposal stays with the owner exactly as
-// it would have without a council (FR-001's fail-closed hook). A delegable
+// the pure verdict never touches. delegableKinds is the allowlist of
+// supervisor kinds the owner delegated — delegateSupKinds' translation of
+// the [supervisor] delegate list, carried live through liveDelegableKinds —
+// and a missing or empty one means no kind is delegable, so the council is
+// a fail-closed no-op: nothing convenes and the proposal stays with the
+// owner exactly as it would have without a council (FR-001's fail-closed
+// hook). A delegable
 // kind runs the two pre-flight escalations FR-001 names, each refusing to
 // ask a single reviewer: a council short of the configured minimum (its
 // floor being config.DefaultCouncilMinReviewers, the same clamp
@@ -884,9 +887,11 @@ type councilConveneInput struct {
 // councilVerdict, whose result this returns. The bool says whether the
 // council convened at all: false only for the non-delegable no-op, so the
 // caller can leave the proposal's path untouched instead of mistaking a
-// council that never met for one that escalated. runCase is the wired
-// caller: a real proposal over a delegable case kind convenes before
-// anything applies (FR-001, FR-006).
+// council that never met for one that escalated. runCase and
+// runReleaseCase are the wired callers: a real proposal over a delegable
+// case kind convenes before anything applies (FR-001, FR-006), and a
+// delegated wrap_up answer convenes before the wrap-up epic opens
+// (259 US2 #2).
 func (d *Dispatcher) conveneCouncil(ctx context.Context, delegableKinds []string, in councilConveneInput) (CouncilVerdict, bool) {
 	if !slices.Contains(delegableKinds, in.Kind) {
 		return CouncilVerdict{}, false

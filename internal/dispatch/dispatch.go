@@ -676,10 +676,13 @@ type Dispatcher struct {
 	// (findings.go).
 	findingReviewing map[string]bool
 	// delegableKinds is the supervisor kinds a council may be convened
-	// over (supervisor_council.go): a slice a sibling change owns — nil
-	// or empty means no kind is delegable, so the council is a
+	// over (supervisor_council.go): delegateSupKinds' translation of the
+	// owner's [supervisor] delegate list, derived once at New and
+	// re-derived on every SetOptions swap, and read through
+	// liveDelegableKinds so a config reload is what the next convene
+	// sees. nil or empty means no kind is delegable, so the council is a
 	// fail-closed no-op and every proposal keeps its pre-council path
-	// (FR-001). Tests set it to convene over a kind.
+	// (FR-001). Tests may still set it directly to convene over a kind.
 	delegableKinds []string
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
@@ -1020,7 +1023,10 @@ func New(opts Options) (*Dispatcher, error) {
 		approve:    approveChoreGH,
 		rerun:      rerunCancelledGH,
 		caseGitHub: gh.New(),
-		mergeTried: map[string]string{},
+		// the convene allowlist follows the delegate list the options
+		// carry (delegation.go), never a second source of truth
+		delegableKinds: delegateSupKinds(opts.Supervisor.Delegate),
+		mergeTried:     map[string]string{},
 	}
 	// The listing is version-dispatched at the point of use (task 2.2,
 	// FR-001): the default hook reads the principal's opencode major

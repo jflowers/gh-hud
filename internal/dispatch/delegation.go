@@ -81,6 +81,66 @@ func (d *Dispatcher) ShouldDelegate(kind string, verdict CouncilVerdictKind, cho
 	return d.IsDelegable(kind) && verdict == councilVerdictAgreed && choice == kind
 }
 
+// delegatedKindEpicPlan is the third name in the owner's [supervisor]
+// delegate vocabulary, the one with no Decision kind of its own: the
+// epic planner's proposal, which delegation routes through the
+// objection window (objection_window.go, FR-010) rather than an
+// immediate apply, so its reviewers answer from councilPlanChoices and
+// never see this name as an option. config.Load has already pinned the
+// vocabulary to link_fix, wrap_up and epic_plan (FR-001), so the
+// translation below is what gives the name a supervisor kind.
+const delegatedKindEpicPlan = "epic_plan"
+
+// delegateSupKinds translates the owner's [supervisor] delegate list
+// into the supervisor kinds a council may be convened over (US2): the
+// names the config vocabulary allows, mapped onto the runs that settle
+// their decisions — link_fix runs as the case kind, wrap_up as the
+// release kind, epic_plan as the epic kind. Anything else a caller
+// hands in stays untranslated, so a name that slipped past Load
+// convenes nothing rather than convening over a kind the owner never
+// delegated (FR-002's fail-closed default). Pure on purpose: New and
+// SetOptions both derive the dispatcher's allowlist through it, so the
+// convene gate and the config's own translation can never disagree.
+func delegateSupKinds(delegated []string) []string {
+	var kinds []string
+	for _, kind := range delegated {
+		switch kind {
+		case string(DecideLinkFix):
+			kinds = append(kinds, supKindCase)
+		case string(CaseActionWrapUp):
+			kinds = append(kinds, supKindRelease)
+		case delegatedKindEpicPlan:
+			kinds = append(kinds, supKindEpic)
+		}
+	}
+	return kinds
+}
+
+// liveDelegableKinds returns the supervisor kinds a council may be
+// convened over as the options stand right now: the translated delegate
+// list, read under the same mutex a config reload swaps opts under, so
+// a convene racing a reload sees one list whole — never the old one
+// half-kept — the same live-options contract o() gives every other
+// supervisor setting (US2, FR-001). Empty means no kind is delegable
+// and the council is a fail-closed no-op.
+func (d *Dispatcher) liveDelegableKinds() []string {
+	d.optsMu.RLock()
+	defer d.optsMu.RUnlock()
+	return d.delegableKinds
+}
+
+// actModeGoverns reports whether mode = "act" decides applies on its
+// own: only while the owner delegates nothing (R-02, FR-025). A
+// non-empty delegate list supersedes the mode outright — the owner
+// named the kinds the council may settle, so the mode's all-or-nothing
+// grant governs none of them — and an empty list keeps the old
+// behavior intact: act mode applies every escalation and every agreed
+// verdict exactly as it did before delegation existed.
+func (d *Dispatcher) actModeGoverns() bool {
+	o := d.o()
+	return len(o.Supervisor.Delegate) == 0 && o.Supervisor.Mode == "act"
+}
+
 // Fingerprint is a set of case facts as one comparable hash:
 // hash(sorted(prs) | on_base | base_oid | stamp), the identity
 // data-model.md fixes for ApplyGuard's Fingerprint. The PRs are sorted
