@@ -387,6 +387,51 @@ func TestUIEpicPipelineReason(t *testing.T) {
 	}
 }
 
+// epic-pipeline-routing FR-008: each row that carries a pipeline choice
+// shows it — the same "pipeline <name> (<reason>)" the epic's head line
+// shows — on a dim line under the row, at every stage: next, waiting and
+// needs-you. A row with no choice gets no line.
+func TestUIRowPipelineReason(t *testing.T) {
+	iss := func(num int, title string) model.Item {
+		return model.Item{Kind: model.KindIssue, Repo: "acme/app", Num: num, Title: title, URL: fmt.Sprintf("u%d", num)}
+	}
+	plain := iss(4, "plain row")
+	rows := []dispatch.PlanRow{
+		{Item: iss(1, "runs next"), Task: dispatch.TaskIssue, Stage: dispatch.Stage{Kind: dispatch.StageNext, Task: dispatch.TaskIssue},
+			Pipeline: "lean-build", PipelineReason: "org:acme → lean-build"},
+		{Item: iss(2, "waits on labels"), Task: dispatch.TaskIssue, Stage: dispatch.Stage{Kind: dispatch.StageWait, Task: dispatch.TaskIssue, Reason: "epic: 1 active (max 1)"},
+			Pipeline: "full-build", PipelineReason: "label:full → full-build"},
+		{Item: iss(3, "triage answer"), Task: dispatch.TaskIssue,
+			Stage:    dispatch.Stage{Kind: dispatch.StageNeedsYou, Task: dispatch.TaskIssue, Reason: "epic: fullsend's triage asked for information"},
+			Pipeline: "full-build", PipelineReason: "label:full → full-build"},
+		{Item: plain, Task: dispatch.TaskReview, Stage: dispatch.Stage{Kind: dispatch.StageNext, Task: dispatch.TaskReview}},
+	}
+	m, _, press := planTestUI(hub.Snapshot{Seq: 1, Dispatch: true,
+		Res:  &model.FetchResult{Items: []model.Item{rows[0].Item, rows[1].Item, rows[2].Item, plain}},
+		Plan: rows})
+	press("p")
+	view := ansiRe.ReplaceAllString(m.View(), "")
+	lines := strings.Split(view, "\n")
+	under := func(title, want string) {
+		t.Helper()
+		for i, l := range lines {
+			if strings.Contains(l, title) {
+				if i+1 >= len(lines) || strings.TrimSpace(lines[i+1]) != want {
+					t.Errorf("line under %q = %q, want %q", title, strings.TrimSpace(lines[i+1]), want)
+				}
+				return
+			}
+		}
+		t.Errorf("no row %q in plan view:\n%s", title, view)
+	}
+	under("runs next", "pipeline lean-build (org:acme → lean-build)")
+	under("waits on labels", "pipeline full-build (label:full → full-build)")
+	under("triage answer", "pipeline full-build (label:full → full-build)")
+	if n := strings.Count(view, "pipeline "); n != 3 {
+		t.Errorf("pipeline lines = %d:\n%s", n, view)
+	}
+}
+
 // The Plan tab's epic rows: an epic still reading its plan renders its head
 // and nothing under it, a proposed follow-up piece shows under its epic, and
 // an epic with more open pieces than epicShown lists six then counts the
