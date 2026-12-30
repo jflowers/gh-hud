@@ -1,12 +1,18 @@
 package dispatch
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/config"
+	"github.com/jflowers/gh-hud/internal/epic"
+	"github.com/jflowers/gh-hud/internal/model"
+	"github.com/jflowers/gh-hud/internal/releases"
 )
 
 // TestIsDelegable_OnlyTheKindsTheOwnerListed pins the delegation gate
@@ -555,4 +561,260 @@ func TestDelegationDayKey_ReadsTheLocalCalendarDay(t *testing.T) {
 			}
 		})
 	}
+}
+
+// appCase is the US2 #1 acceptance scenario's case: a shared OSV failure in
+// acme/app whose linked fix is #42 — the exact values quickstart §4 names,
+// kept apart from the wiring tests' acme/r fixtures so each layer owns its
+// own numbers.
+const appCase = "shared_failure|acme/app|OSV"
+
+// specLinkFixItems builds the US2 #1 scenario's train: two PRs failing the
+// required OSV check on base m1 in acme/app, and the green fix #42 waiting
+// on review.
+func specLinkFixItems() (a, b model.Item, items []model.Item) {
+	a, b = osvPR(1, "m1"), osvPR(2, "m1")
+	a.Repo, b.Repo = "acme/app", "acme/app"
+	a.Title = "feat: one"
+	fix := trainPR(42)
+	fix.Repo = "acme/app"
+	fix.Title = "fix: override the vulnerable dependency"
+	fix.ReviewDecision = "REVIEW_REQUIRED"
+	return a, b, []model.Item{a, b, fix}
+}
+
+// specReleaseSetup builds the US2 #2 scenario at the values the acceptance
+// criteria name: acme/app's release is due — 25 commits since v0.8.0 with a
+// feature among them, so the conventional commits call for v0.9.0 — issues
+// 10 and 11 open in it, wrap_up delegated through the production SetOptions
+// path, and a fake GitHub serving the wrap-up's reads and posts. The run
+// seam is the caller's; the case comes back parked as running so the test
+// may drive runReleaseCase over it.
+func specReleaseSetup(t *testing.T, run func(context.Context, supervisorSpec) ([]byte, error)) (*Dispatcher, *wrapGitHub, Case, releaseCase) {
+	t.Helper()
+	d, _ := releaseDispatcher(t, releases.Repo{
+		Repo: "acme/app", Latest: "v0.8.0", Ahead: 25, Rules: releases.DefaultRules(),
+		Pending:    releases.Pending{Feats: 1, Fixes: 2, Oldest: time.Now().Add(-48 * time.Hour)},
+		CompareURL: "https://github.com/acme/app/compare/v0.8.0...main",
+		LastRun:    &releases.Run{Status: "completed", Conclusion: "success"},
+	})
+	d.opts.HumanGate = "human-gate"
+	d.opts.Supervisor = config.SupervisorConfig{Enabled: true, Mode: "propose", TimeoutSecs: 30,
+		Model: "anthropic/claude-sonnet-4", Council: councilTwoVendors()}
+	g := &wrapGitHub{issues: map[string]string{
+		"user":                     `{"login": "you"}`,
+		"repos/acme/app/issues/10": openIssue(10),
+		"repos/acme/app/issues/11": openIssue(11),
+		fmt.Sprintf("repos/acme/app/issues?state=open&per_page=%d&page=1", wrapUpScanPageSize): `[]`,
+	}}
+	d.ghREST, d.ghPost, d.ghMutate = g.rest, g.post, g.mutate
+	d.supervisorRun = run
+	next := d.o()
+	next.Supervisor.Delegate = []string{string(CaseActionWrapUp)}
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegate list", restart)
+	}
+	c := releaseCases(d)[0]
+	d.mu.Lock()
+	d.supRunning = map[string]bool{c.ID: true}
+	rc := d.train.release[c.ID]
+	d.mu.Unlock()
+	return d, g, c, rc
+}
+
+// TestLinkFixDelegatedApplies is quickstart §4, the US2 #1 acceptance
+// scenario whole, at the values the spec names: a shared_failure case in
+// acme/app whose linked fix is #42, the owner delegating link_fix, and a
+// council that agrees for that choice. Propose mode is the point — no owner
+// input exists anywhere in the run, so the delegation is the only authority
+// that could have applied the link — and the apply's observables are exact:
+// both failing PRs wait on fix in #42, the decision links the case to #42,
+// and the 258 decision log carries the settlement as the council's applied.
+// Delete the ShouldDelegate leg of the gate and the proposal waits; delete
+// the settlement capture and the apply leaves no record.
+func TestLinkFixDelegatedApplies(t *testing.T) {
+	// The reviewer answers agree with each other, so which parallel run
+	// pops which queued answer cannot change the outcome.
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"case": appCase, "kind": "link_fix", "fix_pr": 42, "summary": "#42 bumps the dependency; its OSV run passes"}),
+		answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:42"}}),
+		answer(map[string]any{"choice": "link_fix", "reason": "no declarative source, no in-flight work", "evidence": []string{"issue:1"}}),
+	}}
+	d := councilRunSetup(t, "propose", f.run)
+	delegate(t, d, string(DecideLinkFix))
+	a, b, items := specLinkFixItems()
+	d.AutoMerge(context.Background(), items)
+	p := settled(t, d)
+	if p.Status != ProposalApplied {
+		t.Fatalf("proposal = %+v, want applied: the delegated link_fix settles on the council's agreement (US2 #1)", p)
+	}
+	if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != "link_fix" {
+		t.Fatalf("council verdict = %+v, want agreed on link_fix", p.CouncilVerdict)
+	}
+	// The exact decision: the link to #42 on the acme/app case.
+	if p.Decision.Case != appCase || p.Decision.Kind != DecideLinkFix || p.Decision.FixPR != 42 {
+		t.Fatalf("decision = %+v, want link_fix to #42 on %s", p.Decision, appCase)
+	}
+	// US2 #1's observable, on every PR the case holds: fix in #42.
+	for _, it := range []model.Item{a, b} {
+		if st := d.Stage(it, nil); st.Kind != StageWait || st.Reason != "fix in #42" {
+			t.Errorf("stage of %s = %+v, want the fix in front of the failing PR", it.Ref(), st)
+		}
+	}
+	// The settlement says who settled it (258 FR-004): the council, on
+	// this exact case, as an applied.
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the council's settlement: %+v", len(entries), entries)
+	}
+	if got := entries[0]; got.CaseID != appCase || got.SettledBy != SettledByCouncil || got.Settlement != SettlementApplied {
+		t.Errorf("entry = %+v, want %s settled by %s as applied", got, appCase, SettledByCouncil)
+	}
+}
+
+// TestWrapUpDelegatedApplies is US2 #2's acceptance scenario whole, at the
+// values the spec names: a release_due case in acme/app whose wrap_up names
+// PRs [10, 11] toward the v0.9.0 the conventional commits call for, wrap_up
+// delegated, and a council that agrees for that choice. The agreement opens
+// the wrap-up epic through the owner's own path — the piece and the two
+// issues enrolled, leading to that exact tag — and the 258 decision log
+// carries the settlement as the council's applied. The bound's other half,
+// quickstart §5's 0-or-6 refusal, is TestWrapUpBound_* beside Validate.
+// Delete the convene, the ShouldDelegate gate, the WrapUpRelease hand-off
+// or the settlement capture and a check fails.
+func TestWrapUpDelegatedApplies(t *testing.T) {
+	f := &fakeSupervisor{answers: [][]byte{
+		answer(map[string]any{"kind": "wrap_up", "issues": []int{10, 11}, "summary": "they finish what v0.9.0 needs"}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:10"}}),
+		answer(map[string]any{"choice": "wrap_up", "reason": "nothing else is in flight", "evidence": []string{"issue:11"}}),
+	}}
+	d, g, c, rc := specReleaseSetup(t, f.run)
+	d.runReleaseCase(c, rc)
+
+	d.mu.Lock()
+	ps := append([]Proposal(nil), d.proposals...)
+	notes := append([]string(nil), d.supNotes...)
+	d.mu.Unlock()
+	if len(ps) != 1 {
+		t.Fatalf("proposals = %+v, want the one wrap-up proposal", ps)
+	}
+	p := ps[0]
+	if p.Status != ProposalApplied || p.CouncilVerdict == nil ||
+		p.CouncilVerdict.Kind != councilVerdictAgreed || p.CouncilVerdict.Choice != string(CaseActionWrapUp) {
+		t.Fatalf("proposal = %+v, want applied carrying the council's agreement on wrap_up", p)
+	}
+	// The exact refs the scenario names: wrap up #10 and #11 first, then
+	// cut v0.9.0.
+	if p.Decision.Case != c.ID || len(p.Decision.Actions) != 2 {
+		t.Fatalf("decision = %+v, want the wrap-up and release actions on %s", p.Decision, c.ID)
+	}
+	if wrap := p.Decision.Actions[0]; wrap.Kind != CaseActionWrapUp || wrap.Label != "Wrap Up First…" ||
+		wrap.Repo != "acme/app" || !slices.Equal(wrap.PRNumbers, []int64{10, 11}) || wrap.Tag != "v0.9.0" {
+		t.Errorf("wrap-up action = %+v, want #10 and #11 wrapped up first toward v0.9.0", wrap)
+	}
+	if cut := p.Decision.Actions[1]; cut.Kind != CaseActionRelease || cut.Tag != "v0.9.0" || cut.Repo != "acme/app" {
+		t.Errorf("release action = %+v, want the v0.9.0 cut the wrap-up leads to", cut)
+	}
+	// The epic: opened through the owner's own path, leading to that tag.
+	e := d.Epics()
+	if len(e) != 1 || e[0].Ref != "acme/app#202" || e[0].Release == nil ||
+		*e[0].Release != (epic.Release{Repo: "acme/app", Tag: "v0.9.0", Piece: "acme/app#201"}) {
+		t.Fatalf("epics = %+v, want the wrap-up epic leading to v0.9.0", e)
+	}
+	if len(g.posts) != 2 ||
+		!strings.Contains(g.posts[0], `"title":"Cut release v0.9.0 of acme/app"`) ||
+		!strings.Contains(g.posts[1], `"title":"Release acme/app v0.9.0"`) {
+		t.Errorf("posts = %q, want the release piece and the epic", g.posts)
+	}
+	// The settlement says who settled it (258 FR-004): the council, on
+	// this exact case, as an applied.
+	entries := decisionLogEntries(t, d.opts.StateDir)
+	if len(entries) != 1 {
+		t.Fatalf("the log holds %d entries, want the council's settlement: %+v", len(entries), entries)
+	}
+	if got := entries[0]; got.CaseID != c.ID || got.SettledBy != SettledByCouncil || got.Settlement != SettlementApplied {
+		t.Errorf("entry = %+v, want %s settled by %s as applied", got, c.ID, SettledByCouncil)
+	}
+	// The notes say what happened, in order: the filing, then the open.
+	if len(notes) != 2 ||
+		notes[0] != "release due for acme/app: Wrap up #10, #11 first, then release: they finish what v0.9.0 needs" ||
+		notes[1] != "release due for acme/app: the council's wrap-up opened acme/app#202" {
+		t.Errorf("notes = %q, want the filing then the opened epic", notes)
+	}
+}
+
+// TestDelegatedEscalateStaysWithOwner is quickstart §6, US2 #4's acceptance
+// scenario over both delegated kinds at the values the spec names: the
+// strongest grants the owner can give — link_fix on the acme/app#42 case,
+// wrap_up on the acme/app release — and a council that splits either way.
+// Neither split is authority: the link_fix case waits for the owner with
+// the exact fix ref in front of them, the wrap-up epic never opens and Wrap
+// Up First… stays the owner's to tap, and the 258 decision log carries
+// nothing in either run — no apply happened, so nothing settled.
+func TestDelegatedEscalateStaysWithOwner(t *testing.T) {
+	t.Run("a split link_fix council leaves acme/app#42 with the owner", func(t *testing.T) {
+		// The seated fake keeps the dissenter's lens deterministic
+		// against the parallel fan-out.
+		f := &councilSeatedFake{by: map[string][]byte{
+			"anthropic/claude-sonnet-4": answer(map[string]any{"case": appCase, "kind": "link_fix", "fix_pr": 42, "summary": "#42 bumps the dependency; its OSV run passes"}),
+			"openai/gpt-4o":             answer(map[string]any{"choice": "link_fix", "reason": "the linked fix passes the check", "evidence": []string{"pr:42"}}),
+			"deepseek/deepseek-chat":    answer(map[string]any{"choice": "escalate", "reason": "a declarative source owns this", "evidence": []string{"issue:1"}}),
+		}}
+		d := councilRunSetup(t, "propose", f.run)
+		delegate(t, d, string(DecideLinkFix))
+		a, _, items := specLinkFixItems()
+		d.AutoMerge(context.Background(), items)
+		p := settled(t, d)
+		if p.Status != ProposalPending {
+			t.Fatalf("proposal = %+v, want pending: an escalate over a delegated kind never applies (US2 #4)", p)
+		}
+		if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictEscalate ||
+			p.CouncilVerdict.Summary != "process: chose escalate (a declarative source owns this)" {
+			t.Fatalf("council verdict = %+v, want the process dissent with its one-line summary", p.CouncilVerdict)
+		}
+		if st := d.Stage(a, nil); st.Kind != StageNeedsYou || st.Reason != "approve: fix in #42?" {
+			t.Errorf("stage = %+v, want the owner asked", st)
+		}
+		if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+			t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+		}
+	})
+	t.Run("a split wrap_up council leaves the epic unopened", func(t *testing.T) {
+		f := &councilSeatedFake{by: map[string][]byte{
+			"anthropic/claude-sonnet-4": answer(map[string]any{"kind": "wrap_up", "issues": []int{10, 11}, "summary": "they finish what v0.9.0 needs"}),
+			"openai/gpt-4o":             answer(map[string]any{"choice": "wrap_up", "reason": "the issues finish what the release needs", "evidence": []string{"issue:10"}}),
+			"deepseek/deepseek-chat":    answer(map[string]any{"choice": "release", "reason": "the feature is already complete", "evidence": []string{"compare:v0.8.0...main"}}),
+		}}
+		d, g, c, rc := specReleaseSetup(t, f.run)
+		d.runReleaseCase(c, rc)
+		d.mu.Lock()
+		ps := append([]Proposal(nil), d.proposals...)
+		d.mu.Unlock()
+		if len(ps) != 1 || ps[0].Status != ProposalApplied {
+			t.Fatalf("proposals = %+v, want the one wrap-up proposal filed as release proposals always are", ps)
+		}
+		p := ps[0]
+		if p.CouncilVerdict == nil || p.CouncilVerdict.Kind != councilVerdictEscalate ||
+			p.CouncilVerdict.Summary != "process: chose release (the feature is already complete)" {
+			t.Fatalf("council verdict = %+v, want the process dissent with its one-line summary", p.CouncilVerdict)
+		}
+		// Nothing applied: no epic, no posts, nothing settled, and the
+		// wrap-up action still stands for the owner to tap.
+		if e := d.Epics(); len(e) != 0 {
+			t.Errorf("epics = %+v, want none: the held wrap-up opened nothing", e)
+		}
+		if len(g.posts) != 0 {
+			t.Errorf("posts = %q, want none: the held wrap-up posted nothing", g.posts)
+		}
+		if len(p.Decision.Actions) != 2 {
+			t.Fatalf("decision = %+v, want the wrap-up and release actions still standing", p.Decision)
+		}
+		if act := p.Decision.Actions[0]; act.Kind != CaseActionWrapUp ||
+			!slices.Equal(act.PRNumbers, []int64{10, 11}) || act.Tag != "v0.9.0" {
+			t.Errorf("wrap-up action = %+v, want Wrap Up First… still the owner's to tap", act)
+		}
+		if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+			t.Fatalf("entries = %+v, want none: a held proposal settles nothing", entries)
+		}
+	})
 }
