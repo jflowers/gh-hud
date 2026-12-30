@@ -716,6 +716,119 @@ func TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero(t *testing.T) {
 	}
 }
 
+// TestPerCaseOnceUntilFactsChange_TheSameFactsSecondApplyRefuses is
+// quickstart §9's third command, and the cap's own battery: the flow
+// tests pin that each delegated apply runs the cap and leaves the case
+// for the owner
+// (TestSupervisorWithCouncil_DelegatedApplyRefusesWhenSameFactsAlreadyApplied,
+// TestRunReleaseCase_DelegatedWrapUpRefusesWhenSameFactsAlreadyApplied);
+// these rows pin the decision itself (FR-016, FR-018, spec US4 #3-4,
+// SC-009). The pass rows matter as much as the refusals: a case with no
+// stamp applies as its first, a stamp whose facts differ — the spec's
+// own prs [10, 11] → [10, 11, 12], and the stamp-only move its edge case
+// asks about — re-enables exactly one apply, and another case's stamp
+// never counts against this one. The reorder row pins that the compare
+// is the sorted Fingerprint: the same PRs listed either way are the same
+// facts, so the second apply of them refuses (the edge case data-model
+// pins).
+func TestPerCaseOnceUntilFactsChange_TheSameFactsSecondApplyRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stamps   map[string]Fingerprint
+		caseID   string
+		proposal CaseFacts
+		want     string
+	}{
+		{
+			name:     "no ledger at all: the first apply passes",
+			stamps:   nil,
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"},
+			want:     "",
+		},
+		{
+			name: "the same facts a second time refuses",
+			stamps: map[string]Fingerprint{
+				"shared_failure|acme/r|ci": CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"}.fingerprint(),
+			},
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"},
+			want:     caseCapReason,
+		},
+		{
+			name: "the same facts listed the other way still refuse: the compare sorts",
+			stamps: map[string]Fingerprint{
+				"shared_failure|acme/r|ci": CaseFacts{PRs: []int{11, 10}, OnBase: true, BaseOID: "aaaa"}.fingerprint(),
+			},
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"},
+			want:     caseCapReason,
+		},
+		{
+			name: "changed facts — the prs gain one — may apply once more",
+			stamps: map[string]Fingerprint{
+				"shared_failure|acme/r|ci": CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"}.fingerprint(),
+			},
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11, 12}, OnBase: true, BaseOID: "aaaa"},
+			want:     "",
+		},
+		{
+			name: "a stamp-only change re-enables one apply too",
+			stamps: map[string]Fingerprint{
+				"shared_failure|acme/r|ci": CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa", Stamp: "s1"}.fingerprint(),
+			},
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa", Stamp: "s2"},
+			want:     "",
+		},
+		{
+			name: "another case's stamp never counts against this one",
+			stamps: map[string]Fingerprint{
+				"shared_failure|acme/other|ci": CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"}.fingerprint(),
+			},
+			caseID:   "shared_failure|acme/r|ci",
+			proposal: CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"},
+			want:     "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &Dispatcher{delegationStamps: tc.stamps}
+			if got := d.delegatedCaseCapRefusal(tc.caseID, tc.proposal); got != tc.want {
+				t.Errorf("delegatedCaseCapRefusal(%q, %+v) = %q, want %q", tc.caseID, tc.proposal, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPerCaseOnceUntilFactsChange_TheRecordedStampBindsTheNextApply pins
+// the cap against the ledger the record itself writes: what
+// recordDelegatedApplyLocked stamped — the fingerprint of the facts the
+// apply spent — is what the cap compares, so a case that already settled
+// its facts refuses until they change (FR-016), and the change
+// re-enables exactly one apply (FR-018, spec US4 #4). Delete the stamp
+// write in the record and the refusal flips to permitted — the cap would
+// read a ledger nothing maintains; delete the cap's compare and the
+// first assertion fails.
+func TestPerCaseOnceUntilFactsChange_TheRecordedStampBindsTheNextApply(t *testing.T) {
+	tz, zone := delegationTestZone()
+	noon := time.Date(2026, 12, 30, 12, 0, 0, 0, zone)
+	d := newTestDispatcher(t, "refuse")
+	settled := CaseFacts{PRs: []int{10, 11}, OnBase: true, BaseOID: "aaaa"}
+	if err := recordLedger(d, tz, "acme/r", "shared_failure|acme/r|ci", settled, noon); err != nil {
+		t.Fatalf("record the case's first apply: %v", err)
+	}
+	if got := d.delegatedCaseCapRefusal("shared_failure|acme/r|ci", settled); got != caseCapReason {
+		t.Fatalf("the same facts a second time = %q, want %q: the case already settled them (FR-016)", got, caseCapReason)
+	}
+	// The facts changed — prs [10, 11] → [10, 11, 12] — so the case may
+	// apply once more (spec US4 #4).
+	changed := CaseFacts{PRs: []int{10, 11, 12}, OnBase: true, BaseOID: "aaaa"}
+	if got := d.delegatedCaseCapRefusal("shared_failure|acme/r|ci", changed); got != "" {
+		t.Errorf("changed facts = %q, want \"\": a facts change re-enables one apply (FR-018)", got)
+	}
+}
+
 // TestDelegationDayKey_ReadsTheLocalCalendarDay pins FR-017's day key:
 // the YYYY-MM-DD string for the local calendar day t falls on in the
 // owner's zone, read from t.In(loc) date components — never a

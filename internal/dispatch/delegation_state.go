@@ -160,9 +160,9 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 // (FR-016) — folded by CaseFacts.fingerprint itself, never re-derived
 // here, so the file and the guard cannot drift apart. The daily cap
 // reads the counter through delegatedDailyCapRefusal (FR-015); the
-// once-per-case cap that reads the stamps is still to come (T037).
-// This records what they enforce against. A follower returns nil
-// without writing
+// once-per-case cap reads the stamps through delegatedCaseCapRefusal
+// (FR-016, FR-018). This records what they enforce against. A follower
+// returns nil without writing
 // (coord.go): its tick never reaches a file the owner would overwrite.
 // The returned error is the persist alone, its cause kept: the apply
 // already happened, so the caller logs the warning and the in-memory
