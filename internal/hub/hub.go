@@ -1140,10 +1140,14 @@ func (h *Hub) ToolkitNotify(title, body string) {
 // dispatcher hands the window over as it registers it, and the alert —
 // the epic, the plan, and the commands that answer it — reaches the
 // apps and a native client's mute covers it like any other alert. The
-// dispatcher treats delivery as fire-and-forget: a window never depends
-// on this post (spec edge case), so there is no failure to report back.
+// line is logged through Options.Logf as well, so the window leaves a
+// trace even where no alert is being watched. The dispatcher treats
+// delivery as fire-and-forget: a window never depends on this post
+// (spec edge case), so there is no failure to report back.
 func (h *Hub) ObjectionWindowNotify(w dispatch.ObjectionWindow) {
-	h.post([]Alert{{Type: AlertObjectionWindow, Ref: w.EpicRef, Text: objectionWindowText(w)}})
+	text := objectionWindowText(w)
+	h.opts.Logf("%s", text)
+	h.post([]Alert{{Type: AlertObjectionWindow, Ref: w.EpicRef, Text: text}})
 }
 
 // objectionWindowText renders FR-011's one line: the epic, the plan, and
