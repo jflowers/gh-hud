@@ -230,11 +230,12 @@ func parseDelegationPause(data []byte) (delegationPauseRecord, error) {
 // the brake — the flag stays true and at moves to the newest pull, the same
 // record a fresh pull writes. The flag is set before the write and never
 // undone by its failure — the brake must hold for the running hub whatever
-// the disk did — so the returned error is the persist alone, its cause kept:
-// it says a restart would lose the pause, not that the pause failed. A
-// follower answers errFollower and writes nothing: its process cannot apply
-// a delegation, and a file it wrote would be one the owner overwrites. The
-// supervisor pause command reaches this through the hub.
+// the disk did — so the returned error frames the persist's failure, its
+// cause kept: it says the brake holds in this hub and a restart loses it,
+// not that the pause failed. A follower answers errFollower and writes
+// nothing: its process cannot apply a delegation, and a file it wrote would
+// be one the owner overwrites. The supervisor pause command reaches this
+// through the hub.
 func (d *Dispatcher) PauseDelegation() error {
 	if !d.owns() {
 		return d.followerErr()
@@ -243,7 +244,10 @@ func (d *Dispatcher) PauseDelegation() error {
 	defer d.mu.Unlock()
 	d.delegation.paused = true
 	d.delegation.pausedAt = d.windowClock().Now()
-	return d.saveDelegationPauseLocked()
+	if err := d.saveDelegationPauseLocked(); err != nil {
+		return fmt.Errorf("the brake holds in this hub; a restart loses it: %w", err)
+	}
+	return nil
 }
 
 // ResumeDelegation is FR-021's lift of the emergency brake: the owner act
@@ -264,11 +268,12 @@ func (d *Dispatcher) PauseDelegation() error {
 // moves to the newest lift, the same record a fresh resume writes. The
 // flag is cleared before the write and never re-set by its failure — the
 // running hub runs resumed whatever the disk did — so the returned error
-// is the persist alone, its cause kept: it says a restart would boot
-// paused again, not that the resume failed. A follower answers errFollower
-// and writes nothing: its process cannot resume a delegation it cannot
-// apply, and a file it wrote would be one the owner overwrites. The
-// supervisor resume command reaches this through the hub.
+// frames the persist's failure, its cause kept: it says delegation runs
+// in this hub and a restart boots it paused again, not that the resume
+// failed. A follower answers errFollower and writes nothing: its process
+// cannot resume a delegation it cannot apply, and a file it wrote would
+// be one the owner overwrites. The supervisor resume command reaches this
+// through the hub.
 func (d *Dispatcher) ResumeDelegation() error {
 	if !d.owns() {
 		return d.followerErr()
@@ -277,7 +282,10 @@ func (d *Dispatcher) ResumeDelegation() error {
 	defer d.mu.Unlock()
 	d.delegation.paused = false
 	d.delegation.pausedAt = d.windowClock().Now()
-	return d.saveDelegationPauseLocked()
+	if err := d.saveDelegationPauseLocked(); err != nil {
+		return fmt.Errorf("delegation runs in this hub; a restart boots it paused again: %w", err)
+	}
+	return nil
 }
 
 // recordDelegatedApplyLocked is the persist half of every delegated
@@ -364,7 +372,10 @@ func (d *Dispatcher) saveDelegationStampsLocked() error {
 // like the ledgers above. The caller never undoes the flag on failure: the
 // returned error reports the file alone, and the brake the memory holds
 // governs the running hub until a restart loses what the file never got
-// (SC-012). Caller holds d.mu.
+// (SC-012). What still holds in the running hub — the half an operator
+// reading the error needs — is the acts' own framing, and the pull and the
+// lift say different things about live state, so each wraps this error at
+// its return rather than the seam saying it for both. Caller holds d.mu.
 func (d *Dispatcher) saveDelegationPauseLocked() error {
 	rec := delegationPauseRecord{Paused: d.delegation.paused, At: d.delegation.pausedAt}
 	data, err := json.MarshalIndent(rec, "", "  ")
