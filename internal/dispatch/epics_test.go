@@ -351,7 +351,7 @@ func TestReadEpic_NonDelegatedPlanConvenesNothing(t *testing.T) {
 		t.Fatalf("the dispatcher made %d runs, want the planner's alone (1): %+v", len(calls), calls)
 	}
 	d.mu.Lock()
-	windows := len(d.objectionWindows)
+	windows := len(d.delegation.windows)
 	d.mu.Unlock()
 	if windows != 0 {
 		t.Errorf("the registry holds %d windows, want none", windows)

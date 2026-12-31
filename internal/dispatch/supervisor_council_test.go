@@ -1548,7 +1548,7 @@ func councilRunSetup(t *testing.T, mode string, run func(context.Context, superv
 	d := supervisedDispatcher(t, mode, &fakeSupervisor{})
 	d.opts.Supervisor.Model = "anthropic/claude-sonnet-4"
 	d.opts.Supervisor.Council = councilTwoVendors()
-	d.delegableKinds = []string{supKindCase}
+	d.delegation.kinds = []string{supKindCase}
 	d.supervisorRun = run
 	return d
 }
@@ -1729,7 +1729,7 @@ func TestSupervisorWithCouncil_DissentEscalatesToTheOwner(t *testing.T) {
 // US2 #1 from inside the flow that owns the apply: propose mode, the
 // owner delegates link_fix, the council agrees for that choice, and the
 // verdict applies on the delegation's own authority — act mode never
-// entered into it. Delete the ShouldDelegate leg of the gate and the
+// entered into it. Delete the shouldDelegate leg of the gate and the
 // proposal waits; delete the settlement capture and the council's apply
 // leaves no record.
 func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.T) {
@@ -1742,7 +1742,7 @@ func TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode(t *testing.
 	// record writes is the one this test computes — never the machine's
 	// (constitution VI).
 	tz, zone := delegationTestZone()
-	d.delegationTz = tz
+	d.delegation.tz = tz
 	a, _, items := osvItems("m1")
 	d.AutoMerge(context.Background(), items)
 	p := settled(t, d)
@@ -1859,8 +1859,8 @@ func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenDailyCapSpent(t *testing
 	// flow's case never wears.
 	tz, zone := delegationTestZone()
 	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
 	seed := CaseFacts{}
 	for i := 0; i < delegationDailyCap; i++ {
 		if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), seed, noon); err != nil {
@@ -1935,8 +1935,8 @@ func TestSupervisorWithCouncil_DelegatedApplyRefusesWhenSameFactsAlreadyApplied(
 	// them once (spec US4 #3).
 	tz, zone := delegationTestZone()
 	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
 	facts := CaseFacts{PRs: []int{1, 2}, OnBase: true, BaseOID: "m1"}
 	if err := recordLedger(d, tz, "acme/r", osvCase, facts, noon); err != nil {
 		t.Fatalf("seed the case's own settlement: %v", err)
@@ -2053,7 +2053,7 @@ func TestSupervisorWithCouncil_DelegateGovernsOverActMode(t *testing.T) {
 // #4's sharper edge from the delegated side: a unanimous council is not
 // authority unless it agreed for the proposal's choice. The reviewers
 // agree — on escalating — over a delegated link_fix, and the proposal
-// still waits: ShouldDelegate fails on the choice leg, no settlement
+// still waits: shouldDelegate fails on the choice leg, no settlement
 // lands, and the owner reads the agreement on the verdict.
 func TestSupervisorWithCouncil_DelegatedAgreementOnEscalateWaits(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{
@@ -2097,7 +2097,7 @@ func TestSupervisorWithCouncil_DelegatedAgreementOnEscalateWaits(t *testing.T) {
 // TestCouncilVerdictKind_DelegatesOnlyOnAgreement for delegates, and
 // TestShouldDelegate_OnlyAgreementForTheProposalsChoice for the
 // escalate-with-matching-choice shape councilVerdict can never mint. What
-// these rows catch is the delivery: bypass ShouldDelegate in runCase and
+// these rows catch is the delivery: bypass shouldDelegate in runCase and
 // every row's pending flips to applied;
 // TestSupervisorWithCouncil_DelegatedLinkFixAppliesWithoutActMode is the
 // paired positive over the same fixture.

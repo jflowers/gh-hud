@@ -675,94 +675,15 @@ type Dispatcher struct {
 	// findingReviewing is the ci runs the supervisor is reading, by run id
 	// (findings.go).
 	findingReviewing map[string]bool
-	// delegableKinds is the supervisor kinds a council may be convened
-	// over (supervisor_council.go): delegateSupKinds' translation of the
-	// owner's [supervisor] delegate list, derived once at New and
-	// re-derived on every SetOptions swap, and read through
-	// liveDelegableKinds so a config reload is what the next convene
-	// sees. nil or empty means no kind is delegable, so the council is a
-	// fail-closed no-op and every proposal keeps its pre-council path
-	// (FR-001). Tests may still set it directly to convene over a kind.
-	delegableKinds []string
-	// delegationDaily is the per-repo daily-cap ledger
-	// (delegation_state.go): how many delegated applies each repo spent
-	// on the counter's local day, the record the five-per-day cap reads
-	// (FR-015, FR-017). Loaded from delegation_counters.json at New,
-	// kept under mu, and rewritten whole through atomicfile by
-	// recordDelegatedApplyLocked after every delegated apply records
-	// (FR-023); delegatedDailyCapRefusal reads it before every
-	// delegated apply spends another (FR-015).
-	delegationDaily map[string]DailyCounter
-	// delegationStamps is the per-case last-applied ledger
-	// (delegation_state.go): the Fingerprint of the facts each case
-	// last applied under, the record the once-per-case cap reads
-	// (FR-016, FR-018). Loaded from delegation_cases.json at New, kept
-	// under mu, rewritten by recordDelegatedApplyLocked (FR-023); the
-	// cap enforces in Phase 6 (T037).
-	delegationStamps map[string]Fingerprint
-	// delegationPaused is the ApplyGuard's emergency brake (FR-019,
-	// FR-020): while set, every delegated kind behaves as non-delegated —
-	// delegatedPauseRefusal (delegation.go) refuses every delegated apply
-	// before any other leg runs, so council agreement applies nothing and
-	// the case waits for the owner. Kept under mu; the durable half is the
-	// pause subsystem's own (delegation_state.go): New loads the flag from
-	// delegation_pause.json — a restart never clears it, and a record that
-	// cannot be read holds the brake (spec Assumptions) — and
-	// PauseDelegation pulls it. The explicit resume that lifts it (FR-021)
-	// is still the pause subsystem's to come.
-	delegationPaused bool
-	// delegationPausedAt is when the brake was pulled — the at half of
-	// delegation_pause.json's {paused, at} (data-model.md Storage Layout,
-	// FR-023): stamped off the injected Clock when PauseDelegation pulls,
-	// and loaded back whole at New, so the record a restart boots from is
-	// the record the pull wrote (SC-012). Zero while no pause is held.
-	delegationPausedAt time.Time
-	// delegationApplyMu serializes the delegated apply's whole sequence —
-	// the pause check, the facts re-check, both caps, the apply and the
-	// ledger spend (applyDelegated, delegation.go) — so of two applies
-	// racing in the same second for the same repo the second sees the
-	// first's increments and cannot re-spend the last slot (data-model.md
-	// ApplyGuard, research.md R-08). It is taken before mu and never
-	// after it — nothing acquires it while holding mu — and it spans the
-	// apply's network I/O on purpose: the bounded rate (five per repo per
-	// day) makes the wait rare, and the atomic spend is what the caps
-	// promise.
-	delegationApplyMu sync.Mutex
-	// delegationTz resolves the zone the delegation day key counts in
-	// (delegation_state.go): the owner's local zone, with R-07's UTC
-	// fallback shared with the window count when the zone could not be
-	// determined. New defaults it to the system loader; a test swaps it
-	// to pin a day without reading the machine it runs on (constitution
-	// VI).
-	delegationTz TzLoader
-	// delegationClock is the window's source of time
-	// (objection_window.go): the instant a window opens at — and each
-	// instant its count is evaluated on — comes from it rather than the
-	// wall, so a test moves the clock to the moment it is pinning
-	// instead of sleeping toward it (constitution VI). New defaults it
-	// to the system clock; a test swaps it.
-	delegationClock Clock
-	// objectionWindows is every window a delegated epic_plan opened
-	// (objection_window.go), in open order — the registry the window's
-	// exits read, persisted whole in delegation_windows.json (FR-023):
-	// loaded at New (delegation_state.go) and rewritten through
-	// atomicfile under mu at every mutation, so a restart loses none of
-	// them (SC-012). A window is never removed, only state-moved,
-	// because its ID names the one hold a plan content can open (a
-	// re-agreement over the same plan must not open a second).
-	objectionWindows []ObjectionWindow
-	// delegationNotify delivers the window-opened notification
-	// (objection_window.go, FR-011): the hub's alert post, wired where
-	// the dispatcher and the hub meet through SetObjectionWindowNotifier
-	// — a field, not an Options entry, because the hub is built after
-	// the dispatcher and a config reload (SetOptions) must not drop the
-	// path. Read under mu in the open path, called outside it: the hook
-	// must not call back into d (the reviewFiled contract). An error
-	// return reports a delivery that failed; the open path logs it as a
-	// warning and the window counts anyway (spec edge case). Nil means
-	// no path was wired, which the open path also logs — FR-011's
-	// notification went nowhere.
-	delegationNotify func(ObjectionWindow) error
+	// delegation groups the delegated-decision state (specs/259, issue
+	// #1035): the convene allowlist, the cap ledgers, the emergency
+	// brake, the clock and zone the caps count in, the objection windows
+	// and the window-opened notify hook — one struct so every method
+	// that reads or moves any of it shares one seam. The struct's own doc
+	// names each member's contract; the grouping nests the state one
+	// level deeper and changes neither the locks that guard it nor the
+	// files that persist it.
+	delegation delegation
 	// supervisorRun runs one supervisor agent and returns its output; a
 	// test hook (nil uses runOpencodeSupervisor).
 	supervisorRun func(ctx context.Context, spec supervisorSpec) ([]byte, error)
@@ -976,6 +897,102 @@ type Dispatcher struct {
 	reindexWork sync.WaitGroup
 }
 
+// delegation is the Dispatcher's delegated-decision state (specs/259,
+// issue #1035): everything the council gate, the ApplyGuard and the
+// objection window share, grouped so the state reads as one subsystem
+// instead of ten flat fields. Grouping changes where the state lives,
+// never how it is guarded or written: each member keeps the lock and
+// persistence contract its flat field carried, noted per member below.
+type delegation struct {
+	// kinds is the supervisor kinds a council may be convened over
+	// (supervisor_council.go): delegateSupKinds' translation of the
+	// owner's [supervisor] delegate list, derived once at New and
+	// re-derived on every SetOptions swap, and read through
+	// liveDelegableKinds so a config reload is what the next convene
+	// sees. nil or empty means no kind is delegable, so the council is a
+	// fail-closed no-op and every proposal keeps its pre-council path
+	// (FR-001). Tests may still set it directly to convene over a kind.
+	kinds []string
+	// daily is the per-repo daily-cap ledger (delegation_state.go): how
+	// many delegated applies each repo spent on the counter's local day,
+	// the record the five-per-day cap reads (FR-015, FR-017). Loaded from
+	// delegation_counters.json at New, kept under mu, and rewritten whole
+	// through atomicfile by recordDelegatedApplyLocked after every
+	// delegated apply records (FR-023); delegatedDailyCapRefusal reads it
+	// before every delegated apply spends another (FR-015).
+	daily map[string]DailyCounter
+	// stamps is the per-case last-applied ledger (delegation_state.go):
+	// the Fingerprint of the facts each case last applied under, the
+	// record the once-per-case cap reads (FR-016, FR-018). Loaded from
+	// delegation_cases.json at New, kept under mu, rewritten by
+	// recordDelegatedApplyLocked (FR-023); the cap enforces in Phase 6
+	// (T037).
+	stamps map[string]Fingerprint
+	// paused is the ApplyGuard's emergency brake (FR-019, FR-020): while
+	// set, every delegated kind behaves as non-delegated —
+	// delegatedPauseRefusal (delegation.go) refuses every delegated apply
+	// before any other leg runs, so council agreement applies nothing and
+	// the case waits for the owner. Kept under mu; the durable half is
+	// the pause subsystem's own (delegation_state.go): New loads the flag
+	// from delegation_pause.json — a restart never clears it, and a
+	// record that cannot be read holds the brake (spec Assumptions) — and
+	// PauseDelegation pulls it. The explicit resume that lifts it
+	// (FR-021) is still the pause subsystem's to come.
+	paused bool
+	// pausedAt is when the brake was pulled — the at half of
+	// delegation_pause.json's {paused, at} (data-model.md Storage Layout,
+	// FR-023): stamped off the injected Clock when PauseDelegation pulls,
+	// and loaded back whole at New, so the record a restart boots from is
+	// the record the pull wrote (SC-012). Zero while no pause is held.
+	pausedAt time.Time
+	// applyMu serializes the delegated apply's whole sequence — the pause
+	// check, the facts re-check, both caps, the apply and the ledger
+	// spend (applyDelegated, delegation.go) — so of two applies racing in
+	// the same second for the same repo the second sees the first's
+	// increments and cannot re-spend the last slot (data-model.md
+	// ApplyGuard, research.md R-08). It is taken before mu and never
+	// after it — nothing acquires it while holding mu — and it spans the
+	// apply's network I/O on purpose: the bounded rate (five per repo per
+	// day) makes the wait rare, and the atomic spend is what the caps
+	// promise.
+	applyMu sync.Mutex
+	// tz resolves the zone the delegation day key counts in
+	// (delegation_state.go): the owner's local zone, with R-07's UTC
+	// fallback shared with the window count when the zone could not be
+	// determined. New defaults it to the system loader; a test swaps it
+	// to pin a day without reading the machine it runs on (constitution
+	// VI).
+	tz tzLoader
+	// clock is the window's source of time (objection_window.go): the
+	// instant a window opens at — and each instant its count is evaluated
+	// on — comes from it rather than the wall, so a test moves the clock
+	// to the moment it is pinning instead of sleeping toward it
+	// (constitution VI). New defaults it to the system clock; a test
+	// swaps it.
+	clock Clock
+	// windows is every window a delegated epic_plan opened
+	// (objection_window.go), in open order — the registry the window's
+	// exits read, persisted whole in delegation_windows.json (FR-023):
+	// loaded at New (delegation_state.go) and rewritten through
+	// atomicfile under mu at every mutation, so a restart loses none of
+	// them (SC-012). A window is never removed, only state-moved,
+	// because its ID names the one hold a plan content can open (a
+	// re-agreement over the same plan must not open a second).
+	windows []ObjectionWindow
+	// notify delivers the window-opened notification
+	// (objection_window.go, FR-011): the hub's alert post, wired where
+	// the dispatcher and the hub meet through SetObjectionWindowNotifier
+	// — a field, not an Options entry, because the hub is built after
+	// the dispatcher and a config reload (SetOptions) must not drop the
+	// path. Read under mu in the open path, called outside it: the hook
+	// must not call back into d (the reviewFiled contract). An error
+	// return reports a delivery that failed; the open path logs it as a
+	// warning and the window counts anyway (spec edge case). Nil means
+	// no path was wired, which the open path also logs — FR-011's
+	// notification went nowhere.
+	notify func(ObjectionWindow) error
+}
+
 // agentSnapshot is one machine's live herdr agent list.
 type agentSnapshot struct {
 	agents []herdrAgent
@@ -1102,18 +1119,22 @@ func New(opts Options) (*Dispatcher, error) {
 		approve:    approveChoreGH,
 		rerun:      rerunCancelledGH,
 		caseGitHub: gh.New(),
-		// the convene allowlist follows the delegate list the options
-		// carry (delegation.go), never a second source of truth
-		delegableKinds: delegateSupKinds(opts.Supervisor.Delegate),
-		// the zone the delegation day key counts in: the owner's local
-		// zone as the OS resolved it, with R-07's UTC fallback shared
-		// with the window count (objection_window.go)
-		delegationTz: NewSystemTzLoader(),
-		// the window's source of time: the system clock, the seam a
-		// test replaces to pin the moment a window opens
-		// (objection_window.go)
-		delegationClock: systemClock{},
-		mergeTried:      map[string]string{},
+		// the delegated-decision state starts where New derives it: the
+		// convene allowlist follows the delegate list the options carry
+		// (delegation.go), never a second source of truth; the zone the
+		// day key counts in is the owner's local zone as the OS resolved
+		// it, with R-07's UTC fallback shared with the window count
+		// (objection_window.go); and the window's source of time is the
+		// system clock, the seam a test replaces to pin the moment a
+		// window opens (objection_window.go). The pause, the ledgers and
+		// any open windows load after, from their files
+		// (loadDelegationStateLocked).
+		delegation: delegation{
+			kinds: delegateSupKinds(opts.Supervisor.Delegate),
+			tz:    newSystemTzLoader(),
+			clock: systemClock{},
+		},
+		mergeTried: map[string]string{},
 	}
 	// The listing is version-dispatched at the point of use (task 2.2,
 	// FR-001): the default hook reads the principal's opencode major

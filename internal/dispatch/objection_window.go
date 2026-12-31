@@ -144,7 +144,7 @@ type ObjectionWindow struct {
 //     next convene; its default empty leaves no repo eligible.
 //   - The council agreed for the plan: verdict.Kind.delegates() and the
 //     approve stance the epic kind's reply vocabulary names
-//     (councilPlanChoices) — the same choice match ShouldDelegate runs
+//     (councilPlanChoices) — the same choice match shouldDelegate runs
 //     for the applicable kinds. A council can be unanimous about
 //     escalating — an agreement, but one that says the owner must look —
 //     and a window opened on it would apply the plan after it elapsed
@@ -273,7 +273,7 @@ func (d *Dispatcher) newObjectionWindow(epicRef string, plan *epic.Plan) (Object
 func (d *Dispatcher) SetObjectionWindowNotifier(fn func(ObjectionWindow) error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.delegationNotify = fn
+	d.delegation.notify = fn
 }
 
 // openObjectionWindow is the whole open path a delegated epic_plan
@@ -315,17 +315,17 @@ func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdic
 		return ObjectionWindow{}, false
 	}
 	d.mu.Lock()
-	if i := slices.IndexFunc(d.objectionWindows, func(o ObjectionWindow) bool { return o.ID == w.ID }); i >= 0 {
-		existing := d.objectionWindows[i]
+	if i := slices.IndexFunc(d.delegation.windows, func(o ObjectionWindow) bool { return o.ID == w.ID }); i >= 0 {
+		existing := d.delegation.windows[i]
 		d.mu.Unlock()
 		return existing, false
 	}
-	d.objectionWindows = append(d.objectionWindows, w)
+	d.delegation.windows = append(d.delegation.windows, w)
 	// Durable before the owner hears it opened (FR-023): the write runs
 	// under the same mu the append took, so the registry on disk never
 	// trails the one in memory by more than this critical section.
 	d.persistObjectionWindowsLocked()
-	hook := d.delegationNotify
+	hook := d.delegation.notify
 	d.mu.Unlock()
 	d.notifyObjectionWindow(w, hook)
 	return w, true
@@ -401,11 +401,11 @@ func windowDecision(verb, actor string, at time.Time) string {
 
 // objectionWindowLocked finds the registered window by id. d.mu is held.
 func (d *Dispatcher) objectionWindowLocked(id string) *ObjectionWindow {
-	i := slices.IndexFunc(d.objectionWindows, func(o ObjectionWindow) bool { return o.ID == id })
+	i := slices.IndexFunc(d.delegation.windows, func(o ObjectionWindow) bool { return o.ID == id })
 	if i < 0 {
 		return nil
 	}
-	return &d.objectionWindows[i]
+	return &d.delegation.windows[i]
 }
 
 // ApproveObjectionWindow is FR-012's first exit: the owner approves an
@@ -532,7 +532,7 @@ func (d *Dispatcher) OpenObjectionWindows() []ObjectionWindow {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []ObjectionWindow
-	for _, w := range d.objectionWindows {
+	for _, w := range d.delegation.windows {
 		if w.State == WindowStateOpen {
 			out = append(out, w)
 		}
@@ -598,8 +598,8 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 	}
 	var due []ObjectionWindow
 	var msgs []string
-	for i := range d.objectionWindows {
-		w := &d.objectionWindows[i]
+	for i := range d.delegation.windows {
+		w := &d.delegation.windows[i]
 		if w.State != WindowStateOpen {
 			continue
 		}
@@ -607,7 +607,7 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 		if d.countedElapsed(w) < w.CountedDuration {
 			continue
 		}
-		if d.delegationPaused {
+		if d.delegation.paused {
 			// The brake holds: the apply is a delegated act, and the
 			// brake refuses every delegated act (FR-019) — the window
 			// stays open, saying it waits, so the owner sees the hold.
@@ -673,11 +673,11 @@ func (d *Dispatcher) EvaluateObjectionWindows() []string {
 // reads them alone, and a settled window is past freezing exactly as it
 // is past applying. d.mu is held.
 func (d *Dispatcher) syncWindowFreezeLocked(w *ObjectionWindow) {
-	if d.delegationPaused {
+	if d.delegation.paused {
 		if w.FrozenAt != nil {
 			return // already frozen: the bank stands
 		}
-		brake := d.delegationPausedAt
+		brake := d.delegation.pausedAt
 		if brake.IsZero() {
 			// A brake pulled without its stamp — a flag a test set by
 			// hand, a record that lost its at — still freezes, off the
@@ -693,7 +693,7 @@ func (d *Dispatcher) syncWindowFreezeLocked(w *ObjectionWindow) {
 	if w.FrozenAt == nil {
 		return // in step with the brake: counting, never frozen
 	}
-	lift := d.delegationPausedAt
+	lift := d.delegation.pausedAt
 	if !lift.After(*w.FrozenAt) {
 		// No lift the window can use — a resume that stamped nothing,
 		// or one older than the freeze — so counting resumes from this
@@ -780,7 +780,7 @@ const (
 // is the whole answer and the Clock's reading advances nothing (FR-020,
 // syncWindowFreezeLocked): the count stops with the brake and resumes
 // where it stopped, never from the wall. Each evaluation resolves the
-// owner's zone through the TzLoader and the instant through the Clock, so
+// owner's zone through the tzLoader and the instant through the Clock, so
 // a test pins both instead of waiting out a wall (constitution VI); no
 // timer goroutine drives the count — the hub's existing refresh calls it
 // per tick, reusing the polling budget (R-07). A zone that could not be
@@ -896,19 +896,19 @@ func (systemClock) In(loc *time.Location) time.Time { return time.Now().In(loc) 
 var _ Clock = systemClock{}
 
 // windowClock is the Clock the window code reads time through: the
-// dispatcher's delegationClock, with the system clock standing in for a
+// dispatcher's delegation clock, with the system clock standing in for a
 // dispatcher built without one — a hand-built test dispatcher — so a
 // nil Clock can never panic here. The same guard delegationZone gives
-// the TzLoader (delegation_state.go); the hub always runs the
+// the tzLoader (delegation_state.go); the hub always runs the
 // systemClock New set.
 func (d *Dispatcher) windowClock() Clock {
-	if d.delegationClock == nil {
+	if d.delegation.clock == nil {
 		return systemClock{}
 	}
-	return d.delegationClock
+	return d.delegation.clock
 }
 
-// TzLoader resolves the owner's timezone for the window's 08:00–20:00
+// tzLoader resolves the owner's timezone for the window's 08:00–20:00
 // count (research.md R-07): time.Local as Go resolved it from the OS —
 // deliberately no config key, the OS already knows. A machine whose
 // zone cannot be determined does not fail closed: when Go fell back to
@@ -919,9 +919,9 @@ func (d *Dispatcher) windowClock() Clock {
 // loader is a helper around them — so tests pin the rule without
 // reading the machine they run on (constitution VI: tests run without
 // the developer's own configuration).
-type TzLoader struct {
+type tzLoader struct {
 	// Local returns the location the OS resolved for the owner;
-	// NewSystemTzLoader sets it to time.Local.
+	// newSystemTzLoader sets it to time.Local.
 	Local func() *time.Location
 	// LocaltimeExists reports whether the OS's /etc/localtime is
 	// present — the half of the undetermined-zone test that tells
@@ -935,7 +935,7 @@ type TzLoader struct {
 // resolved to UTC and /etc/localtime is absent; any other resolution —
 // a zone Go loaded from /etc/localtime, one named by $TZ, or a UTC set
 // on purpose — is determined and returned as-is.
-func (l TzLoader) Load() (loc *time.Location, fallbackUTC bool) {
+func (l tzLoader) Load() (loc *time.Location, fallbackUTC bool) {
 	local := l.Local()
 	if local.String() == time.UTC.String() && !l.LocaltimeExists() {
 		return time.UTC, true
@@ -948,19 +948,19 @@ func (l TzLoader) Load() (loc *time.Location, fallbackUTC bool) {
 // UTC, marks the owner's zone as undetermined.
 const localtimePath = "/etc/localtime"
 
-// NewSystemTzLoader returns the loader the hub runs with: the location
+// newSystemTzLoader returns the loader the hub runs with: the location
 // Go resolved from the OS, and /etc/localtime's presence.
-func NewSystemTzLoader() TzLoader {
-	return TzLoader{
+func newSystemTzLoader() tzLoader {
+	return tzLoader{
 		Local:           func() *time.Location { return time.Local },
 		LocaltimeExists: func() bool { _, err := os.Stat(localtimePath); return err == nil },
 	}
 }
 
 // windowZone is the zone the window's count counts in and whether that
-// zone is a UTC fallback: the loader New defaults (delegationTz), with the
+// zone is a UTC fallback: the loader New defaults (delegation.tz), with the
 // system loader standing in for a dispatcher built without one — a
-// hand-built test dispatcher — so a zero TzLoader can never panic here,
+// hand-built test dispatcher — so a zero tzLoader can never panic here,
 // the same guard windowClock gives the Clock. It carries R-07's answer
 // whole — the zone Load resolved and the fallback flag — so
 // countedElapsed can record the fallback in the window it evaluated
@@ -968,9 +968,9 @@ func NewSystemTzLoader() TzLoader {
 // (delegationZone, delegation_state.go) and drops the flag, its day key
 // keeping no fallback of its own.
 func (d *Dispatcher) windowZone() (*time.Location, bool) {
-	tz := d.delegationTz
+	tz := d.delegation.tz
 	if tz.Local == nil || tz.LocaltimeExists == nil {
-		tz = NewSystemTzLoader()
+		tz = newSystemTzLoader()
 	}
 	return tz.Load()
 }

@@ -481,7 +481,7 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 			Options: []string{string(CaseActionWrapUp), string(CaseActionRelease)},
 		}); convened {
 			p.CouncilVerdict = &verdict
-			delegated = d.ShouldDelegate(string(CaseActionWrapUp), verdict.Kind, verdict.Choice)
+			delegated = d.shouldDelegate(string(CaseActionWrapUp), verdict.Kind, verdict.Choice)
 		}
 	}
 

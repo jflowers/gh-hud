@@ -272,8 +272,8 @@ func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
 			d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
 				DelegationConfig: config.DelegationConfig{Delegate: tc.delegate},
 			}}}
-			if got := d.ShouldDelegate(tc.kind, tc.verdict, tc.choice); got != tc.want {
-				t.Errorf("ShouldDelegate(%q, %q, %q) over delegate %v = %t, want %t",
+			if got := d.shouldDelegate(tc.kind, tc.verdict, tc.choice); got != tc.want {
+				t.Errorf("shouldDelegate(%q, %q, %q) over delegate %v = %t, want %t",
 					tc.kind, tc.verdict, tc.choice, tc.delegate, got, tc.want)
 			}
 		})
@@ -287,7 +287,7 @@ func TestShouldDelegate_OnlyAgreementForTheProposalsChoice(t *testing.T) {
 // exactly as a kind the list leaves out does. That is what "every
 // delegated kind behaves as non-delegated" means at the gate (spec
 // US5 #1): the council may still convene and its agreement may still be
-// recorded, but ShouldDelegate answers false, so the apply never routes
+// recorded, but shouldDelegate answers false, so the apply never routes
 // (FR-020's first half). The brake is read live under its mutex — the
 // same flag PauseDelegation pulls and a restart reloads — and the
 // control row proves the hold is the brake alone: the same grant
@@ -345,11 +345,11 @@ func TestShouldDelegate_ThePausedBrakeHoldsEveryKind(t *testing.T) {
 				DelegationConfig: config.DelegationConfig{Delegate: listed},
 			}}}
 			d.mu.Lock()
-			d.delegationPaused = tc.paused
+			d.delegation.paused = tc.paused
 			d.mu.Unlock()
-			got := d.ShouldDelegate(tc.kind, councilVerdictAgreed, tc.kind)
+			got := d.shouldDelegate(tc.kind, councilVerdictAgreed, tc.kind)
 			if got != tc.want {
-				t.Errorf("ShouldDelegate(%q, agreed, %q) while paused=%t = %t, want %t",
+				t.Errorf("shouldDelegate(%q, agreed, %q) while paused=%t = %t, want %t",
 					tc.kind, tc.kind, tc.paused, got, tc.want)
 			}
 		})
@@ -756,9 +756,11 @@ func TestDailyCapFivePerRepo_TheSixthForTheRepoOnTheDayRefuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Dispatcher{
-				delegationDaily: tc.daily,
-				delegationClock: fixedClock{now: noon},
-				delegationTz:    tz,
+				delegation: delegation{
+					daily: tc.daily,
+					clock: fixedClock{now: noon},
+					tz:    tz,
+				},
 			}
 			if got := d.delegatedDailyCapRefusal(tc.repo); got != tc.want {
 				t.Errorf("delegatedDailyCapRefusal(%q) = %q, want %q", tc.repo, got, tc.want)
@@ -780,8 +782,8 @@ func TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero(t *testing.T) {
 	tz, zone := delegationTestZone()
 	dayOne := time.Date(2026, 6, 15, 23, 0, 0, 0, zone)
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: dayOne}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: dayOne}
 	for i := 0; i < delegationDailyCap; i++ {
 		if err := recordLedger(d, tz, "acme/r", fmt.Sprintf("shared_failure|acme/r|deps%d", i), CaseFacts{}, dayOne); err != nil {
 			t.Fatalf("seed %d: %v", i, err)
@@ -792,7 +794,7 @@ func TestDailyCapFivePerRepo_TheRolledOverDayCountsFromZero(t *testing.T) {
 	}
 	// 23:00 local plus ninety minutes is past the owner's midnight:
 	// the new day's count starts at zero, so the same repo applies.
-	d.delegationClock = fixedClock{now: time.Date(2026, 6, 16, 0, 30, 0, 0, zone)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 6, 16, 0, 30, 0, 0, zone)}
 	if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
 		t.Errorf("the first apply of the next day = %q, want \"\": the rolled-over day counts from zero (US4 #5)", got)
 	}
@@ -821,7 +823,7 @@ func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadLocation: %v", err)
 	}
-	tz := TzLoader{
+	tz := tzLoader{
 		Local:           func() *time.Location { return ny },
 		LocaltimeExists: func() bool { return true },
 	}
@@ -851,7 +853,7 @@ func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
 		// tomorrow. The calendar day hasn't rolled: the fall-back day is
 		// 25 hours long, and the whole of it is one day's budget (spec
 		// US4 #2, SC-008).
-		d.delegationClock = fixedClock{now: time.Date(2026, 11, 2, 4, 30, 0, 0, time.UTC)}
+		d.delegation.clock = fixedClock{now: time.Date(2026, 11, 2, 4, 30, 0, 0, time.UTC)}
 		if got := d.delegatedDailyCapRefusal("acme/r"); got != dailyCapReason {
 			t.Fatalf("the sixth apply of the fall-back day = %q, want %q: the local day is 25 hours long and all of it is one budget", got, dailyCapReason)
 		}
@@ -859,7 +861,7 @@ func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
 		// starts over (spec US4 #5), the reset the record performs
 		// agreeing with the refusal above (FR-017).
 		nextDay := time.Date(2026, 11, 2, 5, 30, 0, 0, time.UTC)
-		d.delegationClock = fixedClock{now: nextDay}
+		d.delegation.clock = fixedClock{now: nextDay}
 		if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
 			t.Fatalf("the first apply of the next day = %q, want \"\": the rolled-over day counts from zero across the transition", got)
 		}
@@ -895,7 +897,7 @@ func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
 		// The sixth at 22:30 EDT — 02:30 UTC on the 9th, still the local
 		// day — refuses: the skipped hour didn't split the day or grant a
 		// fresh budget for the tail of it.
-		d.delegationClock = fixedClock{now: time.Date(2026, 3, 9, 2, 30, 0, 0, time.UTC)}
+		d.delegation.clock = fixedClock{now: time.Date(2026, 3, 9, 2, 30, 0, 0, time.UTC)}
 		if got := d.delegatedDailyCapRefusal("acme/r"); got != dailyCapReason {
 			t.Fatalf("the sixth apply of the spring-forward day = %q, want %q: the local day is 23 hours long and the skip split nothing", got, dailyCapReason)
 		}
@@ -904,7 +906,7 @@ func TestDailyCapFivePerRepo_DSTKeepsTheDayOnTheCalendar(t *testing.T) {
 		// is the next day, never a continuation of the one the skip
 		// shortened (FR-017).
 		nextDay := time.Date(2026, 3, 9, 4, 30, 0, 0, time.UTC)
-		d.delegationClock = fixedClock{now: nextDay}
+		d.delegation.clock = fixedClock{now: nextDay}
 		if got := d.delegatedDailyCapRefusal("acme/r"); got != "" {
 			t.Fatalf("the first apply after the spring-forward rollover = %q, want \"\": the shortened day still ends at local midnight", got)
 		}
@@ -994,7 +996,7 @@ func TestPerCaseOnceUntilFactsChange_TheSameFactsSecondApplyRefuses(t *testing.T
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &Dispatcher{delegationStamps: tc.stamps}
+			d := &Dispatcher{delegation: delegation{stamps: tc.stamps}}
 			if got := d.delegatedCaseCapRefusal(tc.caseID, tc.proposal); got != tc.want {
 				t.Errorf("delegatedCaseCapRefusal(%q, %+v) = %q, want %q", tc.caseID, tc.proposal, got, tc.want)
 			}
@@ -1116,11 +1118,11 @@ func delegationSeamSetup(t *testing.T, daily map[string]DailyCounter, stamps map
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
-	d.delegationPaused = paused
-	d.delegationDaily = daily
-	d.delegationStamps = stamps
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
+	d.delegation.paused = paused
+	d.delegation.daily = daily
+	d.delegation.stamps = stamps
 	return d, live.CaseFacts
 }
 
@@ -1304,8 +1306,8 @@ func TestApplyDelegated_TwoRacingAppliesSeeEachOthersSpend(t *testing.T) {
 			// Letting the winner go is the only move left, and the
 			// loser's guards run strictly after the winner's spend lands.
 			<-entered
-			if d.delegationApplyMu.TryLock() {
-				d.delegationApplyMu.Unlock()
+			if d.delegation.applyMu.TryLock() {
+				d.delegation.applyMu.Unlock()
 				t.Fatal("the delegated sequence isn't held while an apply is in flight")
 			}
 			close(release)
@@ -1327,10 +1329,10 @@ func TestApplyDelegated_TwoRacingAppliesSeeEachOthersSpend(t *testing.T) {
 					applied, refused, tc.wantRefusal)
 			}
 			// Both calls have returned, so the sequence is free again.
-			if !d.delegationApplyMu.TryLock() {
+			if !d.delegation.applyMu.TryLock() {
 				t.Fatal("the delegated sequence is still held after both applies are done")
 			}
-			d.delegationApplyMu.Unlock()
+			d.delegation.applyMu.Unlock()
 			// The ledger holds the cap exactly: the winner spent, the
 			// loser never did, and the stamp is the facts' one identity.
 			assertDelegationCounters(t, d.opts.StateDir, map[string]DailyCounter{
@@ -1408,7 +1410,7 @@ func specReleaseSetup(t *testing.T, run func(context.Context, supervisorSpec) ([
 // that could have applied the link — and the apply's observables are exact:
 // both failing PRs wait on fix in #42, the decision links the case to #42,
 // and the 258 decision log carries the settlement as the council's applied.
-// Delete the ShouldDelegate leg of the gate and the proposal waits; delete
+// Delete the shouldDelegate leg of the gate and the proposal waits; delete
 // the settlement capture and the apply leaves no record.
 func TestLinkFixDelegatedApplies(t *testing.T) {
 	// The reviewer answers agree with each other, so which parallel run
@@ -1474,9 +1476,9 @@ func TestLinkFixDelegatedRefusalSurfacesOnTheProposal(t *testing.T) {
 	tz, zone := delegationTestZone()
 	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
 	d.mu.Lock()
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
-	d.delegationDaily = map[string]DailyCounter{"acme/app": {Day: delegationDayKey(noon, zone), Count: delegationDailyCap}}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
+	d.delegation.daily = map[string]DailyCounter{"acme/app": {Day: delegationDayKey(noon, zone), Count: delegationDailyCap}}
 	d.mu.Unlock()
 	a, _, items := specLinkFixItems()
 	d.AutoMerge(context.Background(), items)
@@ -1514,7 +1516,7 @@ func TestLinkFixDelegatedRefusalSurfacesOnTheProposal(t *testing.T) {
 // issues enrolled, leading to that exact tag — and the 258 decision log
 // carries the settlement as the council's applied. The bound's other half,
 // quickstart §5's 0-or-6 refusal, is TestWrapUpBound_* beside Validate.
-// Delete the convene, the ShouldDelegate gate, the WrapUpRelease hand-off
+// Delete the convene, the shouldDelegate gate, the WrapUpRelease hand-off
 // or the settlement capture and a check fails.
 func TestWrapUpDelegatedApplies(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{

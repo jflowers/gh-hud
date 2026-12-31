@@ -57,7 +57,7 @@ func (d *Dispatcher) SetOptions(o Options) (restart []string) {
 		// the convene allowlist is derived state: it follows the
 		// delegate list it translates (delegation.go), so the swap
 		// re-derives it and a reload is what the next convene sees
-		d.delegableKinds = delegateSupKinds(o.Supervisor.Delegate)
+		d.delegation.kinds = delegateSupKinds(o.Supervisor.Delegate)
 	}
 	return restart
 }

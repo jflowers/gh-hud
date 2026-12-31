@@ -243,7 +243,7 @@ func TestTzLoader_LoadResolvesTheZoneWithUTCFallback(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := TzLoader{
+			l := tzLoader{
 				Local:           func() *time.Location { return tc.local },
 				LocaltimeExists: func() bool { return tc.localtimeExists },
 			}
@@ -269,12 +269,12 @@ func TestTzLoader_LoadResolvesTheZoneWithUTCFallback(t *testing.T) {
 // on a given machine is the machine's to say; the rule that consumes
 // the answer is pinned above.
 func TestNewSystemTzLoader_ReadsTheOSZone(t *testing.T) {
-	l := NewSystemTzLoader()
+	l := newSystemTzLoader()
 	if l.Local == nil {
-		t.Fatal("NewSystemTzLoader(): Local probe unset")
+		t.Fatal("newSystemTzLoader(): Local probe unset")
 	}
 	if l.LocaltimeExists == nil {
-		t.Fatal("NewSystemTzLoader(): LocaltimeExists probe unset")
+		t.Fatal("newSystemTzLoader(): LocaltimeExists probe unset")
 	}
 	if got := l.Local(); got != time.Local {
 		t.Errorf("Local() = %v, want time.Local (%v)", got, time.Local)
@@ -290,7 +290,7 @@ func TestNewSystemTzLoader_ReadsTheOSZone(t *testing.T) {
 // owner delegated epic_plan, the plan carries no gate that still holds
 // a piece, the plan's repo is in the epic_plan_repos allowlist, and
 // the council agreed for the plan, which for the epic kind means the
-// approve stance — the same choice match ShouldDelegate runs for the
+// approve stance — the same choice match shouldDelegate runs for the
 // applicable kinds. Each false row breaks exactly one leg, so deleting
 // a leg from the guard fails the row that pins it (constitution: a
 // test must fail when the line it covers is removed).
@@ -465,7 +465,7 @@ func TestPlanGateless_OnlyWhileNoGateHolds(t *testing.T) {
 // consults the live options, never a snapshot taken at construction: a
 // config reload (#35) empties epic_plan_repos or drops epic_plan from
 // delegate, and the very next convene must see the new list — the same
-// live read IsDelegable and ShouldDelegate do through o().
+// live read IsDelegable and shouldDelegate do through o().
 func TestShouldOpenObjectionWindow_ReadsTheLiveOptions(t *testing.T) {
 	d := &Dispatcher{opts: Options{Supervisor: config.SupervisorConfig{
 		DelegationConfig: config.DelegationConfig{
@@ -540,7 +540,7 @@ func TestNewObjectionWindow_BuildsTheOpenRecord(t *testing.T) {
 				ObjectionWindow: 2*time.Hour + 30*time.Minute,
 			},
 		}},
-		delegationClock: fixedClock{now: opened},
+		delegation: delegation{clock: fixedClock{now: opened}},
 	}
 	w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
 	if !ok {
@@ -580,7 +580,7 @@ func TestNewObjectionWindow_CountsTheConfiguredWindow(t *testing.T) {
 				opts: Options{Supervisor: config.SupervisorConfig{
 					DelegationConfig: config.DelegationConfig{ObjectionWindow: tc.window},
 				}},
-				delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+				delegation: delegation{clock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)}},
 			}
 			w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
 			if !ok {
@@ -603,7 +603,7 @@ func TestNewObjectionWindow_ReadsTheLiveOptions(t *testing.T) {
 		opts: Options{Supervisor: config.SupervisorConfig{
 			DelegationConfig: config.DelegationConfig{ObjectionWindow: 4 * time.Hour},
 		}},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+		delegation: delegation{clock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)}},
 	}
 	w, ok := d.newObjectionWindow("acme/app#7", &epic.Plan{ID: "1a2b3c4d"})
 	if !ok || w.CountedDuration != 4*time.Hour {
@@ -643,7 +643,7 @@ func TestNewObjectionWindow_FailsClosedWithoutAPlanToHold(t *testing.T) {
 				opts: Options{Supervisor: config.SupervisorConfig{
 					DelegationConfig: config.DelegationConfig{ObjectionWindow: 4 * time.Hour},
 				}},
-				delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+				delegation: delegation{clock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)}},
 			}
 			w, ok := d.newObjectionWindow(tc.epicRef, tc.plan)
 			if ok {
@@ -675,7 +675,7 @@ func TestWindowClock_TheSystemClockStandsInForADispatcherBuiltWithoutOne(t *test
 		t.Errorf("windowClock().Now() = %v, want a reading between %v and %v", got, before, after)
 	}
 	pinned := time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: pinned}
+	d.delegation.clock = fixedClock{now: pinned}
 	if got := d.windowClock().Now(); got != pinned {
 		t.Errorf("windowClock().Now() after the clock was set = %v, want %v", got, pinned)
 	}
@@ -866,7 +866,7 @@ func TestWindowCountedHours_DSTKeepsTheDaysOnTheirOwnWalls(t *testing.T) {
 
 // TestWindowCountedHours_CountsInTheZoneTheLoaderResolved pins the
 // dispatcher-level evaluation (FR-010, spec US3 #2, quickstart §8):
-// countedElapsed resolves the owner's zone through the injected TzLoader
+// countedElapsed resolves the owner's zone through the injected tzLoader
 // and its instant from the injected Clock, so moving the clock — never
 // sleeping toward it — is what advances the count (constitution VI). The
 // SC-006 window runs whole: opened 19:00 local, it has counted 3h at the
@@ -876,11 +876,13 @@ func TestWindowCountedHours_DSTKeepsTheDaysOnTheirOwnWalls(t *testing.T) {
 func TestWindowCountedHours_CountsInTheZoneTheLoaderResolved(t *testing.T) {
 	zone := time.FixedZone("window-test", -5*3600)
 	d := &Dispatcher{
-		delegationTz: TzLoader{
-			Local:           func() *time.Location { return zone },
-			LocaltimeExists: func() bool { return true },
+		delegation: delegation{
+			tz: tzLoader{
+				Local:           func() *time.Location { return zone },
+				LocaltimeExists: func() bool { return true },
+			},
+			clock: fixedClock{now: time.Date(2026, 12, 29, 10, 0, 0, 0, zone)},
 		},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 10, 0, 0, 0, zone)},
 	}
 	w := &ObjectionWindow{
 		OpenedAt:        time.Date(2026, 12, 28, 19, 0, 0, 0, zone),
@@ -890,14 +892,14 @@ func TestWindowCountedHours_CountsInTheZoneTheLoaderResolved(t *testing.T) {
 	if got := d.countedElapsed(w); got != 3*time.Hour {
 		t.Errorf("countedElapsed at the 10:00 tick = %s, want 3h: the evening hour plus the morning so far", got)
 	}
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, zone)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, zone)}
 	if got := d.countedElapsed(w); got != 4*time.Hour {
 		t.Errorf("countedElapsed at the 11:00 tick = %s, want 4h: the window reached its counted duration across the night (SC-006)", got)
 	}
 	if w.TZFallbackUTC {
 		t.Error("TZFallbackUTC = true, want false: the zone resolved, so the count never fell back")
 	}
-	d.delegationClock = fixedClock{now: w.OpenedAt.Add(-time.Hour)}
+	d.delegation.clock = fixedClock{now: w.OpenedAt.Add(-time.Hour)}
 	if got := d.countedElapsed(w); got != 0 {
 		t.Errorf("countedElapsed at a tick before the window opened = %s, want 0", got)
 	}
@@ -916,11 +918,13 @@ func TestWindowCountedHours_CountsInTheZoneTheLoaderResolved(t *testing.T) {
 // audit.
 func TestWindowCountedHours_UndeterminedZoneCountsInUTCAndRecordsIt(t *testing.T) {
 	d := &Dispatcher{
-		delegationTz: TzLoader{
-			Local:           func() *time.Location { return time.UTC },
-			LocaltimeExists: func() bool { return false },
+		delegation: delegation{
+			tz: tzLoader{
+				Local:           func() *time.Location { return time.UTC },
+				LocaltimeExists: func() bool { return false },
+			},
+			clock: fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, time.UTC)},
 		},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 11, 0, 0, 0, time.UTC)},
 	}
 	w := &ObjectionWindow{OpenedAt: time.Date(2026, 12, 28, 19, 0, 0, 0, time.UTC)}
 	if got := d.countedElapsed(w); got != 4*time.Hour {
@@ -934,7 +938,7 @@ func TestWindowCountedHours_UndeterminedZoneCountsInUTCAndRecordsIt(t *testing.T
 	// stays: the window did count hours under UTC, and the audit of that
 	// is not the next evaluation's to erase.
 	zone := time.FixedZone("window-test", -5*3600)
-	d.delegationTz = TzLoader{
+	d.delegation.tz = tzLoader{
 		Local:           func() *time.Location { return zone },
 		LocaltimeExists: func() bool { return true },
 	}
@@ -967,13 +971,15 @@ var _ Clock = tickClock{}
 func TestWindowCountedHours_ReadsTheClocksTickReading(t *testing.T) {
 	zone := time.FixedZone("window-test", -5*3600)
 	d := &Dispatcher{
-		delegationTz: TzLoader{
-			Local:           func() *time.Location { return zone },
-			LocaltimeExists: func() bool { return true },
-		},
-		delegationClock: tickClock{
-			now: time.Date(2026, 12, 28, 19, 30, 0, 0, zone), // 30 minutes of evening
-			in:  time.Date(2026, 12, 29, 11, 0, 0, 0, zone),  // 4 hours counted
+		delegation: delegation{
+			tz: tzLoader{
+				Local:           func() *time.Location { return zone },
+				LocaltimeExists: func() bool { return true },
+			},
+			clock: tickClock{
+				now: time.Date(2026, 12, 28, 19, 30, 0, 0, zone), // 30 minutes of evening
+				in:  time.Date(2026, 12, 29, 11, 0, 0, 0, zone),  // 4 hours counted
+			},
 		},
 	}
 	w := &ObjectionWindow{OpenedAt: time.Date(2026, 12, 28, 19, 0, 0, 0, zone)}
@@ -986,7 +992,7 @@ func TestWindowCountedHours_ReadsTheClocksTickReading(t *testing.T) {
 // pins the loader's nil guard, the same stand-in windowClock gives the
 // Clock: a hand-built dispatcher — the shape every window unit test
 // builds — reads the OS zone through the system loader rather than
-// panicking on a zero TzLoader, and a loader with either probe unset
+// panicking on a zero tzLoader, and a loader with either probe unset
 // gets the same stand-in, the guard reading each probe. A fully-set
 // loader is used as-is, zone and flag together, and the day key reads
 // the zone half of the same answer.
@@ -996,11 +1002,11 @@ func TestWindowZone_TheSystemLoaderStandsInForADispatcherBuiltWithoutOne(t *test
 		t.Error("windowZone() on a hand-built dispatcher = nil zone, want the system loader's answer")
 	}
 	zone := time.FixedZone("window-test", -5*3600)
-	d.delegationTz = TzLoader{Local: func() *time.Location { return zone }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return zone }}
 	if loc, _ := d.windowZone(); loc == nil {
 		t.Error("windowZone() over a half-set loader = nil, want the system stand-in, not a nil-probe panic")
 	}
-	d.delegationTz = TzLoader{
+	d.delegation.tz = tzLoader{
 		Local:           func() *time.Location { return time.UTC },
 		LocaltimeExists: func() bool { return false },
 	}
@@ -1031,10 +1037,12 @@ func TestOpenObjectionWindow_OpensRegistersAndNotifies(t *testing.T) {
 				ObjectionWindow: 4 * time.Hour,
 			},
 		}},
-		delegationClock: fixedClock{now: opened},
-		delegationNotify: func(w ObjectionWindow) error {
-			notified = append(notified, w)
-			return nil
+		delegation: delegation{
+			clock: fixedClock{now: opened},
+			notify: func(w ObjectionWindow) error {
+				notified = append(notified, w)
+				return nil
+			},
 		},
 	}
 	w, ok := d.openObjectionWindow("acme/app#7",
@@ -1058,8 +1066,8 @@ func TestOpenObjectionWindow_OpensRegistersAndNotifies(t *testing.T) {
 	if len(notified) != 1 || notified[0] != want {
 		t.Errorf("the notification carried %+v, want the exact window once", notified)
 	}
-	if len(d.objectionWindows) != 1 || d.objectionWindows[0] != want {
-		t.Errorf("the registry holds %+v, want the window registered once", d.objectionWindows)
+	if len(d.delegation.windows) != 1 || d.delegation.windows[0] != want {
+		t.Errorf("the registry holds %+v, want the window registered once", d.delegation.windows)
 	}
 }
 
@@ -1092,8 +1100,10 @@ func TestOpenObjectionWindow_NoWindowWhenTheGuardsRefuse(t *testing.T) {
 				opts: Options{Supervisor: config.SupervisorConfig{
 					DelegationConfig: config.DelegationConfig{Delegate: tc.delegate, EpicPlanRepos: tc.repos},
 				}},
-				delegationClock:  fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
-				delegationNotify: func(ObjectionWindow) error { notified++; return nil },
+				delegation: delegation{
+					clock:  fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+					notify: func(ObjectionWindow) error { notified++; return nil },
+				},
 			}
 			if w, ok := d.openObjectionWindow("acme/app#7", tc.plan, tc.verdict); ok {
 				t.Fatalf("openObjectionWindow = (%+v, true), want no window", w)
@@ -1101,8 +1111,8 @@ func TestOpenObjectionWindow_NoWindowWhenTheGuardsRefuse(t *testing.T) {
 			if notified != 0 {
 				t.Errorf("the hook ran %d times, want 0: a refused open notifies nobody", notified)
 			}
-			if len(d.objectionWindows) != 0 {
-				t.Errorf("the registry holds %+v, want nothing", d.objectionWindows)
+			if len(d.delegation.windows) != 0 {
+				t.Errorf("the registry holds %+v, want nothing", d.delegation.windows)
 			}
 		})
 	}
@@ -1124,10 +1134,12 @@ func TestOpenObjectionWindow_OneWindowPerPlan(t *testing.T) {
 				EpicPlanRepos: []string{"acme/app"},
 			},
 		}},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
-		delegationNotify: func(w ObjectionWindow) error {
-			notified = append(notified, w)
-			return nil
+		delegation: delegation{
+			clock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
+			notify: func(w ObjectionWindow) error {
+				notified = append(notified, w)
+				return nil
+			},
 		},
 	}
 	plan := &epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}}
@@ -1146,8 +1158,8 @@ func TestOpenObjectionWindow_OneWindowPerPlan(t *testing.T) {
 	if len(notified) != 1 {
 		t.Errorf("the hook ran %d times, want 1: the owner was told when the window opened, once (FR-011)", len(notified))
 	}
-	if len(d.objectionWindows) != 1 {
-		t.Errorf("the registry holds %d windows, want the one", len(d.objectionWindows))
+	if len(d.delegation.windows) != 1 {
+		t.Errorf("the registry holds %d windows, want the one", len(d.delegation.windows))
 	}
 }
 
@@ -1169,12 +1181,14 @@ func TestOpenObjectionWindow_NotifyFailureKeepsTheWindowCounting(t *testing.T) {
 				EpicPlanRepos: []string{"acme/app"},
 			},
 		}},
-		delegationTz:    TzLoader{Local: func() *time.Location { return zone }, LocaltimeExists: func() bool { return true }},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 29, 19, 0, 0, 0, zone)},
-		logf:            func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
-		delegationNotify: func(ObjectionWindow) error {
-			return errors.New("the desktop channel is down")
+		delegation: delegation{
+			tz:    tzLoader{Local: func() *time.Location { return zone }, LocaltimeExists: func() bool { return true }},
+			clock: fixedClock{now: time.Date(2026, 12, 29, 19, 0, 0, 0, zone)},
+			notify: func(ObjectionWindow) error {
+				return errors.New("the desktop channel is down")
+			},
 		},
+		logf: func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
 	}
 	w, ok := d.openObjectionWindow("acme/app#7",
 		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
@@ -1182,8 +1196,8 @@ func TestOpenObjectionWindow_NotifyFailureKeepsTheWindowCounting(t *testing.T) {
 	if !ok {
 		t.Fatal("openObjectionWindow = _, false, want the window opened despite the failed delivery")
 	}
-	if w.State != WindowStateOpen || len(d.objectionWindows) != 1 {
-		t.Errorf("state = %q, registry = %+v, want the window open and registered", w.State, d.objectionWindows)
+	if w.State != WindowStateOpen || len(d.delegation.windows) != 1 {
+		t.Errorf("state = %q, registry = %+v, want the window open and registered", w.State, d.delegation.windows)
 	}
 	want := "dispatch: telling the owner that objection window epicPlan|acme/app|1a2b3c4d opened failed: the desktop channel is down; the window stays open and counts"
 	if len(logs) != 1 || logs[0] != want {
@@ -1191,8 +1205,8 @@ func TestOpenObjectionWindow_NotifyFailureKeepsTheWindowCounting(t *testing.T) {
 	}
 	// The count ran on: opened 19:00, the tick at the next morning's
 	// 10:00 has counted the evening hour plus the morning's two.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, zone)}
-	if got := d.countedElapsed(&d.objectionWindows[0]); got != 3*time.Hour {
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 30, 10, 0, 0, 0, zone)}
+	if got := d.countedElapsed(&d.delegation.windows[0]); got != 3*time.Hour {
 		t.Errorf("countedElapsed after the failed delivery = %s, want 3h: the window kept counting (spec edge case)", got)
 	}
 }
@@ -1212,8 +1226,8 @@ func TestOpenObjectionWindow_NoHookLogsTheWarning(t *testing.T) {
 				EpicPlanRepos: []string{"acme/app"},
 			},
 		}},
-		delegationClock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)},
-		logf:            func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
+		delegation: delegation{clock: fixedClock{now: time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)}},
+		logf:       func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) },
 	}
 	w, ok := d.openObjectionWindow("acme/app#7",
 		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
@@ -1221,8 +1235,8 @@ func TestOpenObjectionWindow_NoHookLogsTheWarning(t *testing.T) {
 	if !ok {
 		t.Fatal("openObjectionWindow = _, false, want the window to open without a path too")
 	}
-	if w.ID != "epicPlan|acme/app|1a2b3c4d" || len(d.objectionWindows) != 1 {
-		t.Errorf("window = %+v, registry = %+v, want the open registered", w, d.objectionWindows)
+	if w.ID != "epicPlan|acme/app|1a2b3c4d" || len(d.delegation.windows) != 1 {
+		t.Errorf("window = %+v, registry = %+v, want the open registered", w, d.delegation.windows)
 	}
 	want := "dispatch: objection window epicPlan|acme/app|1a2b3c4d opened with no notification path wired: the owner was not told it opened"
 	if len(logs) != 1 || logs[0] != want {
@@ -1263,7 +1277,7 @@ func withWindowAndEpic(d *Dispatcher, state WindowState, planHash string) Object
 		CheckedAt: time.Now(),
 		Plan:      &epic.Plan{ID: planHash, Nodes: []epic.Node{node(1, epic.NodeReady)}},
 	})
-	d.objectionWindows = append(d.objectionWindows, w)
+	d.delegation.windows = append(d.delegation.windows, w)
 	return w
 }
 
@@ -1271,7 +1285,7 @@ func withWindowAndEpic(d *Dispatcher, state WindowState, planHash string) Object
 func windowInStore(d *Dispatcher, id string) (ObjectionWindow, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, w := range d.objectionWindows {
+	for _, w := range d.delegation.windows {
 		if w.ID == id {
 			return w, true
 		}
@@ -1326,9 +1340,9 @@ func TestWindowDecision_RendersTheOwnersAct(t *testing.T) {
 // Delete the apply, the flip or the settlement and a check fails.
 func TestApproveObjectionWindow_AppliesThePlanAtOnce(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	at := time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC) // 2h15m counted: the evening hour plus the morning so far
-	d.delegationClock = fixedClock{now: at}
+	d.delegation.clock = fixedClock{now: at}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 
 	// Spec US3 #3's even-though leg, pinned before the act: the window has
@@ -1377,8 +1391,8 @@ func TestApproveObjectionWindow_AppliesThePlanAtOnce(t *testing.T) {
 	// clock's day, and the window's case — windowCaseID, the same
 	// identity the settlement above logged — takes the facts' stamp.
 	d.mu.Lock()
-	daily := d.delegationDaily[w.Repo]
-	stamp, stamped := d.delegationStamps[windowCaseID(w)]
+	daily := d.delegation.daily[w.Repo]
+	stamp, stamped := d.delegation.stamps[windowCaseID(w)]
 	d.mu.Unlock()
 	if daily.Day != "2026-12-31" || daily.Count != 1 {
 		t.Errorf("daily counter = %+v, want the repo's first spend on 2026-12-31", daily)
@@ -1430,7 +1444,7 @@ func TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
-			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
+			d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
 			w := tc.setup(t, d)
 
 			err := d.ApproveObjectionWindow(w.ID, "owner")
@@ -1444,7 +1458,7 @@ func TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 				t.Errorf("the refused approve applied anyway: %+v", e)
 			}
 			d.mu.Lock()
-			daily, stamped := d.delegationDaily, d.delegationStamps
+			daily, stamped := d.delegation.daily, d.delegation.stamps
 			d.mu.Unlock()
 			if len(daily) != 0 || len(stamped) != 0 {
 				t.Errorf("the refused approve spent the ledgers: daily = %v, stamps = %v", daily, stamped)
@@ -1478,17 +1492,17 @@ func TestApproveObjectionWindow_TheCapsRefuseTheApply(t *testing.T) {
 			seed: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				d.delegationDaily = map[string]DailyCounter{w.Repo: {Day: "2026-12-31", Count: delegationDailyCap}}
+				d.delegation.daily = map[string]DailyCounter{w.Repo: {Day: "2026-12-31", Count: delegationDailyCap}}
 			},
 			want: dailyCapReason,
 			check: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				if got := d.delegationDaily[w.Repo]; got.Day != "2026-12-31" || got.Count != delegationDailyCap {
+				if got := d.delegation.daily[w.Repo]; got.Day != "2026-12-31" || got.Count != delegationDailyCap {
 					t.Errorf("daily counter = %+v, want the spent one untouched", got)
 				}
-				if len(d.delegationStamps) != 0 {
-					t.Errorf("the refused apply stamped the cases: %v", d.delegationStamps)
+				if len(d.delegation.stamps) != 0 {
+					t.Errorf("the refused apply stamped the cases: %v", d.delegation.stamps)
 				}
 			},
 		},
@@ -1497,25 +1511,25 @@ func TestApproveObjectionWindow_TheCapsRefuseTheApply(t *testing.T) {
 			seed: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				d.delegationStamps = map[string]Fingerprint{windowCaseID(w): windowFacts(w).fingerprint()}
+				d.delegation.stamps = map[string]Fingerprint{windowCaseID(w): windowFacts(w).fingerprint()}
 			},
 			want: caseCapReason,
 			check: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
-				if got, ok := d.delegationStamps[windowCaseID(w)]; !ok || got != windowFacts(w).fingerprint() {
+				if got, ok := d.delegation.stamps[windowCaseID(w)]; !ok || got != windowFacts(w).fingerprint() {
 					t.Errorf("stamp = %q (found %t), want the seeded one untouched", got, ok)
 				}
-				if len(d.delegationDaily) != 0 {
-					t.Errorf("the refused apply ticked the daily counters: %v", d.delegationDaily)
+				if len(d.delegation.daily) != 0 {
+					t.Errorf("the refused apply ticked the daily counters: %v", d.delegation.daily)
 				}
 			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
-			d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
+			d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+			d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
 			w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 			tc.seed(t, d, w)
 
@@ -1603,7 +1617,7 @@ func TestWindowExits_GuardsRefuseClean(t *testing.T) {
 func TestObjectObjectionWindow_ClosesWithoutApplying(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	at := time.Date(2026, 12, 31, 8, 15, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: at}
+	d.delegation.clock = fixedClock{now: at}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 
 	if err := d.ObjectObjectionWindow(w.ID, "jflowers"); err != nil {
@@ -1688,8 +1702,10 @@ func TestOpenObjectionWindows_ListsTheOpenHolds(t *testing.T) {
 	settled.State = WindowStateApproved
 	settled.Decision = "approve by jay at 2026-12-30T10:00:00Z"
 	d := &Dispatcher{
-		objectionWindows: []ObjectionWindow{newer, settled, older},
-		delegationClock:  fixedClock{now: newer.OpenedAt},
+		delegation: delegation{
+			windows: []ObjectionWindow{newer, settled, older},
+			clock:   fixedClock{now: newer.OpenedAt},
+		},
 	}
 	got := d.OpenObjectionWindows()
 	if len(got) != 2 || got[0].ID != older.ID || got[1].ID != newer.ID {
@@ -1724,9 +1740,9 @@ func TestOpenObjectionWindows_ListsTheOpenHolds(t *testing.T) {
 // settlement and a check fails.
 func TestEvaluateObjectionWindows_AppliesTheElapsedPlan(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	at := time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC) // 4h counted: 19→20 the evening before, 08→11 the morning after
-	d.delegationClock = fixedClock{now: at}
+	d.delegation.clock = fixedClock{now: at}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 
 	msgs := d.EvaluateObjectionWindows()
@@ -1773,8 +1789,8 @@ func TestEvaluateObjectionWindows_AppliesTheElapsedPlan(t *testing.T) {
 	// clock's day, and the window's case — windowCaseID, the same
 	// identity the settlement above logged — takes the facts' stamp.
 	d.mu.Lock()
-	daily := d.delegationDaily[w.Repo]
-	stamp, stamped := d.delegationStamps[windowCaseID(w)]
+	daily := d.delegation.daily[w.Repo]
+	stamp, stamped := d.delegation.stamps[windowCaseID(w)]
 	d.mu.Unlock()
 	if daily.Day != "2026-12-31" || daily.Count != 1 {
 		t.Errorf("daily counter = %+v, want the repo's first spend on 2026-12-31", daily)
@@ -1791,8 +1807,8 @@ func TestEvaluateObjectionWindows_AppliesTheElapsedPlan(t *testing.T) {
 // as it opened, waiting for the owner or the next hour.
 func TestEvaluateObjectionWindows_UnelapsedWindowKeepsCounting(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 
 	msgs := d.EvaluateObjectionWindows()
@@ -1820,8 +1836,8 @@ func TestEvaluateObjectionWindows_SettledWindowsNeverApply(t *testing.T) {
 	for _, state := range []WindowState{WindowStateObjected, WindowStateApproved, WindowStateElapsed} {
 		t.Run(string(state), func(t *testing.T) {
 			d := newTestDispatcher(t, "refuse")
-			d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+			d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+			d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
 			w := withWindowAndEpic(d, state, "1a2b3c4d")
 
 			if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
@@ -1852,8 +1868,8 @@ func TestEvaluateObjectionWindows_SettledWindowsNeverApply(t *testing.T) {
 // own, one line per refresh until someone answers.
 func TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
 	w := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
 
 	wantLine := "objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: " + factsChangedReason
@@ -1882,8 +1898,8 @@ func TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 // unapplied and its line unsaid.
 func TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
 	stuck := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
 
 	// A second window over a second epic, after the stuck one in the
@@ -1905,7 +1921,7 @@ func TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk(t *testing.T) {
 		CountedDuration: 4 * time.Hour,
 		State:           WindowStateOpen,
 	}
-	d.objectionWindows = append(d.objectionWindows, free)
+	d.delegation.windows = append(d.delegation.windows, free)
 	d.mu.Unlock()
 
 	want := []string{
@@ -1954,8 +1970,8 @@ func TestEvaluateObjectionWindows_FollowerNeverApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	follower.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	follower.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
+	follower.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	follower.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
 	w := withWindowAndEpic(follower, WindowStateOpen, "1a2b3c4d")
 
 	if msgs := follower.EvaluateObjectionWindows(); len(msgs) != 0 {
@@ -1985,9 +2001,9 @@ func TestEvaluateObjectionWindows_FollowerNeverApplies(t *testing.T) {
 // the elapse fires.
 func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: pulled}
+	d.delegation.clock = fixedClock{now: pulled}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 	if err := d.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
@@ -1996,7 +2012,7 @@ func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 	// 15:00 the same morning — six counted hours past the brake, four
 	// past the window's 4h — and the tick still says nothing: the bank
 	// is the evening hour plus 08:00→09:00, 2h, short of the duration.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)}
 	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 		t.Errorf("lines = %q, want none: the frozen count is 2h of 4", msgs)
 	}
@@ -2007,7 +2023,7 @@ func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 	if got.State != WindowStateOpen || got.Decision != "" || got.CountFrom != nil || got.BankedCount != 2*time.Hour || !sameInstant(got.FrozenAt, &pulled) {
 		t.Errorf("window = %+v, want open, frozen at %s with 2h banked", got, pulled)
 	}
-	if got := d.countedElapsed(&d.objectionWindows[0]); got != 2*time.Hour {
+	if got := d.countedElapsed(&d.delegation.windows[0]); got != 2*time.Hour {
 		t.Errorf("countedElapsed = %s, want the banked 2h: the paused hours advance nothing (FR-020)", got)
 	}
 	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
@@ -2019,7 +2035,7 @@ func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 
 	// A later tick over the same brake changes nothing: one bank, one
 	// instant, however many refreshes pass while the brake holds.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)}
 	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 		t.Errorf("lines = %q, want none: a frozen window has nothing left to say", msgs)
 	}
@@ -2038,16 +2054,16 @@ func TestEvaluateObjectionWindows_TheBrakeFreezesAnOpenWindow(t *testing.T) {
 // lifted, the lift stamped, the record written.
 func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	pulled := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: pulled}
+	d.delegation.clock = fixedClock{now: pulled}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 	if err := d.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
 
 	// The tick while the brake holds freezes the window: 2h banked.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
 	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 		t.Fatalf("lines = %q, want none: 2h of 4 banked", msgs)
 	}
@@ -2055,21 +2071,21 @@ func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T)
 	// The owner resumes at 13:00 — ResumeDelegation, the act FR-021
 	// names: the flag lifted, the lift stamped, the record written.
 	lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: lifted}
+	d.delegation.clock = fixedClock{now: lifted}
 	if err := d.ResumeDelegation(); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 
 	// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, so nothing
 	// applies and the window stands thawed, anchored at the lift.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
 	if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 		t.Errorf("lines = %q, want none: the resumed count is 3h of 4", msgs)
 	}
 	if got, ok := windowInStore(d, w.ID); !ok || got.State != WindowStateOpen || got.FrozenAt != nil || got.BankedCount != 2*time.Hour || !sameInstant(got.CountFrom, &lifted) {
 		t.Errorf("window = %+v, want open, resumed from %s with the 2h bank", got, lifted)
 	}
-	if got := d.countedElapsed(&d.objectionWindows[0]); got != 3*time.Hour {
+	if got := d.countedElapsed(&d.delegation.windows[0]); got != 3*time.Hour {
 		t.Errorf("countedElapsed = %s, want 3h: the bank plus the hour since the lift, never the paused morning", got)
 	}
 	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
@@ -2078,7 +2094,7 @@ func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T)
 
 	// 16:00: the bank (2h) plus [13:00, 16:00) — 5h, past the 4h — and
 	// the apply is the elapse's own.
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)}
 	wantLine := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
 	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
 		t.Errorf("lines = %q, want the one apply", msgs)
@@ -2102,11 +2118,11 @@ func TestEvaluateObjectionWindows_TheResumeContinuesTheFrozenCount(t *testing.T)
 // evaluation after the owner resumes applies, exactly as the line said.
 func TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	// 11:30: the count already stands at 4h30m — the evening hour, the
 	// morning's 3h30m — when the brake comes down.
 	pulled := time.Date(2026, 12, 31, 11, 30, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: pulled}
+	d.delegation.clock = fixedClock{now: pulled}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 	if err := d.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
@@ -2114,7 +2130,7 @@ func TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume(t *testing.T) {
 
 	wantLine := "objection window epicPlan|acme/app|1a2b3c4d reached its counted duration but delegation is paused: it applies when the owner resumes"
 	for tick := 1; tick <= 2; tick++ {
-		d.delegationClock = fixedClock{now: pulled.Add(time.Duration(tick) * time.Hour)}
+		d.delegation.clock = fixedClock{now: pulled.Add(time.Duration(tick) * time.Hour)}
 		if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
 			t.Fatalf("tick %d lines = %q, want the one held line", tick, msgs)
 		}
@@ -2133,11 +2149,11 @@ func TestEvaluateObjectionWindows_AMetWindowWaitsForTheResume(t *testing.T) {
 	// and the first evaluation after applies, the promise the held line
 	// made.
 	lifted := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
-	d.delegationClock = fixedClock{now: lifted}
+	d.delegation.clock = fixedClock{now: lifted}
 	if err := d.ResumeDelegation(); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 30, 0, 0, time.UTC)}
+	d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 14, 30, 0, 0, time.UTC)}
 	wantApply := "applied acme/app#7's plan 1a2b3c4d: objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection"
 	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantApply}) {
 		t.Fatalf("lines = %q, want the apply the resume owed", msgs)
