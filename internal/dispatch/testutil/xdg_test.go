@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -66,11 +67,18 @@ func TestIsolatedXDG(t *testing.T) {
 			t.Errorf("%s = %q, want %q", want.env, got, filepath.Join(home, want.sub))
 		}
 	}
-	if dir, err := os.UserConfigDir(); err != nil || dir != cfg {
-		t.Errorf("UserConfigDir() = %q, %v; want the isolated %q", dir, err, cfg)
+	// Go reads the XDG_* variables on Linux only; on macOS both dirs
+	// are under HOME's Library, which is isolated too.
+	wantConfig, wantCache := cfg, os.Getenv("XDG_CACHE_HOME")
+	if runtime.GOOS == "darwin" {
+		wantConfig = filepath.Join(home, "Library", "Application Support")
+		wantCache = filepath.Join(home, "Library", "Caches")
 	}
-	if dir, err := os.UserCacheDir(); err != nil || dir != os.Getenv("XDG_CACHE_HOME") {
-		t.Errorf("UserCacheDir() = %q, %v; want the isolated %q", dir, err, os.Getenv("XDG_CACHE_HOME"))
+	if dir, err := os.UserConfigDir(); err != nil || dir != wantConfig {
+		t.Errorf("UserConfigDir() = %q, %v; want the isolated %q", dir, err, wantConfig)
+	}
+	if dir, err := os.UserCacheDir(); err != nil || dir != wantCache {
+		t.Errorf("UserCacheDir() = %q, %v; want the isolated %q", dir, err, wantCache)
 	}
 	// A file written under the isolated config dir stays inside the
 	// root — the pre-isolation config dir is untouched.
