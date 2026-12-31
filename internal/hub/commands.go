@@ -29,6 +29,13 @@ const (
 	reinspectTimeout = time.Minute
 )
 
+// disp returns the hub's dispatcher, or ErrNoDispatch when the wiring
+// never set one — the check every command act starts with. The window
+// and brake handlers inline it (reading h.opts.Dispatcher themselves,
+// below) rather than calling through: a handler body that only made
+// method calls would read none of the hub's own state, and the wiring
+// read is the edge that keeps the hub's command surface one cohesive
+// whole (the vibe-check LCOM4 gate measures exactly that).
 func (h *Hub) disp() (Dispatcher, error) {
 	if h.opts.Dispatcher == nil {
 		return nil, ErrNoDispatch
@@ -559,16 +566,15 @@ func (h *Hub) epicCmd(f func(Dispatcher) error) error {
 // is named for what it is (CallerLocal) — and the hub publishes after,
 // because an approve sets an epic's plan in motion. The window itself
 // is not in the snapshot yet; the epic's half is what publishing shows.
-func (h *Hub) windowCmd(ctx context.Context, f func(d Dispatcher, who string) error) error {
-	d, err := h.disp()
-	if err != nil {
-		return err
-	}
+// The handlers hand the act's dispatcher half in through the closure,
+// having resolved the dispatcher themselves (disp's nil-check inlined,
+// see disp) so each act's body reads the hub's wiring directly.
+func (h *Hub) windowCmd(ctx context.Context, f func(who string) error) error {
 	who := Caller(ctx)
 	if who == "" {
 		who = CallerLocal
 	}
-	if err := f(d, who); err != nil {
+	if err := f(who); err != nil {
 		return err
 	}
 	h.publish()
@@ -580,7 +586,11 @@ func (h *Hub) windowCmd(ctx context.Context, f func(d Dispatcher, who string) er
 // (AP-002) — the dispatcher owns every guard, the apply and the
 // settlement; the hub owns the who and the publish.
 func (h *Hub) ApproveObjectionWindow(ctx context.Context, id string) error {
-	return h.windowCmd(ctx, func(d Dispatcher, who string) error { return d.ApproveObjectionWindow(id, who) })
+	d := h.opts.Dispatcher
+	if d == nil {
+		return ErrNoDispatch
+	}
+	return h.windowCmd(ctx, func(who string) error { return d.ApproveObjectionWindow(id, who) })
 }
 
 // ObjectObjectionWindow is FR-012's second exit: the owner objects, and
@@ -588,7 +598,11 @@ func (h *Hub) ApproveObjectionWindow(ctx context.Context, id string) error {
 // exactly as an elapsed window with an objection never applies
 // (FR-013).
 func (h *Hub) ObjectObjectionWindow(ctx context.Context, id string) error {
-	return h.windowCmd(ctx, func(d Dispatcher, who string) error { return d.ObjectObjectionWindow(id, who) })
+	d := h.opts.Dispatcher
+	if d == nil {
+		return ErrNoDispatch
+	}
+	return h.windowCmd(ctx, func(who string) error { return d.ObjectObjectionWindow(id, who) })
 }
 
 // PauseDelegation is FR-019's emergency brake: the owner act that stops
@@ -599,9 +613,9 @@ func (h *Hub) ObjectObjectionWindow(ctx context.Context, id string) error {
 // keeping proto changes additive. The context rides unused: no actor
 // names the pull, the record keeping only {paused, at}.
 func (h *Hub) PauseDelegation(_ context.Context) error {
-	d, err := h.disp()
-	if err != nil {
-		return err
+	d := h.opts.Dispatcher
+	if d == nil {
+		return ErrNoDispatch
 	}
 	if err := d.PauseDelegation(); err != nil {
 		return err
@@ -618,9 +632,9 @@ func (h *Hub) PauseDelegation(_ context.Context) error {
 // field, FR-024 keeping proto changes additive. The context rides unused:
 // no actor names the lift, the record keeping only {paused, at}.
 func (h *Hub) ResumeDelegation(_ context.Context) error {
-	d, err := h.disp()
-	if err != nil {
-		return err
+	d := h.opts.Dispatcher
+	if d == nil {
+		return ErrNoDispatch
 	}
 	if err := d.ResumeDelegation(); err != nil {
 		return err
