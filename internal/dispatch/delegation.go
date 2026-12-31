@@ -19,7 +19,7 @@ import (
 // never applies at once but opens the objection window
 // (objection_window.go) instead, and a kind not listed stays with the
 // owner whatever the verdict says. This file holds the gate —
-// IsDelegable over the configured set, ShouldDelegate over the brake,
+// IsDelegable over the configured set, shouldDelegate over the brake,
 // the verdict and the choice — and the ApplyGuard that bounds every
 // delegated apply before anything moves: the pause check first, then the
 // live-facts
@@ -47,14 +47,14 @@ import (
 // epic_plan, and every never-delegable kind before those (FR-003,
 // FR-004, FR-022), so the set this reads holds only kinds the owner
 // deliberately opted in — the gate answers the opt-in alone, never
-// whether the council agreed (ShouldDelegate, FR-006), whether the
+// whether the council agreed (shouldDelegate, FR-006), whether the
 // caps permit the apply (ApplyGuard, FR-014..018) or whether pause
-// holds (ShouldDelegate and the ApplyGuard, FR-019).
+// holds (shouldDelegate and the ApplyGuard, FR-019).
 func (d *Dispatcher) IsDelegable(kind string) bool {
 	return slices.Contains(d.o().Supervisor.Delegate, kind)
 }
 
-// ShouldDelegate is FR-006's gate: whether this one council verdict may
+// shouldDelegate is FR-006's gate: whether this one council verdict may
 // settle this one proposal without the owner — the verdict half of
 // delegation, on top of the IsDelegable opt-in, which answers the owner's
 // list alone. True needs every leg to hold, and the emergency brake comes
@@ -97,7 +97,7 @@ func (d *Dispatcher) IsDelegable(kind string) bool {
 // immediate gate. The kinds this gate routes are the applicable ones
 // FR-006 names: link_fix and wrap_up. The caller holds no locks; the
 // brake read takes its own.
-func (d *Dispatcher) ShouldDelegate(kind string, verdict CouncilVerdictKind, choice string) bool {
+func (d *Dispatcher) shouldDelegate(kind string, verdict CouncilVerdictKind, choice string) bool {
 	return !d.delegationPausedNow() && d.IsDelegable(kind) && verdict.delegates() && choice == kind
 }
 
@@ -146,7 +146,7 @@ func delegateSupKinds(delegated []string) []string {
 func (d *Dispatcher) liveDelegableKinds() []string {
 	d.optsMu.RLock()
 	defer d.optsMu.RUnlock()
-	return d.delegableKinds
+	return d.delegation.kinds
 }
 
 // actModeGoverns reports whether mode = "act" decides applies on its
@@ -223,7 +223,7 @@ const delegationDayKeyFormat = "2006-01-02"
 // any zone whose midnight is not UTC midnight (research.md R-08) — so
 // the per-repo cap rolls over at the owner's local midnight, and a key
 // different from a counter's Day is the reset that starts the count at
-// zero again (spec US4 #5). loc is the zone TzLoader.Load resolved; it
+// zero again (spec US4 #5). loc is the zone tzLoader.Load resolved; it
 // is never nil, and t may carry any location of its own.
 func delegationDayKey(t time.Time, loc *time.Location) string {
 	return t.In(loc).Format(delegationDayKeyFormat)
@@ -284,7 +284,7 @@ const delegationPausedReason = "delegation is paused (every delegated kind waits
 // ApplyGuard every delegated apply runs before anything else: while the
 // brake holds, every delegated kind behaves as non-delegated — council
 // agreement applies nothing — and the case waits for the owner carrying
-// the reason. Most paused applies never reach it: ShouldDelegate reads
+// the reason. Most paused applies never reach it: shouldDelegate reads
 // the same flag through the same predicate and refuses the gate first,
 // so this leg is the catch for the one race the gate cannot close — a
 // brake pulled between the gate's read and the apply — and leg one of
@@ -305,27 +305,31 @@ func (d *Dispatcher) delegatedPauseRefusal() string {
 
 // delegationPausedNow is the brake's one line of truth: whether the
 // emergency brake holds right now (FR-019), read under the mutex the
-// pull and the restart-load write it under. Both of the brake's readers
-// go through it — ShouldDelegate's first leg, which makes every
-// delegated kind behave as non-delegated while it holds, and
-// delegatedPauseRefusal, the ApplyGuard's first leg, which refuses the
-// applies that raced past the gate — so the gate and the guard can never
-// disagree about whether delegation is running. The caller holds no
+// pull and the restart-load write it under. Both of the brake's
+// decision readers go through it — shouldDelegate's first leg, which
+// makes every delegated kind behave as non-delegated while it holds,
+// and delegatedPauseRefusal, the ApplyGuard's first leg, which refuses
+// the applies that raced past the gate — so the gate and the guard can
+// never disagree about whether delegation is running. The hub's
+// snapshot read (DelegationPaused) reads the same flag under the same
+// mutex directly, so all three answer one flag. The caller holds no
 // locks.
 func (d *Dispatcher) delegationPausedNow() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.delegationPaused
+	return d.delegation.paused
 }
 
 // DelegationPaused is the hub's read of the brake (specs/259,
 // FR-019/024): whether the emergency brake holds right now — the same
-// flag delegationPausedNow reads, the gate's and the guard's one line
-// of truth — so the snapshot publishes exactly what the applies run
-// under. A follower answers its own flag, which only its owner's acts
-// move. The caller holds no locks.
+// flag, under the same mutex, that delegationPausedNow reads for the
+// gate and the guard — so the snapshot publishes exactly what the
+// applies run under. A follower answers its own flag, which only its
+// owner's acts move. The caller holds no locks.
 func (d *Dispatcher) DelegationPaused() bool {
-	return d.delegationPausedNow()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.delegation.paused
 }
 
 // factsChangedReason is the refusal a moved-facts apply carries
@@ -381,7 +385,7 @@ const dailyCapReason = "daily cap reached (5 delegated applies per repo per day)
 // the ApplyGuard that runs after the facts re-check holds (FR-014) and
 // before anything moves: the repo's DailyCounter against the local
 // calendar day the injected Clock reads, counted in the zone
-// TzLoader.Load resolved, so the day rolls over at the owner's local
+// tzLoader.Load resolved, so the day rolls over at the owner's local
 // midnight (research.md R-08). The sixth delegated apply for the same
 // repo on the same day refuses and the case waits for the owner (spec
 // US4 #2); a counter from another day counts as zero, so the next day
@@ -396,7 +400,7 @@ const dailyCapReason = "daily cap reached (5 delegated applies per repo per day)
 func (d *Dispatcher) delegatedDailyCapRefusal(repo string) string {
 	day := delegationDayKey(d.windowClock().Now(), d.delegationZone())
 	d.mu.Lock()
-	counter := d.delegationDaily[repo]
+	counter := d.delegation.daily[repo]
 	d.mu.Unlock()
 	return dailyCapRefusal(counter, day)
 }
@@ -448,7 +452,7 @@ const caseCapReason = "case already applied for these facts (one apply per case 
 func (d *Dispatcher) delegatedCaseCapRefusal(caseID string, facts CaseFacts) string {
 	candidate := facts.fingerprint()
 	d.mu.Lock()
-	last := d.delegationStamps[caseID]
+	last := d.delegation.stamps[caseID]
 	d.mu.Unlock()
 	if last == candidate {
 		return caseCapReason
@@ -491,8 +495,8 @@ func (d *Dispatcher) delegatedCaseCapRefusal(caseID string, facts CaseFacts) str
 // reads — windowClock, never the wall — so the day a tick counts and
 // the day the cap compares are one and the same.
 func (d *Dispatcher) applyDelegated(repo, caseID string, proposalFacts CaseFacts, apply func() error) (refusal string, err error) {
-	d.delegationApplyMu.Lock()
-	defer d.delegationApplyMu.Unlock()
+	d.delegation.applyMu.Lock()
+	defer d.delegation.applyMu.Unlock()
 	if refusal = d.delegatedPauseRefusal(); refusal != "" {
 		return refusal, nil
 	}
@@ -598,8 +602,8 @@ func (d *Dispatcher) recheckWindowFacts(w ObjectionWindow) string {
 // a successful apply is a warning, never an undo (SC-012). Act mode and
 // the owner's own applies never reach this seam.
 func (d *Dispatcher) applyDelegatedWindow(w ObjectionWindow, apply func() error) (refusal string, err error) {
-	d.delegationApplyMu.Lock()
-	defer d.delegationApplyMu.Unlock()
+	d.delegation.applyMu.Lock()
+	defer d.delegation.applyMu.Unlock()
 	if refusal = d.delegatedPauseRefusal(); refusal != "" {
 		return refusal, nil
 	}

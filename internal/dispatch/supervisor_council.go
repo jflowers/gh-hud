@@ -126,7 +126,7 @@ const (
 // before asking anyone (spec US2 #4: the case waits) — and a kind this
 // build does not know fails closed the same way, so a verdict minted
 // elsewhere can never spend authority the owner never granted.
-// ShouldDelegate stacks the IsDelegable opt-in and the choice match on
+// shouldDelegate stacks the IsDelegable opt-in and the choice match on
 // this leg, so every wiring that asks it — runCase's apply gate,
 // runReleaseCase's wrap-up hand-off — reads one rule instead of
 // re-deriving it per site.

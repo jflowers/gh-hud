@@ -48,11 +48,11 @@ func TestDelegationStatePaths_JoinNeverConcatenate(t *testing.T) {
 
 // delegationTestZone is the fixed zone the delegated-apply tests count
 // days in: a pinned zone keeps the day key off the machine a test runs
-// on (constitution VI) — the same discipline TzLoader's own tests hold —
+// on (constitution VI) — the same discipline tzLoader's own tests hold —
 // and gives the rollover case a midnight to cross on purpose.
-func delegationTestZone() (TzLoader, *time.Location) {
+func delegationTestZone() (tzLoader, *time.Location) {
 	zone := time.FixedZone("delegation-test", -5*3600)
-	return TzLoader{
+	return tzLoader{
 		Local:           func() *time.Location { return zone },
 		LocaltimeExists: func() bool { return true },
 	}, zone
@@ -61,8 +61,8 @@ func delegationTestZone() (TzLoader, *time.Location) {
 // recordLedger drives recordDelegatedApplyLocked the way both apply
 // paths do — under d.mu, with the zone pinned — so a unit case reads as
 // one line.
-func recordLedger(d *Dispatcher, tz TzLoader, repo, caseID string, facts CaseFacts, now time.Time) error {
-	d.delegationTz = tz
+func recordLedger(d *Dispatcher, tz tzLoader, repo, caseID string, facts CaseFacts, now time.Time) error {
+	d.delegation.tz = tz
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.recordDelegatedApplyLocked(repo, caseID, facts, now)
@@ -356,7 +356,7 @@ func TestLoadDelegationState_BootsFromTheOwnersLedgers(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2.mu.Lock()
-	daily, stamps := maps.Clone(d2.delegationDaily), maps.Clone(d2.delegationStamps)
+	daily, stamps := maps.Clone(d2.delegation.daily), maps.Clone(d2.delegation.stamps)
 	d2.mu.Unlock()
 	if want := map[string]DailyCounter{"acme/r": {Day: "2026-12-30", Count: 2}}; !maps.Equal(daily, want) {
 		t.Errorf("daily = %v, want %v: a restart keeps the day's count", daily, want)
@@ -391,7 +391,7 @@ func TestDelegationState_SurvivesTheRestartWhole(t *testing.T) {
 	// The order a day of delegation would leave behind: the window
 	// opens while delegation runs, an applied decision ticks the day,
 	// then the owner pulls the brake — the window freezes but stays.
-	d1.delegationClock = fixedClock{now: opened}
+	d1.delegation.clock = fixedClock{now: opened}
 	w, ok := d1.openObjectionWindow("acme/app#7",
 		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
 		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
@@ -402,7 +402,7 @@ func TestDelegationState_SurvivesTheRestartWhole(t *testing.T) {
 	if err := recordLedger(d1, tz, "acme/app", "shared_failure|acme/app|OSV", facts, pulled); err != nil {
 		t.Fatalf("record: %v", err)
 	}
-	d1.delegationClock = fixedClock{now: pulled}
+	d1.delegation.clock = fixedClock{now: pulled}
 	if err := d1.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
@@ -416,9 +416,9 @@ func TestDelegationState_SurvivesTheRestartWhole(t *testing.T) {
 	}
 	defer d2.Close()
 	d2.mu.Lock()
-	daily, stamps := maps.Clone(d2.delegationDaily), maps.Clone(d2.delegationStamps)
-	booted := slices.Clone(d2.objectionWindows)
-	paused, pausedAt := d2.delegationPaused, d2.delegationPausedAt
+	daily, stamps := maps.Clone(d2.delegation.daily), maps.Clone(d2.delegation.stamps)
+	booted := slices.Clone(d2.delegation.windows)
+	paused, pausedAt := d2.delegation.paused, d2.delegation.pausedAt
 	d2.mu.Unlock()
 	if want := map[string]DailyCounter{"acme/app": {Day: "2026-12-30", Count: 1}}; !maps.Equal(daily, want) {
 		t.Errorf("daily = %v, want %v: the restart keeps the day's count", daily, want)
@@ -470,8 +470,8 @@ func TestLoadDelegationState_UnreadableStateWarnsAndStartsFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.mu.Lock()
-	daily, stamps := maps.Clone(d.delegationDaily), maps.Clone(d.delegationStamps)
-	windows := slices.Clone(d.objectionWindows)
+	daily, stamps := maps.Clone(d.delegation.daily), maps.Clone(d.delegation.stamps)
+	windows := slices.Clone(d.delegation.windows)
 	d.mu.Unlock()
 	if len(daily) != 0 || len(stamps) != 0 {
 		t.Errorf("ledgers = %v/%v, want both empty: an unreadable ledger counts from nothing", daily, stamps)
@@ -516,7 +516,7 @@ func TestRecordDelegatedApply_AFailedPersistStillTicksAndReports(t *testing.T) {
 		"shared_failure|acme/r|OSV": CaseFacts{}.fingerprint(),
 	})
 	d.mu.Lock()
-	count := d.delegationDaily["acme/r"].Count
+	count := d.delegation.daily["acme/r"].Count
 	d.mu.Unlock()
 	if count != 1 {
 		t.Errorf("count = %d, want 1: the apply happened, so the memory keeps its tick", count)
@@ -556,8 +556,8 @@ func windowDispatcher(t *testing.T, dir string, at time.Time) *Dispatcher {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	d.delegationClock = fixedClock{now: at}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.clock = fixedClock{now: at}
 	return d
 }
 
@@ -639,7 +639,7 @@ func TestObjectionWindowPersist_EveryMutationRewritesTheFile(t *testing.T) {
 		// A tick hours past the brake: the freeze banks the counted
 		// hours at the brake's instant — the evening hour plus the
 		// morning's 08:00→09:00, 2h of 4 — and the count stands there.
-		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)}
+		d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)}
 		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 			t.Fatalf("lines = %q, want none: 2h of 4 banked", msgs)
 		}
@@ -656,20 +656,20 @@ func TestObjectionWindowPersist_EveryMutationRewritesTheFile(t *testing.T) {
 		if err := d.PauseDelegation(); err != nil {
 			t.Fatalf("pause: %v", err)
 		}
-		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
+		d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)}
 		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 			t.Fatalf("lines = %q, want none while frozen", msgs)
 		}
 		// The owner's resume (FR-021) through ResumeDelegation itself:
 		// the flag lifts and the lift is stamped.
 		lifted := time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)
-		d.delegationClock = fixedClock{now: lifted}
+		d.delegation.clock = fixedClock{now: lifted}
 		if err := d.ResumeDelegation(); err != nil {
 			t.Fatalf("resume: %v", err)
 		}
 		// 14:00: the bank (2h) plus [13:00, 14:00) — 3h of 4, still
 		// quiet, and the thaw is what the registry now holds.
-		d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
+		d.delegation.clock = fixedClock{now: time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)}
 		if msgs := d.EvaluateObjectionWindows(); len(msgs) != 0 {
 			t.Fatalf("lines = %q, want none: 3h of 4 counted", msgs)
 		}
@@ -698,7 +698,7 @@ func TestObjectionWindowPersist_SurvivesTheRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d1.delegationClock = fixedClock{now: opened}
+	d1.delegation.clock = fixedClock{now: opened}
 	w, ok := d1.openObjectionWindow("acme/app#7",
 		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
 		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
@@ -714,7 +714,7 @@ func TestObjectionWindowPersist_SurvivesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2.mu.Lock()
-	booted := slices.Clone(d2.objectionWindows)
+	booted := slices.Clone(d2.delegation.windows)
 	d2.mu.Unlock()
 	if !slices.Equal(booted, []ObjectionWindow{w}) {
 		t.Fatalf("the restarted hub holds %+v, want the window it loaded whole: %+v", booted, w)
@@ -723,7 +723,7 @@ func TestObjectionWindowPersist_SurvivesTheRestart(t *testing.T) {
 	// The booted window is live: its exits still answer, and the
 	// owner's object reaches the file with the act recorded.
 	at := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
-	d2.delegationClock = fixedClock{now: at}
+	d2.delegation.clock = fixedClock{now: at}
 	if err := d2.ObjectObjectionWindow(w.ID, "jflowers"); err != nil {
 		t.Fatalf("object %s after the restart: %v", w.ID, err)
 	}
@@ -740,7 +740,7 @@ func TestObjectionWindowPersist_SurvivesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d3.mu.Lock()
-	bootedAgain := slices.Clone(d3.objectionWindows)
+	bootedAgain := slices.Clone(d3.delegation.windows)
 	d3.mu.Unlock()
 	if !slices.Equal(bootedAgain, []ObjectionWindow{want}) {
 		t.Errorf("the second restart holds %+v, want the objected window whole: %+v", bootedAgain, want)
@@ -763,8 +763,8 @@ func TestObjectionWindowPersist_FailedWriteWarnsAndKeepsTheAct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
-	d.delegationClock = fixedClock{now: at}
+	d.delegation.tz = tzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+	d.delegation.clock = fixedClock{now: at}
 	w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
 	// A directory where the windows file would be makes its write fail
 	// (the rename lands on a directory) — the same blockage the counters
@@ -805,7 +805,7 @@ func TestObjectionWindowPersist_FollowerNeverWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	follower.delegationClock = fixedClock{now: opened}
+	follower.delegation.clock = fixedClock{now: opened}
 	w, ok := follower.openObjectionWindow("acme/app#7",
 		&epic.Plan{ID: "1a2b3c4d", Nodes: []epic.Node{{Ref: "acme/app#1"}}},
 		CouncilVerdict{Kind: councilVerdictAgreed, Choice: councilPlanChoiceApprove})
@@ -813,7 +813,7 @@ func TestObjectionWindowPersist_FollowerNeverWrites(t *testing.T) {
 		t.Fatal("openObjectionWindow = _, false, want the follower's own window registered in memory")
 	}
 	follower.mu.Lock()
-	registry := slices.Clone(follower.objectionWindows)
+	registry := slices.Clone(follower.delegation.windows)
 	follower.mu.Unlock()
 	if !slices.Equal(registry, []ObjectionWindow{w}) {
 		t.Errorf("the follower's registry = %+v, want the window it opened", registry)
@@ -864,7 +864,7 @@ func TestPauseDelegation_WritesTheBrakeDurable(t *testing.T) {
 	t.Run("a pull writes {paused, at} whole", func(t *testing.T) {
 		pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 		d := newTestDispatcher(t, "refuse")
-		d.delegationClock = fixedClock{now: pulled}
+		d.delegation.clock = fixedClock{now: pulled}
 		if refusal := d.delegatedPauseRefusal(); refusal != "" {
 			t.Fatalf("refusal before the pull = %q, want none", refusal)
 		}
@@ -881,11 +881,11 @@ func TestPauseDelegation_WritesTheBrakeDurable(t *testing.T) {
 		first := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 		second := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 		d := newTestDispatcher(t, "refuse")
-		d.delegationClock = fixedClock{now: first}
+		d.delegation.clock = fixedClock{now: first}
 		if err := d.PauseDelegation(); err != nil {
 			t.Fatalf("pause: %v", err)
 		}
-		d.delegationClock = fixedClock{now: second}
+		d.delegation.clock = fixedClock{now: second}
 		if err := d.PauseDelegation(); err != nil {
 			t.Fatalf("pause again: %v", err)
 		}
@@ -909,7 +909,7 @@ func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d1.delegationClock = fixedClock{now: pulled}
+	d1.delegation.clock = fixedClock{now: pulled}
 	if err := d1.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
@@ -923,7 +923,7 @@ func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2.mu.Lock()
-	paused, at := d2.delegationPaused, d2.delegationPausedAt
+	paused, at := d2.delegation.paused, d2.delegation.pausedAt
 	d2.mu.Unlock()
 	if !paused || !at.Equal(pulled) {
 		t.Fatalf("the restarted hub = paused:%t at:%v, want the brake held at %v", paused, at, pulled)
@@ -944,7 +944,7 @@ func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d3.mu.Lock()
-	paused = d3.delegationPaused
+	paused = d3.delegation.paused
 	d3.mu.Unlock()
 	if paused {
 		t.Error("paused = true over {paused:false}, want the record's word: only a paused record holds the brake")
@@ -962,7 +962,7 @@ func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
 func TestPauseDelegation_AFailedWriteStillSetsTheBrakeAndReports(t *testing.T) {
 	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	d := newTestDispatcher(t, "refuse")
-	d.delegationClock = fixedClock{now: pulled}
+	d.delegation.clock = fixedClock{now: pulled}
 	// A directory where the pause file would be makes its write fail (the
 	// rename lands on a directory) — the same blockage the counters and
 	// windows failure tests use.
@@ -1002,12 +1002,12 @@ func TestPauseDelegation_FollowerNeverPauses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	follower.delegationClock = fixedClock{now: pulled}
+	follower.delegation.clock = fixedClock{now: pulled}
 	if err := follower.PauseDelegation(); !errors.Is(err, errFollower) {
 		t.Fatalf("pause = %v, want errFollower: a follower never pulls the owner's brake", err)
 	}
 	follower.mu.Lock()
-	paused := follower.delegationPaused
+	paused := follower.delegation.paused
 	follower.mu.Unlock()
 	if paused {
 		t.Error("the follower's flag = true, want none: a refused pull sets nothing")
@@ -1030,14 +1030,14 @@ func TestResumeDelegation_LiftsTheBrakeDurable(t *testing.T) {
 		pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 		lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 		d := newTestDispatcher(t, "refuse")
-		d.delegationClock = fixedClock{now: pulled}
+		d.delegation.clock = fixedClock{now: pulled}
 		if err := d.PauseDelegation(); err != nil {
 			t.Fatalf("pause: %v", err)
 		}
 		if refusal := d.delegatedPauseRefusal(); refusal != delegationPausedReason {
 			t.Fatalf("refusal after the pull = %q, want %q", refusal, delegationPausedReason)
 		}
-		d.delegationClock = fixedClock{now: lifted}
+		d.delegation.clock = fixedClock{now: lifted}
 		if err := d.ResumeDelegation(); err != nil {
 			t.Fatalf("resume: %v", err)
 		}
@@ -1051,11 +1051,11 @@ func TestResumeDelegation_LiftsTheBrakeDurable(t *testing.T) {
 		first := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 		second := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
 		d := newTestDispatcher(t, "refuse")
-		d.delegationClock = fixedClock{now: first}
+		d.delegation.clock = fixedClock{now: first}
 		if err := d.ResumeDelegation(); err != nil {
 			t.Fatalf("resume: %v", err)
 		}
-		d.delegationClock = fixedClock{now: second}
+		d.delegation.clock = fixedClock{now: second}
 		if err := d.ResumeDelegation(); err != nil {
 			t.Fatalf("resume again: %v", err)
 		}
@@ -1079,11 +1079,11 @@ func TestResumeDelegation_SurvivesTheRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d1.delegationClock = fixedClock{now: pulled}
+	d1.delegation.clock = fixedClock{now: pulled}
 	if err := d1.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-	d1.delegationClock = fixedClock{now: lifted}
+	d1.delegation.clock = fixedClock{now: lifted}
 	if err := d1.ResumeDelegation(); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
@@ -1097,7 +1097,7 @@ func TestResumeDelegation_SurvivesTheRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2.mu.Lock()
-	paused, at := d2.delegationPaused, d2.delegationPausedAt
+	paused, at := d2.delegation.paused, d2.delegation.pausedAt
 	d2.mu.Unlock()
 	if paused || !at.Equal(lifted) {
 		t.Fatalf("the restarted hub = paused:%t at:%v, want resumed at %v", paused, at, lifted)
@@ -1119,7 +1119,7 @@ func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
 	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
 	d := newTestDispatcher(t, "refuse")
-	d.delegationClock = fixedClock{now: pulled}
+	d.delegation.clock = fixedClock{now: pulled}
 	if err := d.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
@@ -1133,7 +1133,7 @@ func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
 	if err := os.Mkdir(delegationPausePath(d.opts.StateDir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d.delegationClock = fixedClock{now: lifted}
+	d.delegation.clock = fixedClock{now: lifted}
 	err := d.ResumeDelegation()
 	if err == nil {
 		t.Fatalf("resume = nil, want the write to fail")
@@ -1164,7 +1164,7 @@ func TestResumeDelegation_FollowerNeverResumes(t *testing.T) {
 		t.Fatal("the first dispatcher does not own dispatch")
 	}
 	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	owner.delegationClock = fixedClock{now: pulled}
+	owner.delegation.clock = fixedClock{now: pulled}
 	if err := owner.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
@@ -1174,12 +1174,12 @@ func TestResumeDelegation_FollowerNeverResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	follower.delegationClock = fixedClock{now: lifted}
+	follower.delegation.clock = fixedClock{now: lifted}
 	if err := follower.ResumeDelegation(); !errors.Is(err, errFollower) {
 		t.Fatalf("resume = %v, want errFollower: a follower never lifts the owner's brake", err)
 	}
 	follower.mu.Lock()
-	paused := follower.delegationPaused
+	paused := follower.delegation.paused
 	follower.mu.Unlock()
 	if !paused {
 		t.Error("the follower's flag = false, want held: a refused resume clears nothing")
@@ -1256,7 +1256,7 @@ func TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead(t *testing.T
 	t.Run("a first run over no file starts unpaused, quietly", func(t *testing.T) {
 		d, logs := newOver(t, t.TempDir())
 		d.mu.Lock()
-		paused := d.delegationPaused
+		paused := d.delegation.paused
 		d.mu.Unlock()
 		if paused {
 			t.Error("paused = true over no file, want a first run unpaused")
@@ -1275,7 +1275,7 @@ func TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead(t *testing.T
 		}
 		d, logs := newOver(t, dir)
 		d.mu.Lock()
-		paused, at := d.delegationPaused, d.delegationPausedAt
+		paused, at := d.delegation.paused, d.delegation.pausedAt
 		d.mu.Unlock()
 		if paused {
 			t.Error("paused = true over {paused:false}, want the record's word")
@@ -1295,7 +1295,7 @@ func TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead(t *testing.T
 		}
 		d, logs := newOver(t, dir)
 		d.mu.Lock()
-		paused := d.delegationPaused
+		paused := d.delegation.paused
 		d.mu.Unlock()
 		if !paused {
 			t.Error("paused = false over an unparsable record, want the brake held")
@@ -1315,7 +1315,7 @@ func TestLoadDelegationState_TheBrakeHoldsWhenItsRecordCannotBeRead(t *testing.T
 		}
 		d, logs := newOver(t, dir)
 		d.mu.Lock()
-		paused := d.delegationPaused
+		paused := d.delegation.paused
 		d.mu.Unlock()
 		if !paused {
 			t.Error("paused = false over an unreadable record, want the brake held")

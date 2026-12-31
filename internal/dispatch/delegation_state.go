@@ -127,7 +127,7 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 		if err := json.Unmarshal(data, &counters); err != nil {
 			d.logger()("dispatch: %s doesn't parse, so the daily cap counts from zero: %v", delegationCountersName, err)
 		} else {
-			d.delegationDaily = counters
+			d.delegation.daily = counters
 		}
 	}
 	if data, err := os.ReadFile(delegationCasesPath(d.o().StateDir)); err != nil {
@@ -139,20 +139,20 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 		if err := json.Unmarshal(data, &stamps); err != nil {
 			d.logger()("dispatch: %s doesn't parse, so every case may apply once more: %v", delegationCasesName, err)
 		} else {
-			d.delegationStamps = stamps
+			d.delegation.stamps = stamps
 		}
 	}
 	if data, err := os.ReadFile(delegationPausePath(d.o().StateDir)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			d.delegationPaused = true
+			d.delegation.paused = true
 			d.logger()("dispatch: %s couldn't be read, so delegation stays paused: %v", delegationPauseName, err)
 		}
 	} else if pause, err := parseDelegationPause(data); err != nil {
-		d.delegationPaused = true
+		d.delegation.paused = true
 		d.logger()("dispatch: %s doesn't parse, so delegation stays paused until the owner resumes: %v", delegationPauseName, err)
 	} else {
-		d.delegationPaused = pause.Paused
-		d.delegationPausedAt = pause.At
+		d.delegation.paused = pause.Paused
+		d.delegation.pausedAt = pause.At
 	}
 	if data, err := os.ReadFile(delegationWindowsPath(d.o().StateDir)); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -163,7 +163,7 @@ func (d *Dispatcher) loadDelegationStateLocked() {
 		if err := json.Unmarshal(data, &windows); err != nil {
 			d.logger()("dispatch: %s doesn't parse, so the objection windows start from none: %v", delegationWindowsName, err)
 		} else {
-			d.objectionWindows = windows
+			d.delegation.windows = windows
 		}
 	}
 }
@@ -241,8 +241,8 @@ func (d *Dispatcher) PauseDelegation() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.delegationPaused = true
-	d.delegationPausedAt = d.windowClock().Now()
+	d.delegation.paused = true
+	d.delegation.pausedAt = d.windowClock().Now()
 	return d.saveDelegationPauseLocked()
 }
 
@@ -275,8 +275,8 @@ func (d *Dispatcher) ResumeDelegation() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.delegationPaused = false
-	d.delegationPausedAt = d.windowClock().Now()
+	d.delegation.paused = false
+	d.delegation.pausedAt = d.windowClock().Now()
 	return d.saveDelegationPauseLocked()
 }
 
@@ -306,10 +306,10 @@ func (d *Dispatcher) recordDelegatedApplyLocked(repo, caseID string, facts CaseF
 		return nil
 	}
 	day := delegationDayKey(now, d.delegationZone())
-	if d.delegationDaily == nil {
-		d.delegationDaily = map[string]DailyCounter{}
+	if d.delegation.daily == nil {
+		d.delegation.daily = map[string]DailyCounter{}
 	}
-	counter := d.delegationDaily[repo]
+	counter := d.delegation.daily[repo]
 	if counter.Day != day {
 		// A day the counter isn't counting for — yesterday's, or a
 		// first apply with no counter yet — starts the count at zero
@@ -317,11 +317,11 @@ func (d *Dispatcher) recordDelegatedApplyLocked(repo, caseID string, facts CaseF
 		counter = DailyCounter{Day: day}
 	}
 	counter.Count++
-	d.delegationDaily[repo] = counter
-	if d.delegationStamps == nil {
-		d.delegationStamps = map[string]Fingerprint{}
+	d.delegation.daily[repo] = counter
+	if d.delegation.stamps == nil {
+		d.delegation.stamps = map[string]Fingerprint{}
 	}
-	d.delegationStamps[caseID] = facts.fingerprint()
+	d.delegation.stamps[caseID] = facts.fingerprint()
 	return errors.Join(
 		d.saveDelegationCountersLocked(),
 		d.saveDelegationStampsLocked(),
@@ -335,7 +335,7 @@ func (d *Dispatcher) recordDelegatedApplyLocked(repo, caseID string, facts CaseF
 // state-file call site, and an operator must learn why a restart would
 // lose the count (SC-012). Caller holds d.mu.
 func (d *Dispatcher) saveDelegationCountersLocked() error {
-	data, err := json.MarshalIndent(d.delegationDaily, "", "  ")
+	data, err := json.MarshalIndent(d.delegation.daily, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", delegationCountersName, err)
 	}
@@ -349,7 +349,7 @@ func (d *Dispatcher) saveDelegationCountersLocked() error {
 // whole through atomicfile (FR-023), cause preserved like the counters
 // above. Caller holds d.mu.
 func (d *Dispatcher) saveDelegationStampsLocked() error {
-	data, err := json.MarshalIndent(d.delegationStamps, "", "  ")
+	data, err := json.MarshalIndent(d.delegation.stamps, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", delegationCasesName, err)
 	}
@@ -366,7 +366,7 @@ func (d *Dispatcher) saveDelegationStampsLocked() error {
 // governs the running hub until a restart loses what the file never got
 // (SC-012). Caller holds d.mu.
 func (d *Dispatcher) saveDelegationPauseLocked() error {
-	rec := delegationPauseRecord{Paused: d.delegationPaused, At: d.delegationPausedAt}
+	rec := delegationPauseRecord{Paused: d.delegation.paused, At: d.delegation.pausedAt}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", delegationPauseName, err)
@@ -381,7 +381,7 @@ func (d *Dispatcher) saveDelegationPauseLocked() error {
 // atomicfile (FR-023), cause preserved like the ledgers above. Caller
 // holds d.mu.
 func (d *Dispatcher) saveDelegationWindowsLocked() error {
-	data, err := json.MarshalIndent(d.objectionWindows, "", "  ")
+	data, err := json.MarshalIndent(d.delegation.windows, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", delegationWindowsName, err)
 	}

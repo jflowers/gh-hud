@@ -690,7 +690,7 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 	// while the owner delegates nothing (actModeGoverns); a non-empty
 	// delegate list governs instead — act mode is ignored (R-02) — and
 	// a delegated link_fix applies on the agreement alone when the
-	// council agreed for that choice (ShouldDelegate, FR-006), bounded
+	// council agreed for that choice (shouldDelegate, FR-006), bounded
 	// at the apply below by the facts re-check (FR-014). A
 	// dissent, a failed reviewer or a short council waits for the owner
 	// carrying the sanitized one-line summary. A council that never met
@@ -707,7 +707,7 @@ func (d *Dispatcher) runCase(c Case, brief string) {
 			Options: []string{string(DecideLinkFix), string(DecideEscalate)},
 		}); convened {
 			p.CouncilVerdict = &verdict
-			delegated = dec.Kind == DecideLinkFix && d.ShouldDelegate(string(DecideLinkFix), verdict.Kind, verdict.Choice)
+			delegated = dec.Kind == DecideLinkFix && d.shouldDelegate(string(DecideLinkFix), verdict.Kind, verdict.Choice)
 			apply = (verdict.Kind == councilVerdictAgreed && act) || delegated
 		}
 	}

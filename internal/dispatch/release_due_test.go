@@ -677,7 +677,7 @@ func delegatedReleaseSetup(t *testing.T, delegateList []string, run func(context
 // blinded reviewers pick wrap_up, the proposal files as release proposals
 // always do, and the council's agreement opens the wrap-up epic through
 // the owner's own path — settled as the council's apply in the durable
-// log. Delete the convene, the ShouldDelegate gate, the WrapUpRelease
+// log. Delete the convene, the shouldDelegate gate, the WrapUpRelease
 // hand-off or the settlement capture and a check fails.
 func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 	f := &fakeSupervisor{answers: [][]byte{
@@ -690,7 +690,7 @@ func TestRunReleaseCase_DelegatedWrapUpOpensTheEpic(t *testing.T) {
 	// record writes is the one this test computes — never the machine's
 	// (constitution VI).
 	tz, zone := delegationTestZone()
-	d.delegationTz = tz
+	d.delegation.tz = tz
 	d.runReleaseCase(c, rc)
 
 	// The proposal: applied as release proposals always file, carrying
@@ -906,8 +906,8 @@ func TestRunReleaseCase_DelegatedWrapUpRefusesWhenDailyCapSpent(t *testing.T) {
 	// and the five seeds land on that same day.
 	tz, zone := delegationTestZone()
 	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
 	seed := CaseFacts{}
 	stamps := map[string]Fingerprint{}
 	for i := 0; i < delegationDailyCap; i++ {
@@ -980,8 +980,8 @@ func TestRunReleaseCase_DelegatedWrapUpRefusesWhenSameFactsAlreadyApplied(t *tes
 	// US4 #3).
 	tz, zone := delegationTestZone()
 	noon := time.Date(2026, 6, 15, 12, 0, 0, 0, zone)
-	d.delegationTz = tz
-	d.delegationClock = fixedClock{now: noon}
+	d.delegation.tz = tz
+	d.delegation.clock = fixedClock{now: noon}
 	if err := recordLedger(d, tz, "acme/tool", c.ID, releaseCaseFacts(rc), noon); err != nil {
 		t.Fatalf("seed the case's own settlement: %v", err)
 	}
