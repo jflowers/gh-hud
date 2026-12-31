@@ -1372,31 +1372,168 @@ func TestApproveObjectionWindow_AppliesThePlanAtOnce(t *testing.T) {
 	if e0.Applied != nil && !e0.Applied.Decided.Equal(at) {
 		t.Errorf("applied decided at %s, want the clock's %s", e0.Applied.Decided, at)
 	}
+	// The apply spends the ledgers every delegated apply spends (FR-015,
+	// FR-016, FR-026): the repo's daily counter ticks to one on the
+	// clock's day, and the window's case — windowCaseID, the same
+	// identity the settlement above logged — takes the facts' stamp.
+	d.mu.Lock()
+	daily := d.delegationDaily[w.Repo]
+	stamp, stamped := d.delegationStamps[windowCaseID(w)]
+	d.mu.Unlock()
+	if daily.Day != "2026-12-31" || daily.Count != 1 {
+		t.Errorf("daily counter = %+v, want the repo's first spend on 2026-12-31", daily)
+	}
+	if !stamped || stamp != windowFacts(w).fingerprint() {
+		t.Errorf("stamp = %q (found %t), want the window's facts fingerprint %q", stamp, stamped, windowFacts(w).fingerprint())
+	}
 }
 
 // TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen holds the
-// approve's fail-closed half: the apply is ApproveEpic's own, and a
-// guard that refuses — here a plan that changed underneath the window —
-// settles nothing. The window stays open with no decision recorded, the
-// epic stays unapproved and the log stays empty, so the owner can
-// reread, retry or object; nothing half-applied.
+// approve's fail-closed half: the apply runs the same ApplyGuard
+// sequence every delegated apply runs, and a guard that refuses settles
+// nothing — the window stays open with no decision recorded, the epic
+// stays unapproved, the ledgers stay unspent and the log stays empty,
+// so the owner can reread, retry or object; nothing half-applied. Two
+// refusers pin the two layers the apply passes through: a plan that
+// changed underneath the window, which the guard's facts re-check
+// refuses (recheckWindowFacts, the leg the spec pins the vocabulary
+// of), and a stale plan the re-check cannot see — the plan hash still
+// matches, but the epic's read no longer vouches for it — which
+// ApproveEpic's own guard refuses inside the guarded apply, the race
+// catch the re-check cannot close.
 func TestApproveObjectionWindow_FailsClosedLeavesTheWindowOpen(t *testing.T) {
-	d := newTestDispatcher(t, "refuse")
-	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
-	w := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, d *Dispatcher) ObjectionWindow
+		want  string
+	}{
+		{
+			name: "facts changed",
+			setup: func(t *testing.T, d *Dispatcher) ObjectionWindow {
+				return withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
+			},
+			want: factsChangedReason,
+		},
+		{
+			name: "stale plan",
+			setup: func(t *testing.T, d *Dispatcher) ObjectionWindow {
+				w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				if i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == w.EpicRef }); i >= 0 {
+					d.epics[i].Plan.Stale = true
+				}
+				return w
+			},
+			want: "changed since its plan was read",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
+			w := tc.setup(t, d)
 
-	err := d.ApproveObjectionWindow(w.ID, "owner")
-	if err == nil || !strings.Contains(err.Error(), "plan changed") {
-		t.Fatalf("approve over a changed plan: %v, want the refusal", err)
+			err := d.ApproveObjectionWindow(w.ID, "owner")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("refused approve: %v, want the refusal naming %q", err, tc.want)
+			}
+			if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" {
+				t.Errorf("window = %+v, want still open with no decision", got)
+			}
+			if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+				t.Errorf("the refused approve applied anyway: %+v", e)
+			}
+			d.mu.Lock()
+			daily, stamped := d.delegationDaily, d.delegationStamps
+			d.mu.Unlock()
+			if len(daily) != 0 || len(stamped) != 0 {
+				t.Errorf("the refused approve spent the ledgers: daily = %v, stamps = %v", daily, stamped)
+			}
+			if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+				t.Errorf("the refused approve settled something: %+v", entries)
+			}
+		})
 	}
-	if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" {
-		t.Errorf("window = %+v, want still open with no decision", got)
-	}
-	if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
-		t.Errorf("the refused approve applied anyway: %+v", e)
-	}
-	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
-		t.Errorf("the refused approve settled something: %+v", entries)
+}
+
+// TestApproveObjectionWindow_TheCapsRefuseTheApply pins FR-015 and
+// FR-016 for the window's exit: a window's apply is a delegated apply
+// like any other — it spends the per-repo daily counter and the
+// per-case stamp — so it also refuses under the same caps. A repo
+// whose day is spent refuses the window's apply with the daily-cap
+// reason, and a case that already applied for exactly these facts —
+// the stamp the window's facts fold to, under the window's case id —
+// refuses with the case-cap reason; each refusal settles nothing: the
+// window stays open, the epic stays unapproved and the ledgers the
+// seeds held stand exactly as they were.
+func TestApproveObjectionWindow_TheCapsRefuseTheApply(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		seed  func(t *testing.T, d *Dispatcher, w ObjectionWindow)
+		want  string
+		check func(t *testing.T, d *Dispatcher, w ObjectionWindow)
+	}{
+		{
+			name: "daily cap",
+			seed: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				d.delegationDaily = map[string]DailyCounter{w.Repo: {Day: "2026-12-31", Count: delegationDailyCap}}
+			},
+			want: dailyCapReason,
+			check: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				if got := d.delegationDaily[w.Repo]; got.Day != "2026-12-31" || got.Count != delegationDailyCap {
+					t.Errorf("daily counter = %+v, want the spent one untouched", got)
+				}
+				if len(d.delegationStamps) != 0 {
+					t.Errorf("the refused apply stamped the cases: %v", d.delegationStamps)
+				}
+			},
+		},
+		{
+			name: "case cap",
+			seed: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				d.delegationStamps = map[string]Fingerprint{windowCaseID(w): windowFacts(w).fingerprint()}
+			},
+			want: caseCapReason,
+			check: func(t *testing.T, d *Dispatcher, w ObjectionWindow) {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				if got, ok := d.delegationStamps[windowCaseID(w)]; !ok || got != windowFacts(w).fingerprint() {
+					t.Errorf("stamp = %q (found %t), want the seeded one untouched", got, ok)
+				}
+				if len(d.delegationDaily) != 0 {
+					t.Errorf("the refused apply ticked the daily counters: %v", d.delegationDaily)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestDispatcher(t, "refuse")
+			d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
+			d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 9, 15, 0, 0, time.UTC)}
+			w := withWindowAndEpic(d, WindowStateOpen, "1a2b3c4d")
+			tc.seed(t, d, w)
+
+			err := d.ApproveObjectionWindow(w.ID, "owner")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("capped approve: %v, want the refusal naming %q", err, tc.want)
+			}
+			if got, _ := windowInStore(d, w.ID); got.State != WindowStateOpen || got.Decision != "" {
+				t.Errorf("window = %+v, want still open with no decision", got)
+			}
+			if e, _ := epicInStore(d, w.EpicRef); e.Approved != nil {
+				t.Errorf("the capped approve applied anyway: %+v", e)
+			}
+			if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+				t.Errorf("the capped approve settled something: %+v", entries)
+			}
+			tc.check(t, d, w)
+		})
 	}
 }
 
@@ -1631,6 +1768,20 @@ func TestEvaluateObjectionWindows_AppliesTheElapsedPlan(t *testing.T) {
 	if e0.Applied != nil && !e0.Applied.Decided.Equal(at) {
 		t.Errorf("applied decided at %s, want the clock's %s", e0.Applied.Decided, at)
 	}
+	// The elapse spends the ledgers every delegated apply spends (FR-015,
+	// FR-016, FR-026): the repo's daily counter ticks to one on the
+	// clock's day, and the window's case — windowCaseID, the same
+	// identity the settlement above logged — takes the facts' stamp.
+	d.mu.Lock()
+	daily := d.delegationDaily[w.Repo]
+	stamp, stamped := d.delegationStamps[windowCaseID(w)]
+	d.mu.Unlock()
+	if daily.Day != "2026-12-31" || daily.Count != 1 {
+		t.Errorf("daily counter = %+v, want the repo's first spend on 2026-12-31", daily)
+	}
+	if !stamped || stamp != windowFacts(w).fingerprint() {
+		t.Errorf("stamp = %q (found %t), want the window's facts fingerprint %q", stamp, stamped, windowFacts(w).fingerprint())
+	}
 }
 
 // TestEvaluateObjectionWindows_UnelapsedWindowKeepsCounting pins the
@@ -1690,20 +1841,22 @@ func TestEvaluateObjectionWindows_SettledWindowsNeverApply(t *testing.T) {
 }
 
 // TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen holds the
-// tick's fail-closed half: the apply is ApproveEpic's own — here over a
-// plan that changed underneath the window — and a guard that refuses
-// settles nothing. The window stays open with no decision recorded, the
-// epic stays unapproved and the log stays empty; the tick answers the
-// refusal so the owner can reread, object, or let the next refresh try
-// again — which it does, the count standing met: the retry is the
-// evaluation's own, one line per refresh until someone answers.
+// tick's fail-closed half: the apply runs the same ApplyGuard sequence
+// every delegated apply runs — here over a plan that changed underneath
+// the window, which the guard's facts re-check refuses
+// (recheckWindowFacts) — and a guard that refuses settles nothing. The
+// window stays open with no decision recorded, the epic stays
+// unapproved and the log stays empty; the tick answers the refusal so
+// the owner can reread, object, or let the next refresh try again —
+// which it does, the count standing met: the retry is the evaluation's
+// own, one line per refresh until someone answers.
 func TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
 	d.delegationClock = fixedClock{now: time.Date(2026, 12, 31, 11, 0, 0, 0, time.UTC)}
 	w := withWindowAndEpic(d, WindowStateOpen, "deadbeef") // the plan changed underneath
 
-	wantLine := "objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: acme/app#7's plan changed (now deadbeef): look at it again"
+	wantLine := "objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: " + factsChangedReason
 	for tick := 1; tick <= 2; tick++ {
 		if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, []string{wantLine}) {
 			t.Fatalf("tick %d lines = %q, want the one refusal", tick, msgs)
@@ -1722,10 +1875,11 @@ func TestEvaluateObjectionWindows_FailsClosedLeavesTheWindowOpen(t *testing.T) {
 
 // TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk pins the
 // walk's independence: each window evaluates on its own, so a window
-// whose apply refuses — the plan changed underneath it — cannot hold the
-// ones behind it. The registry order puts the refused window first, so a
-// walk that returned on the refusal instead of continuing would leave
-// the second window's plan unapplied and its line unsaid.
+// whose apply refuses — the guard's facts re-check, over a plan that
+// changed underneath it — cannot hold the ones behind it. The registry
+// order puts the refused window first, so a walk that returned on the
+// refusal instead of continuing would leave the second window's plan
+// unapplied and its line unsaid.
 func TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk(t *testing.T) {
 	d := newTestDispatcher(t, "refuse")
 	d.delegationTz = TzLoader{Local: func() *time.Location { return time.UTC }, LocaltimeExists: func() bool { return true }}
@@ -1755,7 +1909,7 @@ func TestEvaluateObjectionWindows_OneRefusalDoesNotStopTheWalk(t *testing.T) {
 	d.mu.Unlock()
 
 	want := []string{
-		"objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: acme/app#7's plan changed (now deadbeef): look at it again",
+		"objection window epicPlan|acme/app|1a2b3c4d elapsed with no objection but its apply was refused: " + factsChangedReason,
 		"applied acme/app#8's plan f00dcafe: objection window epicPlan|acme/app|f00dcafe elapsed with no objection",
 	}
 	if msgs := d.EvaluateObjectionWindows(); !slices.Equal(msgs, want) {
