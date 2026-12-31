@@ -738,3 +738,56 @@ func TestAlertObjectionWindowWire(t *testing.T) {
 		t.Errorf("back = %+v, want ref %q text %q", back.Alert, e.Alert.Ref, e.Alert.Text)
 	}
 }
+
+// The delegation state the snapshot carries survives the trip to the
+// apps and back (specs/259, FR-024, T046): the brake that holds beside
+// the open window it froze — banked count, freeze instant and the
+// fallback flag whole — so a client says the brake holds and shows the
+// hold without another ask. The hub vouches the brake outright, so the
+// empty snapshot's wire carries it present-and-false — a running hub
+// that knows the brake — and no windows at all.
+func TestDelegationStateRoundTrip(t *testing.T) {
+	frozen := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	w := dispatch.ObjectionWindow{
+		ID: "epicPlan|acme/app|1a2b3c4d", EpicRef: "acme/app#7", Repo: "acme/app", PlanHash: "1a2b3c4d",
+		OpenedAt:        time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC),
+		CountedDuration: 4 * time.Hour,
+		State:           dispatch.WindowStateOpen,
+		TZFallbackUTC:   true,
+		BankedCount:     90 * time.Minute,
+		FrozenAt:        &frozen,
+	}
+	s := hub.Snapshot{ObjectionWindows: []dispatch.ObjectionWindow{w}, DelegationPaused: true}
+	p := SnapshotToPB(s)
+	if p.DelegationPause == nil || !p.GetDelegationPause() {
+		t.Fatalf("brake on the wire = %v, want vouched true", p.DelegationPause)
+	}
+	wire := p.GetObjectionWindows()
+	if len(wire) != 1 || wire[0].GetId() != w.ID || wire[0].GetState() != string(w.State) ||
+		wire[0].GetFrozenAt() == nil || !wire[0].GetFrozenAt().AsTime().Equal(frozen) ||
+		wire[0].GetBankedCount() == nil || wire[0].GetBankedCount().AsDuration() != w.BankedCount ||
+		!wire[0].GetTzFallbackUtc() {
+		t.Fatalf("window on the wire = %+v, want the hold whole", wire)
+	}
+	back := SnapshotFromPB(p)
+	if !back.DelegationPaused {
+		t.Error("brake came back lifted, want held")
+	}
+	if d := diff(reflect.ValueOf([]dispatch.ObjectionWindow{w}), reflect.ValueOf(back.ObjectionWindows), "ObjectionWindows"); d != "" {
+		t.Errorf("windows did not survive the wire: %s", d)
+	}
+
+	// The empty snapshot's wire vouches the brake false — present, never
+	// absent, is what a hub that knows the brake says — and carries no
+	// windows.
+	empty := SnapshotToPB(hub.Snapshot{})
+	if empty.DelegationPause == nil || empty.GetDelegationPause() {
+		t.Fatalf("brake on the empty wire = %v, want vouched false", empty.DelegationPause)
+	}
+	if windows := empty.GetObjectionWindows(); len(windows) != 0 {
+		t.Errorf("windows on the empty wire = %v, want none", windows)
+	}
+	if back := SnapshotFromPB(empty); back.DelegationPaused || back.ObjectionWindows != nil {
+		t.Errorf("empty came back paused:%t windows:%v, want running with no holds", back.DelegationPaused, back.ObjectionWindows)
+	}
+}
