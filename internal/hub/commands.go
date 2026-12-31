@@ -565,10 +565,11 @@ func (h *Hub) epicCmd(f func(Dispatcher) error) error {
 // handler's gate (Caller), and a call from inside the hub's own process
 // is named for what it is (CallerLocal) — and the hub publishes after,
 // because an approve sets an epic's plan in motion. The window itself
-// is not in the snapshot yet; the epic's half is what publishing shows.
-// The handlers hand the act's dispatcher half in through the closure,
-// having resolved the dispatcher themselves (disp's nil-check inlined,
-// see disp) so each act's body reads the hub's wiring directly.
+// rides the snapshot now (FR-024: ObjectionWindows), an act's settle
+// taking it out of the open list; the epic's half is what publishing
+// shows. The handlers hand the act's dispatcher half in through the
+// closure, having resolved the dispatcher themselves (disp's nil-check
+// inlined, see disp) so each act's body reads the hub's wiring directly.
 func (h *Hub) windowCmd(ctx context.Context, f func(who string) error) error {
 	who := Caller(ctx)
 	if who == "" {
@@ -608,10 +609,11 @@ func (h *Hub) ObjectObjectionWindow(ctx context.Context, id string) error {
 // PauseDelegation is FR-019's emergency brake: the owner act that stops
 // all delegation at once. Thin by design (AP-002) — the dispatcher owns
 // the flag, the record, the guards and the window's freeze; the hub owns
-// the publish, uniform with every act that moves dispatch state, though
-// the brake is not in the snapshot yet — T046 adds that field, FR-024
-// keeping proto changes additive. The context rides unused: no actor
-// names the pull, the record keeping only {paused, at}.
+// the publish, uniform with every act that moves dispatch state, and
+// the brake rides the snapshot the publish carries now (FR-024's
+// DelegationPause, T046), the proto change kept additive. The context
+// rides unused: no actor names the pull, the record keeping only
+// {paused, at}.
 func (h *Hub) PauseDelegation(_ context.Context) error {
 	d := h.opts.Dispatcher
 	if d == nil {
@@ -628,9 +630,10 @@ func (h *Hub) PauseDelegation(_ context.Context) error {
 // that ends the pause PauseDelegation set. Thin by design (AP-002) — the
 // dispatcher owns the flag, the record, the guards and the window's thaw;
 // the hub owns the publish, uniform with every act that moves dispatch
-// state, though the brake is not in the snapshot yet — T046 adds that
-// field, FR-024 keeping proto changes additive. The context rides unused:
-// no actor names the lift, the record keeping only {paused, at}.
+// state, and the brake rides the snapshot the publish carries now
+// (FR-024's DelegationPause, T046), the proto change kept additive. The
+// context rides unused: no actor names the lift, the record keeping only
+// {paused, at}.
 func (h *Hub) ResumeDelegation(_ context.Context) error {
 	d := h.opts.Dispatcher
 	if d == nil {
