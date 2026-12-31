@@ -477,6 +477,53 @@ jobs:
             } >> "$GITHUB_ENV"
           } || true
           echo "dispatch-opencode: pinned opencode $VERSION ready at $BINDIR (tarball $TARBALL)"
+      # The confinement tests in the package below fail closed without the
+      # pinned v2 binary: v2PinnedBinary resolves GH_HUD_OPENCODE_V2_BINARY
+      # and aborts the run when it finds nothing. The step above stages this
+      # leg's matrix pin as OPENCODE_BIN — a v1 leg stages no v2 binary at
+      # all, and the v2 leg's pin is the same artifact under the matrix
+      # contract — so both legs also stage the confinement pin, exactly as
+      # the test job does: verify-extract-verify against the version and
+      # both SHA256s the pin records, with the pin's hash as the cache key,
+      # so a bumped pin re-downloads once and a stale cache entry cannot
+      # pass.
+      - name: Restore the pinned opencode v2 tarball
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/opencode-v2-tarball
+          key: opencode-v2-${{ hashFiles('internal/dispatch/testdata/pin-v2-confinement.json') }}
+      - name: Stage the pinned opencode v2 binary
+        env:
+          PIN: internal/dispatch/testdata/pin-v2-confinement.json
+          TARBALL_DIR: ${{ runner.temp }}/opencode-v2-tarball
+          BIN_DIR: ${{ runner.temp }}/opencode-v2-pin
+        run: |
+          version=$(jq -er '.version' "$PIN")
+          want_tarball=$(jq -er '.tarball_checksum' "$PIN")
+          want_binary=$(jq -er '.checksum' "$PIN")
+          mkdir -p "$TARBALL_DIR" "$BIN_DIR"
+          tarball="$TARBALL_DIR/opencode-linux-x64.tar.gz"
+          # The restore above puts the tarball here on a cache hit; only
+          # a miss downloads (~130MB).
+          if [ ! -f "$tarball" ]; then
+            # Bound the download like v2supply.go bounds its copy
+            # (maxV2BinarySize): anything past 350MiB cannot be the pin.
+            curl -fsSL --retry 3 --max-filesize 367001600 -o "$tarball" \
+              "https://github.com/anomalyco/opencode/releases/download/v${version}/opencode-linux-x64.tar.gz"
+          fi
+          got=$(sha256sum "$tarball" | cut -d' ' -f1)
+          if [ "$got" != "$want_tarball" ]; then
+            echo "::error::opencode v${version} tarball checksum mismatch: expected $want_tarball, got $got"
+            exit 1
+          fi
+          tar -xzf "$tarball" -C "$BIN_DIR"
+          chmod 0700 "$BIN_DIR/opencode"
+          got=$(sha256sum "$BIN_DIR/opencode" | cut -d' ' -f1)
+          if [ "$got" != "$want_binary" ]; then
+            echo "::error::opencode v${version} binary checksum mismatch: expected $want_binary, got $got"
+            exit 1
+          fi
+          echo "GH_HUD_OPENCODE_V2_BINARY=$BIN_DIR/opencode" >> "$GITHUB_ENV"
       # The whole package, not a -run filter: every test that spawns opencode
       # is wired to this leg's pinned binary through OPENCODE_BIN (task 4.x),
       # so this is the phase-4 checkpoint verbatim — go test -race -shuffle=on
