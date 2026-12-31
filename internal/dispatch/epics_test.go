@@ -94,6 +94,17 @@ func issueNode(title, state string, openPRs ...int) map[string]any {
 const epicBody = `Phase 1: #101 and #102. Phase 2, after #101 merges: #103.
 Related: #104. Also acme/lib#5.`
 
+// gatelessPlanAnswer is the pinned plan answer with the gate taken out:
+// every piece is done or ready, so the plan a delegated council agrees
+// over passes planGateless (FR-008) and its window may open.
+const gatelessPlanAnswer = `{"nodes": [
+	{"ref": "acme/app#101", "phase": "Phase 1"},
+	{"ref": "acme/app#102", "phase": "Phase 1"},
+	{"ref": "acme/app#103", "phase": "Phase 2", "after": ["acme/app#101"]},
+	{"ref": "acme/lib#5", "phase": "Phase 2"}],
+	"rules": ["Never weaken a guard."],
+	"skipped": [{"ref": "acme/app#104", "why": "related"}]}`
+
 const planAnswer = `{"nodes": [
 	{"ref": "acme/app#101", "phase": "Phase 1"},
 	{"ref": "acme/app#102", "phase": "Phase 1"},
@@ -221,6 +232,137 @@ func TestEpicEnrollReadApprove(t *testing.T) {
 
 	if err := d.DropEpic(ref); err != nil || len(d.Epics()) != 0 {
 		t.Errorf("drop: %v %v", err, d.Epics())
+	}
+}
+
+// TestReadEpic_DelegatedPlanOpensTheObjectionWindow pins the epic_plan
+// wiring end to end (259 US3 #5, FR-007..011): a fresh read of an
+// enrolled epic whose plan is gateless, over a repo the owner delegated
+// epic_plan for, convenes the council through the real read path — the
+// planner answers first, the two reviewers pop the queue behind it —
+// and an agreement for approve opens the objection window: the record
+// in the registry holds the epic, the repo and the plan hash it read,
+// the owner learns it opened through the notification, and the epic is
+// still planned — the window is the hold, and nothing applied (FR-010:
+// a council-agreed epic_plan never applies at once). Delete the convene
+// or the open and the notification this waits on never fires.
+func TestReadEpic_DelegatedPlanOpensTheObjectionWindow(t *testing.T) {
+	d, _, f := epicSetup(t, planJSON(gatelessPlanAnswer),
+		answer(map[string]any{"choice": "approve", "reason": "the plan is sound", "evidence": []string{"issue:101"}}),
+		answer(map[string]any{"choice": "approve", "reason": "the pieces are ready", "evidence": []string{"issue:102"}}),
+	)
+	// The delegation opts go live the way a config reload makes them:
+	// SetOptions is the production path that re-derives the convene
+	// allowlist, so the wiring meets the same list a reload leaves. The
+	// supervisor model is a third vendor, so the two-vendor council is
+	// diverse enough to convene.
+	next := d.o()
+	next.Supervisor.Model = "anthropic/claude-sonnet-4"
+	next.Supervisor.Council = councilTwoVendors()
+	next.Supervisor.Delegate = []string{delegatedKindEpicPlan}
+	next.Supervisor.EpicPlanRepos = []string{"acme/app"}
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegation opts", restart)
+	}
+	notified := make(chan ObjectionWindow, 1)
+	d.SetObjectionWindowNotifier(func(w ObjectionWindow) error {
+		notified <- w
+		return nil
+	})
+
+	ref, err := d.EnrollEpic("https://github.com/acme/app/issues/100")
+	if err != nil || ref != "acme/app#100" {
+		t.Fatalf("enroll: %q %v", ref, err)
+	}
+	e := read(t, d, ref)
+	if e.State != epic.StatePlanned || e.Plan == nil {
+		t.Fatalf("epic = %+v, want the plan read and planned", e)
+	}
+	var w ObjectionWindow
+	select {
+	case w = <-notified:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the window never opened: the convene or the open is missing")
+	}
+	if want := objectionWindowID("acme/app", e.Plan.ID); w.ID != want {
+		t.Errorf("window id = %q, want %q", w.ID, want)
+	}
+	if w.EpicRef != ref || w.Repo != "acme/app" || w.PlanHash != e.Plan.ID || w.State != WindowStateOpen {
+		t.Errorf("window = %+v, want the open hold over %s's plan %s", w, ref, e.Plan.ID)
+	}
+	if got, ok := windowInStore(d, w.ID); !ok || got.State != WindowStateOpen {
+		t.Errorf("registry window = %+v (found %t), want the open hold registered", got, ok)
+	}
+	if fresh, _ := epicInStore(d, ref); fresh.State != epic.StatePlanned || fresh.Approved != nil {
+		t.Errorf("epic = %+v, want still planned: the window is the hold, nothing applied", fresh)
+	}
+	if entries := decisionLogEntries(t, d.opts.StateDir); len(entries) != 0 {
+		t.Errorf("the open settled something: %+v", entries)
+	}
+	// The planner's run plus one per reviewer: the two reviewer runs
+	// answer on the council's models and weigh the plan alone, never the
+	// planner's brief.
+	calls := f.calls()
+	if len(calls) != 3 {
+		t.Fatalf("the dispatcher made %d runs, want the planner's plus one per reviewer (3): %+v", len(calls), calls)
+	}
+	byModel := map[string]supervisorSpec{}
+	for _, c := range calls[1:] {
+		byModel[c.Model] = c
+	}
+	for _, model := range []string{"openai/gpt-4o", "deepseek/deepseek-chat"} {
+		spec, ok := byModel[model]
+		if !ok {
+			t.Fatalf("the %s reviewer never ran; specs: %+v", model, calls)
+		}
+		// The plan body alone, never the planner's brief: the steps and
+		// the rules the answer carried, not the epic the planner read.
+		if !strings.Contains(spec.Prompt, `ref: "acme/app#102"`) || !strings.Contains(spec.Prompt, "Never weaken a guard.") ||
+			strings.Contains(spec.Prompt, "# Read the epic") {
+			t.Errorf("the %s reviewer's prompt does not hold the plan alone; prompt:\n%s", model, spec.Prompt)
+		}
+	}
+}
+
+// TestReadEpic_NonDelegatedPlanConvenesNothing pins the wiring's other
+// half: an owner who delegates nothing keeps today's owner-decides
+// behavior. The read runs the planner alone — no reviewer is asked, so
+// no reviewer run lands in the fake's record — and no window opens and
+// no notification fires; the plan waits for the owner exactly as it did
+// before delegation existed. epicWork drains before the asserts read,
+// so a convene that wrongly ran would have left its reviewer runs
+// behind by then.
+func TestReadEpic_NonDelegatedPlanConvenesNothing(t *testing.T) {
+	d, _, f := epicSetup(t, planJSON(gatelessPlanAnswer))
+	notified := make(chan ObjectionWindow, 1)
+	d.SetObjectionWindowNotifier(func(w ObjectionWindow) error {
+		notified <- w
+		return nil
+	})
+
+	ref, err := d.EnrollEpic("https://github.com/acme/app/issues/100")
+	if err != nil || ref != "acme/app#100" {
+		t.Fatalf("enroll: %q %v", ref, err)
+	}
+	e := read(t, d, ref)
+	d.epicWork.Wait() // the convene, were it wrongly wired, runs in the read's goroutine
+
+	if calls := f.calls(); len(calls) != 1 {
+		t.Fatalf("the dispatcher made %d runs, want the planner's alone (1): %+v", len(calls), calls)
+	}
+	d.mu.Lock()
+	windows := len(d.objectionWindows)
+	d.mu.Unlock()
+	if windows != 0 {
+		t.Errorf("the registry holds %d windows, want none", windows)
+	}
+	select {
+	case w := <-notified:
+		t.Errorf("a window opened: %+v", w)
+	default:
+	}
+	if e.State != epic.StatePlanned || e.Plan == nil {
+		t.Errorf("epic = %+v, want the plan read and waiting for the owner", e)
 	}
 }
 

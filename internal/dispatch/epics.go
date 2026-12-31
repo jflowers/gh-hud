@@ -621,10 +621,19 @@ func (d *Dispatcher) readEpic(ref string) {
 	plan, iss, log, err := d.planEpic(ctx, ref, prev)
 
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	// 259 US3 #5: the delegation gate reads under the mutex here, before
+	// the reading flag clears — the convene at the tail must not touch
+	// the options after the flag clears, because everything that waits
+	// on the read (the UI's polls, a test's next line) starts moving the
+	// moment it does. The gate is the pre-check that keeps a
+	// non-delegated config from burning reviewer runs; the live list
+	// still governs at the convene itself (conveneCouncil), so a reload
+	// between here and there fails closed.
+	delegatedEpicPlan := d.IsDelegable(delegatedKindEpicPlan)
 	delete(d.epicReading, ref)
 	i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == ref })
 	if i < 0 {
+		d.mu.Unlock()
 		return // dropped while reading
 	}
 	e := &d.epics[i]
@@ -647,6 +656,7 @@ func (d *Dispatcher) readEpic(ref string) {
 		e.State, e.Error = epic.StateError, err.Error()
 		d.epicNotes = append(d.epicNotes, fmt.Sprintf("epic %s: can't read it: %v", ref, clip(err.Error(), 160)))
 		d.saveEpicsLocked()
+		d.mu.Unlock()
 		return
 	}
 	d.clearSupervisorItemWaitLocked(supKindEpic, ref)
@@ -655,6 +665,48 @@ func (d *Dispatcher) readEpic(ref string) {
 	diff := d.reappraiseEpicLocked(e, ref, wasApproved, plan)
 	d.epicReadNoteLocked(ref, wasApproved, e, plan, diff)
 	d.saveEpicsLocked()
+	planned := e.State == epic.StatePlanned
+	d.mu.Unlock()
+
+	// 259 US3 #5: a fresh plan over a delegated epic_plan convenes the
+	// epic council before anything opens, the same blindness the case
+	// and release kinds run under: each reviewer weighs the plan alone —
+	// its steps and its rules, never the planner's reasoning — and
+	// answers from councilPlanChoices, approve beside escalate. The
+	// convene runs only when the read left the epic planned: an
+	// approved plan already got its owner's decision, and a
+	// re-agreement over it would be a second say over a settled
+	// question. Councils still convene while paused — the brake holds
+	// the apply, never the deliberation — and a paused agreement opens
+	// a window that freezes at the brake (FR-020): the window's exits
+	// are the delegated applies the ApplyGuard refuses while paused
+	// (FR-019), so nothing applies until the owner resumes. The kind
+	// must be delegated before any reviewer is asked (the gate
+	// read above), so a config that delegates nothing burns no reviewer
+	// runs here, and the council runs on its own deadline at the
+	// supervisor's timeout — a fresh context, never the read's, which is
+	// nearly spent — so reviewer timeouts derive from a budget that
+	// still has its whole window. An agreement the open guards pass — a
+	// gateless plan (FR-008), the repo in epic_plan_repos (FR-009),
+	// agreed for approve — opens the objection window (FR-010),
+	// notifying the owner it opened (FR-011); anything else opens
+	// nothing and the plan waits for the owner exactly as it does
+	// without delegation (fail closed).
+	if planned && delegatedEpicPlan {
+		timeout := time.Duration(d.o().Supervisor.TimeoutSecs) * time.Second
+		if timeout <= 0 {
+			timeout = 10 * time.Minute
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), timeout)
+		defer ccancel()
+		if verdict, convened := d.conveneCouncil(cctx, d.liveDelegableKinds(), councilConveneInput{
+			Kind:    supKindEpic,
+			Options: councilPlanChoices(),
+			Plan:    plan,
+		}); convened {
+			d.openObjectionWindow(ref, plan, verdict)
+		}
+	}
 }
 
 // reappraiseEpicLocked re-checks a freshly read plan against the one

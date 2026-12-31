@@ -302,7 +302,7 @@ func (d *Dispatcher) SetObjectionWindowNotifier(fn func(ObjectionWindow) error) 
 // takes the same stance: a persist that fails is a warning too, and the
 // window counts on — only a restart loses what the file never got
 // (SC-012).
-func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdict CouncilVerdict) (ObjectionWindow, bool) { //nolint:unparam // the epic_plan delegation wiring is the production caller this seam waits for; until it lands, the tests' shared acme/app fixture reads as one constant ref
+func (d *Dispatcher) openObjectionWindow(epicRef string, plan *epic.Plan, verdict CouncilVerdict) (ObjectionWindow, bool) {
 	repo, _, ok := epic.ParseRef(epicRef)
 	if !ok {
 		return ObjectionWindow{}, false
