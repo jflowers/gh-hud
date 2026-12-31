@@ -773,6 +773,7 @@ func (d *Dispatcher) resolveTUISession(r Record) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.tuiBusy, paneKey(r.Machine, r.PaneID))
+	d.clearSubagentGate(paneKey(r.Machine, r.PaneID))
 	if id == "" {
 		return
 	}

@@ -117,12 +117,17 @@ under [Unreleased] until a release tags them.
   (start-and-confine-agents-on-opencode-v2, epic #1105): a confinement
   probe runs the pinned v2 binary — the checksum is verified first and a
   mismatch refuses to execute, naming both checksums — and must watch the
-  primary agent, and a subagent it starts, get denied a path outside the
-  checkout, `..` traversal and a checkout symlink that resolves outside
-  included, while an in-checkout read still works; the probe also proves
-  the dispatch's instructions load through the exported config and that a
-  permissive config in the checkout cannot override the exported deny
-  rules. Confinement that cannot be set up refuses the dispatch before
+  primary agent, and a subagent it starts, get denied a direct path
+  outside the checkout, while an in-checkout read still works; the probe
+  also proves the dispatch's instructions load through the exported
+  config and that a permissive config in the checkout cannot override
+  the exported deny rules. `..` traversal and checkout symlinks that
+  resolve outside are proven against the same checksum-pinned binary by
+  the linux-gated live tests, and every dispatch carries them: the
+  exported deny-all denies traversal, the config file carries the
+  checkout's own symlink-escape deny rules, and a checkout that cannot
+  be scanned for them refuses the dispatch. Confinement that cannot be
+  set up refuses the dispatch before
   any pane starts, with a typed error carrying the probe's reason,
   redacted: no absolute host paths, home directories or hostnames —
   though the raw cause still reaches the hub log, so a failed probe
@@ -130,7 +135,16 @@ under [Unreleased] until a release tags them.
   way, where its pane line is built, and an opencode version probe
   that fails refuses the launch on every runner — the local runner and
   supervisor runs previously fell back to the v1 shape, which skipped
-  the confinement gate. The pin is
+  the confinement gate. The launch gates also probe the version fresh
+  on every dispatch — one `opencode --version` locally, one ssh round
+  trip remotely — instead of trusting the 5-minute session-read cache,
+  so a v1→v2 upgrade on a running hub changes the very next dispatch
+  instead of leaving a window where the v1 pane line skips the
+  confinement gate and the pin check against the now-v2 binary. The
+  proven-verdict cache is keyed by that freshly probed version as well,
+  so a binary swapped in at the same path inside its 5 minutes cannot
+  inherit the previous binary's Confined verdict: the pin check and the
+  probe run again. The pin is
   the v2.6.7 linux-x64 release build, so v2 dispatch
   runs only where the machine's opencode is exactly that binary. Each of
   v2's new tools — session, worktree, `opencode_api` and `execute` — gets
@@ -138,12 +152,13 @@ under [Unreleased] until a release tags them.
   four denied), and a tool without a recorded decision fails closed. The
   deny list and `OPENCODE_CONFIG_CONTENT`'s instructions ride one config
   file the hub writes outside the checkout (0600, untracked, never
-  logged) for dispatch panes and supervisor runs: the pane line greps it
+  logged) for dispatch panes: the pane line greps it
   for the deny-all needle and exports `OPENCODE_CONFIG` pointing at it —
   anything else refuses — so the checkout keeps no gh-hud config and
   cannot spoof the verification; `OPENCODE_CONFIG_DIR` carries over, and
   `OPENCODE_DISABLE_PROJECT_CONFIG` becomes
-  `OPENCODE_CONFIG_PROJECT_DISABLE`; v1 setup is unchanged. A v2 run
+  `OPENCODE_CONFIG_PROJECT_DISABLE` — supervisor runs included, which
+  carry those env vars and never the config file; v1 setup is unchanged. A v2 run
   counts as finished only when its subagents are (herdrdev/herdr#4511):
   an idle pane with a live background subagent stays live, and one that
   stops reporting is reaped after an orphan bound (default 30 minutes,
@@ -154,7 +169,10 @@ under [Unreleased] until a release tags them.
   does not run — and the interrupt carries the same 30-second bound the
   liveness read does, so a hung cancellation cannot wedge the reap; the
   gate's holds, read failures, expiry and failed interrupts are logged
-  with their reasons.
+  with their reasons. The gate's per-run state — the in-flight liveness
+  mark and the orphan clock — is deleted at every finish site like the
+  TUI busy mark it sits beside, so a hub that runs all day never
+  accumulates a stale gate entry per dispatch.
   - The pin has its own provenance file for this change,
     `internal/dispatch/testdata/pin-v2-confinement.json` — the v2 judging
     change keeps `pin.json` — recording the same opencode v2.6.7 release

@@ -32,6 +32,19 @@ func backdateVersion(d *Dispatcher, m Machine, v string) {
 	d.cacheMu.Unlock()
 }
 
+// seedFreshVersion caches v for m as of now — the entry a launch must
+// not trust (majorAtLaunch probes anyway), where backdateVersion fakes
+// the stale side instead. New creates no map, so it makes one like
+// storeVersionLocked does.
+func seedFreshVersion(d *Dispatcher, m Machine, v string) {
+	d.cacheMu.Lock()
+	if d.ocVersions == nil {
+		d.ocVersions = map[string]ocVersionEntry{}
+	}
+	d.ocVersions[ocKey(m)] = ocVersionEntry{v: v, at: time.Now()}
+	d.cacheMu.Unlock()
+}
+
 // TestVersionAtUse_SharedHostDistinguishesUsers is FR-001's shared
 // host: one machine, two principals, user A on v1 and user B on v2.
 // Each read must parse with its own user's major — never the other's —
@@ -267,6 +280,76 @@ func TestVersionAtUse_LocalProbesThroughInjectedBinary(t *testing.T) {
 	}
 	if v := d.opencodeVersion(local); v != "9.9.7" {
 		t.Errorf("opencodeVersion(local) = %q, want the injected binary's 9.9.7", v)
+	}
+}
+
+// TestMajorAtLaunchProbesFresh is the launch gate's half of the version
+// contract: the major is probed at the launch, never served from the TTL
+// cache, so a v1→v2 upgrade on a running hub changes the very next
+// dispatch rather than the first one after the TTL expires. The probe's
+// answer is cached, so display and session reads serve what the launch
+// just learned without probing again.
+func TestMajorAtLaunchProbesFresh(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	m := remoteM("lap1", 2)
+	// A fresh cached v1: majorFor would serve it; the launch must not.
+	seedFreshVersion(d, m, "1.14.2")
+	probes := 0
+	d.ocRemote = func(context.Context, Machine) (string, error) {
+		probes++
+		return "OPENCODE 2.6.7\n", nil
+	}
+	got, probed, err := d.majorAtLaunch(context.Background(), m)
+	if err != nil || got != 2 || probes != 1 {
+		t.Fatalf("majorAtLaunch = %d, %v after %d probes; want 2, nil, 1 — a fresh cache entry must not serve a launch", got, err, probes)
+	}
+	if probed != "2.6.7" {
+		t.Errorf("majorAtLaunch version = %q; want the probed %q — it keys the confinement verdict cache", probed, "2.6.7")
+	}
+	// The launch's answer is cached: the display read serves it without
+	// starting its own probe.
+	if v := d.opencodeVersion(m); v != "2.6.7" {
+		t.Errorf("opencodeVersion(m) = %q, want the probed %q cached for display reads", v, "2.6.7")
+	}
+}
+
+// TestMajorAtLaunchFailsClosed: every way a launch probe cannot name a
+// usable major refuses the launch (FR-007) — a failed probe wraps its
+// error and stores nothing, so the next launch asks again, and a probe
+// that runs but names no version fails closed naming the principal,
+// caching its empty answer the way versionAtUse does.
+func TestMajorAtLaunchFailsClosed(t *testing.T) {
+	d := newTestDispatcher(t, "refuse")
+	m := remoteM("lap1", 2)
+	probeErr := errors.New("ssh lap1: no route to host")
+	probes := 0
+	d.ocRemote = func(context.Context, Machine) (string, error) {
+		probes++
+		return "", probeErr
+	}
+	for launch := 1; launch <= 2; launch++ {
+		if _, _, err := d.majorAtLaunch(context.Background(), m); !errors.Is(err, probeErr) {
+			t.Fatalf("launch %d error = %v; want the probe error wrapped", launch, err)
+		}
+	}
+	if probes != 2 {
+		t.Errorf("probes = %d, want 2: a failed probe stores nothing, so each launch asks again", probes)
+	}
+	// A probe that runs but names no version refuses the launch naming
+	// the principal, and its empty answer is cached for the reads that
+	// follow.
+	d.ocRemote = func(context.Context, Machine) (string, error) {
+		return "OPENCODE \n", nil
+	}
+	_, _, err := d.majorAtLaunch(context.Background(), m)
+	if err == nil || !strings.Contains(err.Error(), "named no version") || !strings.Contains(err.Error(), "lap1") {
+		t.Fatalf("empty answer error = %v; want it to name the step and the machine", err)
+	}
+	d.cacheMu.Lock()
+	cached := d.ocVersions[ocKey(m)]
+	d.cacheMu.Unlock()
+	if cached.v != "" {
+		t.Errorf("cached answer = %q; want the empty answer cached for the reads that follow", cached.v)
 	}
 }
 

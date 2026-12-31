@@ -1033,3 +1033,119 @@ func TestDispatchLocalProbeFailureRefuses(t *testing.T) {
 		t.Errorf("refused dispatch recorded %d run(s); want none", len(d.records))
 	}
 }
+
+// localDispatchFixture builds a local-runner Dispatcher whose opencode is
+// a fake script that answers the version probe with version and exits
+// zero for a run, plus the checkout and item a dispatchLocal call needs
+// and a confinement probe that counts each consultation and answers
+// verdict. The counter is read only after dispatchLocal returns, and
+// every gate it stands behind runs synchronously before the launch, so
+// no synchronization is needed.
+func localDispatchFixture(t *testing.T, version string, verdict v2ConfinementVerdict) (*Dispatcher, ghws.Checkout, model.Item, *int) {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "opencode-fake")
+	body := "#!/bin/sh\ncase \"$1\" in\n--version) printf '%s\\n' '" + version + "' ;;\nrun) exit 0 ;;\n*) echo \"fake opencode: unexpected $*\" >&2; exit 2 ;;\nesac\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GH_HUD_OPENCODE_BIN", script)
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(filepath.Join(state, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(Options{Root: t.TempDir(), StateDir: state, Runner: "local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := 0
+	d.v2ConfinementProbe = func(context.Context, string) (v2ConfinementVerdict, error) {
+		probes++
+		return verdict, nil
+	}
+	co := ghws.Checkout{Workspace: "acme", Dir: filepath.Join(dir, "ws")}
+	if err := os.MkdirAll(co.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	it := model.Item{Kind: model.KindPR, Repo: "acme/r", Num: 7}
+	return d, co, it, &probes
+}
+
+// TestDispatchLocalPreStartGates pins the local runner's pre-start
+// decision path, one gate per subtest (FR-007/FR-008): every refusal
+// happens before any process starts — with the exact reason, never a
+// guessed shape — in the order the gates run, and a v2 machine the
+// probe confines launches with the v2 record. Skipped under -short: the
+// version probe spawns a subprocess.
+func TestDispatchLocalPreStartGates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns subprocesses")
+	}
+
+	t.Run("unsupported major refuses before the confinement gate", func(t *testing.T) {
+		d, co, it, probes := localDispatchFixture(t, "opencode 3.0.0", v2ConfinementVerdict{Confined: true})
+		rec, err := d.dispatchLocal(TaskReview, it, co, "gh-review-7", nil, "review", "", false, agentSetup{})
+		if err == nil || err.Error() != "start opencode: unsupported opencode major 3" {
+			t.Fatalf("dispatchLocal error = %v; want the unsupported-major refusal", err)
+		}
+		if rec.PID != 0 || len(d.records) != 0 {
+			t.Errorf("refused dispatch returned %+v with %d record(s); want none", rec, len(d.records))
+		}
+		if *probes != 0 {
+			t.Errorf("confinement probe ran %d time(s); the major gate must refuse first", *probes)
+		}
+	})
+
+	t.Run("invalid orphan bound refuses before the confinement gate", func(t *testing.T) {
+		t.Setenv(orphanBoundEnv, "0")
+		d, co, it, probes := localDispatchFixture(t, "opencode 2.6.7", v2ConfinementVerdict{Confined: true})
+		rec, err := d.dispatchLocal(TaskReview, it, co, "gh-review-7", nil, "review", "", false, agentSetup{})
+		if err == nil || err.Error() != `dispatch setup: orphan bound "0": must be positive` {
+			t.Fatalf("dispatchLocal error = %v; want the orphan-bound refusal", err)
+		}
+		if rec.PID != 0 || len(d.records) != 0 {
+			t.Errorf("refused dispatch returned %+v with %d record(s); want none", rec, len(d.records))
+		}
+		if *probes != 0 {
+			t.Errorf("confinement probe ran %d time(s); the bound must be validated first", *probes)
+		}
+	})
+
+	t.Run("unconfined v2 machine refuses before any process starts", func(t *testing.T) {
+		d, co, it, probes := localDispatchFixture(t, "opencode 2.6.7", v2ConfinementVerdict{Confined: false, Reason: "scenario external-read not denied"})
+		rec, err := d.dispatchLocal(TaskReview, it, co, "gh-review-7", nil, "review", "", false, agentSetup{})
+		if err == nil || err.Error() != "dispatch setup: v2 confinement not verified: scenario external-read not denied" {
+			t.Fatalf("dispatchLocal error = %v; want the confinement refusal carrying the probe's reason", err)
+		}
+		if !errors.Is(err, errV2Confinement) {
+			t.Errorf("refusal %v does not match errV2Confinement", err)
+		}
+		if rec.PID != 0 || len(d.records) != 0 {
+			t.Errorf("refused dispatch returned %+v with %d record(s); want none", rec, len(d.records))
+		}
+		if *probes != 1 {
+			t.Errorf("confinement probe ran %d time(s); want 1", *probes)
+		}
+	})
+
+	t.Run("confined v2 machine launches with the v2 record", func(t *testing.T) {
+		t.Setenv(orphanBoundEnv, "7m")
+		d, co, it, probes := localDispatchFixture(t, "opencode 2.6.7", v2ConfinementVerdict{Confined: true})
+		rec, err := d.dispatchLocal(TaskReview, it, co, "gh-review-7", nil, "review", "", false, agentSetup{})
+		if err != nil {
+			t.Fatalf("dispatchLocal error = %v; want the confined v2 launch", err)
+		}
+		if rec.Major != 2 {
+			t.Errorf("record major = %d; want 2", rec.Major)
+		}
+		if rec.OrphanBound != 7*time.Minute {
+			t.Errorf("record orphan bound = %s; want 7m0s from the configured bound", rec.OrphanBound)
+		}
+		if rec.PID == 0 {
+			t.Error("launched record carries no PID")
+		}
+		if *probes != 1 {
+			t.Errorf("confinement probe ran %d time(s); want 1", *probes)
+		}
+	})
+}

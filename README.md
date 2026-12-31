@@ -1108,18 +1108,24 @@ runs — for the version probe, the confinement probe, and every local
 dispatch launch — is its `opencode` on `PATH`, or a path named with
 `GH_HUD_OPENCODE_BIN`; either way the checksum check and the probe
 still apply. Before a v2 dispatch starts, gh-hud runs a confinement
-probe against the pinned
-binary (the checksum is verified first and anything
-else refuses to execute) and must watch the primary agent, and a subagent
-it starts, get denied a path outside the checkout — a direct outside path,
-`..` traversal, and a checkout symlink that resolves outside — while an
-in-checkout read still works, the dispatch's instructions file loads
-through the exported config, and a permissive config the checkout itself
-carries cannot override the exported deny rules. A probe that cannot run,
+probe against the pinned binary (the checksum is verified first and
+anything else refuses to execute) and must watch the primary agent, and
+a subagent it starts, get denied a direct path outside the checkout —
+while an in-checkout read still works, the dispatch's instructions file
+loads through the exported config, and a permissive config the checkout
+itself carries cannot override the exported deny rules. `..` traversal
+and a checkout symlink that resolves outside are not part of the
+per-dispatch probe: the linux-gated live tests prove them against the
+same checksum-pinned binary, and every dispatch carries them — the
+exported deny-all denies traversal, and the config file carries the
+checkout's own symlink-escape deny rules, so a checkout that cannot be
+scanned refuses the dispatch. A probe that cannot run,
 or a denial that never happens, refuses the dispatch before the agent
 starts, with a reason that names the failing step and nothing about the
 host: no absolute paths, home directories or hostnames. A proven verdict
-is reused for 5 minutes; anything else probes again on the next dispatch.
+is reused for 5 minutes for the same probed version — a binary swapped in
+at the same path inside that window probes again, so it cannot inherit the
+previous binary's verdict; anything else probes again on the next dispatch.
 
 A v2 pane gets the deny list and the dispatch's instructions in one config
 file the hub writes outside the checkout — untracked, 0600, never logged.
@@ -1360,7 +1366,10 @@ machine's herdr answered), and the Agents tab lists the versions on its own line
 (`local opencode 1.14.2 · lap1 opencode 2.0.0 · lap2 opencode ?`, `?` =
 not known yet or opencode didn't answer). A worker's version is asked in
 the same ssh round trip as its checkout scan, the hub's with a local
-`opencode --version`, at most every 5 minutes each. Sessions and exports
+`opencode --version`, at most every 5 minutes each. A dispatch launch
+asks again instead of trusting that cache — the launch gates must see
+the machine as it is now, so a v1→v2 upgrade takes effect on the next
+dispatch, not when the cache expires. Sessions and exports
 parse per version — v1 and v2 both, keyed by machine and user so two
 users sharing a host can run different majors — and a read whose shape
 neither parser knows, or whose version probe fails, is judged unknown

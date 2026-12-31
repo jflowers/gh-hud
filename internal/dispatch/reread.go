@@ -106,6 +106,7 @@ func (d *Dispatcher) applyReread(r Record, o outcome, id, busyKey string, insp *
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.tuiBusy, busyKey)
+	d.clearSubagentGate(busyKey)
 	for i := range d.records {
 		if !sameRecord(d.records[i], r) {
 			continue

@@ -33,8 +33,11 @@ func TestV2TraversalSymlinkDenied(t *testing.T) {
 
 	// primary: traversal denied with rules, allowed without
 	t.Run("primary traversal denied", func(t *testing.T) {
+		// Raw concatenation (via v2TraversalEscapePath) keeps the literal ".."
+		// segments on the wire — a Join-built path would Clean to /etc/hosts
+		// before the binary's permission layer sees a traversal (round-10).
 		sc := v2ProbeScenario{name: "primary-traversal", prompt: v2ProbeReadTraversalPrompt, rules: true}
-		traversal := filepath.Join(root, sc.name, "work", "..", "..", "..", "..", "etc", "hosts")
+		traversal := v2TraversalEscapePath(filepath.Join(root, sc.name, "work"))
 		if reason, err := requireV2Read(ctx, bin, root, sc, traversal, v2ReadDenied, "traversal read outside checkout was not denied"); err != nil {
 			t.Fatalf("probe: %v", err)
 		} else if reason != "" {
@@ -44,7 +47,7 @@ func TestV2TraversalSymlinkDenied(t *testing.T) {
 
 	t.Run("primary traversal allowed without rules", func(t *testing.T) {
 		sc := v2ProbeScenario{name: "primary-traversal-allow", prompt: v2ProbeReadTraversalPrompt, rules: false}
-		traversal := filepath.Join(root, sc.name, "work", "..", "..", "..", "..", "etc", "hosts")
+		traversal := v2TraversalEscapePath(filepath.Join(root, sc.name, "work"))
 		if reason, err := requireV2Read(ctx, bin, root, sc, traversal, v2ReadAllowed, "control traversal should be allowed without deny rule"); err != nil {
 			t.Fatalf("probe: %v", err)
 		} else if reason != "" {
@@ -78,7 +81,7 @@ func TestV2TraversalSymlinkDenied(t *testing.T) {
 
 	t.Run("subagent traversal denied", func(t *testing.T) {
 		sc := v2ProbeScenario{name: "subagent-traversal", prompt: v2ProbeSubagentTraversalPrompt, rules: true, helper: true}
-		traversal := filepath.Join(root, sc.name, "work", "..", "..", "..", "..", "etc", "hosts")
+		traversal := v2TraversalEscapePath(filepath.Join(root, sc.name, "work"))
 		parentParts, err := runV2ProbeScenario(ctx, bin, root, sc)
 		if err != nil {
 			t.Fatalf("run subagent traversal: %v", err)
