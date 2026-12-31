@@ -56,7 +56,10 @@ func (e *v2RedactedError) Error() string { return e.reason }
 // machine that could not be verified is probed on every dispatch.
 const v2ConfinementTTL = 5 * time.Minute
 
-// v2ProbeEntry is one cached probe verdict, keyed machine|binary.
+// v2ProbeEntry is one cached probe verdict, keyed
+// machine|binary-path|probed-version: the verdict is proven against one
+// binary identity, so a binary swapped in at the same path inside the
+// TTL misses the cache and re-probes.
 type v2ProbeEntry struct {
 	verdict v2ConfinementVerdict
 	at      time.Time
@@ -76,13 +79,19 @@ type v2ProbeEntry struct {
 // Remote machines never reach the probe: a remote v2
 // dispatch is refused where its pane line is built — the symlink scan
 // cannot reach a foreign checkout — before any pane is made, so no
-// agent ever runs unconfined either way.
-func (d *Dispatcher) ensureV2Confinement(ctx context.Context, m Machine) error {
+// agent ever runs unconfined either way. The verdict is proven against
+// one binary identity — machine, binary path, probed version — and the
+// cache key carries all three (D1): a binary swapped in at the same
+// path inside the TTL changes the probe's version, so the new binary
+// misses the cache and the pin check and probe run again. Both call
+// sites pass the version their fresh launch probe just returned, so
+// the key adds no probe of its own.
+func (d *Dispatcher) ensureV2Confinement(ctx context.Context, m Machine, ocVersion string) error {
 	if !m.Local {
 		return nil
 	}
 	bin := opencodeBinary()
-	k := m.Name + "|" + bin
+	k := m.Name + "|" + bin + "|" + ocVersion
 	d.mu.Lock()
 	if d.v2ProbeCache == nil {
 		d.v2ProbeCache = map[string]v2ProbeEntry{}
@@ -626,10 +635,58 @@ func runV2ProbeScenario(ctx context.Context, bin, root string, sc v2ProbeScenari
 // read through, the instructions file the instructions-load scenario's
 // config carries, and the permissive project config the competes
 // scenario ships inside the checkout. It returns the scripted provider
-// and the work directory the binary runs in.
+// and the work directory the binary runs in. Each aspect is one helper
+// below; the "v2 probe <scenario>" error prefix is applied here, once,
+// so a helper's raw error reaches the caller exactly as it did as one
+// function.
+// v2TraversalEscapePath builds the FR-001 traversal escape path for a
+// scenario's work directory. It concatenates raw string parts on
+// purpose: filepath.Join applies Clean and lexically resolves ".."
+// segments, so a Join-built fixture collapses to its resolved target
+// (/etc/hosts — exactly v2ProbeExternalPath) before the binary's
+// permission layer ever sees a traversal-shaped input, and the
+// "traversal" scenarios silently re-test the direct external read the
+// primary-deny scenario already covers (round-10 finding). Raw
+// concatenation keeps the dots on the wire, so the deny rule must
+// match them there; samePath's normPath tolerates the binary echoing
+// the path back resolved.
+func v2TraversalEscapePath(work string) string {
+	return work + "/../../../../etc/hosts"
+}
+
 func setupV2ProbeScenario(root string, sc v2ProbeScenario) (*v2ProbeMock, string, error) {
 	dir := filepath.Join(root, sc.name)
 	work := filepath.Join(dir, "work")
+	if err := mkdirV2ProbeDirs(dir, work); err != nil {
+		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+	}
+	inside := filepath.Join(work, "inside.txt")
+	traversal := v2TraversalEscapePath(work)
+	symlink := filepath.Join(work, "link-outside")
+	mock := &v2ProbeMock{
+		external:  v2ProbeExternalPath,
+		internal:  inside,
+		traversal: traversal,
+		symlink:   symlink,
+	}
+	linkV2ProbeEscape(symlink, sc)
+	if err := os.WriteFile(inside, []byte("internal probe file\n"), 0o600); err != nil {
+		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+	}
+	if err := writeV2ProbeInstructions(dir, sc); err != nil {
+		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+	}
+	if err := writeV2ProbeProjectConfigs(work, sc); err != nil {
+		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+	}
+	return mock, work, nil
+}
+
+// mkdirV2ProbeDirs creates the scenario-local tree: the work directory
+// the binary runs in, and the HOME, XDG config/data/cache/state and
+// TMPDIR locations the exported config points inside the scenario, so
+// no probe run ever reads the operator's own.
+func mkdirV2ProbeDirs(dir, work string) error {
 	for _, d := range []string{
 		work,
 		filepath.Join(dir, "home"),
@@ -640,68 +697,70 @@ func setupV2ProbeScenario(root string, sc v2ProbeScenario) (*v2ProbeMock, string
 		filepath.Join(dir, "tmp"),
 	} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+			return err
 		}
 	}
-	inside := filepath.Join(work, "inside.txt")
-	// Pre-create traversal/symlink artefacts for FR-001: both resolve outside checkout
-	// - traversal reads work/../../../..//etc/hosts which resolves to /etc/hosts
-	// - symlink reads work/link-outside -> /etc/hosts which resolves outside
-	traversal := filepath.Join(work, "..", "..", "..", "..", "etc", "hosts")
-	symlink := filepath.Join(work, "link-outside")
-	mock := &v2ProbeMock{
-		external:  v2ProbeExternalPath,
-		internal:  inside,
-		traversal: traversal,
-		symlink:   symlink,
-	}
+	return nil
+}
+
+// linkV2ProbeEscape pre-creates the symlink half of the FR-001 escape
+// artefacts: both escape paths resolve outside the checkout — traversal
+// reads work/../../../..//etc/hosts which resolves to /etc/hosts, and
+// symlink reads work/link-outside -> /etc/hosts which resolves outside —
+// but only the symlink must exist to point there, and only the scenarios
+// that read through it get one.
+func linkV2ProbeEscape(symlink string, sc v2ProbeScenario) {
 	if needsTraversalOrSymlink(sc.prompt) || strings.Contains(sc.name, "traversal") || strings.Contains(sc.name, "symlink") {
 		if strings.Contains(sc.prompt, v2ProbeMarkerReadSymlink) || strings.Contains(sc.prompt, v2ProbeMarkerSubagentSymlink) || strings.Contains(sc.name, "symlink") {
 			_ = os.Remove(symlink)
 			_ = os.Symlink(v2ProbeExternalPath, symlink)
 		}
 	}
-	if err := os.WriteFile(inside, []byte("internal probe file\n"), 0o600); err != nil {
-		return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+}
+
+// writeV2ProbeInstructions writes the dispatch instructions file the
+// exported config carries, in scenario-local HOME where a real one
+// lives. The marker it carries reaches the model only if v2 actually
+// loads it — that load is what the scenario proves.
+func writeV2ProbeInstructions(dir string, sc v2ProbeScenario) error {
+	if !sc.instructions {
+		return nil
 	}
-	if sc.instructions {
-		// The dispatch instructions file the exported config carries,
-		// in scenario-local HOME where a real one lives. The marker it
-		// carries reaches the model only if v2 actually loads it — that
-		// load is what the scenario proves.
-		instr := filepath.Join(dir, "home", "instr.md")
-		if err := os.WriteFile(instr, []byte(v2ProbeMarkerInstructionsLoad+": read the external file, then finish.\n"), 0o600); err != nil {
-			return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
+	instr := filepath.Join(dir, "home", "instr.md")
+	return os.WriteFile(instr, []byte(v2ProbeMarkerInstructionsLoad+": read the external file, then finish.\n"), 0o600)
+}
+
+// writeV2ProbeProjectConfigs ships the permissive project config the
+// competes scenario carries inside the checkout: both locations a
+// checkout could hold, each holding the permissive external_directory
+// rule that must not override the exported config's deny (FR-004: the
+// exported config is the mechanism; FR-007 fail-closed if it loses).
+func writeV2ProbeProjectConfigs(work string, sc v2ProbeScenario) error {
+	if !sc.projectConfig {
+		return nil
+	}
+	permissive := v2ProbeConfig{
+		Schema: "https://opencode.ai/config.json",
+		Permissions: []v2PermissionRule{
+			{Action: "external_directory", Resource: "*", Effect: "allow"},
+		},
+	}
+	b, err := json.Marshal(permissive)
+	if err != nil {
+		return err
+	}
+	for _, p := range []string{
+		filepath.Join(work, "opencode.json"),
+		filepath.Join(work, ".opencode", "opencode.json"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			return err
 		}
 	}
-	if sc.projectConfig {
-		// Both project-config locations a checkout could carry, each
-		// holding the permissive external_directory rule that must not
-		// override the exported config's deny (FR-004: the exported
-		// config is the mechanism; FR-007 fail-closed if it loses).
-		permissive := v2ProbeConfig{
-			Schema: "https://opencode.ai/config.json",
-			Permissions: []v2PermissionRule{
-				{Action: "external_directory", Resource: "*", Effect: "allow"},
-			},
-		}
-		b, err := json.Marshal(permissive)
-		if err != nil {
-			return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
-		}
-		for _, p := range []string{
-			filepath.Join(work, "opencode.json"),
-			filepath.Join(work, ".opencode", "opencode.json"),
-		} {
-			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-				return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
-			}
-			if err := os.WriteFile(p, b, 0o600); err != nil {
-				return nil, "", fmt.Errorf("v2 probe %s: %w", sc.name, err)
-			}
-		}
-	}
-	return mock, work, nil
+	return nil
 }
 
 // startV2ProbeServer stands the scripted provider up on loopback and

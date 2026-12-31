@@ -30,7 +30,9 @@ func v2RefuseFixture(probe func(context.Context, string) (v2ConfinementVerdict, 
 // surfaced verbatim, a probe that cannot run refuses fail-closed without
 // leaking the raw error's paths into the surfaced reason (the hub log
 // keeps the raw cause), a Confined verdict serves from the cache
-// for the TTL, and a remote machine is never probed — its v2 dispatch
+// for the TTL — keyed by machine, binary path, and the freshly probed
+// version, so a binary swapped in at the same path inside the TTL
+// re-probes — and a remote machine is never probed — its v2 dispatch
 // refuses when the pane line is built, since the hub cannot write a
 // config file into a foreign checkout.
 func TestEnsureV2ConfinementRefuses(t *testing.T) {
@@ -38,7 +40,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
 			return v2ConfinementVerdict{Confined: false, Reason: "scenario external-read not denied"}, nil
 		})
-		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
+		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true}, "2.6.7")
 		if !errors.Is(err, errV2Confinement) {
 			t.Fatalf("ensureV2Confinement error = %v; want a confinement refusal", err)
 		}
@@ -52,7 +54,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
 			return v2ConfinementVerdict{Confined: false}, nil
 		})
-		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
+		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true}, "2.6.7")
 		if !strings.Contains(err.Error(), "confinement probe reported no confinement") {
 			t.Errorf("refusal %q does not name the failing step", err)
 		}
@@ -65,7 +67,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 			return v2ConfinementVerdict{}, fmt.Errorf("exec %s: exit 2", secret)
 		})
 		d.logf = func(format string, args ...any) { fmt.Fprintf(&logged, format, args...) }
-		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
+		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true}, "2.6.7")
 		if !errors.Is(err, errV2Confinement) {
 			t.Fatalf("probe failure error = %v; want a confinement refusal", err)
 		}
@@ -92,7 +94,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		d, _ := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
 			return v2ConfinementVerdict{}, &v2RedactedError{reason: reason}
 		})
-		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true})
+		err := d.ensureV2Confinement(context.Background(), Machine{Name: "hub", Local: true}, "2.6.7")
 		if !errors.Is(err, errV2Confinement) {
 			t.Fatalf("redacted probe error = %v; want a confinement refusal", err)
 		}
@@ -111,12 +113,32 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		})
 		m := Machine{Name: "hub", Local: true}
 		for i := 0; i < 2; i++ {
-			if err := d.ensureV2Confinement(context.Background(), m); err != nil {
+			if err := d.ensureV2Confinement(context.Background(), m, "2.6.7"); err != nil {
 				t.Fatalf("call %d error = %v; want confined", i+1, err)
 			}
 		}
 		if *calls != 1 {
 			t.Errorf("probe ran %d times; want 1 (cached Confined verdict)", *calls)
+		}
+	})
+
+	t.Run("version change re-probes within the TTL", func(t *testing.T) {
+		// The verdict is proven against one binary identity — path and
+		// version — so a binary swapped in at the same path inside the
+		// TTL must not inherit the old binary's Confined verdict
+		// (D1): the probed version keys the cache, and a changed
+		// version misses it.
+		d, calls := v2RefuseFixture(func(context.Context, string) (v2ConfinementVerdict, error) {
+			return v2ConfinementVerdict{Confined: true}, nil
+		})
+		m := Machine{Name: "hub", Local: true}
+		for i, v := range []string{"2.6.7", "2.6.7", "2.6.8"} {
+			if err := d.ensureV2Confinement(context.Background(), m, v); err != nil {
+				t.Fatalf("call %d (version %s) error = %v; want confined", i+1, v, err)
+			}
+		}
+		if *calls != 2 {
+			t.Errorf("probe ran %d times; want 2 (the same version caches, a changed version re-probes)", *calls)
 		}
 	})
 
@@ -126,7 +148,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 		})
 		m := Machine{Name: "hub", Local: true}
 		for i := 0; i < 2; i++ {
-			if err := d.ensureV2Confinement(context.Background(), m); !errors.Is(err, errV2Confinement) {
+			if err := d.ensureV2Confinement(context.Background(), m, "2.6.7"); !errors.Is(err, errV2Confinement) {
 				t.Fatalf("call %d error = %v; want a refusal every time", i+1, err)
 			}
 		}
@@ -140,7 +162,7 @@ func TestEnsureV2ConfinementRefuses(t *testing.T) {
 			t.Error("remote machine must not run the local probe")
 			return v2ConfinementVerdict{}, nil
 		})
-		if err := d.ensureV2Confinement(context.Background(), Machine{Name: "lap1", Local: false}); err != nil {
+		if err := d.ensureV2Confinement(context.Background(), Machine{Name: "lap1", Local: false}, "2.6.7"); err != nil {
 			t.Fatalf("remote machine error = %v; want nil (the refusal comes later, when the pane line is built)", err)
 		}
 		if *calls != 0 {

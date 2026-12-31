@@ -183,6 +183,41 @@ func (d *Dispatcher) majorFor(ctx context.Context, m Machine) (int, error) {
 	return major, nil
 }
 
+// majorAtLaunch is majorFor's launch-gate sibling: the principal's
+// opencode major probed fresh, never served from the TTL cache. A
+// launch decision fails open on a stale major — a v1→v2 upgrade on a
+// running hub would otherwise build the v1 pane line (no confinement
+// probe, no pin check) against the now-v2 binary for the rest of the
+// TTL window — while the session reads majorFor serves fail closed on
+// a stale shape at decode time, which is the contract the cache was
+// built for. The probe is one `opencode --version` locally or one ssh
+// round trip remotely, per dispatch. Like versionAtUse it caches what
+// the probe said, so display and session reads see what the launch
+// just learned, and it fails closed the same way: a probe that fails
+// or names no version refuses the launch. The probed version string
+// rides home with the major — it keys the confinement verdict cache
+// (ensureV2Confinement), so a binary swapped in at the same path
+// inside the TTL cannot inherit the previous binary's Confined
+// verdict (D1).
+func (d *Dispatcher) majorAtLaunch(ctx context.Context, m Machine) (int, string, error) {
+	v, err := d.probeVersion(ctx, m)
+	if err != nil {
+		return 0, "", fmt.Errorf("opencode version probe on %s: %w", principalDesc(m), err)
+	}
+	key := ocKey(m)
+	d.cacheMu.Lock()
+	d.storeVersionLocked(key, v)
+	d.cacheMu.Unlock()
+	if v == "" {
+		return 0, "", fmt.Errorf("opencode version probe on %s: named no version", principalDesc(m))
+	}
+	major, err := majorOf(v)
+	if err != nil {
+		return 0, "", fmt.Errorf("opencode version on %s: %w", principalDesc(m), err)
+	}
+	return major, v, nil
+}
+
 // versionAtUse is majorFor's version-string half: the principal's
 // opencode version as known at the point of use. A fresh cached answer
 // is served; a stale or missing entry is probed synchronously and its

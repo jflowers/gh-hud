@@ -327,6 +327,18 @@ func (d *Dispatcher) gateSubagents(r Record, k string, closePane bool) bool {
 	return true
 }
 
+// clearSubagentGate deletes a run's subagent-gate state, the same
+// delete-on-finish discipline tuiBusy has at the same sites: a run
+// finished or cancelled by a path the gate never sees — the TUI
+// finisher, the re-read applier, uncancel — must not leak its busy
+// mark or its orphan clock, or a hub that runs all day accumulates one
+// key per dispatch (round-10). delete on a nil map is a no-op, so a
+// zero-value Dispatcher is safe. d.mu must be held.
+func (d *Dispatcher) clearSubagentGate(k string) {
+	delete(d.subagentBusy, k)
+	delete(d.subagentSince, k)
+}
+
 // gateSubagentRead is the liveness read gateSubagents defers to: it runs
 // off the lock, then applies the outcome under it — every state change
 // (the reap decision, the busy marks, the bound's clock) happens under
@@ -371,7 +383,12 @@ func (d *Dispatcher) gateSubagentRead(r Record, k string, closePane, orphaned bo
 	terminal := (id == "" && lookupMiss == "") || (err == nil && !active)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.subagentBusy[k] = false
+	// Delete, not flip-to-false: a flipped key stays in the map
+	// forever, and a hub that runs all day accumulates one entry per
+	// dispatch (round-10). The orphan clock below is deleted only on
+	// the three settled outcomes — in the unreadable case it must keep
+	// running, which is the bound's whole point.
+	delete(d.subagentBusy, k)
 	switch {
 	case terminal:
 		// Subagents finished (or there is no session to gate on): the

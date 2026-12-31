@@ -42,16 +42,13 @@ const v2ConfinementPinFile = "pin-v2-confinement.json"
 const v2ConfinementFixtureGlob = "testdata/v2-confinement-*"
 
 // The pinned binary, recorded exactly. Version and binary checksum live
-// in v2probe.go (v2PinnedVersion, v2PinnedChecksum) because the probe
-// verifies every binary it runs against them; commit and tarball checksum
-// stay test-side for task 1.3's fetch path to read from the pin file.
-// These are the values a re-pin must carry; anything else in the pin file
-// is drift. The checksums are asserted literally because a pin file that
-// silently changed would silently verify the wrong binary.
-const (
-	v2ConfinementPinnedCommit  = "e78283a2217c8c7501c5b45a4687ab1781f8e8c2"
-	v2ConfinementPinnedTarball = "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217"
-)
+// in v2probe.go (v2PinnedVersion, v2PinnedChecksum) and the tarball
+// checksum in v2supply.go (v2PinnedTarballChecksum), because the probe
+// and the supply path verify every artifact against them; the commit
+// stays test-side for the pin file to record. TestV2Pin ties the pin
+// file to each constant, so a re-pin that misses one fails here instead
+// of surfacing later as a checksum mismatch.
+const v2ConfinementPinnedCommit = "e78283a2217c8c7501c5b45a4687ab1781f8e8c2"
 
 // v2ConfinementPin is the slice of pin-v2-confinement.json the pin checks
 // read: the pinned version and commit, the artifact checksums a fetch must
@@ -96,7 +93,7 @@ func TestV2Pin(t *testing.T) {
 
 	t.Run("pinned exactly by content", func(t *testing.T) {
 		if pin.Version != v2PinnedVersion {
-			t.Errorf("version = %q, want %q — the pinned binary moved; a re-pin must update %s, the v2Pinned* constants in v2probe.go and this file, and the sibling pin.json together", pin.Version, v2PinnedVersion, v2ConfinementPinFile)
+			t.Errorf("version = %q, want %q — the pinned binary moved; a re-pin must update %s, v2PinnedVersion and v2PinnedChecksum in v2probe.go, v2PinnedTarballChecksum in v2supply.go, the pinned commit in this file, and the sibling pin.json together", pin.Version, v2PinnedVersion, v2ConfinementPinFile)
 		}
 		if pin.Commit != v2ConfinementPinnedCommit {
 			t.Errorf("commit = %q, want %q", pin.Commit, v2ConfinementPinnedCommit)
@@ -110,8 +107,8 @@ func TestV2Pin(t *testing.T) {
 		if pin.Checksum != v2PinnedChecksum {
 			t.Errorf("checksum = %q, want the pinned binary's %q — the probe and task 1.3's fetch path verify binaries against this field", pin.Checksum, v2PinnedChecksum)
 		}
-		if pin.TarballChecksum != v2ConfinementPinnedTarball {
-			t.Errorf("tarball_checksum = %q, want %q", pin.TarballChecksum, v2ConfinementPinnedTarball)
+		if pin.TarballChecksum != v2PinnedTarballChecksum {
+			t.Errorf("tarball_checksum = %q, want v2supply.go's v2PinnedTarballChecksum %q — verifyV2Tarball checks every downloaded tarball against that constant, so a re-pin that misses it ships a checksum mismatch when the fetch path runs", pin.TarballChecksum, v2PinnedTarballChecksum)
 		}
 		if pin.Checksum == pin.TarballChecksum {
 			t.Error("checksum and tarball_checksum are identical; the extracted binary and its release tarball cannot share one digest")

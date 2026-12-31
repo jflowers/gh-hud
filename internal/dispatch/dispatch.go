@@ -526,8 +526,10 @@ type Dispatcher struct {
 	// v2ConfinementProbe runs the confinement scenarios against one
 	// binary (FR-007); nil uses the pinned probe (probeV2Confinement).
 	v2ConfinementProbe func(ctx context.Context, bin string) (v2ConfinementVerdict, error)
-	// v2ProbeCache holds confinement verdicts by machine|binary, guarded
-	// by mu alongside the records it refuses dispatches for.
+	// v2ProbeCache holds confinement verdicts keyed
+	// machine|binary-path|probed-version — the version a swap at the
+	// same path changes — guarded by mu alongside the records it
+	// refuses dispatches for.
 	v2ProbeCache map[string]v2ProbeEntry
 	leanOwned    map[string]bool      // run ID → a goroutine here finishes it (lean.go)
 	leanProbing  map[string]bool      // run ID → a remote lean run's probe is out (lean.go)
@@ -1546,44 +1548,10 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	if err != nil {
 		return Record{}, fmt.Errorf("create log: %w", err)
 	}
-	// The version decides the run's argv and env (FR-004/FR-005), so it
-	// is probed before either is built — agentArgs dispatches on it and
-	// localEnvForMajor branches on it. A probe that fails, or names no
-	// usable major, refuses the launch (FR-007): a fallback to major 1
-	// would build the v1 shape and skip the v2 confinement gate below on
-	// a machine that may be running v2 — the herdr path (majorFor) fails
-	// closed on the same event. A probed major this hub cannot serve
-	// still refuses rather than running a guessed shape (D1).
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	out, probeErr := localOpencodeVersion(ctx)
-	cancel()
-	maj, err := majorFromProbe(out, probeErr)
+	maj, bound, err := d.localLaunchMajor()
 	if err != nil {
 		f.Close()
-		return Record{}, fmt.Errorf("start opencode: %w", err)
-	}
-	if err := supportedMajor(maj); err != nil {
-		f.Close()
-		return Record{}, fmt.Errorf("start opencode: %w", err)
-	}
-	// The orphan bound is validated before the run starts (FR-008): an
-	// invalid configured value refuses the dispatch naming the value.
-	// Only v2 reads it — a v1 dispatch's setup is unchanged (FR-009);
-	// orphanBoundForMajor holds both halves.
-	bound, err := orphanBoundForMajor(maj)
-	if err != nil {
-		f.Close()
-		return Record{}, fmt.Errorf("dispatch setup: %w", err)
-	}
-	// Confinement is a pre-start gate on v2 (FR-007): a machine this hub
-	// cannot prove confined refuses here, before any process starts —
-	// the local runner is the hub's own machine, so the probe's verdict
-	// is the pane's verdict too.
-	if maj == 2 {
-		if err := d.ensureV2Confinement(context.Background(), d.localMachine()); err != nil {
-			f.Close()
-			return Record{}, fmt.Errorf("dispatch setup: %w", err)
-		}
+		return Record{}, err
 	}
 	argv := agentArgs(modeRun, maj, d.o().Agent, title, name, args, 0)
 	cmd := exec.Command(opencodeBinary(), argv...)
@@ -1646,6 +1614,56 @@ func (d *Dispatcher) dispatchLocal(task Task, it model.Item, co ghws.Checkout, n
 	}()
 
 	return rec, nil
+}
+
+// localLaunchMajor reads the hub machine's opencode major and enforces
+// the pre-start gates a local run needs before any process starts,
+// returning the major the run's argv and env dispatch on and the orphan
+// bound its record carries — herdrLaunchMajor is the herdr runner's
+// counterpart. The error prefixes match dispatchLocal's wraps exactly:
+// version and major refusals are "start opencode", setup refusals
+// "dispatch setup".
+func (d *Dispatcher) localLaunchMajor() (int, time.Duration, error) {
+	// The version decides the run's argv and env (FR-004/FR-005), so it
+	// is probed before either is built — agentArgs dispatches on it and
+	// localEnvForMajor branches on it. A probe that fails, or names no
+	// usable major, refuses the launch (FR-007): a fallback to major 1
+	// would build the v1 shape and skip the v2 confinement gate below on
+	// a machine that may be running v2 — the herdr path (majorAtLaunch)
+	// probes fresh the same way. A probed major this hub cannot serve
+	// still refuses rather than running a guessed shape (D1).
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	out, probeErr := localOpencodeVersion(ctx)
+	cancel()
+	maj, err := majorFromProbe(out, probeErr)
+	if err != nil {
+		return 0, 0, fmt.Errorf("start opencode: %w", err)
+	}
+	// majorFromProbe validated this very parse; the version keys the
+	// confinement verdict cache below, so a binary swapped in at the
+	// same path inside the TTL re-probes (D1, round-9).
+	ocVersion := parseOpencodeVersion(out)
+	if err := supportedMajor(maj); err != nil {
+		return 0, 0, fmt.Errorf("start opencode: %w", err)
+	}
+	// The orphan bound is validated before the run starts (FR-008): an
+	// invalid configured value refuses the dispatch naming the value.
+	// Only v2 reads it — a v1 dispatch's setup is unchanged (FR-009);
+	// orphanBoundForMajor holds both halves.
+	bound, err := orphanBoundForMajor(maj)
+	if err != nil {
+		return 0, 0, fmt.Errorf("dispatch setup: %w", err)
+	}
+	// Confinement is a pre-start gate on v2 (FR-007): a machine this hub
+	// cannot prove confined refuses here, before any process starts —
+	// the local runner is the hub's own machine, so the probe's verdict
+	// is the pane's verdict too.
+	if maj == 2 {
+		if err := d.ensureV2Confinement(context.Background(), d.localMachine(), ocVersion); err != nil {
+			return 0, 0, fmt.Errorf("dispatch setup: %w", err)
+		}
+	}
+	return maj, bound, nil
 }
 
 // closePane closes a dispatch's pane after the launch failed. The
@@ -1772,12 +1790,21 @@ func herdrPreLaunchGate(ctx context.Context, m Machine, co ghws.Checkout) error 
 // version-dispatched (FR-005), so the principal's major is read before any
 // pane is made: a machine this hub cannot serve (major 3, say) refuses here
 // — no tab, no pane to clean up — with the exact reason, never a guessed
-// shape (D1). Confinement is a pre-start gate on v2 machines (FR-007): the
+// shape (D1). The major is probed fresh, never served from the TTL cache
+// (majorAtLaunch): a launch decision fails open on a stale major — a v1→v2
+// upgrade on a running hub would otherwise build the v1 pane line against
+// the now-v2 binary for the rest of the TTL window — where a session read
+// fails closed on a stale shape at decode time. The probe costs one
+// `opencode --version` locally or one ssh round trip per dispatch.
+// Confinement is a pre-start gate on v2 machines (FR-007): the
 // probe refuses the dispatch — no tab, no pane to clean up — when the
 // machine cannot confine an agent. v1 panes have no such gate; v1's
-// env-based permission export is verified in-pane.
+// env-based permission export is verified in-pane. The verdict cache
+// is keyed by the freshly probed version, so a binary swapped in at
+// the same path inside the TTL re-probes rather than inheriting the
+// previous binary's Confined verdict (D1).
 func (d *Dispatcher) herdrLaunchMajor(ctx context.Context, m Machine) (int, error) {
-	major, err := d.majorFor(ctx, m)
+	major, ocVersion, err := d.majorAtLaunch(ctx, m)
 	if err != nil {
 		return 0, err
 	}
@@ -1785,7 +1812,7 @@ func (d *Dispatcher) herdrLaunchMajor(ctx context.Context, m Machine) (int, erro
 		return 0, fmt.Errorf("start opencode: %w", err)
 	}
 	if major == 2 {
-		if err := d.ensureV2Confinement(ctx, m); err != nil {
+		if err := d.ensureV2Confinement(ctx, m, ocVersion); err != nil {
 			return 0, err
 		}
 	}

@@ -204,6 +204,33 @@ func TestDispatchHerdrLaunch(t *testing.T) {
 		}
 	})
 
+	t.Run("v2 upgrade mid-run is not steered by the version cache", func(t *testing.T) {
+		// Review round 7's MEDIUM finding: a fresh cached v1 must not
+		// steer a launch on a machine whose opencode just became v2.
+		// The launch probes fresh (majorAtLaunch), so the very next
+		// dispatch builds the v2 pane line and runs the confinement
+		// gate — not the first one after the TTL expires.
+		d, m, co, it, logPath, confinements := herdrDispatchFixture(t, "opencode 2.6.7", "")
+		seedFreshVersion(d, m, "1.14.2")
+		rec, err := dispatch(d, it, m, co)
+		if err != nil {
+			t.Fatalf("dispatchHerdr error = %v", err)
+		}
+		if rec.Major != 2 {
+			t.Errorf("record major = %d; want 2 — the launch must probe, not serve the cached v1", rec.Major)
+		}
+		if *confinements != 1 {
+			t.Errorf("confinement probe ran %d times; want 1 (the fresh v2 major gates the launch)", *confinements)
+		}
+		log := herdrLog(t, logPath)
+		if !strings.Contains(log, "--standalone") {
+			t.Errorf("herdr log lacks the v2 --standalone argv:\n%s", log)
+		}
+		if strings.Contains(log, "--command") {
+			t.Errorf("herdr log uses the v1 --command argv against a v2 binary:\n%s", log)
+		}
+	})
+
 	t.Run("busy checkout refuses before a tab exists", func(t *testing.T) {
 		d, m, co, it, logPath, confinements := herdrDispatchFixture(t, "opencode 2.6.7", "")
 		t.Setenv("GHHUD_TEST_BUSY_CWD", co.Dir)

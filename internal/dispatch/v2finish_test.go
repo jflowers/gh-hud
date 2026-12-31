@@ -225,6 +225,60 @@ func TestV2RunFinishesWithSubagents(t *testing.T) {
 		}
 	})
 
+	t.Run("gate state is deleted when the run finishes", func(t *testing.T) {
+		// The old code flipped subagentBusy back to false and left the
+		// key behind — one permanent entry per dispatch on a hub that
+		// runs all day (round-10). A finished run must leave both
+		// maps empty: the busy mark and the orphan clock never
+		// outlive their run.
+		d, idle := v2FinishFixture(t)
+		reads := make(chan struct{}, 10)
+		d.subagentsActive = func(context.Context, Machine, string, string) (bool, error) {
+			reads <- struct{}{}
+			return false, nil
+		}
+		d.observeAgents(idle)
+		<-reads
+		waitFinished(t, d)
+		d.mu.Lock()
+		busy, since := len(d.subagentBusy), len(d.subagentSince)
+		d.mu.Unlock()
+		if busy != 0 || since != 0 {
+			t.Errorf("subagent gate maps hold %d busy and %d since entries after the run finished; want both cleared — entries must not outlive their run", busy, since)
+		}
+	})
+
+	t.Run("a run finished by another path drops its gate state", func(t *testing.T) {
+		// A gated run can finish by a path the gate never sees — the
+		// TUI finisher, the re-read applier, uncancel. Its busy mark
+		// and orphan clock must go with it: every tuiBusy
+		// delete-on-finish site clears the gate state too (round-10),
+		// or a hub that runs all day accumulates one key per dispatch.
+		d, _ := v2FinishFixture(t)
+		k := paneKey("lap1", "w1:p1")
+		d.mu.Lock()
+		// Seed the way the gate does (observeAgents lazily creates the
+		// maps): a busy read in flight and an orphan clock running.
+		if d.subagentBusy == nil {
+			d.subagentBusy = map[string]bool{}
+		}
+		if d.subagentSince == nil {
+			d.subagentSince = map[string]time.Time{}
+		}
+		d.subagentBusy[k] = true
+		d.subagentSince[k] = time.Now()
+		d.mu.Unlock()
+		d.finishRecord(d.snapshot()[0], nil, false)
+		waitFinished(t, d)
+		d.mu.Lock()
+		_, busy := d.subagentBusy[k]
+		_, since := d.subagentSince[k]
+		d.mu.Unlock()
+		if busy || since {
+			t.Errorf("gate state survived a finish by another path (busy=%v since=%v); entries must not outlive their run", busy, since)
+		}
+	})
+
 	t.Run("v1 run never consults subagents", func(t *testing.T) {
 		d, idle := v2FinishFixture(t)
 		d.mu.Lock()

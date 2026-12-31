@@ -176,6 +176,75 @@ fails closed like `majorFor`, which the herdr
 path already used; D1's "a failed probe marks
 the machine unconfined" holds everywhere.
 
+Amendment (post-review, round 7): the launch
+gates probe the version fresh; the TTL cache
+serves reads, not launches. D1's staleness
+contract — "refresh-before-use (a stale entry
+is re-probed before any dispatch relies on
+it)" — held only for entries the cache
+considered stale: a fresh entry was served to
+the herdr launch gate as-is, so a v1→v2
+upgrade on a running hub left a window up to
+the TTL where every herdr dispatch built the
+v1 pane line — no confinement probe, no pin
+check — against the now-v2 binary, which
+default-allows external paths. A session read
+fails closed on a stale shape at decode time,
+which is the failure mode the cache was built
+for; a launch fails open on a stale major.
+`majorAtLaunch` probes fresh on every launch
+(one `opencode --version` locally, one ssh
+round trip remotely, per dispatch) and caches
+its answer, so display and session reads see
+what the launch learned; `majorFor` keeps the
+TTL for session and export reads, where a
+wrong shape fails closed at decode.
+
+Amendment (post-review, round 9): the
+confinement verdict cache carries this
+decision's version key. It was keyed by
+machine and binary path alone, so a binary
+swapped in at the same path inside the TTL —
+a package upgrade, a manual reinstall, the
+machine-supply task this change itself
+anticipates — inherited the previous binary's
+Confined verdict without the pin check
+(FR-010) or the probe: both run only on the
+cache-miss path. The key is now machine,
+binary path, and the freshly probed version;
+`majorAtLaunch` returns the version it just
+probed and both launch gates pass it in (the
+local gate re-parses the same output
+`majorFromProbe` validated), so a swapped
+binary misses the cache and re-proves, and
+the key adds no probe of its own. A
+within-major swap (2.6.7 → 2.6.8) misses too:
+the key carries the version string, not the
+major.
+
+Amendment (post-review, round 10): the live
+traversal fixture now carries literal `..`
+segments. Both the probe's scenario builder
+and the live test built the escape path with
+filepath.Join, whose Clean resolves the dots
+lexically — the path collapsed to /etc/hosts
+(exactly the primary-deny scenario's external
+path) before the binary's permission layer
+ever saw a traversal-shaped input, so the
+"traversal" scenarios silently re-tested the
+direct external read while this decision's
+FR-001 claim said the live tests prove the
+`..` class. One raw-concatenation helper
+(v2TraversalEscapePath) feeds the builder, the
+live test and the hermetic layout contract,
+and the layout contract additionally asserts
+the emitted path carries a literal `..`
+segment so a Join regression fails hermetically.
+The fixed live suite passes against the pinned
+binary: the exported deny rules deny the
+traversal-shaped path and, without them, the
+same path reads.
+
 ### D3 — Explicit new-tool policy
 
 Each new tool gets a single allow or deny
@@ -291,6 +360,24 @@ orphan-bound expiry. This directly
 addresses herdr#4511 without changing the
 herdr contract; if herdr later fixes the idle
 report, the check remains a safe no-op.
+
+Amendment (post-review, round 10): the gate's
+per-run state follows the TUI busy mark's
+delete-on-finish discipline. The in-flight
+liveness mark was flipped back to false and
+left in the map, and the orphan clock was
+deleted only on the gate's own three settled
+outcomes — a run finished or cancelled by a
+path the gate never sees (the TUI finisher,
+the re-read applier, uncancel) leaked both
+entries, and every v2 run through the gate
+left a permanent key: a hub that runs all day
+accumulated one entry per dispatch. The
+liveness mark is now deleted when its read
+settles (the clock keeps running in the
+unreadable case, which is the bound's whole
+point), and every tuiBusy delete site also
+clears the gate's state for the same run key.
 
 Amendment (post-review, round 3): the gate's
 `opencode api` calls are measured, not

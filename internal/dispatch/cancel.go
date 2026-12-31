@@ -149,6 +149,7 @@ func (d *Dispatcher) uncancel(rec Record) {
 		}
 	}
 	delete(d.tuiBusy, paneKey(rec.Machine, rec.PaneID))
+	d.clearSubagentGate(paneKey(rec.Machine, rec.PaneID))
 	_ = d.saveStateLocked()
 }
 

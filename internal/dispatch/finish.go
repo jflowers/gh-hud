@@ -1045,6 +1045,7 @@ func (d *Dispatcher) applyFinished(r Record, o outcome, id string, insp inspecti
 	}
 	_ = d.saveStateLocked()
 	delete(d.tuiBusy, paneKey(r.Machine, r.PaneID))
+	d.clearSubagentGate(paneKey(r.Machine, r.PaneID))
 }
 
 // ---------------------------------------------------------------------------
