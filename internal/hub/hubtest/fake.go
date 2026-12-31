@@ -68,6 +68,12 @@ var _ hub.Backend = (*Fake)(nil)
 func (f *Fake) call(format string, args ...any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.appendLocked(format, args...)
+}
+
+// appendLocked is call's recording half for a caller that already holds
+// mu: the append and the answer, nothing else.
+func (f *Fake) appendLocked(format string, args ...any) error {
 	f.Calls = append(f.Calls, strings.TrimSpace(fmt.Sprintf(format, args...)))
 	return f.Err
 }
@@ -255,20 +261,32 @@ func (f *Fake) ApproveEpic(_ context.Context, ref, planID string) error {
 	return f.call("ApproveEpic %s %s", ref, planID)
 }
 
+// The delegation acts take the fake's lock directly and append through
+// appendLocked, sharing the fake's central state rather than hanging
+// disjoint methods off it; the fake's broader shape is tracked in
+// issue #1154.
 func (f *Fake) ApproveObjectionWindow(_ context.Context, id string) error {
-	return f.call("ApproveObjectionWindow %s", id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.appendLocked("ApproveObjectionWindow %s", id)
 }
 
 func (f *Fake) ObjectObjectionWindow(_ context.Context, id string) error {
-	return f.call("ObjectObjectionWindow %s", id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.appendLocked("ObjectObjectionWindow %s", id)
 }
 
 func (f *Fake) PauseDelegation(_ context.Context) error {
-	return f.call("PauseDelegation")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.appendLocked("PauseDelegation")
 }
 
 func (f *Fake) ResumeDelegation(_ context.Context) error {
-	return f.call("ResumeDelegation")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.appendLocked("ResumeDelegation")
 }
 
 func (f *Fake) FinishEpic(_ context.Context, ref, planID string) error {
