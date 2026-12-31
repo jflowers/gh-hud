@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/epic"
 )
 
 // Delegation: which supervisor kinds the council may settle without the
@@ -510,6 +512,113 @@ func (d *Dispatcher) applyDelegated(repo, caseID string, proposalFacts CaseFacts
 	defer d.mu.Unlock()
 	if perr := d.recordDelegatedApplyLocked(repo, caseID, proposalFacts, d.windowClock().Now()); perr != nil {
 		d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", caseID, perr)
+	}
+	return "", nil
+}
+
+// windowCaseID is the case a window's apply settles and spends under: the
+// plan it holds under the delegated kind — kind|repo|planHash, the shape the
+// settlement already settles into the decision log
+// (recordWindowSettlementLocked) — so the per-case cap, the stamp ledger and
+// the log's entry all read one identity for one window. The window's own
+// camelCase id stays the CLI's handle alone; the two share repo and plan
+// hash, so a reader of history joins them.
+func windowCaseID(w ObjectionWindow) string {
+	return caseID(CaseKind(delegatedKindEpicPlan), w.Repo, w.PlanHash)
+}
+
+// windowFacts is the facts a window's apply spends under (FR-014, FR-018):
+// the plan hash the window holds — the content the council reviewed — as
+// the stamp alone. The stamp is the half that moves: a plan whose content
+// changed is a different fingerprint and so a case whose facts changed,
+// which is what re-enables one more apply (FR-018). The naming half — the
+// epic the window holds — lives in the window's case ID (windowCaseID),
+// not here: CaseFacts' PRs are a case kind's integer PR set, a shape the
+// window's case carries none of, and the ref names the case the way every
+// case ID does, kind|repo|plan-hash.
+func windowFacts(w ObjectionWindow) CaseFacts {
+	return CaseFacts{Stamp: w.PlanHash}
+}
+
+// recheckWindowFacts is FR-014's facts re-check with the window's shape:
+// the live plan the epic now carries against the plan hash the window
+// holds, refused with the same factsChangedReason every delegated kind's
+// re-check refuses with — the string data-model.md pins — so an
+// owner reading the refusal sees one vocabulary whether a link_fix or a
+// window was held. The live side is the epic's own plan (an epic plan is
+// not a case in the refresh, so recheckDelegatedFacts — which reads
+// d.Cases — cannot answer for it): a window whose epic went missing, lost
+// its plan, or now carries a different plan than the one the council
+// agreed over refuses — the apply must spend only while the plan is still
+// the one the window holds (FR-014), and a window that applied a plan it
+// never opened for is the one thing the hold must never do. The comparison
+// lives here alone, the single source of truth the window's apply paths
+// invoke; approveEpicLocked's own plan-changed guard still runs inside the
+// guarded apply as the last say, catching the race the re-check cannot
+// (a plan swapped between the legs and the critical section). The caller
+// holds no locks; the epic read takes its own.
+func (d *Dispatcher) recheckWindowFacts(w ObjectionWindow) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i := slices.IndexFunc(d.epics, func(e epic.Epic) bool { return e.Ref == w.EpicRef })
+	if i < 0 {
+		return factsChangedReason
+	}
+	if d.epics[i].Plan == nil || d.epics[i].Plan.ID != w.PlanHash {
+		return factsChangedReason
+	}
+	return ""
+}
+
+// applyDelegatedWindow runs one objection-window apply through the same
+// ApplyGuard sequence applyDelegated runs (data-model.md's evaluation
+// order, FR-014..019): the pause check first, then the window's facts
+// re-check (recheckWindowFacts), then the per-repo daily cap over the
+// window's repo, then the once-per-case cap over the window's case —
+// windowCaseID's identity under windowFacts' fingerprint — then the apply
+// itself, and only after it succeeded the ledger spend. The window's two
+// exits (approve, elapse) are delegated applies like any other — the
+// council's agreement is what applies, whichever hand pulled the trigger —
+// so they spend the same counters and stamps an immediate apply spends and
+// refuse for the same reasons, in the same order, fail closed (specs/259
+// review: both exits route through the cap sequence; a refusal settles
+// nothing and the window stays open, the plan waiting for the owner). The
+// mutex is the seam's own — delegationApplyMu, taken before mu and never
+// after it — so a window apply racing an immediate apply for the same repo
+// sees each other's spend and cannot re-spend the last slot. apply runs in
+// the caller's goroutine between the guards and the spend; it must take no
+// lock before mu, and must never call back into this seam — it re-takes
+// mu, re-reads the window (first act wins: a window the owner settled
+// between the guards and the critical section answers its state, never
+// acts twice), runs approveEpicLocked so the epic, the window and the
+// settlement commit together, and flips and persists the window. A refusal
+// returns (reason, nil): nothing applied, nothing spent, and the caller
+// carries the reason to the owner. An apply that fails returns ("", err):
+// nothing spent — the spend is success's tail. A persist that fails after
+// a successful apply is a warning, never an undo (SC-012). Act mode and
+// the owner's own applies never reach this seam.
+func (d *Dispatcher) applyDelegatedWindow(w ObjectionWindow, apply func() error) (refusal string, err error) {
+	d.delegationApplyMu.Lock()
+	defer d.delegationApplyMu.Unlock()
+	if refusal = d.delegatedPauseRefusal(); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.recheckWindowFacts(w); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.delegatedDailyCapRefusal(w.Repo); refusal != "" {
+		return refusal, nil
+	}
+	if refusal = d.delegatedCaseCapRefusal(windowCaseID(w), windowFacts(w)); refusal != "" {
+		return refusal, nil
+	}
+	if err = apply(); err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if perr := d.recordDelegatedApplyLocked(w.Repo, windowCaseID(w), windowFacts(w), d.windowClock().Now()); perr != nil {
+		d.logger()("dispatch: the delegated apply of %s didn't reach its ledgers: %v", windowCaseID(w), perr)
 	}
 	return "", nil
 }
