@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -956,28 +957,42 @@ func TestPauseDelegation_SurvivesTheRestart(t *testing.T) {
 // failure stance the pull takes (SC-012's discipline, the record's stance):
 // when delegation_pause.json cannot be written, the brake still holds for the
 // running hub — the flag was set before the write and is never undone — and
-// the error comes back naming the file with its cause, so the owner learns a
-// restart would lose the pause. Only the restart loses what the file never
-// got.
+// the error comes back saying what still holds — the brake holds in this
+// hub, a restart loses it — with the file and its cause kept inside, so the
+// owner learns the disk state alone, never that the pause failed. Only the
+// restart loses what the file never got.
 func TestPauseDelegation_AFailedWriteStillSetsTheBrakeAndReports(t *testing.T) {
 	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	d := newTestDispatcher(t, "refuse")
 	d.delegation.clock = fixedClock{now: pulled}
-	// A directory where the pause file would be makes its write fail (the
-	// rename lands on a directory) — the same blockage the counters and
-	// windows failure tests use.
-	if err := os.Mkdir(delegationPausePath(d.opts.StateDir), 0o700); err != nil {
+	// A directory on the pause file's temp path makes the write fail at
+	// the temp write itself — the same blockage the decision log's
+	// compaction failure test uses, and the one whose errno holds across
+	// filesystems: opening a directory to write is EISDIR everywhere,
+	// where the rename onto a directory is not (EEXIST on btrfs).
+	if err := os.Mkdir(delegationPausePath(d.opts.StateDir)+".tmp", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	err := d.PauseDelegation()
 	if err == nil {
 		t.Fatalf("pause = nil, want the write to fail")
 	}
+	if !strings.Contains(err.Error(), "the brake holds in this hub; a restart loses it") {
+		t.Errorf("error = %v, want it to say %q", err, "the brake holds in this hub; a restart loses it")
+	}
 	if !strings.Contains(err.Error(), delegationPauseName) {
 		t.Errorf("error = %v, want it to name %s", err, delegationPauseName)
 	}
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Errorf("error = %v, want the persist's cause kept: opening the temp path's directory to write is EISDIR", err)
+	}
 	if refusal := d.delegatedPauseRefusal(); refusal != delegationPausedReason {
 		t.Errorf("refusal after the failed write = %q, want %q: the brake holds whatever the disk did", refusal, delegationPausedReason)
+	}
+	// The snapshot's read of the brake (DelegationPaused) agrees: the
+	// running hub stays paused after a failed pause persist.
+	if !d.DelegationPaused() {
+		t.Error("DelegationPaused = false after the failed write, want true: the brake holds whatever the disk did")
 	}
 }
 
@@ -1112,9 +1127,10 @@ func TestResumeDelegation_SurvivesTheRestart(t *testing.T) {
 // failure stance (SC-012's discipline, the record's stance): when
 // delegation_pause.json cannot be written, the hub still runs resumed —
 // the flag was cleared before the write and is never re-set — and the
-// error comes back naming the file with its cause, so the owner learns a
-// restart would boot paused again. Only the restart loses what the file
-// never got.
+// error comes back saying what still holds — delegation runs in this hub,
+// a restart boots it paused again — with the file and its cause kept
+// inside, so the owner learns the disk state alone, never that the resume
+// failed. Only the restart loses what the file never got.
 func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
 	pulled := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	lifted := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
@@ -1123,14 +1139,12 @@ func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
 	if err := d.PauseDelegation(); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-	// A directory where the pause file was makes its rewrite fail (the
-	// rename lands on a directory) — the same blockage the pause failure
-	// test uses, moved into place after a successful pull so the lift
-	// has a held brake to fail on.
-	if err := os.Remove(delegationPausePath(d.opts.StateDir)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(delegationPausePath(d.opts.StateDir), 0o700); err != nil {
+	// A directory on the pause file's temp path makes the rewrite fail at
+	// the temp write itself — the same blockage the pause failure test
+	// uses, placed after a successful pull so the lift has a held brake
+	// to fail on, and the one whose errno holds across filesystems
+	// (opening a directory to write is EISDIR everywhere).
+	if err := os.Mkdir(delegationPausePath(d.opts.StateDir)+".tmp", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	d.delegation.clock = fixedClock{now: lifted}
@@ -1138,11 +1152,22 @@ func TestResumeDelegation_AFailedWriteStillLiftsAndReports(t *testing.T) {
 	if err == nil {
 		t.Fatalf("resume = nil, want the write to fail")
 	}
+	if !strings.Contains(err.Error(), "delegation runs in this hub; a restart boots it paused again") {
+		t.Errorf("error = %v, want it to say %q", err, "delegation runs in this hub; a restart boots it paused again")
+	}
 	if !strings.Contains(err.Error(), delegationPauseName) {
 		t.Errorf("error = %v, want it to name %s", err, delegationPauseName)
 	}
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Errorf("error = %v, want the persist's cause kept: opening the temp path's directory to write is EISDIR", err)
+	}
 	if refusal := d.delegatedPauseRefusal(); refusal != "" {
 		t.Errorf("refusal after the failed write = %q, want none: the hub runs resumed whatever the disk did", refusal)
+	}
+	// The snapshot's read of the brake (DelegationPaused) agrees: the
+	// running hub stays resumed after a failed resume persist.
+	if d.DelegationPaused() {
+		t.Error("DelegationPaused = true after the failed write, want false: the hub runs resumed whatever the disk did")
 	}
 }
 
