@@ -54,6 +54,16 @@ without calling any reviewer.
 - **WHEN** the hub finishes the proposal
 - **THEN** it MUST call each reviewer exactly once
 
+#### Scenario: Reviewer's run never started
+
+- **GIVEN** a reviewer whose opencode failed because its
+  database was locked, before it reported any event
+- **WHEN** the run ends with time left before its deadline
+- **THEN** the hub MUST run it once more, within the same
+  deadline, and MUST NOT run it a third time
+- **AND** every other failure MUST leave the reviewer failed
+  without another run
+
 #### Scenario: Too few or same-vendor reviewers escalate
 
 - **GIVEN** only one reviewer configured, or two using the
