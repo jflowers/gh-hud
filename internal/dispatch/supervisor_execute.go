@@ -1273,13 +1273,14 @@ const ghReadOnlyWhy = "only the read-only gh commands are allowed: gh pr view, g
 
 // ghMetaChars are the shell metacharacters a claimed command must not
 // carry anywhere (FR-003): ;, &, |, backticks, $( ) — both its
-// characters — and the redirects < and >. They are refused on the raw
+// characters — the redirects < and >, and line breaks, which end a
+// command just as ; does. They are refused on the raw
 // string before any parsing, so a second command spelled after a
 // read-only one never reaches the argv checks. Quotes and backslashes
 // need no entry here: the agent md asks for plain commands, and a quoted
 // token dies on the argv checks instead — a selector starts with a
 // letter or digit, an -R value is an owner/name.
-const ghMetaChars = ";&|`$()<>"
+const ghMetaChars = ";&|`$()<>\n\r"
 
 // maxGHSelector bounds the positional id or branch name a read-only gh
 // command carries: far past any real PR number, run id or branch name,
@@ -1441,7 +1442,7 @@ func checkClaimedCommand(cmd string) error {
 		return fmt.Errorf("claimed command refused (%s): %s", why, quoteClaimed(cmd))
 	}
 	if strings.ContainsAny(cmd, ghMetaChars) {
-		return refuse("run plain commands — no ;, &, |, backticks, $( ) or redirects")
+		return refuse("run plain commands — no ;, &, |, backticks, $( ), redirects or line breaks")
 	}
 	argv := strings.Fields(cmd)
 	if len(argv) < 3 || argv[0] != "gh" {

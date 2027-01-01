@@ -278,7 +278,7 @@ never through a shell. Both harnesses
 MUST validate against this same set, and any
 claimed command containing shell
 metacharacters (`;`, `&`, `|`, backticks,
-`$( )`, a redirect) or outside the set — any
+`$( )`, a redirect, a line break) or outside the set — any
 write, delete or admin action, `gh auth`, and
 any `gh api` invocation (any verb or endpoint,
 including GET — the allowlist is exactly the eight
