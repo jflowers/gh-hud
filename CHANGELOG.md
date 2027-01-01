@@ -677,6 +677,15 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- Supervisor runs on Claude Code give answers gh-hud can use (#1166, #1167).
+  They now get the supervisor's instructions, which only opencode runs did. A
+  command outside the read-only set is refused when Claude tries it, with the
+  reason, instead of voiding the finished decision, and the run has no other
+  tool that acts. An answer may have prose around its one JSON block. A refused
+  answer's retry resumes its session; before, the CLI turned it down. After
+  three unreadable answers in a row the case waits for you. `gh issue list`
+  and `--comments` join the read-only set, and the release brief lists the
+  unreleased commits instead of asking for `gh api`.
 - An epic that mixes a checklist with other mentions can be read again
   when some checklist issues aren't its sub-issues. The planner's brief
   left those issues out, and a plan that placed one was refused with

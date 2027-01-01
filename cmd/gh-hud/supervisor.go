@@ -15,10 +15,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/jflowers/gh-hud/internal/api"
+	"github.com/jflowers/gh-hud/internal/dispatch"
 	"github.com/jflowers/gh-hud/internal/hub"
 )
 
@@ -53,6 +55,14 @@ func runSupervisor(args []string, stdout, stderr io.Writer) int {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "check-command":
+		// Not in the usage: the hub's own Claude runs call it, as the hook
+		// in front of each shell command.
+		if err := dispatch.CheckCommand(os.Stdin, stdout); err != nil {
+			fmt.Fprintln(stderr, "gh-hud supervisor check-command:", err)
+			return 1
+		}
+		return 0
 	case "windows":
 		return supervisorNoArg(cmd, rest, hf, stderr, func(ctx context.Context, c *api.Client) int {
 			return supervisorWindows(ctx, c, stdout, stderr)

@@ -405,9 +405,10 @@ func pieceBrief(e epic.Epic, n epic.Node, rec Record, rep epic.Report) string {
 			b.WriteString("- " + oneLine(r) + "\n")
 		}
 	}
+	repo, number, _ := strings.Cut(n.Ref, "#")
 	fmt.Fprintf(&b, `
 ## How to judge
-- You may look at the issue and its comments (gh issue view %s --comments)
+- You may look at the issue and its comments (gh issue view %s -R %s --comments)
   and the repo's PRs; don't open more than you need.
 - retry: the run hit something another run can get past: a flaky test, a
   timeout, an interruption, a step it skipped, a wrong turn you can point
@@ -430,7 +431,7 @@ func pieceBrief(e epic.Epic, n epic.Node, rec Record, rep epic.Report) string {
 End with exactly one fenced json block:
 {"verdict": "retry" | "human" | "drop", "why": "<one sentence>", "hint": "<for the next run, or empty>",
  "follow_up": {"title": "<new issue title>", "body": "<what and why>"} or omit it}
-`, n.Ref)
+`, number, repo)
 	return b.String()
 }
 

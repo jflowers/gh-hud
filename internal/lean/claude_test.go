@@ -11,67 +11,55 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/jflowers/gh-hud/internal/config"
 )
 
-// A supervisor run's argv is lean's with the answer schema spliced in
-// before the prompt: -p and --strict-mcp-config from Args, --json-schema
-// carrying the schema the caller passes (FR-002).
-func TestSupervisorArgs_SchemaBeforePrompt(t *testing.T) {
-	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
-	got, err := SupervisorArgs(cfg, "s", "t", "Rules.", `{"type":"object"}`, "the brief")
+// A supervisor run's argv is lean's, narrowed to reading: two tools,
+// every call denied unless the guard's hook allows it, and the answer
+// schema, all before the prompt (FR-002, FR-003).
+func TestSupervisorArgs(t *testing.T) {
+	got, err := SupervisorArgs(SupervisorRun{Model: "opus", Session: "s", Title: "t", Rules: "Rules.",
+		Schema: `{"type":"object"}`, Guard: "'/bin/gh-hud' check", Prompt: "the brief"})
 	if err != nil {
 		t.Fatalf("SupervisorArgs: %v", err)
 	}
 	want := []string{
 		"-p", "--output-format", "stream-json", "--verbose",
 		"--model", "opus",
-		"--permission-mode", "auto", "--permission-prompts", "none",
+		"--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--strict-mcp-config",
 		"--session-id", "s", "--name", "t",
 		"--append-system-prompt", Boundary + "\n\nRules.",
+		"--tools", "Bash,Read",
+		"--settings", `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'/bin/gh-hud' check"}]}]}}`,
 		"--json-schema", `{"type":"object"}`,
 		"the brief",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("SupervisorArgs = %q, want %q", got, want)
 	}
-	if got[len(got)-1] != "the brief" {
-		t.Errorf("the prompt isn't last: %q", got)
-	}
 }
 
-// A supervisor run passes no extra rules, so its system prompt is the
-// untrusted-text rule from #1008 alone — always carried, never left to
-// the caller (FR-008).
-func TestSupervisorArgs_BoundaryWithoutRules(t *testing.T) {
-	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
-	got, err := SupervisorArgs(cfg, "s", "t", "", `{"type":"object"}`, "the brief")
+// A retry takes up the session with --resume: the CLI refuses
+// --session-id for a session that exists (FR-004). What a run doesn't
+// have, its argv doesn't name, and the untrusted-text rule always rides
+// (FR-008).
+func TestSupervisorArgs_ResumeAndOmissions(t *testing.T) {
+	got, err := SupervisorArgs(SupervisorRun{Model: "opus", Session: "s", Resume: true, Title: "t", Prompt: "again"})
 	if err != nil {
 		t.Fatalf("SupervisorArgs: %v", err)
 	}
-	i := slices.Index(got, "--append-system-prompt")
-	if i < 0 {
-		t.Fatalf("SupervisorArgs lacks --append-system-prompt: %q", got)
+	if i := slices.Index(got, "--resume"); i < 0 || got[i+1] != "s" {
+		t.Errorf("SupervisorArgs = %q, want --resume s", got)
 	}
-	if got[i+1] != Boundary {
-		t.Errorf("--append-system-prompt = %q, want Boundary verbatim", got[i+1])
+	for _, flag := range []string{"--session-id", "--json-schema", "--settings"} {
+		if slices.Contains(got, flag) {
+			t.Errorf("SupervisorArgs carries %s: %q", flag, got)
+		}
 	}
-}
-
-// A kind whose answer has its own shape carries no schema: the argv is
-// Args as it was — no --json-schema, the prompt still last (FR-002).
-func TestSupervisorArgs_NoSchemaOmitsFlag(t *testing.T) {
-	cfg := config.AgentConfig{Model: "opus", PermissionMode: "auto"}
-	got, err := SupervisorArgs(cfg, "s", "t", "Rules.", "", "the brief")
-	if err != nil {
-		t.Fatalf("SupervisorArgs: %v", err)
+	if i := slices.Index(got, "--append-system-prompt"); i < 0 || got[i+1] != Boundary {
+		t.Errorf("SupervisorArgs = %q, want Boundary alone as the system prompt", got)
 	}
-	if i := slices.Index(got, "--json-schema"); i >= 0 {
-		t.Errorf("SupervisorArgs carries --json-schema at %d: %q", i, got)
-	}
-	if got[len(got)-1] != "the brief" {
+	if got[len(got)-1] != "again" {
 		t.Errorf("the prompt isn't last: %q", got)
 	}
 }

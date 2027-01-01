@@ -16,6 +16,7 @@ permission:
     "gh run view *": allow
     "gh run list *": allow
     "gh issue view *": allow
+    "gh issue list *": allow
   second_opinion: allow
 ---
 
@@ -36,7 +37,13 @@ read: gh-hud posts them, as the owner, only once the owner approves.
 
 How to work:
 - You are not in a checkout. Name the repo on every gh command with
-  `-R owner/repo`. Run plain commands: pipes and redirects are refused.
+  `-R owner/repo`.
+- Run one plain `gh` command per call. These are all there are: `gh pr view
+  N`, `gh pr list`, `gh pr checks N`, `gh pr diff N`, `gh run view ID`, `gh
+  run list`, `gh issue view N`, `gh issue list`. The only other flags are
+  `--comments` (pr view, issue view), `--log-failed` (run view) and
+  `--branch main` (run list). Anything else is refused: `gh api`, `--json`,
+  `--jq`, `cd`, `echo`, variables, pipes, redirects, `;` and `&&`.
 - Start from the facts in the brief, then confirm and dig further: issue
   and PR bodies (`gh issue view N -R repo`), the failing PRs' checks (`gh pr checks N -R repo`), failed job logs
   (`gh run view ID -R repo --log-failed`), main's recent runs

@@ -152,7 +152,13 @@ FR-005 (no opencode fallback), the case waits
 for the owner with a reason naming the malformed
 answer sanitized (control chars 0x00–0x1F, 0x7F
 stripped, truncated to 500 chars, never raw JSON)
-and no retry is scheduled from it. Any wait
+and no retry is scheduled from it. An answer is one
+JSON object, bare or in the reply's one fenced block
+that holds an object, with or without prose around
+it; two such blocks are refused. A later pass may ask
+again, but after three unreadable answers in a row
+under the same facts the case waits for the owner.
+Any wait
 reason derived from untrusted harness output MUST
 be sanitized the same way before it reaches logs,
 state files, alerts or client snapshots; scrubbed
@@ -227,8 +233,17 @@ supervisor may. That set is defined once, in
 `internal/dispatch/opencode/agents/hud-supervisor.md`,
 and is normative for both harnesses: `gh pr
 view`, `gh pr list`, `gh pr checks`, `gh pr
-diff`, `gh run view`, `gh run list` and `gh
-issue view`, each naming the repo with `-R`.
+diff`, `gh run view`, `gh run list`, `gh
+issue view` and `gh issue list`, each naming the
+repo with `-R`. A Claude run MUST get that file's
+instructions in its system prompt, and MUST be
+refused any other command when it tries to run it,
+with the reason, by a hook that applies the same
+check as the one on the log; when the hook can't
+run, no `gh` command may. A call the CLI reports as
+denied did not run and is not held against the
+answer. A brief MUST NOT name a command outside the
+set.
 The repo value passed to `-R` is untrusted
 input: it MUST pass the same GitHub repo-shape
 validation the codebase already uses — the
@@ -248,8 +263,9 @@ be mis-parsed as a flag. Anything else MUST be
 refused before the command runs. Flags are
 bounded the same way: beyond `-R owner/repo`
 and the command's positional id or number,
-only `--log-failed` (on `gh run view`) and
-`--branch main` (on `gh run list`) are allowed
+only `--log-failed` (on `gh run view`),
+`--branch main` (on `gh run list`) and `--comments`
+(on `gh pr view` and `gh issue view`) are allowed
 — the flags the opencode supervisor's own
 instructions use. Every other flag MUST be
 refused, explicitly including `--hostname`
@@ -265,7 +281,7 @@ metacharacters (`;`, `&`, `|`, backticks,
 `$( )`, a redirect) or outside the set — any
 write, delete or admin action, `gh auth`, and
 any `gh api` invocation (any verb or endpoint,
-including GET — the allowlist is exactly the seven
+including GET — the allowlist is exactly the eight
 `gh pr`/`gh run`/`gh issue` commands above) — MUST
 be refused.
 
@@ -324,7 +340,7 @@ first run reported). That id is untrusted
 agent output: it MUST be validated —
 non-empty, at most 128 characters, matching
 `^[A-Za-z0-9_-]+$` — before it reaches
-`--session-id`, and an invalid or absent id
+`--resume`, and an invalid or absent id
 MUST make the retry carry the full brief
 instead.
 
@@ -333,7 +349,7 @@ instead.
 - **GIVEN** a Claude run that was refused and
   reported session `s`
 - **WHEN** it retries
-- **THEN** the retry uses `--session-id s`
+- **THEN** the retry uses `--resume s`
 
 #### Scenario: Invalid session id is not trusted
 

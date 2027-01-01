@@ -256,6 +256,7 @@ type supWait struct {
 	kind        string         // the supervisor kind that failed (a supKind constant)
 	retryAt     time.Time      // FR-007: when the retry may start; zero: never
 	rateRetries int            // rate-limit events under these facts so far
+	badAnswers  int            // unreadable answers in a row under these facts
 	facts       CaseFacts      // the facts the run failed under; a change drops the wait
 	at          time.Time      // when the failure was recorded
 }
@@ -269,14 +270,23 @@ const (
 	// rateRetryLimit is FR-007's budget: two rate-limit events each
 	// schedule exactly one clamped retry; a third waits for the owner.
 	rateRetryLimit = 2
+
+	// badAnswerLimit is how many runs in a row may end in an answer gh-hud
+	// can't read before the wait stops retrying: the same facts and the same
+	// brief mostly get the same answer (#1166).
+	badAnswerLimit = 3
 )
 
 // ready says whether a waiting case may run again now (FR-007): a rate
 // limit waits for its scheduled retry — a zero retryAt never retries:
 // a reset time that was missing, malformed or already past, or a rate
 // limit that already used its two — while every other failure retries
-// on the next pass, the logged-out scenario FR-006 describes.
+// on the next pass, the logged-out scenario FR-006 describes, until
+// badAnswerLimit answers in a row couldn't be read.
 func (w supWait) ready(now time.Time) bool {
+	if w.badAnswers >= badAnswerLimit {
+		return false
+	}
 	if w.code != failRateLimited {
 		return true
 	}
@@ -351,6 +361,22 @@ func planRateRetry(w *supWait, prev *supWait, cf *claudeFail, now time.Time) boo
 	return true
 }
 
+// countBadAnswer counts w's answer when gh-hud couldn't read it, on top of
+// prev, the wait it replaces in the same episode (nil for none). At the
+// limit the reason says that no run follows.
+func countBadAnswer(w, prev *supWait) {
+	if w.code != failSchemaInvalid {
+		return
+	}
+	w.badAnswers = 1
+	if prev != nil {
+		w.badAnswers += prev.badAnswers
+	}
+	if w.badAnswers >= badAnswerLimit {
+		w.reason = fmt.Sprintf("no more tries after %d unreadable answers: %s", w.badAnswers, w.reason)
+	}
+}
+
 // waitSupervisorFailure records a Claude harness failure (FR-005): the
 // case waits for the owner with the reason, no proposal is filed — a
 // no-answer escalation would read as an answer the run never gave —
@@ -378,6 +404,11 @@ func (d *Dispatcher) waitSupervisorFailure(c Case, cf *claudeFail) {
 		scheduled = planRateRetry(&w, prev, cf, now)
 	}
 	w.reason = supWaitReason(cf, now, scheduled)
+	if p, ok := d.supWaiting[c.ID]; ok && p.facts.equal(c.CaseFacts) {
+		countBadAnswer(&w, &p)
+	} else {
+		countBadAnswer(&w, nil)
+	}
 	delete(d.supRunning, c.ID)
 	if d.supWaiting == nil {
 		d.supWaiting = map[string]supWait{}
@@ -448,6 +479,11 @@ func (d *Dispatcher) waitSupervisorItemLocked(kind, item, runID string, cf *clau
 		scheduled = planRateRetry(&w.supWait, prev, cf, now)
 	}
 	w.reason = supWaitReason(cf, now, scheduled)
+	if p, ok := d.supItemWaiting[key]; ok && p.runID == runID {
+		countBadAnswer(&w.supWait, &p.supWait)
+	} else {
+		countBadAnswer(&w.supWait, nil)
+	}
 	if d.supItemWaiting == nil {
 		d.supItemWaiting = map[string]supItemWait{}
 	}

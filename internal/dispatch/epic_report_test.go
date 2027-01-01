@@ -81,7 +81,7 @@ func TestEpicPieceReports(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 	brief := f.calls()[0].Prompt
-	for _, s := range []string{"# A run on acme/app#2 ended without a PR", "Tests timed out.", "- Never weaken a guard.", "gh issue view acme/app#2 --comments"} {
+	for _, s := range []string{"# A run on acme/app#2 ended without a PR", "Tests timed out.", "- Never weaken a guard.", "gh issue view 2 -R acme/app --comments"} {
 		if !strings.Contains(brief, s) {
 			t.Errorf("brief lacks %q", s)
 		}

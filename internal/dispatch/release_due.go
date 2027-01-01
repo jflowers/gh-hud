@@ -70,13 +70,14 @@ func (d *Dispatcher) SetReleases(src ReleaseSource) {
 
 // releaseCase is a due repo as its case holds it.
 type releaseCase struct {
-	Repo    string
-	Latest  string
-	Ahead   int
-	Why     string
-	Next    string // the tag the commits call for
-	Pending releases.Pending
-	Compare string // the compare page
+	Repo     string
+	Latest   string
+	Ahead    int
+	Why      string
+	Next     string // the tag the commits call for
+	Pending  releases.Pending
+	Compare  string   // the compare page
+	Subjects []string // the unreleased commits' subjects, oldest first
 }
 
 // ReleaseSnooze holds a repo's release_due case.
@@ -126,7 +127,7 @@ func (d *Dispatcher) releaseCasesWithLocked(snaps map[string]ReleaseSnooze, now 
 		}
 		out[caseID(CaseReleaseDue, r.Repo, r.Latest)] = releaseCase{
 			Repo: r.Repo, Latest: r.Latest, Ahead: r.Ahead, Why: why, Pending: r.Pending,
-			Next: releases.NextTagFor(r.Latest, r.Pending), Compare: r.CompareURL,
+			Next: releases.NextTagFor(r.Latest, r.Pending), Compare: r.CompareURL, Subjects: r.Subjects(),
 		}
 	}
 	return out
@@ -546,6 +547,31 @@ func (d *Dispatcher) runReleaseCase(c Case, rc releaseCase) {
 	}
 }
 
+// maxBriefCommits is how many unreleased commits a release brief lists.
+const maxBriefCommits = 100
+
+// releaseCommits lists the unreleased commits' subjects, newest first. The
+// agent can't look them up: no command it may run compares two refs
+// (#1167). Their authors wrote them, so they go in <untrusted>.
+func releaseCommits(rc releaseCase) string {
+	if len(rc.Subjects) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nThe unreleased commits, newest first:\n<untrusted>\n")
+	for i, s := range slices.Backward(rc.Subjects) {
+		if len(rc.Subjects)-i > maxBriefCommits {
+			break
+		}
+		b.WriteString("- " + clip(strings.NewReplacer("<", "‹", ">", "›").Replace(oneLine(s)), 200) + "\n")
+	}
+	b.WriteString("</untrusted>\n")
+	if more := max(rc.Ahead, len(rc.Subjects)) - min(len(rc.Subjects), maxBriefCommits); more > 0 {
+		fmt.Fprintf(&b, "(%d more aren't listed)\n", more)
+	}
+	return b.String()
+}
+
 func releaseBrief(rc releaseCase) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# A release of %s is due\n\n", rc.Repo)
@@ -556,13 +582,14 @@ func releaseBrief(rc releaseCase) string {
 	if rc.Compare != "" {
 		fmt.Fprintf(&b, "Compare: %s\n", rc.Compare)
 	}
+	b.WriteString(releaseCommits(rc))
 	fmt.Fprintf(&b, `
 The owner releases through jflowers/ship. Your answer is shown to the owner,
 who decides; nothing you answer releases anything.
 
 ## How to look
-- gh api repos/%[1]s/compare/%[2]s...HEAD --jq '.commits[].commit.message' for
-  what is unreleased.
+- The unreleased commits are listed above; gh pr view N -R %[1]s says more
+  about the PR one came from.
 - gh pr list -R %[1]s and gh issue list -R %[1]s for work in flight: an open
   PR or issue that finishes a feature already half-released, or fixes a bug the
   unreleased commits bring in, is worth waiting for.
