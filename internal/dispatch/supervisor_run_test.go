@@ -1944,28 +1944,42 @@ func TestRunReleaseCase_KindModel(t *testing.T) {
 	}
 }
 
-// agentBashCommand is an `opencode run --format json` stream whose bash
-// tool claims command c — the stream's record of what the run asked the
-// shell to do, the part opencodeBashCommands harvests (FR-003).
-func agentBashCommand(c string) []byte {
-	line, _ := json.Marshal(map[string]any{"type": "tool", "tool": "bash", "state": map[string]any{"input": map[string]any{"command": c}}})
+// agentBashCall is the event `opencode run --format json` (1.19.0) writes
+// once a tool call finished.
+func agentBashCall(tool, command, status, errText string) []byte {
+	state := map[string]any{"status": status, "input": map[string]any{"command": command}}
+	if errText != "" {
+		state["error"] = errText
+	}
+	line, _ := json.Marshal(map[string]any{"type": "tool_use", "timestamp": 1, "sessionID": "ses_1",
+		"part": map[string]any{"type": "tool", "tool": tool, "callID": "call_1", "state": state}})
 	return append(line, '\n')
 }
 
+// agentBashCommand is a stream whose bash tool ran command c, the part
+// opencodeBashCommands harvests (FR-003).
+func agentBashCommand(c string) []byte { return agentBashCall("bash", c, "completed", "") }
+
 // supervisor-claude-backend-FR-003: the opencode harvest takes the bash
-// claims and only those — text parts, session lines, other tools' events
-// and unparseable lines carry no claim, nor does a bash event with a
-// blank command.
+// commands that ran and only those — text parts, session lines, other
+// tools' events and unparseable lines carry no claim, nor does a blank
+// command or a call opencode's permission rules denied. A call that failed
+// any other way may have run, so it counts.
 func TestOpencodeBashCommands(t *testing.T) {
 	out := bytes.Join([][]byte{
 		agentText("reading the logs"),
 		inSession(nil, "s"),
 		agentBashCommand("gh pr view 1 -R acme/r"),
 		agentBashCommand("   "),
-		[]byte(`{"type":"tool","tool":"edit","state":{"input":{"command":"gh pr merge 1 -R acme/r"}}}`),
+		agentBashCall("edit", "gh pr merge 1 -R acme/r", "completed", ""),
+		agentBashCall("bash", "gh api repos/acme/r", "error", opencodeDenied+`. Here are some of the relevant rules [{"permission":"*"}]`),
+		agentBashCall("bash", "gh api repos/acme/v2", "error", opencodeV2Denied),
+		[]byte(`{"type":"tool_use","part":{"tool":"bash","state":{"status":"error","error":{"message":"aborted"},"input":{"command":"gh auth token"}}}}`),
+		agentBashCall("bash", "gh pr merge 2 -R acme/r", "error", "the command timed out"),
+		agentBashCall("bash", "gh pr merge 3 -R acme/r", "completed", opencodeDenied),
 		[]byte("not json"),
 	}, []byte("\n"))
-	want := []string{"gh pr view 1 -R acme/r"}
+	want := []string{"gh pr view 1 -R acme/r", "gh auth token", "gh pr merge 2 -R acme/r", "gh pr merge 3 -R acme/r"}
 	if got := opencodeBashCommands(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("opencodeBashCommands = %q, want %q", got, want)
 	}

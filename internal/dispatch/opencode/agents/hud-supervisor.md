@@ -17,6 +17,20 @@ permission:
     "gh run list *": allow
     "gh issue view *": allow
     "gh issue list *": allow
+    "*>*": deny
+    "*<*": deny
+    "*$*": deny
+    "*`*": deny
+    "*'*": deny
+    "*\"*": deny
+    "*=*": deny
+    "*--jq*": deny
+    "* -q*": deny
+    "*--template*": deny
+    "* -t*": deny
+    "*--hostname*": deny
+    "*--web*": deny
+    "* -w*": deny
   second_opinion: allow
 ---
 
@@ -38,12 +52,21 @@ read: gh-hud posts them, as the owner, only once the owner approves.
 How to work:
 - You are not in a checkout. Name the repo on every gh command with
   `-R owner/repo`.
-- Run one plain `gh` command per call. These are all there are: `gh pr view
-  N`, `gh pr list`, `gh pr checks N`, `gh pr diff N`, `gh run view ID`, `gh
-  run list`, `gh issue view N`, `gh issue list`. The only other flags are
-  `--comments` (pr view, issue view), `--log-failed` (run view) and
-  `--branch main` (run list). Anything else is refused: `gh api`, `--json`,
-  `--jq`, `cd`, `echo`, variables, pipes, redirects, `;` and `&&`.
+- Run one plain `gh` command per call. These are all there are, with the
+  only flags each takes besides `-R`:
+  - `gh pr view N`: `--comments`, `--json FIELDS`
+  - `gh pr list`: `--state STATE`, `--limit N`, `--json FIELDS`
+  - `gh pr checks N`
+  - `gh pr diff N`: `--name-only`
+  - `gh run view ID`: `--job ID`, `--log`, `--log-failed`, `--json FIELDS`
+  - `gh run list`: `--branch NAME`, `--workflow NAME`, `--limit N`, `--json FIELDS`
+  - `gh issue view N`: `--comments`, `--json FIELDS`
+  - `gh issue list`: `--state STATE`, `--limit N`, `--json FIELDS`
+
+  `FIELDS` is a comma-separated list with no spaces or quotes. Write a
+  flag's value after a space, not `=`. Anything else is refused: `gh api`,
+  `--jq`, `cd`, `echo`, variables, quotes, pipes, redirects (`2>&1` too),
+  `;` and `&&`. Read the output as it comes instead of filtering it.
 - Start from the facts in the brief, then confirm and dig further: issue
   and PR bodies (`gh issue view N -R repo`), the failing PRs' checks (`gh pr checks N -R repo`), failed job logs
   (`gh run view ID -R repo --log-failed`), main's recent runs

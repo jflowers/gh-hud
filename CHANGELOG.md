@@ -677,6 +677,14 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- The check on which commands an opencode supervisor run used works. It
+  looked for an event opencode doesn't write, so it never saw one. opencode
+  now also stops redirects, variables, `--jq` and `--template` before they
+  run, and a command it denied doesn't count against the answer. On both
+  harnesses the supervisor may use more flags that only read: `--json`,
+  `--limit`, `--state`, `--job`, `--log`, `--name-only`, `--workflow` and any
+  `--branch`.
+  - Spec: `openspec/changes/add-claude-code-as-a-supervisor-backend/specs/supervisor-claude-backend/spec.md`
 - Supervisor runs on Claude Code give answers gh-hud can use (#1166, #1167).
   They now get the supervisor's instructions, which only opencode runs did. A
   command outside the read-only set is refused when Claude tries it, with the
