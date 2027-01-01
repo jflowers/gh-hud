@@ -3,7 +3,9 @@ package dispatch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +23,25 @@ import (
 // fakeLeanHerdr is a herdr whose panes run what they're given here, in a
 // process group of their own as a pane's shell has it, and that sees no
 // agent unless LEAN_HERDR_STATUS gives the one in w1:p1 a status. Its calls
-// go to the returned file.
-func fakeLeanHerdr(t *testing.T) string {
+// go to the returned file. Every pane run holds the write end of the
+// returned hold open, so the hold reads EOF once nothing a pane started is
+// left: see panesGone.
+func fakeLeanHerdr(t *testing.T) (calls string, hold *os.File) {
 	t.Helper()
 	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls")
+	calls = filepath.Join(dir, "calls")
 	bin := filepath.Join(dir, "herdr")
+	fifo := filepath.Join(dir, "panes")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Non-blocking, so the open doesn't wait for a writer, and so the
+	// pane's open for writing finds a reader and doesn't wait either.
+	hold, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Close() })
 	script := `#!/bin/sh
 echo "$*" >>` + shellQuote(calls) + `
 [ "$1" = --machine ] && shift 2
@@ -53,6 +68,10 @@ case "$1 $2" in
   "sh "*)
     [ "$fail" = run ] && { echo '{"error":{"code":"pane_not_found","message":"pane w1:p1 not found"},"id":"cli:request"}' >&2; exit 1; }
     [ -n "$LEAN_PANE_IGNORES" ] || {
+    # fd 9 is the hold: opened here, before the run is backgrounded, so
+    # it's open before pane run returns, and every process of the run
+    # inherits it.
+    exec 9>` + shellQuote(fifo) + `
     if command -v setsid >/dev/null 2>&1; then
       eval "exec setsid $4 >/dev/null 2>&1 </dev/null" &
     else
@@ -67,7 +86,34 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return calls
+	return calls, hold
+}
+
+// panesGone kills the process group of every run of d that hasn't finished,
+// then waits until nothing a fake pane started holds hold open: until then
+// a launcher can still be writing its exit file under HOME, and removing
+// HOME's TempDir fails with "directory not empty" (#1177). A finished run's
+// group isn't signalled: it's over, and its pgid may belong to someone else
+// by now.
+func panesGone(t *testing.T, d *Dispatcher, hold *os.File) {
+	t.Helper()
+	for _, r := range d.snapshot() {
+		if r.Runner == "herdr" && r.PID > 1 && !finished(r) {
+			_ = syscall.Kill(-r.PID, syscall.SIGKILL)
+		}
+	}
+	if err := hold.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatalf("hold: %v", err)
+	}
+	var b [64]byte
+	for {
+		if _, err := hold.Read(b[:]); err != nil {
+			if !errors.Is(err, io.EOF) {
+				t.Errorf("a pane run outlived its test: reading the hold: %v", err)
+			}
+			return
+		}
+	}
 }
 
 // remoteLean is a dispatcher with a worker, fakew, whose ssh and herdr run
@@ -76,7 +122,7 @@ esac
 func remoteLean(t *testing.T, script string) (*Dispatcher, Machine, ghws.Checkout, string) {
 	t.Helper()
 	fakeSSH(t)
-	calls := fakeLeanHerdr(t)
+	calls, hold := fakeLeanHerdr(t)
 	t.Setenv("HOME", t.TempDir())
 	bin := t.TempDir()
 	writeFile(t, filepath.Join(bin, "claude"), "#!/bin/sh\n"+script)
@@ -103,6 +149,8 @@ func remoteLean(t *testing.T, script string) (*Dispatcher, Machine, ghws.Checkou
 	// from shelling out to a real opencode that isn't installed.
 	d.listSessions = func(context.Context, Machine, string) ([]rawSession, error) { return nil, nil }
 	d.leanProbeEvery = 0
+	// Registered after HOME's TempDir, so it runs before that is removed.
+	t.Cleanup(func() { panesGone(t, d, hold) })
 	return d, w, ghws.Checkout{Dir: dir, Workspace: "acme@a", Repo: "acme/r", Instance: true}, calls
 }
 
