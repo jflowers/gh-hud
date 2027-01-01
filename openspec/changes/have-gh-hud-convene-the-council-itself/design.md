@@ -90,8 +90,8 @@ only exists to check the supervisor, so it lives under
 
 ### D3: Vendor diversity enforced at convene time
 
-The hub compares vendor prefix before the model slash
-(`anthropic/`, `openai/`, `deepseek/`). At least one
+The hub compares the segment before the model's own name
+(`anthropic/`, `openai/`, `gateway/team/maker/`). At least one
 reviewer's vendor MUST differ from the supervisor's vendor
 for that kind. If not, escalate with `too few reviewers`.
 Alternative of comparing full model string was rejected:

@@ -415,6 +415,14 @@ func matchNeverDelegable(entry string) (kind neverDelegableKind, ok bool) {
 // kinds in list order, the order the contract pins.
 var delegableKinds = []string{"link_fix", "wrap_up", "epic_plan"}
 
+// delegateRunKinds maps each delegable kind to the kind of supervisor run
+// that proposes it, one of supervisorKinds.
+var delegateRunKinds = map[string]string{"link_fix": "case", "wrap_up": "release", "epic_plan": "epic"}
+
+// DelegateRunKind is the kind of supervisor run that proposes the delegated
+// kind, or "" for a kind that can't be delegated.
+func DelegateRunKind(delegated string) string { return delegateRunKinds[delegated] }
+
 // checkSupervisorDelegate refuses a [supervisor] delegate entry that is
 // empty, duplicated, names a never-delegable kind or is not a delegable
 // kind at all, at Load — fail closed, so a misconfiguration is visible
@@ -1043,41 +1051,59 @@ func decodeSupervisorCouncil(data string, s *SupervisorConfig) ([]toml.Key, []st
 	return undecoded, warns
 }
 
-// modelVendor returns a model's vendor — the prefix before the first "/"
-// of its model string (supervisor-council-FR-001) — and whether it has one
-// at all. The shared validator accepts single-token models ("gpt-4o"),
-// which carry no vendor: for a reviewer that means it cannot count toward
-// diversity, and for the supervisor that no reviewer can be proved
-// independent of it. [supervisor]'s Model is the one model that bypasses
-// load validation (it reaches the harness as written), so an empty or
-// malformed prefix ("/x") reports no vendor rather than a partial one.
+// modelVendor returns a model's vendor (supervisor-council-FR-001) and
+// whether it has one at all. The vendor is the segment before the model's
+// own name: "openai" in "openai/gpt-4o". For a gateway's longer name that is
+// the maker, not the gateway — "maker" in "gateway/team/maker/model" —
+// because two makers behind one gateway are independent, and one maker
+// reached through two gateways is not (#1179). It is lowercased, since
+// gateways spell makers differently. The shared validator accepts
+// single-token models ("gpt-4o"), which carry no vendor: for a reviewer that
+// means it cannot count toward diversity, and for the supervisor that no
+// reviewer can be proved independent of it. [supervisor]'s Model is the one
+// model that bypasses load validation (it reaches the harness as written),
+// so a malformed model reports no vendor rather than a partial one.
 func modelVendor(model string) (vendor string, ok bool) {
-	vendor, _, found := strings.Cut(model, "/")
-	if !found || vendor == "" {
+	if !validModel(model) {
 		return "", false
 	}
-	return vendor, true
+	segs := strings.Split(model, "/")
+	if len(segs) < 2 {
+		return "", false
+	}
+	return strings.ToLower(segs[len(segs)-2]), true
+}
+
+// claudeVendor is the vendor of every model Claude Code runs.
+const claudeVendor = "anthropic"
+
+// VendorModel is model as the vendor-diversity check should read it when
+// agent runs it: Claude Code takes bare names ("opus") and runs only
+// Anthropic's models, so a bare one gets its vendor here (#1179). Any other
+// model is returned as it is, an empty one included: no vendor is guessed.
+func VendorModel(agent, model string) string {
+	if agent == AgentClaude && model != "" && !strings.Contains(model, "/") {
+		return claudeVendor + "/" + model
+	}
+	return model
 }
 
 // VendorDiverse reports whether the council's reviewers pass
 // supervisor-council-FR-001's vendor-diversity check against
 // supervisorModel, the model the supervisor runs for the kind a proposal
-// came from: at least one reviewer's vendor — the prefix before the first
-// "/" of its model — MUST differ from the supervisor model's, because a
+// came from: at least one reviewer's vendor (modelVendor) MUST differ from
+// the supervisor model's, because a
 // different model of the same vendor is not independence (design D3). A
 // reviewer model without a "/" carries no vendor and does not count toward
 // diversity. A supervisor model that is missing (empty), that validModel
 // refuses, or that carries no "/" fails the check: the council cannot be
 // proved diverse, so the caller escalates to the owner as too few
 // reviewers without calling any reviewer (fail-closed). internal/dispatch
-// calls this at convene time with the model its supervisorHarness resolver
-// picked for the kind — the model that will actually run;
+// calls this at convene time with the model its supervisorHarnessFor resolver
+// picked for the kind and repo — the model that actually ran;
 // checkCouncilVendorDiversity is the advisory load-time twin, warning over
 // the same predicate.
 func (c CouncilConfig) VendorDiverse(supervisorModel string) bool {
-	if !validModel(supervisorModel) {
-		return false
-	}
 	supervisor, ok := modelVendor(supervisorModel)
 	if !ok {
 		return false
@@ -1099,9 +1125,10 @@ func (c CouncilConfig) VendorDiverse(supervisorModel string) bool {
 // kind a file leaves unset runs [supervisor]'s model, so one warning
 // covers them all, and a kind that repeats that model draws no second.
 // The check is advisory here (supervisor-council-FR-001 is the run's to
-// enforce): which kinds are delegable, and the model a kind left unset
-// runs, only become known at convene time, where VendorDiverse decides
-// with the model that actually runs and escalates when it fails. A
+// enforce): VendorDiverse decides at convene time with the model that
+// actually ran and escalates when it fails. A model the file leaves unset is
+// opencode's to pick and gh-hud can't know it, so a delegated kind that runs
+// one always escalates; one warning names those kinds (#1179). A
 // council with no reviewers configured is the documented off state —
 // nothing to check. It must run after checkSupervisorKinds so a
 // warned-away kind's model is already gone: its kind runs [supervisor]'s
@@ -1126,8 +1153,17 @@ func checkCouncilVendorDiversity(s *SupervisorConfig) []string {
 	check("[supervisor]", s.Model)
 	for _, kind := range supervisorKinds {
 		if kc, ok := s.Kinds[kind]; ok && kc.Model != "" {
-			check(fmt.Sprintf("[supervisor.kinds.%s]", sanitizeValue(kind)), kc.Model)
+			check(fmt.Sprintf("[supervisor.kinds.%s]", sanitizeValue(kind)), VendorModel(kc.Agent, kc.Model))
 		}
+	}
+	var unset []string
+	for _, d := range s.Delegate {
+		if kind := DelegateRunKind(d); s.Model == "" && s.Kinds[kind].Model == "" {
+			unset = append(unset, d)
+		}
+	}
+	if len(unset) > 0 {
+		warns = append(warns, fmt.Sprintf("config: [supervisor.council]: [supervisor] model is unset, so no reviewer can be shown to come from another vendor; the council escalates every %s to the owner as too few reviewers", strings.Join(unset, ", ")))
 	}
 	return warns
 }

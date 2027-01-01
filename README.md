@@ -1992,14 +1992,21 @@ shared context (repo, check, PR, base OID) is built once and copied
 identically to every reviewer.
 
 **At least one reviewer must come from another vendor.** The vendor is the
-prefix before the first `/` of a model string (`anthropic/`, `openai/`,
-`deepseek/`); a model with no `/` carries no vendor and doesn't count. At
+part of a model string just before the model's own name: `openai` in
+`openai/gpt-4o`. For a gateway's longer name it is the maker, not the
+gateway: `maker` in `gateway/team/maker/model`. Two makers behind one
+gateway count as two vendors, and one maker reached two ways counts as one.
+A model with no `/` carries no vendor and doesn't count, except on a kind
+that runs Claude Code, where it is `anthropic`. At
 least one reviewer's vendor must differ from the vendor of the model the
 supervisor runs for that kind — the
 [`[supervisor.kinds.<kind>]`](#supervisor-kinds) override, or
 `[supervisor]`'s model. A council that cannot be proved diverse escalates
 to you as `too few reviewers` without asking anyone; config load warns
-about the same drift when the file sets the models.
+about the same drift when the file sets the models. Set `[supervisor]`'s
+`model`, even to opencode's own default: while it is unset gh-hud can't
+know the vendor, so every delegated kind without a model of its own
+escalates, and config load says so.
 
 **Timeout and count bounds.** `timeout_secs` defaults to 30; a value below
 1 or above 600 falls back to the default with a warning (600 matches

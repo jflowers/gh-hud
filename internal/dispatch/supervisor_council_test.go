@@ -1201,6 +1201,57 @@ func TestConveneCouncil_ShortOrSameVendorCouncilEscalates(t *testing.T) {
 	}
 }
 
+// The vendor check reads the model that ran (#1179): a kind on Claude Code
+// runs Anthropic's whatever its bare name says, and where the allowlist
+// doesn't cover the repo the run was opencode's, on [supervisor]'s model.
+func TestConveneCouncil_VendorOfTheModelThatRan(t *testing.T) {
+	council := func(models ...string) config.CouncilConfig {
+		c := councilTwoVendors()
+		for i, m := range models {
+			c.Reviewers[i].Model = m
+		}
+		return c
+	}
+	openai, claude := council("openai/gpt-4o", "openai/gpt-5"), council("anthropic/claude-a", "anthropic/claude-b")
+	for _, tc := range []struct {
+		name    string
+		covered string // the org [agents.claude] covers
+		model   string // [supervisor]'s model
+		ref     string // what the run was about, when the case is empty
+		council config.CouncilConfig
+		asks    bool
+	}{
+		{name: "claude against another vendor", covered: "acme", council: openai, asks: true},
+		{name: "claude against its own vendor", covered: "acme", council: claude},
+		{name: "an uncovered repo ran opencode's model", covered: "other", model: "gateway/team/openai/m", council: openai},
+		{name: "an uncovered repo ran another vendor's", covered: "other", model: "gateway/team/maker/m", council: openai, asks: true},
+		{name: "an uncovered repo on an unset model", covered: "other", council: openai},
+		{name: "a run with no case goes by its ref", covered: "acme", ref: "acme/r#7", council: openai, asks: true},
+		{name: "a ref outside the allowlist", covered: "acme", ref: "else/r#7", model: "gateway/openai/m", council: openai},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeSupervisor{}
+			d := councilConveneSetup(t, tc.model, f.run, tc.council)
+			d.opts.Supervisor.Kinds = map[string]config.SupervisorKindConfig{supKindCase: {Agent: config.AgentClaude, Model: "opus"}}
+			d.opts.Agents = map[string]config.AgentConfig{config.AgentClaude: {Orgs: []string{tc.covered}}}
+			in := councilCase()
+			if tc.ref != "" {
+				in.Ref, in.Case = tc.ref, Case{}
+			}
+			if _, convened := d.conveneCouncil(context.Background(), []string{supKindCase}, in); !convened {
+				t.Fatal("conveneCouncil reports no convene")
+			}
+			want := 0
+			if tc.asks {
+				want = len(tc.council.Reviewers)
+			}
+			if got := len(f.calls()); got != want {
+				t.Errorf("%d reviewers were asked, want %d", got, want)
+			}
+		})
+	}
+}
+
 // councilSilentFake is the reviewer that does not reply within its
 // timeout (FR-006's timeout scenario, design D7): run parks on the
 // seat's context Done channel — the per-reviewer deadline is the only

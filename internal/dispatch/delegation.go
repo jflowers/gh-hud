@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jflowers/gh-hud/internal/config"
 	"github.com/jflowers/gh-hud/internal/epic"
 )
 
@@ -124,13 +125,8 @@ const delegatedKindEpicPlan = "epic_plan"
 func delegateSupKinds(delegated []string) []string {
 	var kinds []string
 	for _, kind := range delegated {
-		switch kind {
-		case string(DecideLinkFix):
-			kinds = append(kinds, supKindCase)
-		case string(CaseActionWrapUp):
-			kinds = append(kinds, supKindRelease)
-		case delegatedKindEpicPlan:
-			kinds = append(kinds, supKindEpic)
+		if run := config.DelegateRunKind(kind); run != "" {
+			kinds = append(kinds, run)
 		}
 	}
 	return kinds

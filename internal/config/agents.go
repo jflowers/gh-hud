@@ -103,12 +103,14 @@ var modelSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // modelShapeHint is the shape the errors for [agents.<name>],
 // [supervisor.kinds.<kind>] and [supervisor.council.reviewers] models name,
 // so the three can't drift.
-const modelShapeHint = `"provider/model" or "model": segments of letters, digits, dots, hyphens or underscores starting with a letter or digit, at most one "/", at most 128 characters in all`
+const modelShapeHint = `"provider/model" or "model": segments of letters, digits, dots, hyphens or underscores starting with a letter or digit, separated by "/", at most 128 characters in all`
 
 // validModel reports whether m is a model name a harness can take safely:
-// a single token with at most one "/", each segment matching modelSegment,
-// no empty segment, at most 128 characters in all — so no space, path,
-// shell or URL metacharacter can pass. It is the one model-shape check in
+// "/"-separated segments each matching modelSegment, none empty, at most
+// 128 characters in all — so no space, "..", shell or URL metacharacter can
+// pass. A gateway's names have more than one "/"
+// ("gateway/team/maker/model"), so the count isn't limited (#1179). It is
+// the one model-shape check in
 // internal/config: [agents.<name>] models (checkAgents),
 // [supervisor.kinds.<kind>] models (checkSupervisorKinds) and
 // [supervisor.council.reviewers] models (councilReviewers) all run
@@ -121,11 +123,7 @@ func validModel(m string) bool {
 	if len(m) == 0 || len(m) > 128 {
 		return false
 	}
-	segs := strings.Split(m, "/")
-	if len(segs) > 2 {
-		return false
-	}
-	for _, s := range segs {
+	for s := range strings.SplitSeq(m, "/") {
 		if !modelSegment.MatchString(s) {
 			return false
 		}

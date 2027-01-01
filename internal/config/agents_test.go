@@ -118,7 +118,8 @@ func TestAgents_Refused(t *testing.T) {
 
 // validModel is the one shape check every model the config names runs
 // through, [agents.<name>] and [supervisor.kinds.<kind>] alike
-// (supervisor-claude-backend-FR-001): a single token, at most one "/",
+// (supervisor-claude-backend-FR-001): "/"-separated segments, as many as a
+// gateway's names need (#1179),
 // segments starting with a letter or digit, no empty segment, and bounds
 // of 64 characters a segment, 128 in all.
 func TestValidModel(t *testing.T) {
@@ -127,6 +128,8 @@ func TestValidModel(t *testing.T) {
 		"anthropic/claude-opus-4",
 		"zai-org/glm-5.3",
 		"Model.8b_-x/y",
+		"provider/model/extra",
+		"gateway/team/maker/Model-816B-A42B",
 		strings.Repeat("a", 64),
 		strings.Repeat("a", 64) + "/" + strings.Repeat("b", 63), // 128 characters in all
 	} {
@@ -140,7 +143,10 @@ func TestValidModel(t *testing.T) {
 		"anthropic/",
 		"/opus",
 		"anthropic//opus",
-		"provider/model/extra",
+		"gateway/team//model",
+		"gateway/team/maker/",
+		"gateway/team/../model",
+		"gateway/team/ma ker/model",
 		"m/../../etc", // FR-001's traversal payload; "." can't start a segment either
 		"-hyphen/start",
 		".dot/start",

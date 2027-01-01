@@ -281,7 +281,8 @@ func TestSupervisorCouncilReviewerValidation(t *testing.T) {
 
 // supervisor-council-FR-001's vendor-diversity check, the half a convene
 // enforces before any reviewer is called: the vendor of a model is the
-// prefix before the first "/" of its model string, so at least one
+// segment before the model's own name — the maker, never the gateway it is
+// reached through (#1179) — so at least one
 // configured reviewer MUST differ from the supervisor model's vendor for
 // the kind — a council that cannot be proved diverse never convenes, it
 // escalates to the owner as too few reviewers. A reviewer model without
@@ -312,6 +313,10 @@ func TestSupervisorCouncilVendorDiversity(t *testing.T) {
 		{"unparseable supervisor model", "anthropic//claude-sonnet-4", reviewers("openai/gpt-4o"), false},
 		{"path-shaped supervisor model", "m/../../etc", reviewers("openai/gpt-4o"), false},
 		{"a reviewer without a slash does not count", "anthropic/claude-sonnet-4", reviewers("claude-opus-4", "anthropic/claude-3-7-sonnet"), false},
+		{"two makers behind one gateway", "gateway/team/maker-a/model", reviewers("gateway/team/maker-b/model"), true},
+		{"one maker behind two gateways", "gateway/team/deepseek/model", reviewers("other/deepseek/model", "deepseek/model"), false},
+		{"one maker spelled two ways", "gateway/DeepSeek/model", reviewers("deepseek/model"), false},
+		{"a malformed reviewer does not count", "anthropic/claude-sonnet-4", reviewers("openai//gpt-4o"), false},
 		{"a slashless reviewer beside a differing one", "anthropic/claude-sonnet-4", reviewers("claude-opus-4", "openai/gpt-4o"), true},
 	}
 	for _, c := range cases {
@@ -387,6 +392,16 @@ func TestSupervisorCouncilDiversityWarns(t *testing.T) {
 		{"one distinct model draws one warning", "[supervisor]\nmodel = \"anthropic/claude-sonnet-4\"\n\n[supervisor.kinds.case]\nmodel = \"anthropic/claude-sonnet-4\"\n\n[supervisor.council]\n\n[[supervisor.council.reviewers]]\nmodel = \"anthropic/claude-opus-4\"\nlens = \"evidence\"\n", []string{
 			supervisorWarn("anthropic/claude-sonnet-4"),
 		}, CouncilConfig{TimeoutSecs: DefaultCouncilTimeoutSecs, MinReviewers: DefaultCouncilMinReviewers, Reviewers: []CouncilReviewerConfig{anthropicEvidence}}},
+		{"claude's bare model name is anthropic's", "[supervisor.kinds.release]\nagent = \"claude\"\nmodel = \"opus\"\n\n[supervisor.council]\n\n[[supervisor.council.reviewers]]\nmodel = \"openai/gpt-4o\"\nlens = \"process\"\n", nil,
+			CouncilConfig{TimeoutSecs: DefaultCouncilTimeoutSecs, MinReviewers: DefaultCouncilMinReviewers, Reviewers: []CouncilReviewerConfig{openaiProcess}}},
+		{"claude's bare model name against its own vendor", "[supervisor.kinds.release]\nagent = \"claude\"\nmodel = \"opus\"\n\n[supervisor.council]\n\n[[supervisor.council.reviewers]]\nmodel = \"anthropic/claude-opus-4\"\nlens = \"evidence\"\n", []string{
+			kindWarn("release", "anthropic/opus"),
+		}, CouncilConfig{TimeoutSecs: DefaultCouncilTimeoutSecs, MinReviewers: DefaultCouncilMinReviewers, Reviewers: []CouncilReviewerConfig{anthropicEvidence}}},
+		// A delegated kind with a model of its own isn't named: only the
+		// kinds left to opencode's default can never be shown diverse.
+		{"delegated kinds on an unset model", "[supervisor]\ndelegate = [\"link_fix\", \"wrap_up\", \"epic_plan\"]\nepic_plan_repos = [\"acme/r\"]\n\n[supervisor.kinds.release]\nagent = \"claude\"\nmodel = \"opus\"\n\n[supervisor.council]\n\n[[supervisor.council.reviewers]]\nmodel = \"openai/gpt-4o\"\nlens = \"process\"\n", []string{
+			"config: [supervisor.council]: [supervisor] model is unset, so no reviewer can be shown to come from another vendor; the council escalates every link_fix, epic_plan to the owner as too few reviewers",
+		}, CouncilConfig{TimeoutSecs: DefaultCouncilTimeoutSecs, MinReviewers: DefaultCouncilMinReviewers, Reviewers: []CouncilReviewerConfig{openaiProcess}}},
 		{"no reviewers, nothing to check", "[supervisor]\nmodel = \"anthropic/claude-sonnet-4\"\n", nil,
 			CouncilConfig{TimeoutSecs: DefaultCouncilTimeoutSecs, MinReviewers: DefaultCouncilMinReviewers}},
 		// The check sees the reviewers that loaded: the dropped openai
@@ -421,5 +436,18 @@ func TestSupervisorCouncilDiversityWarns(t *testing.T) {
 				t.Errorf("council = %+v, want %+v", got, c.want)
 			}
 		})
+	}
+}
+
+// Every delegable kind names a kind of supervisor run that exists, so the
+// unset-model warning and dispatch's convene gate can't miss one.
+func TestDelegateRunKind(t *testing.T) {
+	for _, d := range delegableKinds {
+		if run := DelegateRunKind(d); !slices.Contains(supervisorKinds, run) {
+			t.Errorf("DelegateRunKind(%q) = %q, want one of %v", d, run, supervisorKinds)
+		}
+	}
+	if run := DelegateRunKind("release"); run != "" {
+		t.Errorf("DelegateRunKind(%q) = %q, want none: it can't be delegated", "release", run)
 	}
 }

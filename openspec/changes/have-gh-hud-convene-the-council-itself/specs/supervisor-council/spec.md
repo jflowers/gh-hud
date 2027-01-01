@@ -32,9 +32,14 @@ Which kinds are delegable is owned by the epic's
 delegated-kinds allowlist (sibling change); when that
 allowlist is absent or lists no kinds, the council MUST
 treat every kind as non-delegable (fail-closed no-op).
-The vendor of a model is the prefix before the first `/`
-in its model string; a reviewer model without a `/` does
-not count toward diversity. At least one reviewer MUST
+The vendor of a model is the segment before the model's own
+name, compared without case: `openai` in `openai/gpt-4o`,
+and the maker rather than the gateway in
+`gateway/team/maker/model`. A bare model name on a kind that
+runs Claude Code has the vendor `anthropic`; any other model
+without a `/` does not count toward diversity. The supervisor
+model is the one that ran, including a fallback from Claude
+Code to opencode for a repo its allowlist doesn't cover. At least one reviewer MUST
 use a vendor different from the supervisor model's
 vendor for that kind. If no reviewer is configured, the
 supervisor model is missing or unparseable, or no

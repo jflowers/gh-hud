@@ -701,6 +701,7 @@ func (d *Dispatcher) readEpic(ref string) {
 		defer ccancel()
 		if verdict, convened := d.conveneCouncil(cctx, d.liveDelegableKinds(), councilConveneInput{
 			Kind:    supKindEpic,
+			Ref:     ref,
 			Options: councilPlanChoices(),
 			Plan:    plan,
 		}); convened {

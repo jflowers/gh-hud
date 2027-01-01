@@ -677,6 +677,14 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- The supervisor council's vendor check no longer hands every delegated
+  decision back to you on common setups (#1179). Model names may have more
+  than one `/`, as gateways' do, and their vendor is the maker, not the
+  gateway. A kind on Claude Code counts as `anthropic` with a bare name like
+  `opus`, and the check reads the model that ran when a repo Claude doesn't
+  cover falls back to opencode. With `[supervisor] model` unset the vendor
+  can't be known, so delegated kinds still come to you; config load now
+  warns about it.
 - A cancel that lands while a local lean run's launcher sets its stop trap
   is no longer lost when the machine stalls the launcher for over a second
   (#1173). The witness that records such a stop used to exit by itself
