@@ -2316,11 +2316,15 @@ func TestGHReadOnlyMatchesAgentMD(t *testing.T) {
 // the same reason for one it refuses, and deny for a call it can't read.
 func TestCheckCommand(t *testing.T) {
 	for name, tc := range map[string]struct{ in, decision, reason string }{
-		"allowed":    {`{"tool_name":"Bash","tool_input":{"command":"gh pr view 1 -R acme/r"}}`, "allow", ""},
-		"chained":    {`{"tool_input":{"command":"gh pr view 1 -R acme/r; echo"}}`, "deny", "run plain commands"},
-		"gh api":     {`{"tool_input":{"command":"gh api repos/acme/r"}}`, "deny", "only the read-only gh commands"},
-		"no command": {`{"tool_input":{}}`, "deny", "empty"},
-		"junk":       {`nope`, "deny", "couldn't be read"},
+		"allowed": {`{"tool_name":"Bash","tool_input":{"command":"gh pr view 1 -R acme/r"}}`, "allow", ""},
+		"chained": {`{"tool_input":{"command":"gh pr view 1 -R acme/r; echo"}}`, "deny", "run plain commands"},
+		// The shell runs the second line; split on spaces, it reads as a branch name.
+		"two lines":   {`{"tool_input":{"command":"gh pr view -R acme/r\nenv"}}`, "deny", "line breaks"},
+		"CR":          {`{"tool_input":{"command":"gh pr view -R acme/r\renv"}}`, "deny", "line breaks"},
+		"end newline": {`{"tool_input":{"command":"gh pr view 1 -R acme/r\n"}}`, "allow", ""},
+		"gh api":      {`{"tool_input":{"command":"gh api repos/acme/r"}}`, "deny", "only the read-only gh commands"},
+		"no command":  {`{"tool_input":{}}`, "deny", "empty"},
+		"junk":        {`nope`, "deny", "couldn't be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
