@@ -2288,3 +2288,46 @@ func TestSupervisorWithCouncil_TheVerdictPersistsAndOldFilesStillLoad(t *testing
 		t.Errorf("unmarshaled verdict = %+v, want nil for the old shape", backCase.CouncilVerdict)
 	}
 }
+
+// Every reviewer runs as the reviewers' own agent (#1182): hud-supervisor's
+// instructions allow only the supervisor's answers, whose shape
+// parseCouncilReply refuses.
+func TestConveneCouncil_ReviewersRunAsTheirOwnAgent(t *testing.T) {
+	f := &fakeSupervisor{}
+	d := councilConveneSetup(t, "anthropic/claude-sonnet-4", f.run, councilTwoVendors())
+	d.conveneCouncil(context.Background(), []string{supKindCase}, councilCase())
+	calls := f.calls()
+	if len(calls) != 2 {
+		t.Fatalf("%d reviewer runs, want 2", len(calls))
+	}
+	for _, c := range calls {
+		if c.Agent != reviewerAgentName {
+			t.Errorf("the %s reviewer ran as %q, want %q", c.Model, c.Agent, reviewerAgentName)
+		}
+	}
+}
+
+// The reviewers' permissions are the supervisor's without second_opinion —
+// a seat is one model's own view — so a rule tightened in one file and not
+// the other fails here. Their instructions never show the supervisor's
+// answer fields, which a model would copy.
+func TestReviewerAgentMD(t *testing.T) {
+	split := func(md []byte) (permission, body string) {
+		front, body, ok := strings.Cut(strings.TrimPrefix(string(md), "---\n"), "\n---\n")
+		_, permission, found := strings.Cut(front, "\npermission:\n")
+		if !ok || !found {
+			t.Fatalf("no frontmatter with permissions in:\n%.200s", md)
+		}
+		return permission + "\n", body
+	}
+	supervisor, _ := split(supervisorAgentMD)
+	reviewer, body := split(reviewerAgentMD)
+	if want := strings.Replace(supervisor, "  second_opinion: allow\n", "", 1); want == supervisor || reviewer != want {
+		t.Errorf("reviewer permissions:\n%s\nwant the supervisor's without second_opinion:\n%s", reviewer, want)
+	}
+	for _, field := range []string{`"case"`, `"kind"`, `"fix_pr"`, "link_fix"} {
+		if strings.Contains(body, field) {
+			t.Errorf("the reviewers' instructions name the supervisor's %s", field)
+		}
+	}
+}

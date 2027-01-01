@@ -993,6 +993,7 @@ func (d *Dispatcher) conveneCouncil(ctx context.Context, delegableKinds []string
 			spec: supervisorSpec{
 				Dir:       work,
 				ConfigDir: cfgDir,
+				Agent:     reviewerAgentName,
 				Model:     r.Model,
 				Title:     title,
 				Prompt: buildCouncilPrompt(councilPromptInput{

@@ -1756,6 +1756,11 @@ func TestSupervisorConfigDir(t *testing.T) {
 		t.Errorf("agent file lacks second_opinion: allow (%v)", err)
 	}
 
+	reviewer, err := os.ReadFile(filepath.Join(cfgDir, "agents", reviewerAgentName+".md"))
+	if err != nil || !bytes.Equal(reviewer, reviewerAgentMD) {
+		t.Errorf("the reviewers' agent file isn't the embedded one (%v)", err)
+	}
+
 	// The plugin reads JSONC: a comment line, then the config.
 	aq, err := os.ReadFile(filepath.Join(cfgDir, autoQuestionFile))
 	if err != nil {
@@ -1774,6 +1779,8 @@ func TestSupervisorConfigDir(t *testing.T) {
 		"profiles": map[string]any{supervisorAgentName: map[string]any{
 			"guidance": map[string]any{"enabled": false},
 			"llm":      map[string]any{"alternateModels": []any{"deepseek/deepseek-v4"}},
+		}, reviewerAgentName: map[string]any{
+			"guidance": map[string]any{"enabled": false},
 		}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -1792,6 +1799,11 @@ func TestSupervisorConfigDir(t *testing.T) {
 	aq, _ = os.ReadFile(filepath.Join(cfgDir, autoQuestionFile))
 	if _, body, _ = strings.Cut(string(aq), "\n"); strings.TrimSpace(body) != `{
   "profiles": {
+    "hud-reviewer": {
+      "guidance": {
+        "enabled": false
+      }
+    },
     "hud-supervisor": {
       "guidance": {
         "enabled": false
@@ -2082,6 +2094,17 @@ esac
 		}
 		return env, err
 	}
+
+	t.Run("runs as the agent the spec names", func(t *testing.T) {
+		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
+		env, err := runSpec(context.Background(), supervisorSpec{Dir: dir, ConfigDir: dir, Agent: reviewerAgentName, Title: "t", Prompt: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "ARGV run --agent hud-reviewer --format json --title t hello\n"; !strings.Contains(env, want) {
+			t.Errorf("run env lacks %q; env:\n%s", want, env)
+		}
+	})
 
 	t.Run("v2 exports v2 config names and no token", func(t *testing.T) {
 		t.Setenv("GHHUD_FAKE_OC_VERSION", "opencode 2.6.7")
