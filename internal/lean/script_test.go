@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jflowers/gh-hud/internal/shellquote"
 )
 
 func TestScript_StopLetsTrappedAgentFinish(t *testing.T) {
@@ -140,8 +142,9 @@ func TestScript_StopRightAfterStart(t *testing.T) {
 
 // stoppedRun runs body as a launcher's sh -c in its own process group and
 // waits for it. A launcher that lost its stop runs its 30s agent to the
-// end, so it is killed, and reported, long before that.
-func stoppedRun(t *testing.T, body string, args ...string) {
+// end, so it is killed, and reported, long before that; note, when not
+// nil, says more about the run in that report.
+func stoppedRun(t *testing.T, note func() string, body string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("sh", append([]string{"-c", body, "sh"}, args...)...) //nolint:gosec // G204: the test's own launcher
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -155,8 +158,32 @@ func stoppedRun(t *testing.T, body string, args ...string) {
 	case <-time.After(10 * time.Second):
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-done
-		t.Fatal("the stop was lost: the agent ran on")
+		msg := "the stop was lost: the agent ran on"
+		if note != nil {
+			msg += "; " + note()
+		}
+		t.Fatal(msg)
 	}
+}
+
+// witnessLogged is Script with the witness's status written to the file
+// named by $witnesslog, so a test can say how the witness ended.
+func witnessLogged(t *testing.T, script string) string {
+	t.Helper()
+	if strings.Count(script, stopWitnessed) != 1 {
+		t.Fatalf("the launcher doesn't check its witness once:\n%s", script)
+	}
+	return strings.Replace(script, stopWitnessed, stopWitnessed+`echo "$witnessed" >"$witnesslog"
+`, 1)
+}
+
+// witnessStatus is what witnessLogged's launcher wrote to path.
+func witnessStatus(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Sprintf("no witness status (%v)", err)
+	}
+	return "witness status " + strings.TrimSpace(string(b))
 }
 
 func TestScript_StopWhileTheTrapIsSet(t *testing.T) {
@@ -173,11 +200,72 @@ func TestScript_StopWhileTheTrapIsSet(t *testing.T) {
 	if strings.Count(Script, stopTrap) != 1 {
 		t.Fatalf("the launcher doesn't set its trap once:\n%s", Script)
 	}
-	body := strings.Replace(Script, stopTrap, "trap '' TERM; kill -TERM 0\n"+stopTrap, 1)
-	exit := filepath.Join(t.TempDir(), "run.exit")
-	stoppedRun(t, body, exit, bin, "30")
-	if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
-		t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+	// A launcher can stall before it gets there (a loaded machine), so
+	// the stop also lands after a stall longer than any short-lived
+	// witness would last.
+	for _, c := range []struct{ name, stall string }{
+		{"at once", ""},
+		{"after a stall", "sleep 1.5; "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := strings.Replace(witnessLogged(t, Script), stopTrap, c.stall+"trap '' TERM; kill -TERM 0\n"+stopTrap, 1)
+			dir := t.TempDir()
+			exit := filepath.Join(dir, "run.exit")
+			log := filepath.Join(dir, "witness")
+			stoppedRun(t, func() string { return witnessStatus(log) }, "witnesslog="+shellquote.Quote(log)+"\n"+body, exit, bin, "30")
+			if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
+				t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
+			}
+			if got := witnessStatus(log); got != "witness status 143" {
+				t.Errorf("%s, want 143: the stop didn't end the witness", got)
+			}
+		})
+	}
+}
+
+// With no stop, the witness lives until stopWitnessed kills it (137),
+// and so can't pass for a stop by ending with any other status.
+func TestScript_WitnessLastsUntilKilled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns live children")
+	}
+	body := strings.Replace(witnessLogged(t, Script), stopTrap, "sleep 1.5\n"+stopTrap, 1)
+	dir := t.TempDir()
+	exit := filepath.Join(dir, "run.exit")
+	log := filepath.Join(dir, "witness")
+	cmd := exec.Command("sh", "-c", "witnesslog="+shellquote.Quote(log)+"\n"+body, "sh", exit, "true") //nolint:gosec // G204: the test's own launcher
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("launcher: %v\n%s", err, out)
+	}
+	if got := witnessStatus(log); got != "witness status 137" {
+		t.Errorf("%s, want 137 (the launcher's KILL)", got)
+	}
+}
+
+// A stop during the witness's fork can end the launcher and miss the
+// newborn witness (macOS). The witness must then end by itself, not
+// stay behind in the group the stop left.
+func TestScript_WitnessEndsWithTheLauncher(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns live children")
+	}
+	if strings.Count(Script, stopWitness) != 1 {
+		t.Fatalf("the launcher doesn't fork its witness once:\n%s", Script)
+	}
+	body := strings.Replace(Script, stopWitness, stopWitness+"kill -KILL $$\n", 1)
+	cmd := exec.Command("sh", "-c", body, "sh", filepath.Join(t.TempDir(), "run.exit"), "true") //nolint:gosec // G204: the test's own launcher
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	pg := cmd.Process.Pid
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(-pg, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			ps, _ := exec.Command("ps", "-o", "pid,ppid,stat,command", "-g", fmt.Sprint(pg)).CombinedOutput()
+			_ = syscall.Kill(-pg, syscall.SIGKILL)
+			t.Fatalf("the witness outlived the launcher\n%s", ps)
+		}
 	}
 }
 
@@ -212,7 +300,7 @@ func TestStop_AgentTakesTERMOnceTheLauncherWaits(t *testing.T) {
 			t.Skip("sleep isn't installed")
 		}
 		exit := filepath.Join(t.TempDir(), "run.exit")
-		stoppedRun(t, slowStart(t, Script), exit, bin, "30")
+		stoppedRun(t, nil, slowStart(t, Script), exit, bin, "30")
 		if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
 			t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)
 		}
@@ -224,7 +312,7 @@ func TestStop_AgentTakesTERMOnceTheLauncherWaits(t *testing.T) {
 		if err := os.WriteFile(script, []byte(slowStart(t, Launcher(dir, []string{"30"}))), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		stoppedRun(t, `exec sh "$1"`, script)
+		stoppedRun(t, nil, `exec sh "$1"`, script)
 		exit := ExitFile(filepath.Join(dir, "run.jsonl"))
 		if b, err := os.ReadFile(exit); err != nil || string(b) != "143\n" {
 			t.Errorf("exit file = %q, %v; want 143 (SIGTERM)", b, err)

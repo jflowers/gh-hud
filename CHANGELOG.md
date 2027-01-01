@@ -677,6 +677,13 @@ under [Unreleased] until a release tags them.
 
 ### Fixed
 
+- A cancel that lands while a local lean run's launcher sets its stop trap
+  is no longer lost when the machine stalls the launcher for over a second
+  (#1173). The witness that records such a stop used to exit by itself
+  after a second, so a stop after that went unseen and the agent ran on; it
+  now lasts until the launcher kills it, and ends within a tenth of a
+  second if the launcher is gone. This was the flaky
+  `TestScript_StopWhileTheTrapIsSet`.
 - The check on which commands an opencode supervisor run used works. It
   looked for an event opencode doesn't write, so it never saw one. opencode
   now also stops redirects, variables, `--jq` and `--template` before they

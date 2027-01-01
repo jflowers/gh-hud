@@ -98,15 +98,23 @@ until [ -n "$up" ] || ! kill -0 "$pid"; do sleep 0.01; done 2>/dev/null
 // that can be stopped before its trap is set. bash 3.2 ignores a signal
 // while it installs that signal's trap, so a stop landing then is thrown
 // away. The witness is forked first and has no trap, so that stop ends it:
-// a status of 143 rather than the KILL's 137 says there was one. It sleeps
-// only a second because a stop during its own fork can leave it orphaned.
+// a status of 143 rather than the KILL's 137 says there was one, and
+// stopWitnessed keeps that status in witnessed.
+//
+// The witness must still be there when the trap is set, however long the
+// launcher stalls before that: one that had ended by itself would say
+// nothing, and the stop would be lost. So it never ends by itself while
+// the launcher is alive. It ends once the launcher is gone, within a
+// tenth of a second, because a stop during its own fork can end the
+// launcher and miss the newborn witness (macOS), which would otherwise be
+// left in the stopped group.
 //
 //nolint:gosec // G101: shell scripts; they hold no credential
 const (
-	stopWitness = `sleep 1 & witness=$!
+	stopWitness = `( while kill -0 $$; do sleep 0.1; done ) 2>/dev/null & witness=$!
 `
 	stopWitnessed = `{ kill -KILL "$witness"; wait "$witness"; } 2>/dev/null
-[ $? -ne 143 ] || stop=1
+witnessed=$?; [ "$witnessed" -ne 143 ] || stop=1
 `
 )
 
