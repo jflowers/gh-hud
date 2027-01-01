@@ -570,7 +570,7 @@ jobs:
     with:
       coverage-artifact: coverage
       coverprofile: coverage.out
-      gaze-version: v2.11.0
+      gaze-version: v2.11.1
       go-version: "1.27"
     secrets:
       opencode-config: ${{ secrets.OPENCODE_CONFIG_CONTENT }}
@@ -597,7 +597,7 @@ jobs:
       coverage-artifact: coverage
       base-coverage-artifact: coverage-base
       coverprofile: coverage.out
-      gaze-version: v2.11.0
+      gaze-version: v2.11.1
       go-version: "1.27"
 
   # vibe-check's structural gate on code pull requests: it analyzes the Go
