@@ -140,6 +140,9 @@ func TestWatcher_TalliesUnreleasedCommits(t *testing.T) {
 	w.Read(context.Background())
 	tool := w.Snapshot().Repos[0]
 	want := Pending{Breaking: 2, Fixes: 1, Oldest: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	if got := strings.Join(tool.Subjects(), "|"); got != "fix: one|feat(x)!: two|chore: three|feat: four" {
+		t.Errorf("subjects = %q, want each commit's first line, oldest first", got)
+	}
 	if tool.Pending != want || tool.Rules != DefaultRules() {
 		t.Errorf("pending = %+v rules = %+v", tool.Pending, tool.Rules)
 	}

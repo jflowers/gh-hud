@@ -968,7 +968,7 @@ func TestSupervisorRun_ClaudeRefusalRetriesOnce(t *testing.T) {
 }
 
 // supervisor-claude-backend-FR-004: a retry resumes the session the
-// first run reported — the same --session-id — so the agent keeps what
+// first run reported — with --resume — so the agent keeps what
 // it found and the retry's prompt is the refusal alone, no brief. The
 // answer is refused only by the case check, so what resumes the session
 // can only be the reported id.
@@ -989,8 +989,12 @@ func TestSupervisorRun_ClaudeRetryResumesReportedSession(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("%d claude runs, want 2 (one refusal, one retry)", len(calls))
 	}
-	if calls[1].Session != "sess-9" {
-		t.Errorf("retry session = %q, want the reported sess-9", calls[1].Session)
+	if calls[1].Session != "sess-9" || !calls[1].Resume || calls[0].Resume {
+		t.Errorf("sessions = %q resume %v, then %q resume %v; want a new one, then the reported sess-9 resumed",
+			calls[0].Session, calls[0].Resume, calls[1].Session, calls[1].Resume)
+	}
+	if !strings.HasSuffix(calls[0].Guard, " supervisor check-command") {
+		t.Errorf("guard = %q, want this binary's check-command", calls[0].Guard)
 	}
 	if !strings.HasPrefix(calls[1].Prompt, "## Your previous answer was refused") {
 		t.Errorf("retry prompt lacks the refusal heading:\n%s", calls[1].Prompt)
@@ -1028,7 +1032,7 @@ func TestSupervisorRun_ClaudeRetryInvalidSessionFallsBackToBrief(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("%d claude runs, want 2 (one refusal, one retry)", len(calls))
 	}
-	if calls[1].Session == "s; gh pr merge" || calls[1].Session == calls[0].Session {
+	if calls[1].Session == "s; gh pr merge" || calls[1].Session == calls[0].Session || calls[1].Resume {
 		t.Errorf("retry session = %q, want a fresh id — the reported value must reach no argv", calls[1].Session)
 	}
 	if !strings.Contains(calls[1].Prompt, "The case id is: "+osvCase) {
@@ -1453,12 +1457,15 @@ printf '%s\0' "$@" > "$FAKE_CLAUDE_OUT"
 	// FR-008: the untrusted-text rule from #1008 rides the system
 	// prompt — --append-system-prompt, outranking the positional task
 	// brief — so GitHub text the run reads stays data, never
-	// instructions. The supervisor passes no extra rules, so the system
-	// prompt is exactly the Boundary.
+	// instructions. hud-supervisor.md follows it, without opencode's
+	// frontmatter: a run that never saw it chained commands and wrapped its
+	// answer in prose (#1166, #1167).
 	if i := slices.Index(argv, "--append-system-prompt"); i < 0 {
 		t.Errorf("argv lacks --append-system-prompt: %v", argv)
-	} else if argv[i+1] != lean.Boundary {
-		t.Errorf("--append-system-prompt = %q, want the #1008 rule (lean.Boundary) verbatim", argv[i+1])
+	} else if sys := argv[i+1]; !strings.HasPrefix(sys, lean.Boundary+"\n\n") ||
+		!strings.Contains(sys, "You are the gh-hud supervisor.") || !strings.Contains(sys, "Run one plain `gh` command per call") ||
+		strings.Contains(sys, "mode: primary") {
+		t.Errorf("--append-system-prompt = %.300q…, want lean.Boundary, then hud-supervisor.md's body", sys)
 	}
 
 	// The env: the CLI's config isolated, the token arriving only
@@ -1579,5 +1586,105 @@ func TestSupervisorRun_ClaudeClaimedReadOnlyCommandPasses(t *testing.T) {
 	}
 	if p.NoAnswer || p.Decision.Summary != "looked" {
 		t.Errorf("proposal = %+v", p)
+	}
+}
+
+// One JSON object is the answer, with or without prose around its fence;
+// none, or two, is refused (#1166).
+func TestSoleJSONObject(t *testing.T) {
+	const release = `{"kind": "release", "tag": "v0.3.0", "summary": "a ` + "```" + ` in a string"}`
+	for name, tc := range map[string]struct {
+		reply, want, wantErr string
+	}{
+		"bare":            {reply: " " + release + "\n", want: release},
+		"fenced":          {reply: "```json\n" + release + "\n```", want: release},
+		"prose around it": {reply: "I recommend releasing v0.3.0 now.\n\n- **Why:** one feature\n\n```json\n" + release + "\n```\nDone.", want: release},
+		"another fence":   {reply: "It ran:\n```\ngh pr list\n```\n```json\n" + release + "\n```", want: release},
+		"two answers":     {reply: "```json\n" + release + "\n```\nor\n```json\n{\"kind\": \"wrap_up\"}\n```", wantErr: "it holds 2"},
+		"no object":       {reply: "I couldn't decide.", wantErr: "isn't a JSON object: I couldn't decide."},
+		"unclosed fence":  {reply: "See:\n```json\n" + release, wantErr: "isn't a JSON object"},
+		"an array":        {reply: "```json\n[1]\n```", wantErr: "isn't a JSON object"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := soleJSONObject(tc.reply)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("soleJSONObject = %q %v, want an error naming %q", got, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Errorf("soleJSONObject = %q %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// A release decision shaped like the ones v0.10.0 threw away: a chained
+// command the guard denied, then prose and a fenced answer. It is
+// accepted on the first run (#1166, #1167). The same command, not denied,
+// ran, and is refused.
+func TestAskClaudeAgent_ReleaseAnswerWithProse(t *testing.T) {
+	const chained = "cd /tmp; gh api repos/acme/r/compare/v1...HEAD | head; gh issue list -R acme/r"
+	reply := "I recommend releasing v0.3.0 now.\n\n```json\n{\"kind\": \"release\", \"tag\": \"v0.3.0\"}\n```"
+	result := func(denied string) []byte {
+		line, _ := json.Marshal(map[string]any{"type": "result", "result": reply,
+			"permission_denials": []map[string]any{{"tool_name": "Bash", "tool_use_id": denied}}})
+		return append(line, '\n')
+	}
+	for name, tc := range map[string]struct {
+		denied string
+		runs   int
+	}{"denied": {"t1", 1}, "ran": {"another", 2}} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeClaudeSupervisor{answers: [][]byte{
+				append(claudeBashUse(chained), result(tc.denied)...), result("")}}
+			d := claudeSupervisedKind(t, supKindRelease, "propose", "m", &fakeSupervisor{}, f)
+			var got string
+			_, err := d.askAgent(context.Background(), supKindRelease, "acme/r", "t", "brief", "id", false, func(out []byte) error {
+				var err error
+				got, err = agentJSON(out)
+				return err
+			})
+			if err != nil || !strings.Contains(got, `"v0.3.0"`) {
+				t.Errorf("askAgent = %q %v, want the release answer", got, err)
+			}
+			if n := len(f.calls()); n != tc.runs {
+				t.Errorf("%d runs, want %d", n, tc.runs)
+			}
+		})
+	}
+}
+
+// Answers gh-hud can't read stop being retried: the third in a row leaves
+// the case waiting for the owner. New facts, or another kind of failure,
+// start the count again (#1166).
+func TestSupWait_UnreadableAnswersStopRetrying(t *testing.T) {
+	d := &Dispatcher{}
+	c := Case{ID: "release_due|acme/r|v1", Kind: CaseReleaseDue, Repo: "acme/r", Check: "v1", CaseFacts: CaseFacts{Stamp: "v1"}}
+	bad := &claudeFail{code: failSchemaInvalid, kind: supKindRelease, detail: "x"}
+	fail := func(cf *claudeFail) supWait {
+		d.waitSupervisorFailure(c, cf)
+		d.waitSupervisorItemLocked(supKindEpic, "acme/r#1", c.Stamp, cf)
+		w, item := d.supWaiting[c.ID], d.supItemWaiting[supItemKey(supKindEpic, "acme/r#1")]
+		if w.badAnswers != item.badAnswers || w.reason != item.reason {
+			t.Errorf("the case waits %+v, the item %+v; want the same", w, item.supWait)
+		}
+		return w
+	}
+	now := time.Now()
+	for i := 1; i <= badAnswerLimit; i++ {
+		w := fail(bad)
+		if last := i == badAnswerLimit; w.ready(now.Add(24*time.Hour)) == last || strings.HasPrefix(w.reason, "no more tries") != last {
+			t.Errorf("after %d: ready %v, reason %q", i, w.ready(now), w.reason)
+		}
+	}
+	c.Stamp = "v2"
+	if w := fail(bad); w.badAnswers != 1 || !w.ready(now) {
+		t.Errorf("new facts: %+v, want a fresh count", w)
+	}
+	fail(&claudeFail{code: failTimeout, kind: supKindRelease})
+	if w := fail(bad); w.badAnswers != 1 {
+		t.Errorf("after a timeout: %d in a row, want 1", w.badAnswers)
 	}
 }

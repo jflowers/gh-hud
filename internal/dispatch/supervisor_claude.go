@@ -111,7 +111,7 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 	}
 	logPath := filepath.Join(logs, time.Now().UTC().Format("20060102T150405")+"-"+id+".jsonl")
 	defer pruneLogs(logs)
-	prompt, session := brief, lean.NewSessionID()
+	prompt, session, resume := brief, lean.NewSessionID(), false
 	var firstErr, lastErr error
 	var spent *RunUsage
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -122,6 +122,8 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 			Title:           title,
 			Prompt:          prompt,
 			Session:         session,
+			Resume:          resume,
+			Guard:           supervisorGuard(),
 			AllowUnverified: d.o().Agents[config.AgentClaude].AllowUnverified,
 		}
 		// Only the case kind's Decision answer is a schema answer
@@ -194,9 +196,9 @@ func (d *Dispatcher) askClaudeAgent(ctx context.Context, kind, model, title, bri
 		// only a prompt carrying the whole brief would reach an agent with
 		// none of the run's context behind it.
 		if reported := lean.SupervisorSession(out); reported != "" {
-			session, prompt = reported, retryPrompt(brief, perr, reported)
+			session, resume, prompt = reported, true, retryPrompt(brief, perr, reported)
 		} else {
-			session, prompt = lean.NewSessionID(), retryPrompt(brief, perr, "")
+			session, resume, prompt = lean.NewSessionID(), false, retryPrompt(brief, perr, "")
 		}
 	}
 	return agentRun{log: logPath, usage: spent, harness: HarnessLean}, joinRefusals(firstErr, lastErr)
@@ -214,7 +216,9 @@ type claudeSupervisorSpec struct {
 	Title           string
 	Prompt          string // -p's prompt, last
 	Schema          string // --json-schema's JSON text; "" omits the flag (FR-002)
-	Session         string // --session-id; fresh for the first run, the reported id for a retry (FR-004)
+	Session         string // fresh for the first run, the reported id for a retry (FR-004)
+	Resume          bool   // Session exists already: --resume, not --session-id
+	Guard           string // the hook command that rules on each Bash call (FR-003)
 	AllowUnverified bool
 }
 
@@ -253,18 +257,43 @@ func runClaudeSupervisor(ctx context.Context, spec claudeSupervisorSpec) ([]byte
 	return execClaudeSupervisor(ctx, spec, bin)
 }
 
+// supervisorRules is hud-supervisor.md without its frontmatter, which is
+// opencode's: what the supervisor is for, how to work, which commands it
+// may run and how to answer.
+func supervisorRules() string {
+	s := string(supervisorAgentMD)
+	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
+		if _, body, ok := strings.Cut(rest, "\n---\n"); ok {
+			s = body
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+// supervisorGuard is the hook command that rules on a Claude run's Bash
+// calls: this binary's own `supervisor check-command`, so the rule that
+// stops a command is the one that checks the log. "" when the binary
+// can't name itself; then nothing allows a command.
+func supervisorGuard() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return shellQuote(exe) + " supervisor check-command"
+}
+
 // execClaudeSupervisor runs the claude CLI headless through
 // claudeSupervisorShell, the gated binary already resolved. The argv is
-// lean's supervisor seam (SupervisorArgs): -p, stream-json, the model,
-// the permission mode, --strict-mcp-config, the session, the Boundary
-// system prompt, --json-schema when the answer has one, then the
-// prompt. The env is lean's
+// lean's supervisor seam (SupervisorArgs), with hud-supervisor.md's
+// instructions in the system prompt: the same ones an opencode run gets. The env is lean's
 // supervisor scrubbing (SupervisorEnv): the CLI's config isolated in
 // ConfigDir, no hub credential riding along implicitly, the token handed
 // over only by the wrapper's own export line.
 func execClaudeSupervisor(ctx context.Context, spec claudeSupervisorSpec, bin string) ([]byte, error) {
-	cfg := config.AgentConfig{Model: spec.Model, PermissionMode: config.DefaultPermissionMode}
-	argv, err := lean.SupervisorArgs(cfg, spec.Session, spec.Title, "", spec.Schema, spec.Prompt)
+	argv, err := lean.SupervisorArgs(lean.SupervisorRun{
+		Model: spec.Model, Session: spec.Session, Resume: spec.Resume, Title: spec.Title,
+		Rules: supervisorRules(), Schema: spec.Schema, Guard: spec.Guard, Prompt: spec.Prompt,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +317,7 @@ func execClaudeSupervisor(ctx context.Context, spec claudeSupervisorSpec, bin st
 // validated against the schema before it printed. The last one wins —
 // a stream that somehow carries two result events answers with its
 // latest word, the same rule agentJSON holds fenced blocks to. What
-// comes back must be one JSON object; when useSchema says the answer is
+// comes back must hold one JSON object (soleJSONObject); when useSchema says the answer is
 // a Decision, it is also validated against the same schema here
 // (validateAnswerSchema): a CLI that skips or botches its own
 // --json-schema validation must not land an answer opencode's parser
@@ -323,24 +352,54 @@ func claudeAnswer(out []byte, useSchema bool) ([]byte, error) {
 	if failed {
 		return nil, fmt.Errorf("the run failed: %s", clip(sanitizeReason(result), 160))
 	}
-	trimmed := strings.TrimSpace(result)
-	// A fenced reply parses too: the shared retry copy asks for one
-	// fenced json block regardless of harness, and a CLI whose
-	// structured output lets the fence through must not lose a valid
-	// answer to formatting alone — the same lesson agentJSON's second
-	// leg holds (#1030).
-	if unfenced, ok := unfenceJSON(trimmed); ok {
-		trimmed = unfenced
-	}
-	if !isSingleJSONObject(trimmed) {
-		return nil, fmt.Errorf("the answer isn't a JSON object: %s", clip(sanitizeReason(trimmed), 80))
+	answer, err := soleJSONObject(result)
+	if err != nil {
+		return nil, err
 	}
 	if useSchema {
-		if err := validateAnswerSchema([]byte(trimmed)); err != nil {
+		if err := validateAnswerSchema([]byte(answer)); err != nil {
 			return nil, err
 		}
 	}
-	return []byte(trimmed), nil
+	return []byte(answer), nil
+}
+
+// soleJSONObject is the one JSON object a reply holds: the whole reply, or
+// its one fenced block that is an object, with or without prose around it
+// (#1166: Opus explains its answer first). Two such blocks are refused,
+// because nothing says which is the answer. The fences are whole lines, so
+// backticks inside a JSON string never open or close a block.
+func soleJSONObject(reply string) (string, error) {
+	trimmed := strings.TrimSpace(reply)
+	if isSingleJSONObject(trimmed) {
+		return trimmed, nil
+	}
+	var found []string
+	lines := strings.Split(trimmed, "\n")
+	for i := 0; i < len(lines); i++ {
+		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
+			continue
+		}
+		end := i + 1
+		for end < len(lines) && strings.TrimSpace(lines[end]) != "```" {
+			end++
+		}
+		if end == len(lines) {
+			break
+		}
+		if block := strings.TrimSpace(strings.Join(lines[i+1:end], "\n")); isSingleJSONObject(block) {
+			found = append(found, block)
+		}
+		i = end
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return "", fmt.Errorf("the answer isn't a JSON object: %s", clip(sanitizeReason(trimmed), 80))
+	default:
+		return "", fmt.Errorf("the answer isn't a JSON object: it holds %d, and only one can be the answer", len(found))
+	}
 }
 
 // unfenceJSON strips one markdown fence from around a reply: ```json

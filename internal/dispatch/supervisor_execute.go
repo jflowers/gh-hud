@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1233,13 +1234,15 @@ func ghErrorResult(a CaseAction, caseID string, index int, err error) ExecutionR
 
 // ghReadFlags is what one read-only gh command takes beyond
 // -R owner/repo: how many positional ids or branch names (gh pr list and
-// gh run list take none), and which of the two flags the supervisor's
-// own instructions use — --log-failed on gh run view, --branch main on
-// gh run list (FR-003).
+// gh run list take none), and which of the flags the supervisor's own
+// instructions and briefs use — --log-failed on gh run view, --branch
+// main on gh run list, --comments on gh pr view and gh issue view
+// (FR-003).
 type ghReadFlags struct {
 	selectors  int
 	logFailed  bool
 	branchMain bool
+	comments   bool
 }
 
 // ghReadOnly is the read-only gh command set hud-supervisor.md's
@@ -1247,25 +1250,26 @@ type ghReadFlags struct {
 // commands against (FR-003). The key is the subcommand after `gh`;
 // anything not in the table is refused, whatever it spells: a write,
 // delete or admin action, gh auth, any gh api call on any verb or
-// endpoint — the allowlist is exactly these seven.
+// endpoint — the allowlist is exactly these eight.
 // TestGHReadOnlyMatchesAgentMD pins the keys to the md's bash patterns,
 // so the Go check and the agent md — which the opencode harness also
 // enforces at exec time — cannot drift apart.
 var ghReadOnly = map[string]ghReadFlags{
-	"pr view":    {selectors: 1},
+	"pr view":    {selectors: 1, comments: true},
 	"pr list":    {},
 	"pr checks":  {selectors: 1},
 	"pr diff":    {selectors: 1},
 	"run view":   {selectors: 1, logFailed: true},
 	"run list":   {branchMain: true},
-	"issue view": {selectors: 1},
+	"issue view": {selectors: 1, comments: true},
+	"issue list": {},
 }
 
 // ghReadOnlyWhy is the refusal every out-of-set claimed command gets:
 // the set spelled out, with its -R rule. The command itself follows in
 // the message, so the retry prompt shows the agent both what it may run
 // and what it tried.
-const ghReadOnlyWhy = "only the read-only gh commands are allowed: gh pr view, gh pr list, gh pr checks, gh pr diff, gh run view, gh run list, gh issue view — each naming its repo with -R owner/repo"
+const ghReadOnlyWhy = "only the read-only gh commands are allowed: gh pr view, gh pr list, gh pr checks, gh pr diff, gh run view, gh run list, gh issue view, gh issue list — each naming its repo with -R owner/repo"
 
 // ghMetaChars are the shell metacharacters a claimed command must not
 // carry anywhere (FR-003): ;, &, |, backticks, $( ) — both its
@@ -1400,8 +1404,12 @@ func claimParts(argv []string, flags ghReadFlags, refuse func(string) error) (st
 				return "", err
 			}
 			i = next
+		case tok == "--comments":
+			if !flags.comments {
+				return "", refuse("--comments belongs to gh pr view and gh issue view alone")
+			}
 		case strings.HasPrefix(tok, "-"):
-			return "", refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view) and --branch main (on gh run list) are")
+			return "", refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view), --branch main (on gh run list) and --comments (on gh pr view and gh issue view) are")
 		default:
 			selectors++
 			if selectors > flags.selectors {
@@ -1493,15 +1501,19 @@ func opencodeBashCommands(out []byte) []string {
 // stream-json` run claims — the Bash tool_use blocks of its assistant
 // events, the stream's record of what the run asked the shell to do.
 // Same rule as opencodeBashCommands: claims only — other tools, text
-// blocks, result events and unparseable lines are skipped (FR-003).
+// blocks and unparseable lines are skipped (FR-003). So is a call the CLI
+// denied, which its result event lists: the guard stopped it, the agent
+// was told why, and nothing ran.
 func claudeBashCommands(out []byte) []string {
 	var cmds []string
+	denied := claudeDenied(out)
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		var ev struct {
 			Type    string `json:"type"`
 			Message struct {
 				Content []struct {
 					Type  string         `json:"type"`
+					ID    string         `json:"id"`
 					Name  string         `json:"name"`
 					Input map[string]any `json:"input"`
 				} `json:"content"`
@@ -1511,7 +1523,7 @@ func claudeBashCommands(out []byte) []string {
 			continue
 		}
 		for _, block := range ev.Message.Content {
-			if block.Type != "tool_use" || block.Name != "Bash" {
+			if block.Type != "tool_use" || block.Name != "Bash" || denied[block.ID] {
 				continue
 			}
 			cmd, _ := block.Input["command"].(string)
@@ -1521,4 +1533,60 @@ func claudeBashCommands(out []byte) []string {
 		}
 	}
 	return cmds
+}
+
+// claudeDenied is the tool calls a run's result events say were denied, by
+// id. A call with no id is never in it.
+func claudeDenied(out []byte) map[string]bool {
+	denied := map[string]bool{}
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		var ev struct {
+			Type    string `json:"type"`
+			Denials []struct {
+				ID string `json:"tool_use_id"`
+			} `json:"permission_denials"`
+		}
+		if json.Unmarshal(line, &ev) != nil || ev.Type != "result" {
+			continue
+		}
+		for _, d := range ev.Denials {
+			if d.ID != "" {
+				denied[d.ID] = true
+			}
+		}
+	}
+	return denied
+}
+
+// maxGuardInput bounds the hook input CheckCommand reads.
+const maxGuardInput = 1 << 20
+
+// CheckCommand is the PreToolUse hook a Claude supervisor run puts in front
+// of Bash (`gh-hud supervisor check-command`): it reads the call from in and
+// writes allow, or deny with the reason, by checkClaimedCommand's rule
+// (FR-003). A call it can't read is denied.
+func CheckCommand(in io.Reader, out io.Writer) error {
+	var call struct {
+		Input struct {
+			Command string `json:"command"`
+		} `json:"tool_input"`
+	}
+	decision, reason := "allow", "a read-only gh command"
+	body, err := io.ReadAll(io.LimitReader(in, maxGuardInput))
+	if err == nil {
+		err = json.Unmarshal(body, &call)
+	}
+	switch {
+	case err != nil:
+		decision, reason = "deny", "the command couldn't be read"
+	case strings.TrimSpace(call.Input.Command) == "":
+		decision, reason = "deny", "the command is empty"
+	default:
+		if cerr := checkClaimedCommand(call.Input.Command); cerr != nil {
+			decision, reason = "deny", cerr.Error()
+		}
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason,
+	}})
 }

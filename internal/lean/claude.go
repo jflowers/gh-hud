@@ -28,30 +28,69 @@ import (
 // The seams here build what one run needs — argv, env, config dir, the
 // gate — and dispatch (supervisor_run.go) wires them into askAgent.
 
-// SupervisorArgs is a Claude supervisor run's argv: lean's Args with the
-// answer schema spliced in. --json-schema rides just before the prompt —
-// Args ends with the prompt, and flags must come before it — so the CLI
-// validates its reply against schema (the JSON text; the flag takes no
-// path), the Decision/Action answer shared
-// with the opencode harness (supervisor-claude-backend-FR-002), instead
-// of leaving the harness to fish free text out of the transcript. Args
-// carries the rest: -p, --strict-mcp-config, the Boundary rule in the
-// system prompt. Only the case kind's Decision answer has a schema;
-// the other kinds' answers have their own shapes and their own checks,
-// so an empty schema leaves Args as it was — no --json-schema, the
-// check the only validator. The splice leans on Args' contract — the
-// prompt is always last, so len(args)-1 is the flag slot ahead of it —
-// and an argv without one is refused as an error, not a panic: the
-// caller fails closed where the failure is named.
-func SupervisorArgs(cfg config.AgentConfig, session, title, rules, schema, prompt string) ([]string, error) {
-	args := Args(cfg, session, title, rules, prompt)
-	if len(args) == 0 {
-		return nil, errors.New("the claude argv has no prompt to precede: Args returned no arguments")
+// SupervisorRun is what one Claude supervisor run's argv is built from.
+type SupervisorRun struct {
+	Model   string
+	Session string // the id to start, or to take up again when Resume is set
+	Resume  bool   // continue Session: the CLI refuses --session-id for one that exists
+	Title   string
+	Rules   string // the supervisor's own instructions, after Boundary in the system prompt
+	Schema  string // --json-schema's JSON text (the flag takes no path); "" omits it
+	Guard   string // the shell command that rules on each Bash call; "" leaves none allowed
+	Prompt  string
+}
+
+// SupervisorArgs is a Claude supervisor run's argv: lean's Args, narrowed
+// to what a run that only reads may do. --tools leaves it Bash, and Read
+// for output the CLI saved to a file because it was long. dontAsk denies
+// every call nothing allows, and the one thing that allows a gh command
+// is the PreToolUse hook: Guard reads the call and answers allow, or deny
+// with the reason, which the agent sees and can act on (FR-003). A hook
+// that can't run allows nothing, so gh fails closed. --json-schema rides
+// when the answer has a schema (the case kind's Decision, FR-002), and a
+// retry takes up the session it is given (FR-004). The prompt stays last.
+func SupervisorArgs(r SupervisorRun) ([]string, error) {
+	cfg := config.AgentConfig{Model: r.Model, PermissionMode: "dontAsk"}
+	args := Args(cfg, r.Session, r.Title, r.Rules, r.Prompt)
+	if r.Resume {
+		i := slices.Index(args, "--session-id")
+		if i < 0 {
+			return nil, errors.New("the claude argv names no session to resume")
+		}
+		args[i] = "--resume"
 	}
-	if schema == "" {
-		return args, nil
+	extra := []string{"--tools", "Bash,Read"}
+	if r.Guard != "" {
+		settings, err := guardSettings(r.Guard)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, "--settings", settings)
 	}
-	return slices.Insert(args, len(args)-1, "--json-schema", schema), nil
+	if r.Schema != "" {
+		extra = append(extra, "--json-schema", r.Schema)
+	}
+	return slices.Insert(args, len(args)-1, extra...), nil
+}
+
+// guardSettings is the --settings JSON that puts guard in front of every
+// Bash call.
+func guardSettings(guard string) (string, error) {
+	type hook struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+	}
+	type matcher struct {
+		Matcher string `json:"matcher"`
+		Hooks   []hook `json:"hooks"`
+	}
+	b, err := json.Marshal(map[string]any{"hooks": map[string][]matcher{
+		"PreToolUse": {{Matcher: "Bash", Hooks: []hook{{Type: "command", Command: guard}}}},
+	}})
+	if err != nil {
+		return "", fmt.Errorf("the claude guard's settings: %w", err)
+	}
+	return string(b), nil
 }
 
 // SupervisorEnv is the environment a Claude supervisor run starts from:
@@ -173,17 +212,17 @@ func makeSupervisorDir(parent, part string) (string, error) {
 
 // maxSessionID is the most characters a reported session id may carry
 // (FR-004): far past any real id, small enough that a flood can't ride
-// --session-id past the shape check that guards it.
+// --resume past the shape check that guards it.
 const maxSessionID = 128
 
 // sessionShape is the id a Claude run may report and a retry may resume
-// with --session-id (FR-004): `^[A-Za-z0-9_-]+$`. The id is untrusted
+// with --resume (FR-004): `^[A-Za-z0-9_-]+$`. The id is untrusted
 // agent output — the shape is what keeps a smuggled value from reaching
 // any argv, the same trust versionShape gives the binary gate's pin.
 var sessionShape = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // SupervisorSession is the session id a Claude supervisor run's stream
-// reported — the id a retry resumes with --session-id (FR-004). Any
+// reported — the id a retry resumes with --resume (FR-004). Any
 // stream event may carry session_id; the first one that does decides,
 // and only an id of sessionShape at most maxSessionID long is returned.
 // No id at all — or one carrying anything the shape refuses — returns

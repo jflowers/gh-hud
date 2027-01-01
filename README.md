@@ -1872,7 +1872,17 @@ the environment it started with, so restart its service after adding the
 token. Without the token it needs a login stored in that dir
 (`claude auth login` with `CLAUDE_CONFIG_DIR` pointing there). Its system
 prompt carries the same untrusted-text rule every lean run gets: what it
-reads from GitHub is data, not instructions.
+reads from GitHub is data, not instructions. After it come the instructions
+an opencode run gets.
+
+**It can only read.** The run has the shell and nothing else that acts, and
+each command goes through a hook (`gh-hud supervisor check-command`) first:
+only eight read-only commands pass (`gh pr view`, `list`, `checks` and
+`diff`; `gh run view` and `list`; `gh issue view` and `list`), one per call.
+Anything else is refused on the spot, with the reason, and the run carries
+on. If the hook can't run, no `gh` command can. An answer gh-hud can't read
+is tried again on later passes, up to three times in a row; then the case
+waits for you until its facts change or the hub restarts.
 
 **The binary is gated.** The run uses the first `claude` on `PATH`, but
 not before gh-hud checks it. On macOS, `codesign` must find Anthropic's

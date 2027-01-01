@@ -88,7 +88,9 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -2093,6 +2095,10 @@ func TestCheckClaimedCommand(t *testing.T) {
 		{name: "run view with its flag", command: "gh run view 987654321 -R acme/r --log-failed"},
 		{name: "run list with its flag", command: "gh run list -R acme/r --branch main"},
 		{name: "issue view", command: "gh issue view 42 -R acme/r"},
+		{name: "issue view with its comments", command: "gh issue view 42 -R acme/r --comments"},
+		{name: "pr view with its comments", command: "gh pr view 42 --comments -R acme/r"},
+		{name: "issue list", command: "gh issue list -R acme/r"},
+		{name: "comments elsewhere", command: "gh pr diff 42 -R acme/r --comments", wantErr: "--comments belongs to"},
 		{name: "flags in any order", command: "gh run view --log-failed 987654321 -R acme/r"},
 		{name: "whitespace runs", command: "  gh   issue view  42  -R  acme/r  "},
 		{name: "nothing claimed", command: "   "},
@@ -2303,5 +2309,37 @@ func TestGHReadOnlyMatchesAgentMD(t *testing.T) {
 	slices.Sort(inGo)
 	if !reflect.DeepEqual(fromMD, inGo) {
 		t.Errorf("ghReadOnly = %v, want exactly the md's allowed subcommands %v", inGo, fromMD)
+	}
+}
+
+// The hook's answers: allow for a command the log check accepts, deny with
+// the same reason for one it refuses, and deny for a call it can't read.
+func TestCheckCommand(t *testing.T) {
+	for name, tc := range map[string]struct{ in, decision, reason string }{
+		"allowed":    {`{"tool_name":"Bash","tool_input":{"command":"gh pr view 1 -R acme/r"}}`, "allow", ""},
+		"chained":    {`{"tool_input":{"command":"gh pr view 1 -R acme/r; echo"}}`, "deny", "run plain commands"},
+		"gh api":     {`{"tool_input":{"command":"gh api repos/acme/r"}}`, "deny", "only the read-only gh commands"},
+		"no command": {`{"tool_input":{}}`, "deny", "empty"},
+		"junk":       {`nope`, "deny", "couldn't be read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := CheckCommand(strings.NewReader(tc.in), &out); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Hook struct {
+					Event    string `json:"hookEventName"`
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Hook.Event != "PreToolUse" || got.Hook.Decision != tc.decision || !strings.Contains(got.Hook.Reason, tc.reason) {
+				t.Errorf("CheckCommand = %+v, want %s naming %q", got.Hook, tc.decision, tc.reason)
+			}
+		})
 	}
 }

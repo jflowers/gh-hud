@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -331,5 +332,27 @@ func TestWindowCount_MatchesTheNotificationsWords(t *testing.T) {
 				t.Errorf("windowCount(%s) = %q, want %q", tc.d, got, tc.want)
 			}
 		})
+	}
+}
+
+// check-command is the hook the hub's Claude runs put in front of a shell
+// command: the call on stdin, the ruling on stdout, no hub needed.
+func TestRunSupervisorCheckCommand(t *testing.T) {
+	in, err := os.CreateTemp(t.TempDir(), "call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.WriteString(`{"tool_input":{"command":"gh pr merge 1 -R acme/app"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = in
+	t.Cleanup(func() { os.Stdin = old; _ = in.Close() })
+	var out, errb bytes.Buffer
+	if code := runSupervisor([]string{"check-command"}, &out, &errb); code != 0 || !strings.Contains(out.String(), `"permissionDecision":"deny"`) {
+		t.Errorf("code %d, stdout %s, stderr %s; want a deny", code, out.String(), errb.String())
 	}
 }

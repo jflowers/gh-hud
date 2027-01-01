@@ -51,6 +51,9 @@ type Repo struct {
 	// unknown (no release, or the compare failed).
 	Ahead      int
 	CompareURL string
+	// subjects are those commits' first lines (Subjects). Only the hub needs
+	// them, so they stay off the wire.
+	subjects []string
 
 	LastRun *Run // the release workflow's newest run; nil for none
 	Err     string
@@ -67,6 +70,10 @@ type Repo struct {
 	// didn't approve, each with why: they wait on you.
 	Waiting []Waiting
 }
+
+// Subjects are the unreleased commits' first lines, oldest first, at most
+// the 250 one compare call returns.
+func (r Repo) Subjects() []string { return slices.Clone(r.subjects) }
 
 // Run is a workflow run.
 type Run struct {
@@ -419,10 +426,12 @@ func (w *Watcher) unreleased(ctx context.Context, r *Repo) error {
 	if err := w.opts.API.REST(ctx, "repos/"+r.Repo+"/compare/"+spec, &cmp); err != nil {
 		return fmt.Errorf("compare: %w", err)
 	}
-	r.Ahead, r.CompareURL = cmp.AheadBy, cmp.HTMLURL
+	r.Ahead, r.CompareURL, r.subjects = cmp.AheadBy, cmp.HTMLURL, nil
 	commits := make([]Commit, 0, len(cmp.Commits))
 	for _, c := range cmp.Commits {
 		commits = append(commits, ParseCommit(c.SHA, c.Commit.Message))
+		subject, _, _ := strings.Cut(c.Commit.Message, "\n")
+		r.subjects = append(r.subjects, subject)
 	}
 	r.Pending = tally(commits)
 	if len(cmp.Commits) > 0 {
