@@ -684,6 +684,12 @@ under [Unreleased] until a release tags them.
   now lasts until the launcher kills it, and ends within a tenth of a
   second if the launcher is gone. This was the flaky
   `TestScript_StopWhileTheTrapIsSet`.
+- Council reviewers no longer answer in the supervisor's format (#1182).
+  They ran as the supervisor's agent, whose instructions allow only its own
+  answers, so replies from models that follow them, GPT's among them, were
+  refused and the council could never agree. Reviewers now run as
+  `hud-reviewer`, with the same read-only permissions and no
+  `second_opinion` tool.
 - The check on which commands an opencode supervisor run used works. It
   looked for an event opencode doesn't write, so it never saw one. opencode
   now also stops redirects, variables, `--jq` and `--template` before they

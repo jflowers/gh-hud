@@ -2016,7 +2016,9 @@ escalates rather than asks. None of it fails the load.
 headless, read-only setup [the supervisor agent](#the-supervisor-agent)
 uses — on its own configured model, in parallel, each on its own deadline,
 whatever kind it checks: vendor diversity demands models the Claude harness
-cannot run. Credentials load in the harness's shell and never pass through
+cannot run. Reviewers run as an agent of their own, `hud-reviewer`, with the
+supervisor's read-only permissions but without the `second_opinion` tool:
+each seat is one model's own view. Credentials load in the harness's shell and never pass through
 council code. A reviewer returns one JSON object — `choice` (from the
 options it was shown), `reason` (at most 500 characters) and the `evidence`
 locators it relied on (at most 10, each at most 300 characters, the whole

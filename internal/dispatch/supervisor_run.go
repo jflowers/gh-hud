@@ -31,6 +31,7 @@ package dispatch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -56,6 +57,15 @@ import (
 //go:embed opencode/agents/hud-supervisor.md
 var supervisorAgentMD []byte
 
+// reviewerAgentMD is the council reviewers' agent: the supervisor's
+// read-only permissions without second_opinion, and instructions that leave
+// the reply's shape to the prompt. hud-supervisor's own name the supervisor's
+// answers as the only ones allowed, so a reviewer that heeds them answers in
+// a shape parseCouncilReply refuses (#1182).
+//
+//go:embed opencode/agents/hud-reviewer.md
+var reviewerAgentMD []byte
+
 // supervisorSchemaJSON is the supervisor answer's shape
 // (supervisor.schema.json), shared by both harnesses (design D11): the
 // Claude harness hands its text to --json-schema (the flag takes the
@@ -71,6 +81,7 @@ var supervisorSchemaJSON []byte
 const (
 	proposalsName       = "proposals.json"
 	supervisorAgentName = "hud-supervisor"
+	reviewerAgentName   = "hud-reviewer"
 	supervisorDir       = "supervisor"
 
 	// supervisorMaxRunning is how many supervisor runs go at once.
@@ -1281,7 +1292,8 @@ func (d *Dispatcher) supervisorHarness(kind string) (harness, model string) {
 // supervisorSpec is one supervisor run.
 type supervisorSpec struct {
 	Dir       string // working directory (empty)
-	ConfigDir string // OPENCODE_CONFIG_DIR, holding agents/hud-supervisor.md
+	ConfigDir string // OPENCODE_CONFIG_DIR, holding the agents' files
+	Agent     string // the agent to run as; "" for hud-supervisor
 	Model     string // provider/model, or "" for opencode's default
 	Title     string
 	Prompt    string
@@ -1342,11 +1354,12 @@ func (d *Dispatcher) claudeAllowed(ref string) (bool, string) {
 
 // supervisorShell starts opencode with the model keys from agent-env and
 // without the bot token. The prompt is $1; HUD_SUPERVISOR_SESSION continues
-// an earlier run's session (a retry), HUD_SUPERVISOR_MODEL picks the model.
+// an earlier run's session (a retry), HUD_SUPERVISOR_MODEL picks the model
+// and HUD_SUPERVISOR_AGENT the agent.
 // agent-env holds plain KEY=value lines, so set -a exports them to opencode.
 const supervisorShell = agentEnvLoad + `
 unset ` + botTokenVar + ` GH_TOKEN
-set -- "$1" --agent ` + supervisorAgentName + ` --format json --title "$HUD_SUPERVISOR_TITLE"
+set -- "$1" --agent "$HUD_SUPERVISOR_AGENT" --format json --title "$HUD_SUPERVISOR_TITLE"
 if [ -n "$HUD_SUPERVISOR_MODEL" ]; then set -- "$@" --model "$HUD_SUPERVISOR_MODEL"; fi
 if [ -n "$HUD_SUPERVISOR_SESSION" ]; then set -- "$@" --session "$HUD_SUPERVISOR_SESSION"; fi
 prompt=$1
@@ -1376,6 +1389,7 @@ func runOpencodeSupervisor(ctx context.Context, spec supervisorSpec) ([]byte, er
 	}
 	cmd.Env = append(os.Environ(), cfgEnv...)
 	cmd.Env = append(cmd.Env,
+		"HUD_SUPERVISOR_AGENT="+cmp.Or(spec.Agent, supervisorAgentName),
 		"HUD_SUPERVISOR_MODEL="+spec.Model,
 		"HUD_SUPERVISOR_TITLE="+spec.Title,
 		"HUD_SUPERVISOR_SESSION="+spec.Session,
@@ -1551,9 +1565,10 @@ func (d *Dispatcher) prepareOpencodeSupervisor() (work, cfgDir, logs string, run
 			return "", "", "", nil, err
 		}
 	}
-	agentFile := filepath.Join(cfgDir, "agents", supervisorAgentName+".md")
-	if err := ensureSupervisorFile(agentFile, supervisorAgentMD, "can't write the supervisor agent"); err != nil {
-		return "", "", "", nil, err
+	for name, md := range map[string][]byte{supervisorAgentName: supervisorAgentMD, reviewerAgentName: reviewerAgentMD} {
+		if err := ensureSupervisorFile(filepath.Join(cfgDir, "agents", name+".md"), md, "can't write the "+name+" agent"); err != nil {
+			return "", "", "", nil, err
+		}
 	}
 	aqFile := filepath.Join(cfgDir, autoQuestionFile)
 	aq := supervisorAutoQuestion(d.o().Supervisor)
@@ -1666,9 +1681,9 @@ func retryPrompt(brief string, perr error, session string) string {
 const autoQuestionFile = "auto-question.jsonc"
 
 // supervisorAutoQuestion is the auto-question config for supervisor runs:
-// the second_opinion tool on or off, and a profile for the supervisor agent.
-// The profile turns off the plugin's guidance pass: the supervisor has no
-// project, and the user's global guidance is written for coding agents (it
+// the second_opinion tool on or off, and a profile each for the supervisor
+// agent and the council's reviewers. A profile turns off the plugin's
+// guidance pass: the supervisor has no project, and the user's global guidance is written for coding agents (it
 // may say "always proceed"), which would bias an independent check. Its
 // llm.alternateModels are the models to use instead of the supervisor's
 // own. Engines, keys and models come from the user's own config.
@@ -1679,7 +1694,10 @@ func supervisorAutoQuestion(s config.SupervisorConfig) []byte {
 	}
 	cfg := map[string]any{
 		"secondOpinion": map[string]any{"enabled": s.SecondOpinionOn()},
-		"profiles":      map[string]any{supervisorAgentName: profile},
+		"profiles": map[string]any{
+			supervisorAgentName: profile,
+			reviewerAgentName:   map[string]any{"guidance": map[string]any{"enabled": false}},
+		},
 	}
 	body, _ := json.MarshalIndent(cfg, "", "  ")
 	return append([]byte("// Written by gh-hud from [supervisor] in config.toml; edits here are overwritten.\n"), append(body, '\n')...)
