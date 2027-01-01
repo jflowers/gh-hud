@@ -2075,7 +2075,7 @@ func TestPendingAction_ExpiryCommitsOnItsOwnTimer(t *testing.T) {
 // (add-claude-code-as-a-supervisor-backend, FR-003; task 3.1)
 
 // TestCheckClaimedCommand pins both sides of every line the
-// claimed-command gate draws (FR-003): the seven read-only commands in
+// claimed-command gate draws (FR-003): the eight read-only commands in
 // the shapes the supervisor's own instructions teach, accepted — and the
 // refusals task 3.1 names: a write (gh pr merge), gh auth, a gh api
 // write verb, a metacharacter payload, a malformed -R value and a
@@ -2098,7 +2098,7 @@ func TestCheckClaimedCommand(t *testing.T) {
 		{name: "issue view with its comments", command: "gh issue view 42 -R acme/r --comments"},
 		{name: "pr view with its comments", command: "gh pr view 42 --comments -R acme/r"},
 		{name: "issue list", command: "gh issue list -R acme/r"},
-		{name: "comments elsewhere", command: "gh pr diff 42 -R acme/r --comments", wantErr: "--comments belongs to"},
+		{name: "comments elsewhere", command: "gh pr diff 42 -R acme/r --comments", wantErr: "gh pr diff takes only -R, --name-only"},
 		{name: "flags in any order", command: "gh run view --log-failed 987654321 -R acme/r"},
 		{name: "whitespace runs", command: "  gh   issue view  42  -R  acme/r  "},
 		{name: "nothing claimed", command: "   "},
@@ -2215,18 +2215,29 @@ func TestCheckClaimedCommand(t *testing.T) {
 		{
 			name:    "--log-failed on the wrong command",
 			command: "gh pr view 123 -R acme/r --log-failed",
-			wantErr: "--log-failed belongs to gh run view alone",
+			wantErr: "gh pr view takes only -R, --comments, --json",
 		},
 		{
 			name:    "--branch on the wrong command",
 			command: "gh pr view 123 -R acme/r --branch main",
-			wantErr: "--branch belongs to gh run list alone",
+			wantErr: "that flag isn't allowed",
 		},
-		{
-			name:    "--branch with another value",
-			command: "gh run list -R acme/r --branch feat/x",
-			wantErr: "--branch takes only main",
-		},
+		{name: "run list on another branch", command: "gh run list -R acme/r --branch feat/x --limit 20"},
+		{name: "run list of one workflow", command: "gh run list -R acme/r --workflow ci.yml --json databaseId,conclusion"},
+		{name: "pr view as json", command: "gh pr view 123 -R acme/r --json title,headRefName"},
+		{name: "pr list with its flags", command: "gh pr list -R acme/r --state merged --limit 50 --json number"},
+		{name: "issue list with its flags", command: "gh issue list -R acme/r --state all --limit 50"},
+		{name: "pr diff names only", command: "gh pr diff 123 -R acme/r --name-only"},
+		{name: "run view of one job", command: "gh run view --job 987654321 -R acme/r --log"},
+		{name: "--branch that is a flag", command: "gh run list -R acme/r --branch --web", wantErr: "the --branch value"},
+		{name: "--json with no value", command: "gh pr view 123 -R acme/r --json", wantErr: "the --json value"},
+		{name: "--json with a quote", command: "gh pr view 123 -R acme/r --json 'title'", wantErr: "the --json value"},
+		{name: "--state with another value", command: "gh pr list -R acme/r --state draft", wantErr: "the --state value"},
+		{name: "--state in capitals", command: "gh pr list -R acme/r --state OPEN"},
+		{name: "--limit that isn't a number", command: "gh pr list -R acme/r --limit -1", wantErr: "the --limit value"},
+		{name: "--web", command: "gh pr view 123 -R acme/r --web", wantErr: "that flag isn't allowed"},
+		{name: "-q", command: "gh pr view 123 -R acme/r --json title -q env.GH_TOKEN", wantErr: "that flag isn't allowed"},
+		{name: "--jq with =", command: "gh pr view 123 -R acme/r --json title --jq=env", wantErr: "that flag isn't allowed"},
 		{
 			name:    "two selectors",
 			command: "gh pr view 123 456 -R acme/r",
@@ -2289,7 +2300,7 @@ func TestCheckClaimedCommands(t *testing.T) {
 // requirement names as the set's one definition (FR-003):
 // hud-supervisor.md's permission patterns are what the opencode harness
 // enforces at exec time, and ghReadOnly is what both harnesses check
-// claims against — they must be the same seven, or a command could be
+// claims against — they must be the same eight, or a command could be
 // allowed here and refused there (a run that can never finish), or the
 // reverse. Edit either side alone and this fails.
 func TestGHReadOnlyMatchesAgentMD(t *testing.T) {
@@ -2309,6 +2320,89 @@ func TestGHReadOnlyMatchesAgentMD(t *testing.T) {
 	slices.Sort(inGo)
 	if !reflect.DeepEqual(fromMD, inGo) {
 		t.Errorf("ghReadOnly = %v, want exactly the md's allowed subcommands %v", inGo, fromMD)
+	}
+}
+
+// opencodeBashAllows is opencode's own ruling on a command under the md's
+// bash rules: the last pattern that matches decides, * spans anything.
+func opencodeBashAllows(t *testing.T, cmd string) bool {
+	t.Helper()
+	_, rules, ok := strings.Cut(string(supervisorAgentMD), "  bash:\n")
+	if !ok {
+		t.Fatal("hud-supervisor.md has no bash rules")
+	}
+	allowed, n := false, 0
+	for _, line := range strings.Split(rules, "\n") {
+		m := regexp.MustCompile(`^    "(.+)": (allow|deny)$`).FindStringSubmatch(line)
+		if m == nil {
+			break
+		}
+		n++
+		pattern := strings.ReplaceAll(regexp.QuoteMeta(strings.ReplaceAll(m[1], `\"`, `"`)), `\*`, ".*")
+		if regexp.MustCompile(`(?s)^` + pattern + `$`).MatchString(cmd) {
+			allowed = m[2] == "allow"
+		}
+	}
+	if n < 2 {
+		t.Fatalf("read %d bash rules from hud-supervisor.md", n)
+	}
+	return allowed
+}
+
+// What the log check refuses for what it could do, opencode must stop
+// before it runs: after the fact, a file is already written. And every flag
+// the md teaches must get through both (FR-003).
+func TestAgentMDStopsWhatTheLogCheckRefuses(t *testing.T) {
+	for _, cmd := range []string{
+		"gh pr view 1 -R acme/r > /tmp/out",
+		"gh pr view 1 -R acme/r 2>&1",
+		"gh pr view 1 -R acme/r < /tmp/in",
+		"gh pr view $GH_TOKEN -R acme/r",
+		"gh pr view `id` -R acme/r",
+		"gh pr view 1 -R acme/r --json title --jq env.GH_TOKEN",
+		"gh pr view 1 -R acme/r --json title --jq=env",
+		"gh pr view 1 -R acme/r --json title -q env",
+		"gh pr view 1 -R acme/r --json title -qenv",
+		"gh pr view 1 -R acme/r --json title --template x",
+		"gh pr view 1 -R acme/r --json title -t x",
+		"gh pr view 1 -R acme/r --hostname evil.example",
+		"gh pr view 1 -R acme/r --web",
+		"gh pr view 1 -R acme/r -w",
+		"gh run view --job=9 -R acme/r",
+		`gh run list -R acme/r --workflow "my checks"`,
+		"gh pr list -R acme/r --state 'open'",
+		"gh pr merge 1 -R acme/r",
+		"gh api repos/acme/r",
+	} {
+		if opencodeBashAllows(t, cmd) {
+			t.Errorf("opencode would run %q", cmd)
+		}
+		if checkClaimedCommand(cmd) == nil {
+			t.Errorf("the log check accepts %q", cmd)
+		}
+	}
+	values := map[string]string{"--json": "title", "--state": "open", "--limit": "5", "--job": "9", "--branch": "feat/x", "--workflow": "ci.yml"}
+	for sub, allowed := range ghReadOnly {
+		_, line, ok := strings.Cut(string(supervisorAgentMD), "  - `gh "+sub)
+		line, _, _ = strings.Cut(line, "\n")
+		if !ok {
+			t.Errorf("hud-supervisor.md doesn't teach gh %s", sub)
+		}
+		for flag, valid := range allowed.flags {
+			if !regexp.MustCompile("`" + flag + "[ `]").MatchString(line) {
+				t.Errorf("hud-supervisor.md doesn't teach %s on gh %s", flag, sub)
+			}
+			cmd := "gh " + sub + " -R acme/r " + flag
+			if valid != nil {
+				cmd += " " + values[flag]
+			}
+			if err := checkClaimedCommand(cmd); err != nil || !opencodeBashAllows(t, cmd) {
+				t.Errorf("%q: log check %v, opencode allows %v", cmd, err, opencodeBashAllows(t, cmd))
+			}
+		}
+		if n := len(regexp.MustCompile("`--").FindAllString(line, -1)); n != len(allowed.flags) {
+			t.Errorf("hud-supervisor.md teaches %d flags on gh %s, the check takes %d", n, sub, len(allowed.flags))
+		}
 	}
 }
 

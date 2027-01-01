@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1233,16 +1234,14 @@ func ghErrorResult(a CaseAction, caseID string, index int, err error) ExecutionR
 // work (supervisor.go).
 
 // ghReadFlags is what one read-only gh command takes beyond
-// -R owner/repo: how many positional ids or branch names (gh pr list and
-// gh run list take none), and which of the flags the supervisor's own
-// instructions and briefs use — --log-failed on gh run view, --branch
-// main on gh run list, --comments on gh pr view and gh issue view
-// (FR-003).
+// -R owner/repo: how many positional ids or branch names (the list
+// commands take none), and its flags, each with the check its value must
+// pass — nil for a flag that takes no value (FR-003). Every one only
+// chooses what is read. --jq and --template never join them: both can
+// print the environment, where the GitHub token is.
 type ghReadFlags struct {
-	selectors  int
-	logFailed  bool
-	branchMain bool
-	comments   bool
+	selectors int
+	flags     map[string]func(string) bool
 }
 
 // ghReadOnly is the read-only gh command set hud-supervisor.md's
@@ -1251,18 +1250,35 @@ type ghReadFlags struct {
 // anything not in the table is refused, whatever it spells: a write,
 // delete or admin action, gh auth, any gh api call on any verb or
 // endpoint — the allowlist is exactly these eight.
-// TestGHReadOnlyMatchesAgentMD pins the keys to the md's bash patterns,
-// so the Go check and the agent md — which the opencode harness also
-// enforces at exec time — cannot drift apart.
+// TestGHReadOnlyMatchesAgentMD pins the keys and flags to the md, so the
+// Go check and the agent md — which the opencode harness also enforces
+// at exec time — cannot drift apart.
 var ghReadOnly = map[string]ghReadFlags{
-	"pr view":    {selectors: 1, comments: true},
-	"pr list":    {},
-	"pr checks":  {selectors: 1},
-	"pr diff":    {selectors: 1},
-	"run view":   {selectors: 1, logFailed: true},
-	"run list":   {branchMain: true},
-	"issue view": {selectors: 1, comments: true},
-	"issue list": {},
+	"pr view":   {selectors: 1, flags: map[string]func(string) bool{"--comments": nil, "--json": validJSONFields}},
+	"pr list":   {flags: map[string]func(string) bool{"--state": validListState, "--limit": validNumber, "--json": validJSONFields}},
+	"pr checks": {selectors: 1},
+	"pr diff":   {selectors: 1, flags: map[string]func(string) bool{"--name-only": nil}},
+	"run view": {selectors: 1, flags: map[string]func(string) bool{
+		"--job": validNumber, "--log": nil, "--log-failed": nil, "--json": validJSONFields}},
+	"run list": {flags: map[string]func(string) bool{
+		"--branch": validSelector, "--workflow": validSelector, "--limit": validNumber, "--json": validJSONFields}},
+	"issue view": {selectors: 1, flags: map[string]func(string) bool{"--comments": nil, "--json": validJSONFields}},
+	"issue list": {flags: map[string]func(string) bool{"--state": validListState, "--limit": validNumber, "--json": validJSONFields}},
+}
+
+// claimJSONFields is a --json value: gh's field names, comma-separated.
+var claimJSONFields = regexp.MustCompile(`^[A-Za-z]+(,[A-Za-z]+)*$`)
+
+// claimNumber is a --limit or --job value.
+var claimNumber = regexp.MustCompile(`^[0-9]{1,20}$`)
+
+func validJSONFields(s string) bool { return claimJSONFields.MatchString(s) }
+
+func validNumber(s string) bool { return claimNumber.MatchString(s) }
+
+// validListState takes a --state value in any case, as gh does.
+func validListState(s string) bool {
+	return slices.Contains([]string{"open", "closed", "merged", "all"}, strings.ToLower(s))
 }
 
 // ghReadOnlyWhy is the refusal every out-of-set claimed command gets:
@@ -1364,64 +1380,54 @@ func claimRepoFlag(argv []string, i int, repo string, refuse func(string) error)
 	return repo, i + 1, nil
 }
 
-// claimBranchFlag takes the --branch flag at argv[i]: only on gh run
-// list, and only as "--branch main". It returns the index of the value
-// it consumed.
-func claimBranchFlag(argv []string, i int, flags ghReadFlags, refuse func(string) error) (int, error) {
-	if !flags.branchMain {
-		return 0, refuse("--branch belongs to gh run list alone")
-	}
-	if i+1 >= len(argv) || argv[i+1] != "main" {
-		return 0, refuse("--branch takes only main")
-	}
-	return i + 1, nil
-}
-
 // claimParts walks the argument vector past the subcommand — the parts
 // a claimed command may carry (FR-003): -R exactly once with a valid
-// owner/repo, --log-failed only on gh run view, --branch only as
-// "--branch main" on gh run list, and beyond those at most the one
-// positional id or branch name, each a valid selector. It returns the
-// repo -R named, or the refusal a part that breaks the rule earns.
-func claimParts(argv []string, flags ghReadFlags, refuse func(string) error) (string, error) {
+// owner/repo, the flags its ghReadOnly entry lists, each with a value
+// that passes its check, and beyond those at most the one positional id
+// or branch name, a valid selector. It returns the repo -R named, or the
+// refusal a part that breaks the rule earns.
+func claimParts(argv []string, allowed ghReadFlags, refuse func(string) error) (string, error) {
 	repo := ""
 	selectors := 0
 	for i := 3; i < len(argv); i++ {
 		tok := argv[i]
-		switch {
-		case tok == "-R":
+		if tok == "-R" {
 			r, next, err := claimRepoFlag(argv, i, repo, refuse)
 			if err != nil {
 				return "", err
 			}
 			repo, i = r, next
-		case tok == "--log-failed":
-			if !flags.logFailed {
-				return "", refuse("--log-failed belongs to gh run view alone")
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			valid, ok := allowed.flags[tok]
+			if !ok {
+				return "", refuse(flagWhy(argv[1]+" "+argv[2], allowed))
 			}
-		case tok == "--branch":
-			next, err := claimBranchFlag(argv, i, flags, refuse)
-			if err != nil {
-				return "", err
+			if valid == nil {
+				continue
 			}
-			i = next
-		case tok == "--comments":
-			if !flags.comments {
-				return "", refuse("--comments belongs to gh pr view and gh issue view alone")
+			i++
+			if i >= len(argv) || !valid(argv[i]) {
+				return "", refuse("the " + tok + " value is missing or isn't valid")
 			}
-		case strings.HasPrefix(tok, "-"):
-			return "", refuse("that flag isn't allowed — beyond -R, only --log-failed (on gh run view), --branch main (on gh run list) and --comments (on gh pr view and gh issue view) are")
-		default:
-			selectors++
-			if selectors > flags.selectors {
-				return "", refuse("a command takes at most one id or branch name")
-			}
-			if !validSelector(tok) {
-				return "", refuse("that id or branch name isn't valid")
-			}
+			continue
+		}
+		selectors++
+		if selectors > allowed.selectors {
+			return "", refuse("a command takes at most one id or branch name, and a list command none")
+		}
+		if !validSelector(tok) {
+			return "", refuse("that id or branch name isn't valid")
 		}
 	}
 	return repo, nil
+}
+
+// flagWhy is the refusal of a flag sub doesn't take, naming those it does.
+func flagWhy(sub string, allowed ghReadFlags) string {
+	names := slices.Sorted(maps.Keys(allowed.flags))
+	return "that flag isn't allowed — gh " + sub + " takes only " + strings.Join(append([]string{"-R"}, names...), ", ")
 }
 
 // checkClaimedCommand refuses one claimed command when it isn't a shape
@@ -1471,27 +1477,47 @@ func quoteClaimed(cmd string) string {
 	return strconv.Quote(clip(sanitizeReason(cmd), 100))
 }
 
+// opencodeDenied and opencodeV2Denied open the error opencode 1 and 2 give
+// a bash call their permission rules stopped before it ran.
+const (
+	opencodeDenied   = "The user has specified a rule which prevents you from using this specific tool call"
+	opencodeV2Denied = "Permission denied: bash"
+)
+
 // opencodeBashCommands is every bash command an `opencode run --format
-// json` stream claims — the state.input.command of its bash tool events,
-// the stream's record of what the run asked the shell to do. Other
-// tools, text events and unparseable lines carry no claim and are
-// skipped, as is a bash event with an empty command (FR-003).
+// json` stream says ran — the part.state.input.command of its tool_use
+// events for bash, each written once the call finished. Other tools, text
+// events and unparseable lines carry no claim and are skipped, as is a
+// bash event with an empty command (FR-003). So is a call opencode's own
+// permission rules denied: nothing ran, and the agent was told why. Any
+// other error counts, since the command may have run before it failed.
 func opencodeBashCommands(out []byte) []string {
 	var cmds []string
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		var ev struct {
-			Type  string `json:"type"`
-			Tool  string `json:"tool"`
-			State struct {
-				Input struct {
-					Command string `json:"command"`
-				} `json:"input"`
-			} `json:"state"`
+			Type string `json:"type"`
+			Part struct {
+				Tool  string `json:"tool"`
+				State struct {
+					Status string          `json:"status"`
+					Error  json.RawMessage `json:"error"`
+					Input  struct {
+						Command string `json:"command"`
+					} `json:"input"`
+				} `json:"state"`
+			} `json:"part"`
 		}
-		if json.Unmarshal(line, &ev) != nil || ev.Type != "tool" || ev.Tool != "bash" {
+		if json.Unmarshal(line, &ev) != nil || ev.Type != "tool_use" || ev.Part.Tool != "bash" {
 			continue
 		}
-		if cmd := strings.TrimSpace(ev.State.Input.Command); cmd != "" {
+		st := ev.Part.State
+		if st.Status == "error" {
+			why := v2ToolErrorText(st.Error)
+			if strings.HasPrefix(why, opencodeDenied) || strings.HasPrefix(why, opencodeV2Denied) {
+				continue
+			}
+		}
+		if cmd := strings.TrimSpace(st.Input.Command); cmd != "" {
 			cmds = append(cmds, cmd)
 		}
 	}
