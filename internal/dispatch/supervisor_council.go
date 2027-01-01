@@ -31,6 +31,7 @@ package dispatch
 // whatever produced it.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -1041,11 +1042,34 @@ type councilReviewerSeat struct {
 	timeout time.Duration
 }
 
+// councilLockWait is how long a reviewer whose opencode found its database
+// locked waits before its one more run.
+const councilLockWait = 2 * time.Second
+
+// reviewerNeverStarted reports whether a failed run is opencode giving up on
+// its locked database before it did anything (#1186). The reviewers start
+// opencode at the same moment, and now and then one loses. When it is a write
+// that timed out on the lock, opencode 1.19.0 names only the failed query.
+// Any event in the stream means the run had begun, so it isn't this.
+func reviewerNeverStarted(out []byte, err error) bool {
+	if err == nil || !bytes.Contains(out, []byte("database is locked")) && !bytes.Contains(out, []byte("Failed query:")) {
+		return false
+	}
+	for line := range bytes.Lines(out) {
+		if bytes.HasPrefix(bytes.TrimSpace(line), []byte("{")) {
+			return false
+		}
+	}
+	return true
+}
+
 // askCouncilReviewer runs one reviewer's ask and returns the reply the
-// verdict counts (FR-001, design D6/D7): one run, no retry — a council
-// reviewer is not the supervisor's proposal, and FR-006's fail-closed rule
-// folds every failure into the failed reviewer instead of spending a
-// second run on it. The run is logged before anything else, so the owner
+// verdict counts (FR-001, design D6/D7). A reviewer is asked once: it is not
+// the supervisor's proposal, and FR-006's fail-closed rule folds every
+// failure into the failed reviewer instead of asking again. The one
+// exception is a run that never started (reviewerNeverStarted), which asked
+// nobody anything: it runs once more, within the same deadline. Each run is
+// logged before anything else, so the owner
 // can read what a reviewer was asked and answered even when the reply
 // refused. The deadline is the contract: a run that ends with the
 // reviewer's context spent is a timeout whatever it returned (design D7's
@@ -1058,6 +1082,15 @@ type councilReviewerSeat struct {
 func (d *Dispatcher) askCouncilReviewer(ctx context.Context, seat councilReviewerSeat) councilReply {
 	out, err := seat.run(ctx, seat.spec)
 	appendLog(seat.logPath, out)
+	if reviewerNeverStarted(out, err) {
+		d.logger()("council: the %s reviewer's opencode found its database locked; running it once more", seat.lens)
+		select {
+		case <-time.After(councilLockWait):
+			out, err = seat.run(ctx, seat.spec)
+			appendLog(seat.logPath, out)
+		case <-ctx.Done():
+		}
+	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return councilReply{Lens: seat.lens, Status: councilReplyTimeout}
 	}

@@ -2030,9 +2030,10 @@ council code. A reviewer returns one JSON object — `choice` (from the
 options it was shown), `reason` (at most 500 characters) and the `evidence`
 locators it relied on (at most 10, each at most 300 characters, the whole
 reply at most 16 KiB). A reply that misses a field, names an unknown choice
-or fails to parse marks that reviewer failed; a reviewer gets one run, no
-retry, and its log lands beside the supervisor's, `-council-<lens>` in the
-name.
+or fails to parse marks that reviewer failed. A reviewer is asked once, with
+no retry, except when opencode finds its own database locked before the run
+begins: that run is started once more, within the same deadline. Its log
+lands beside the supervisor's, `-council-<lens>` in the name.
 
 **The verdict is code, and it fails closed.** A unanimous choice from at
 least `min_reviewers` valid replies is `agreed`, and applies without you

@@ -3,12 +3,14 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -1197,6 +1199,65 @@ func TestConveneCouncil_ShortOrSameVendorCouncilEscalates(t *testing.T) {
 			if calls := f.calls(); len(calls) != 0 {
 				t.Errorf("a pre-flight escalation still made %d reviewer runs, want none", len(calls))
 			}
+		})
+	}
+}
+
+// A reviewer whose opencode gave up on its locked database before it began
+// runs once more (#1186), and nothing else does: every other failure is the
+// failed reviewer it always was (FR-006).
+func TestAskCouncilReviewer_RunsAgainOnlyWhenTheDatabaseWasLocked(t *testing.T) {
+	type result struct {
+		out  string
+		fail bool
+	}
+	const locked = "Error: Unexpected error\n\ndatabase is locked\n"
+	valid := string(answer(map[string]any{"choice": "link_fix", "reason": "it passes the check", "evidence": []string{"pr:9"}}))
+	started := `{"type":"step_start","sessionID":"s"}` + "\n"
+	for _, tc := range []struct {
+		name    string
+		results []result // one per run; a run past the last repeats it
+		timeout time.Duration
+		runs    int
+		want    councilReplyStatus
+	}{
+		{"locked, then an answer", []result{{locked, true}, {valid, false}}, time.Minute, 2, councilReplyValid},
+		{"a write that timed out on the lock", []result{{"Error: Unexpected error\n\nFailed query: insert into \"project\" (\"id\") values (?)\n", true}, {valid, false}}, time.Minute, 2, councilReplyValid},
+		{"locked twice", []result{{locked, true}}, time.Minute, 2, councilReplyInvalid},
+		{"locked after it had begun", []result{{started + locked, true}, {valid, false}}, time.Minute, 1, councilReplyInvalid},
+		{"another error", []result{{"Error: no such model\n", true}, {valid, false}}, time.Minute, 1, councilReplyInvalid},
+		{"a refused reply that quotes the error", []result{{"database is locked\n", false}, {valid, false}}, time.Minute, 1, councilReplyInvalid},
+		{"no time left for another run", []result{{locked, true}, {valid, false}}, councilLockWait / 2, 1, councilReplyTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "run.jsonl")
+			synctest.Test(t, func(t *testing.T) {
+				runs, logged, want := 0, "", ""
+				d := &Dispatcher{logf: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" }}
+				ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+				defer cancel()
+				got := d.askCouncilReviewer(ctx, councilReviewerSeat{
+					run: func(context.Context, supervisorSpec) ([]byte, error) {
+						r := tc.results[min(runs, len(tc.results)-1)]
+						runs++
+						want += r.out
+						if r.fail {
+							return []byte(r.out), errors.New("exit status 1")
+						}
+						return []byte(r.out), nil
+					},
+					logPath: logPath, options: []string{"link_fix", "escalate"}, lens: config.LensEvidence,
+				})
+				if runs != tc.runs || got.Status != tc.want {
+					t.Errorf("%d runs and status %v, want %d and %v", runs, got.Status, tc.runs, tc.want)
+				}
+				if log, err := os.ReadFile(logPath); err != nil || string(log) != want {
+					t.Errorf("run log = %q (%v), want every run's output: %q", log, err, want)
+				}
+				if said := strings.Contains(logged, "running it once more"); tc.runs == 2 && !said {
+					t.Errorf("the hub's log doesn't say the reviewer ran again:\n%s", logged)
+				}
+			})
 		})
 	}
 }

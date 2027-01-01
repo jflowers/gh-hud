@@ -715,6 +715,10 @@ under [Unreleased] until a release tags them.
   three unreadable answers in a row the case waits for you. `gh issue list`
   and `--comments` join the read-only set, and the release brief lists the
   unreleased commits instead of asking for `gh api`.
+- A council reviewer whose opencode finds its database locked runs once more
+  (#1186). Reviewers start at the same moment, and when one lost that way
+  the whole council escalated. Only a run that failed before it began is
+  repeated; every other failure still fails the reviewer at once.
 - An epic that mixes a checklist with other mentions can be read again
   when some checklist issues aren't its sub-issues. The planner's brief
   left those issues out, and a plan that placed one was refused with
