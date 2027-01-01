@@ -2256,8 +2256,8 @@ func TestConveneCouncil_ReviewersRunAsTheirOwnAgent(t *testing.T) {
 	}
 }
 
-// The reviewers' permissions are the supervisor's without second_opinion —
-// a seat is one model's own view — so a rule tightened in one file and not
+// The reviewers' permissions are the supervisor's with second_opinion denied
+// — a seat is one model's own view — so a rule tightened in one file and not
 // the other fails here. Their instructions never show the supervisor's
 // answer fields, which a model would copy.
 func TestReviewerAgentMD(t *testing.T) {
@@ -2271,8 +2271,8 @@ func TestReviewerAgentMD(t *testing.T) {
 	}
 	supervisor, _ := split(supervisorAgentMD)
 	reviewer, body := split(reviewerAgentMD)
-	if want := strings.Replace(supervisor, "  second_opinion: allow\n", "", 1); want == supervisor || reviewer != want {
-		t.Errorf("reviewer permissions:\n%s\nwant the supervisor's without second_opinion:\n%s", reviewer, want)
+	if want := strings.Replace(supervisor, "  second_opinion: allow\n", "  second_opinion: deny\n", 1); want == supervisor || reviewer != want {
+		t.Errorf("reviewer permissions:\n%s\nwant the supervisor's with second_opinion denied:\n%s", reviewer, want)
 	}
 	for _, field := range []string{`"case"`, `"kind"`, `"fix_pr"`, "link_fix"} {
 		if strings.Contains(body, field) {

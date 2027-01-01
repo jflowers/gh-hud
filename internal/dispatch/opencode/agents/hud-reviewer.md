@@ -31,6 +31,7 @@ permission:
     "*--hostname*": deny
     "*--web*": deny
     "* -w*": deny
+  second_opinion: deny
 ---
 
 <!-- Written by gh-hud from internal/dispatch/opencode; edits here are overwritten. -->

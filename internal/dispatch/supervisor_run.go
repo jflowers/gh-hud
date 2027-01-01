@@ -58,8 +58,9 @@ import (
 var supervisorAgentMD []byte
 
 // reviewerAgentMD is the council reviewers' agent: the supervisor's
-// read-only permissions without second_opinion, and instructions that leave
-// the reply's shape to the prompt. hud-supervisor's own name the supervisor's
+// read-only permissions with second_opinion denied by name — opencode still
+// offers a plugin's tool under "*": deny — and instructions that leave the
+// reply's shape to the prompt. hud-supervisor's own name the supervisor's
 // answers as the only ones allowed, so a reviewer that heeds them answers in
 // a shape parseCouncilReply refuses (#1182).
 //
