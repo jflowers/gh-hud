@@ -205,13 +205,23 @@ func TestV2TUIHeadlessAttach(t *testing.T) {
 		if c, _ := get("wrong", password); c != 401 {
 			t.Errorf("wrong username: %d, want 401", c)
 		}
-		c, body := get("opencode", password)
+		// The port accepts connections before the server can serve: a
+		// correct password may meet a 503 while it starts. Retry only
+		// that, inside the same bound the command-list wait uses.
+		deadline := time.Now().Add(10 * time.Second)
+		c, body := getPastStartup(func() (int, string) { return get("opencode", password) },
+			func() bool {
+				if !time.Now().Before(deadline) {
+					return false
+				}
+				time.Sleep(200 * time.Millisecond)
+				return true
+			})
 		if c != 200 {
-			t.Fatalf("correct password: %d, want 200", c)
+			t.Fatalf("correct password: %d, want 200; body: %s", c, truncateRunes(body, 300))
 		}
 		// The registry loads a beat after the server answers; wait for it
 		// before asserting the command is listed.
-		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) && !strings.Contains(body, `"probe"`) {
 			time.Sleep(200 * time.Millisecond)
 			_, body = get("opencode", password)
