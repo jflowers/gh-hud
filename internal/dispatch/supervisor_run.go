@@ -1278,6 +1278,22 @@ func (d *Dispatcher) supervisorHarness(kind string) (harness, model string) {
 	return harness, model
 }
 
+// supervisorHarnessFor is supervisorHarness for a run about repo
+// ("owner/name", or "owner/name#N"): a kind set to Claude runs opencode on
+// [supervisor]'s model where the Anthropic allowlist doesn't cover the repo
+// (supervisor-claude-backend-FR-009), and reason then says why. askAgent and
+// the council's vendor check both resolve through it, so the check reads the
+// model that ran (#1179).
+func (d *Dispatcher) supervisorHarnessFor(kind, repo string) (harness, model, reason string) {
+	harness, model = d.supervisorHarness(kind)
+	if harness == config.AgentClaude {
+		if ok, why := d.claudeAllowed(repo); !ok {
+			return config.AgentOpencode, d.o().Supervisor.Model, why
+		}
+	}
+	return harness, model, ""
+}
+
 // supervisorSpec is one supervisor run.
 type supervisorSpec struct {
 	Dir       string // working directory (empty)
@@ -1576,18 +1592,14 @@ func (d *Dispatcher) prepareOpencodeSupervisor() (work, cfgDir, logs string, run
 // it), so they run schema-less, exactly like the opencode half below,
 // where the check is the only validator.
 func (d *Dispatcher) askAgent(ctx context.Context, kind, repo, title, brief, id string, useSchema bool, check func(out []byte) error) (agentRun, error) {
-	harness, model := d.supervisorHarness(kind)
+	// supervisor-claude-backend-FR-009: the Anthropic allowlist is policy,
+	// not a transient Claude failure — a repo it doesn't cover resolves to
+	// opencode with a visible reason, never a wait (design D8).
+	harness, model, reason := d.supervisorHarnessFor(kind, repo)
 	if harness == config.AgentClaude {
-		// supervisor-claude-backend-FR-009: the Anthropic allowlist is
-		// policy, not a transient Claude failure — a repo it doesn't
-		// cover resolves to opencode with a visible reason, never a
-		// wait (design D8).
-		ok, reason := d.claudeAllowed(repo)
-		if ok {
-			return d.askClaudeAgent(ctx, kind, model, title, brief, id, useSchema, check)
-		}
-		harness = config.AgentOpencode
-		model = d.o().Supervisor.Model
+		return d.askClaudeAgent(ctx, kind, model, title, brief, id, useSchema, check)
+	}
+	if reason != "" {
 		d.logger()("supervisor: the %s run for %s stays on opencode: %s", kind, repo, reason)
 	}
 	if harness != config.AgentOpencode {

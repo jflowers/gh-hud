@@ -31,6 +31,7 @@ package dispatch
 // whatever produced it.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -881,6 +882,10 @@ type councilConveneInput struct {
 	// the epic kind renders the plan under review, every other kind the
 	// facts and the options.
 	Kind string
+	// Ref is what the supervisor's run was about, "owner/name#N", for a
+	// kind with no case of its own; empty means the Case's repo. The
+	// vendor-diversity check needs it: which harness ran depends on it.
+	Ref string
 	// Case is the case the council was convened over. The shared context
 	// is built from it once per convene (buildCouncilSharedContext), the
 	// reviewer runs' title names it, and its ID keys their log names. A
@@ -946,7 +951,8 @@ func (d *Dispatcher) conveneCouncil(ctx context.Context, delegableKinds []string
 			Summary: sanitizeCouncilSummary(fmt.Sprintf("too few reviewers: %d configured, want %d", len(council.Reviewers), minReviewers)),
 		}, true
 	}
-	_, supervisorModel := d.supervisorHarness(in.Kind)
+	harness, model, _ := d.supervisorHarnessFor(in.Kind, cmp.Or(in.Ref, in.Case.Repo))
+	supervisorModel := config.VendorModel(harness, model)
 	if !council.VendorDiverse(supervisorModel) {
 		return CouncilVerdict{
 			Kind:    councilVerdictEscalate,

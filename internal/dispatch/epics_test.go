@@ -324,6 +324,41 @@ func TestReadEpic_DelegatedPlanOpensTheObjectionWindow(t *testing.T) {
 	}
 }
 
+// A plan Claude Code read convenes the council too (#1179): the epic's ref
+// reaches the vendor check, so it sees that Claude ran, by its bare name,
+// and not opencode on [supervisor]'s model, which is unset here and would
+// escalate without asking anyone.
+func TestReadEpic_ClaudePlanConvenesTheCouncil(t *testing.T) {
+	approve := answer(map[string]any{"choice": "approve", "reason": "the plan is sound", "evidence": []string{"issue:101"}})
+	oc := &fakeSupervisor{answers: [][]byte{approve, approve}}
+	f := &fakeClaudeSupervisor{answers: [][]byte{claudeResult("```json\n"+gatelessPlanAnswer+"\n```", false)}}
+	d := claudeEpicSetup(t, oc, f)
+	next := d.o()
+	next.Supervisor.Council = councilTwoVendors()
+	next.Supervisor.Delegate = []string{delegatedKindEpicPlan}
+	next.Supervisor.EpicPlanRepos = []string{"acme/app"}
+	if restart := d.SetOptions(next); len(restart) != 0 {
+		t.Fatalf("SetOptions = %v, want a live swap of the delegation opts", restart)
+	}
+	notified := make(chan ObjectionWindow, 1)
+	d.SetObjectionWindowNotifier(func(w ObjectionWindow) error {
+		notified <- w
+		return nil
+	})
+	ref, err := d.EnrollEpic("acme/app#100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := read(t, d, ref); e.State != epic.StatePlanned {
+		t.Fatalf("epic = %+v, want the plan read and planned", e)
+	}
+	select {
+	case <-notified:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the window never opened; %d reviewers were asked, want 2", len(oc.calls()))
+	}
+}
+
 // TestReadEpic_NonDelegatedPlanConvenesNothing pins the wiring's other
 // half: an owner who delegates nothing keeps today's owner-decides
 // behavior. The read runs the planner alone — no reviewer is asked, so
