@@ -3,7 +3,6 @@ package dispatch
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,10 +36,16 @@ func fakeLeanHerdr(t *testing.T) (calls string, hold *os.File) {
 	}
 	// Non-blocking, so the open doesn't wait for a writer, and so the
 	// pane's open for writing finds a reader and doesn't wait either.
-	hold, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	fd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Reads block from here on, on every system: Go can't poll a FIFO on
+	// macOS, so a deadline isn't to be had there.
+	if err := syscall.SetNonblock(fd, false); err != nil {
+		t.Fatal(err)
+	}
+	hold = os.NewFile(uintptr(fd), fifo)
 	t.Cleanup(func() { _ = hold.Close() })
 	script := `#!/bin/sh
 echo "$*" >>` + shellQuote(calls) + `
@@ -102,17 +107,18 @@ func panesGone(t *testing.T, d *Dispatcher, hold *os.File) {
 			_ = syscall.Kill(-r.PID, syscall.SIGKILL)
 		}
 	}
-	if err := hold.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
-		t.Fatalf("hold: %v", err)
-	}
-	var b [64]byte
-	for {
-		if _, err := hold.Read(b[:]); err != nil {
-			if !errors.Is(err, io.EOF) {
-				t.Errorf("a pane run outlived its test: reading the hold: %v", err)
-			}
-			return
+	gone := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, hold)
+		gone <- err
+	}()
+	select {
+	case err := <-gone:
+		if err != nil {
+			t.Errorf("reading the hold: %v", err)
 		}
+	case <-time.After(30 * time.Second):
+		t.Error("a pane run outlived its test: the hold is still open after 30s")
 	}
 }
 
